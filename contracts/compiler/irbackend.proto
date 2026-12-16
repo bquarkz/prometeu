@@ -1,0 +1,69 @@
+// Experimental executable interchange; field numbers are not yet stable.
+syntax = "proto3";
+package prometeu.irbackend.experimental.v1;
+option java_package = "p.studio.compiler.irbackend.protobuf.wire";
+option java_outer_classname = "IRBackendWire";
+
+message Envelope { Compatibility compatibility = 1; Backend backend = 2; }
+message Compatibility { optional uint32 schema_version = 1; optional string vm_profile = 2; optional uint32 pbx_version = 3; bytes intrinsics_sha256 = 4; bytes constants_sha256 = 5; }
+// Every encoded Span has all three fields present. Absent attribution is the
+// sentinel file_id=-1, start=0, end=0; a real zero-width span has a nonnegative
+// file_id and remains distinct. Instruction.span itself is required; nullable
+// editorial summary span uses an absent message for Java null.
+message Span { optional sint32 file_id = 1; optional sint64 start = 2; optional sint64 end = 3; }
+message Module { string project = 1; repeated string path_segments = 2; }
+message Callable { optional sint32 module_id = 1; string name = 2; optional uint32 arity = 3; string type_shape = 4; }
+message Intrinsic { string name = 1; optional uint64 version = 2; }
+message GlobalOrigin { optional sint32 file_id = 1; optional sint32 module_id = 2; string user_symbol = 3; Span span = 4; string fallback_label = 5; }
+message Global { optional sint32 file_id = 1; optional sint32 module_id = 2; string name = 3; string type_surface = 4; optional uint32 slot = 5; string visibility = 6; optional bool hidden = 7; string hidden_kind = 8; GlobalOrigin origin = 9; Span span = 10; }
+message Synthetic { optional sint32 module_id = 1; string name = 2; string kind = 3; optional sint32 origin_file_id = 4; string anchor = 5; Span span = 6; }
+message HostCall { string module = 1; string name = 2; optional uint64 version = 3; optional uint32 arg_slots = 4; optional uint32 ret_slots = 5; }
+message LifecycleRef { optional sint32 module_id = 1; optional sint32 file_id = 2; optional sint32 callable_id = 3; string role = 4; Span origin = 5; }
+message LifecycleModule { optional sint32 module_id = 1; repeated LifecycleRef file_initializers = 2; }
+message Lifecycle { repeated LifecycleModule modules = 1; LifecycleRef project_init = 2; LifecycleRef frame_root = 3; repeated HostCall bootstrap_calls = 4; }
+message RomAsset { optional uint32 id = 1; optional bytes payload = 2; repeated Relocation relocations = 3; }
+message Relocation { optional uint32 offset = 1; string text = 2; }
+message NamedType { string type = 1; optional string name = 2; }
+message Signature { repeated NamedType parameters = 1; repeated string results = 2; }
+message TypeFields { repeated NamedType fields = 1; }
+message TypeArray { string element = 1; }
+message TypeTrait { repeated Method methods = 1; }
+message Method { optional string name = 1; Signature signature = 2; }
+message TypeDeclaration { string identity = 1; optional string name = 2; oneof body { uint32 builtin = 3; TypeFields struct = 4; TypeArray array = 5; TypeTrait trait = 6; Signature function = 7; } }
+message Implementation { string identity = 1; string owner = 2; string trait = 3; repeated sint32 methods = 4; }
+message Registry { repeated TypeDeclaration types = 1; repeated Implementation implementations = 2; }
+message FunctionMetadata { Signature signature = 1; repeated string captures = 2; string role = 3; optional string name = 4; }
+message ValueList { repeated Value values = 1; }
+message ObjectEntry { optional string key = 1; Value value = 2; }
+message ValueObject { repeated ObjectEntry entries = 1; }
+message BigDecimal { bytes unscaled = 1; optional sint32 scale = 2; }
+message Value { oneof kind { bool null_value = 1; bool boolean = 2; string string_value = 3; sint32 byte_value = 4; sint32 short_value = 5; sint32 int_value = 6; sint64 long_value = 7; fixed32 float_bits = 8; fixed64 double_bits = 9; bytes big_integer = 10; BigDecimal big_decimal = 11; ValueList list = 12; ValueObject object = 13; } }
+message Function { optional sint32 file_id = 1; optional sint32 module_id = 2; string name = 3; optional sint32 callable_id = 4; optional sint32 source_start = 5; optional sint32 source_end = 6; optional uint32 param_slots = 7; optional uint32 local_slots = 8; optional uint32 return_slots = 9; optional uint32 max_stack_slots = 10; repeated Instruction instructions = 11; Span span = 12; FunctionMetadata metadata = 13; ValueObject semantic_facts = 14; }
+// A variant determines which operands are meaningful; presence is preserved even for zero.
+message SimpleOp { Operation operation = 1; }
+message Integer32 { optional sint32 value = 1; }
+message Integer64 { optional sint64 value = 1; }
+message Float64 { optional fixed64 bits = 1; }
+message Boolean { optional bool value = 1; }
+message Text { optional string value = 1; }
+message IndexedOp { Operation operation = 1; optional sint32 index = 2; }
+message Branch { Operation operation = 1; string label = 2; }
+// module_id and name are absent when the Java call has no module/name; a present
+// -1 module or empty name is noncanonical. Optional widths distinguish absent
+// from an explicitly supplied zero.
+message FunctionCall { optional sint32 callable_id = 1; optional sint32 module_id = 2; optional string name = 3; optional uint32 arg_slots = 4; optional uint32 ret_slots = 5; }
+message HostInvocation { HostCall target = 1; optional uint32 arg_slots = 2; optional uint32 ret_slots = 3; }
+message IntrinsicCall { string name = 1; optional uint64 version = 2; optional sint32 id = 3; optional uint32 arg_slots = 4; optional uint32 ret_slots = 5; }
+message BuiltinConstant { string target = 1; optional uint32 ret_slots = 2; }
+message RegistryOp { RegistryOperation operation = 1; optional string type = 2; optional string target_type = 3; optional sint32 function_id = 4; optional uint32 member = 5; optional uint32 arg_slots = 6; optional uint32 ret_slots = 7; }
+message Instruction { Span span = 1; oneof operation { SimpleOp simple = 2; Integer32 push_i32 = 3; Integer64 push_i64 = 4; Float64 push_f64 = 5; Boolean push_bool = 6; Text push_const = 7; BuiltinConstant builtin_const = 8; IndexedOp indexed = 9; Branch branch = 10; FunctionCall call_function = 11; HostInvocation call_host = 12; IntrinsicCall call_intrinsic = 13; RegistryOp registry = 14; } }
+message Backend { optional sint32 entry_module_id = 1; string entry_callable_name = 2; repeated Module modules = 3; repeated Callable callables = 4; repeated Intrinsic intrinsics = 5; repeated Global globals = 6; repeated Synthetic synthetic_functions = 7; repeated Function functions = 8; Registry registry = 9; Lifecycle lifecycle = 10; repeated RomAsset rom_assets = 11; repeated FunctionSummary summaries = 12; ReservedMetadata reserved_metadata = 13; }
+message FunctionSummary { optional sint32 file_id = 1; optional string name = 2; optional uint32 parameter_count = 3; optional bool explicit_return_type = 4; Span span = 5; }
+message HostBinding { string owner = 1; string source_method = 2; string abi_module = 3; string abi_method = 4; optional uint64 version = 5; optional uint32 ret_slots = 6; optional uint32 asset_param = 7; optional bool capability_declared = 8; repeated string capabilities = 9; Span span = 10; }
+message BuiltinField { string name = 1; string type_surface = 2; optional sint64 slot_start = 3; Span span = 4; }
+message IntrinsicSurface { string source_method = 1; string name = 2; optional uint64 version = 3; optional uint32 arg_slots = 4; optional uint32 ret_slots = 5; Span span = 6; }
+message BuiltinType { string source_name = 1; string canonical_name = 2; optional uint64 version = 3; repeated BuiltinField fields = 4; repeated IntrinsicSurface intrinsics = 5; Span span = 6; }
+message BuiltinConst { string source_name = 1; string target = 2; string name = 3; optional uint64 version = 4; Span span = 5; }
+message ReservedMetadata { repeated HostBinding host_bindings = 1; repeated BuiltinType builtin_types = 2; repeated BuiltinConst builtin_constants = 3; repeated string required_capabilities = 4; }
+enum Operation { OPERATION_UNSPECIFIED = 0; ROM_ASSET = 1; ROM_READ_I32 = 2; ROM_READ_STR = 3; ROM_READ_REF = 4; ROM_ARRAY_I32 = 5; ROM_ARRAY_REF = 6; ROM_ARRAY_LEN = 7; ROM_ARRAY_GET_I32 = 8; ROM_ARRAY_GET_REF = 9; ROM_MAP_STR_I32 = 10; ROM_MAP_STR_REF = 11; ROM_MAP_FIND_I32 = 12; ROM_MAP_FIND_REF = 13; PUSH_NULL = 14; GET_LOCAL = 15; GET_GLOBAL = 16; SET_LOCAL = 17; SET_GLOBAL = 18; POP = 19; ADD = 20; SUB = 21; MUL = 22; DIV = 23; MOD = 24; EQ = 25; NEQ = 26; LT = 27; LTE = 28; GT = 29; GTE = 30; AND = 31; OR = 32; NOT = 33; NEG = 34; HALT = 35; TRAP = 36; TRAP_CAUSE = 37; RET = 38; LABEL = 39; JMP = 40; JMP_IF_TRUE = 41; JMP_IF_FALSE = 42; }
+enum RegistryOperation { REGISTRY_OPERATION_UNSPECIFIED = 0; MAKE_CLOSURE = 1; CALL_CLOSURE = 2; GET_CAPTURE = 3; CALL_TRAIT = 4; DYN_PACK = 5; DYN_UNPACK = 6; DYN_CAN_UNPACK = 7; REF_IS_EXACT = 8; REF_IMPLEMENTS = 9; REF_TO_TRAIT = 10; REF_CAST = 11; REF_IDENTITY_HASH = 12; REF_IDENTITY_EQ = 13; STRUCT_NEW = 14; STRUCT_GET = 15; STRUCT_SET = 16; ARRAY_NEW = 17; ARRAY_LEN = 18; ARRAY_GET = 19; ARRAY_SET = 20; ARRAY_COPY = 21; }

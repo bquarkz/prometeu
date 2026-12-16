@@ -44,27 +44,34 @@ class PbsRuntimeMathTest {
         }
         var manifest = new StringBuilder();
         var covered = new java.util.HashSet<Integer>();
+        java.util.Map<Integer, String[]> catalog = new java.util.HashMap<>();
+        try (var stream = getClass().getResourceAsStream("/runtime-catalog/compiler/INTRINSICS.csv")) {
+            assertNotNull(stream);
+            var csv = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            for (var line : csv.lines().skip(1).toList()) {
+                var columns = line.split(",", -1);
+                assertNull(catalog.put(Integer.parseInt(columns[1]), columns));
+            }
+        }
         int index = 0;
         for (var row : corpus.lines().toList()) {
             var parts = row.split(" ");
             int id = Integer.parseInt(parts[0], 16);
-            var definition = java.util.Arrays.stream(IRVMIntrinsicDefinition.values()).filter(d -> d.finalId() == id).findFirst().orElseThrow();
+            var definition = java.util.Objects.requireNonNull(catalog.get(id), "missing intrinsic " + id);
             var source = new StringBuilder(sdk()).append("declare service Probe { fn main() -> ")
-                    .append(sourceType(definition.retLayout())).append(" {");
+                    .append(sourceType(definition[9])).append(" {");
             var arguments = new java.util.ArrayList<String>();
-            var types = definition.argLayout().split("\\|");
+            var types = definition[8].split("\\|");
             for (int i = 0; i < types.length; i++) {
                 source.append("let a").append(i).append(": ").append(sourceType(types[i])).append(" = ")
                         .append(literal(parts[i+1])).append(";");
                 arguments.add("a"+i);
             }
-            var name = definition.canonicalName().replace(".i32.", ".").replace(".i64.", ".");
+            var name = definition[2].replace(".i32.", ".").replace(".i64.", ".");
             source.append("return ").append(name).append("(").append(String.join(",",arguments)).append("); } }");
             var fixture = "math-vector-" + index++;
             PbsRuntimeAlignmentTest.compile(fixture, source.toString());
             manifest.append("pbs-").append(fixture).append(" ").append(row).append("\n");
-            PbsRuntimeAlignmentTest.compile(fixture+"-optimized", source.toString());
-            manifest.append("pbs-").append(fixture).append("-optimized ").append(row).append("\n");
             covered.add(id);
         }
         assertEquals(26, covered.size());
@@ -120,7 +127,7 @@ class PbsRuntimeMathTest {
                     if math.min(value, 55 as long) != value { let fail = 1 / 0; }
                 }
                 """);
-        var result = p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false, root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d -> d.isError()), result.diagnostics().toString());

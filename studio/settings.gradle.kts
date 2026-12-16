@@ -22,6 +22,7 @@ include("prometeu-compiler:prometeu-build-pipeline")
 include("prometeu-compiler:prometeu-deps")
 include("prometeu-compiler:prometeu-frontend-api")
 include("prometeu-compiler:prometeu-frontend-registry")
+include("prometeu-compiler:prometeu-irbackend-protobuf")
 
 include("prometeu-studio-api")
 include("prometeu-studio-core")

@@ -50,6 +50,8 @@ fn main() {
     if std::env::args().any(|arg| arg == "--rom-only") { typed_rom::verify(&root); return; }
     if std::env::args().any(|arg| arg == "--animation-only") { animation::verify(&root); return; }
     if std::env::args().any(|arg| arg == "--result-only") { result::verify(&root); return; }
+    if std::env::args().any(|arg| arg == "--catalog-only") { verify_catalog_fixtures(&root); return; }
+    if std::env::args().any(|arg| arg == "--registry-only") { verify_registry_fixtures(&root); return; }
     if std::env::args().any(|arg| arg == "--memcard-only") { memcard::verify(&root); return; }
     if std::env::args().any(|arg| arg == "--lifecycle-only") { lifecycle::verify(&root); return; }
     if std::env::args().any(|arg| arg == "--stack-queue-only") { stack_queue::verify(&root); return; }
@@ -65,9 +67,11 @@ fn main() {
     if std::env::args().any(|arg| arg == "--math-only") { return; }
     result::verify(&root);
     animation::verify(&root);
+    memcard::verify(&root);
     verify_pbs_random_fixtures(&root);
     verify_identity_hashing_fixtures(&root);
     verify_catalog_fixtures(&root);
+    verify_pbs_vec2_scene_transform(&root);
     verify_pbs_fixtures(&root);
     verify_pbs_structured_fixtures(&root);
     verify_pbs_generic_contract_fixtures(&root);
@@ -81,6 +85,10 @@ fn main() {
     lifecycle::verify(&root);
     verify_pbs_resource_refusals(&root);
     verify_pbs_closure_frames(&root);
+    verify_registry_fixtures(&root);
+}
+
+fn verify_registry_fixtures(root: &std::path::Path) {
     for name in [
         "minimal",
         "jump-end",
@@ -307,8 +315,7 @@ fn main() {
 
 fn verify_catalog_fixtures(root: &std::path::Path) {
     use prometeu_vm::LogicalFrameEndingReason as End;
-    let mut random_cycles = None;
-    for name in ["catalog-random-off", "catalog-random-on", "catalog-constants", "catalog-vec2-zero", "catalog-input", "catalog-string", "catalog-null-hash", "catalog-null-hash-optimized"] {
+    for name in ["catalog-random", "catalog-constants", "catalog-vec2-zero", "catalog-input", "catalog-string", "catalog-null-hash"] {
         let bytes = std::fs::read(root.join(format!("{name}.pbx"))).unwrap();
         let image = ValidatedProgramImage::load(&bytes, &mut LoadBudget::new(LoadLimits::default()), caps::NONE)
             .unwrap_or_else(|error| panic!("{name}: {error:?}"));
@@ -322,14 +329,12 @@ fn verify_catalog_fixtures(root: &std::path::Path) {
             continue;
         }
         assert!(matches!(report.reason, End::Halted | End::EndOfRom), "{name}: {report:?}");
-        if name.starts_with("catalog-random-") {
+        if name == "catalog-random" {
             // Independent seed-42 vector and unit-range consumption from the provider handoff/tests.
             assert_eq!(vm.operand_stack_top(3), vec![
                 Value::Int64(0xF9090E529A7DAE00u64 as i64), Value::Int64(-7),
                 Value::Float(f64::from_bits(0x3FB304AA46C98538)),
             ], "{name}: aliasing, discarded first next, mixed operations and exact order");
-            if let Some(cycles) = random_cycles { assert_eq!(report.cycles_used, cycles, "optimization changed charged work"); }
-            random_cycles = Some(report.cycles_used);
         } else if name == "catalog-vec2-zero" {
             assert_eq!(vm.operand_stack_top(2), vec![Value::Float(0.0), Value::Float(0.0)]);
         } else if name == "catalog-string" {
@@ -359,6 +364,10 @@ fn verify_catalog_fixtures(root: &std::path::Path) {
     reject(root, "catalog-removed", &removed, LoadLimits::default());
     let null_string = std::fs::read(root.join("catalog-null-string.pbx")).unwrap();
     reject(root, "catalog-null-string", &null_string, LoadLimits::default());
+    for name in ["catalog-vec2-truncated", "catalog-wrong-argument", "catalog-wrong-result", "catalog-wrong-color", "catalog-wrong-reference"] {
+        let bytes = std::fs::read(root.join(format!("{name}.pbx"))).unwrap();
+        reject(root, name, &bytes, LoadLimits::default());
+    }
 }
 
 fn reject(root: &std::path::Path, name: &str, bytes: &[u8], limits: LoadLimits) {
@@ -514,6 +523,17 @@ impl prometeu_hal::RuntimePlatform for PbsInput {
     fn assets_mut(&mut self) -> &mut dyn prometeu_hal::AssetBridge { unreachable!("non-input platform access") }
     fn telemetry(&self) -> &dyn prometeu_hal::TelemetryPlatform { unreachable!("non-input platform access") }
 }
+fn verify_pbs_vec2_scene_transform(root: &std::path::Path) {
+    let bytes = std::fs::read(root.join("pbs-vec2-scene-transform.pbx")).expect("mandatory Vec2 scene transform fixture");
+    let image = ValidatedProgramImage::load(&bytes, &mut LoadBudget::new(LoadLimits::default()), caps::NONE).unwrap();
+    let mut vm = VirtualMachine::from_image(image, Default::default());
+    vm.prepare_boot_call().unwrap();
+    let report = vm.run_budget(10000, &mut NoNative, &mut HostContext::new(None)).unwrap();
+    assert!(matches!(report.reason, prometeu_vm::LogicalFrameEndingReason::Halted | prometeu_vm::LogicalFrameEndingReason::EndOfRom));
+    assert_eq!(vm.operand_stack_top(1), vec![Value::Float(11.625)]);
+    println!("PBS SOURCE/LOAD/EXEC PASS pbs-vec2-scene-transform");
+}
+
 fn verify_pbs_fixtures(root: &std::path::Path) {
     use prometeu_vm::LogicalFrameEndingReason as End;
     let buttons = ["up","down","left","right","a","b","x","y","l","r","start","select"];
@@ -522,7 +542,7 @@ fn verify_pbs_fixtures(root: &std::path::Path) {
     for entry in std::fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_str().unwrap();
-        if name.starts_with("pbs-random-") || name.starts_with("pbs-math-") || name.starts_with("pbs-structured-") || name.starts_with("pbs-generic-contract-") || name.starts_with("pbs-generic-struct-") || name.starts_with("pbs-list-") || name.starts_with("pbs-linked-") || name.starts_with("pbs-hash-") || name.starts_with("pbs-set-") || name.starts_with("pbs-map-") || name.starts_with("pbs-stack-") || name.starts_with("pbs-queue-") || !name.starts_with("pbs-") || path.extension().and_then(|v| v.to_str()) != Some("pbx") { continue; }
+        if ["pbs-random-", "pbs-math-", "pbs-structured-", "pbs-generic-contract-", "pbs-generic-struct-", "pbs-list-", "pbs-linked-", "pbs-hash-", "pbs-set-", "pbs-map-", "pbs-stack-", "pbs-queue-", "pbs-result-", "pbs-animation-", "pbs-memcard-", "pbs-lifecycle-", "pbs-scene-"].iter().any(|prefix| name.starts_with(prefix)) || name == "pbs-vec2-scene-transform" || !name.starts_with("pbs-") || path.extension().and_then(|v| v.to_str()) != Some("pbx") { continue; }
         count += 1;
         let bytes = std::fs::read(&path).unwrap();
         let image = ValidatedProgramImage::load(&bytes, &mut LoadBudget::new(LoadLimits::default()), caps::NONE)
@@ -828,7 +848,14 @@ fn verify_pbs_resource_refusals(root: &std::path::Path) {
                 let observer = vm.resource_observer();
                 vm.prepare_boot_call().unwrap();
                 let report = vm.run_budget(100_000, &mut NoNative, &mut HostContext::new(None)).unwrap();
-                assert!(matches!(report.reason, End::Trap(ref fault) if fault.code == prometeu_bytecode::TRAP_RESOURCE_LIMIT), "{name}/{resource:?}/{limit}: {report:?}");
+                if name == "struct-contract" && resource == RuntimeResource::HandleSlots && limit == 2 {
+                    assert!(matches!(report.reason, End::Halted | End::EndOfRom), "{name}/{resource:?}/{limit}: {report:?}");
+                    assert_eq!(vm.operand_stack_top(1), vec![Value::Int32(42)]);
+                    assert_eq!(vm.heap().len(), 2, "array and Enemy, without a trait wrapper");
+                    assert_eq!(observer.used(RuntimeResource::HandleSlots), 2);
+                } else {
+                    assert!(matches!(report.reason, End::Trap(ref fault) if fault.code == prometeu_bytecode::TRAP_RESOURCE_LIMIT), "{name}/{resource:?}/{limit}: {report:?}");
+                }
                 assert!(observer.used(resource) <= limit);
                 if limit == 0 { assert_eq!(vm.heap().len(), 0, "no partially published object"); }
                 drop(vm);
@@ -869,7 +896,6 @@ fn verify_pbs_math_fixtures(root: &std::path::Path) {
     let corpus = std::fs::read_to_string(root.join("math-vectors.tsv")).expect("mandatory math corpus");
     let mut covered = std::collections::BTreeSet::new();
     let mut count = 0;
-    let mut original_cycles = std::collections::BTreeMap::new();
     let mut names = std::collections::BTreeSet::new();
     for line in corpus.lines() {
         let parts: Vec<_> = line.split_whitespace().collect();
@@ -921,14 +947,11 @@ fn verify_pbs_math_fixtures(root: &std::path::Path) {
         vm.prepare_boot_call().unwrap();
         let report = vm.run_budget(10000, &mut NoNative, &mut HostContext::new(None)).unwrap();
         assert_eq!(report.cycles_used, total, "{name}: aggregate cost");
-        if let Some(original) = name.strip_suffix("-optimized") {
-            assert_eq!(original_cycles.get(original), Some(&total), "{name}: optimization changed cycles");
-        } else { original_cycles.insert(name.to_string(), total); }
         covered.insert(id);
         count += 1;
     }
     assert_eq!(covered, (0x3000..=0x3019).collect());
-    assert_eq!(count, 522, "mandatory boundary corpus missing");
+    assert_eq!(count, 261, "mandatory boundary corpus missing");
     for (name, expected) in [("pi", Value::Float(f64::from_bits(0x400921fb54442d18))),
                               ("tau", Value::Float(f64::from_bits(0x401921fb54442d18))),
                               ("literal", Value::Float(-0.0)), ("dependency", Value::Int32(42)), ("long", Value::Int64(2147483648)),
@@ -972,11 +995,11 @@ fn verify_pbs_random_fixtures(root: &std::path::Path) {
         costs.push(if p[1].starts_with("f:") { 12 } else { 8 });
         cases.push((p[0].to_string(), vec![p[1].to_string()], costs, None));
     }
-    assert_eq!(cases.len(), 192, "six seeds, eight draws, two outputs, two optimizer variants required");
+    assert_eq!(cases.len(), 96, "six seeds, eight draws and two outputs required");
     let words = [0x86B1DA1D72062B68u64, 0x1304AA46C9853D39, 0xA3670E9E0DD50358, 0xF9090E529A7DAE00];
     let long = |word: u64| format!("l:{}",word as i64);
     let mut add = |name: &str, expected: Vec<String>, costs: Vec<u64>, fault: Option<u32>| {
-        for suffix in ["", "-optimized"] {
+        for suffix in [""] {
             cases.push((format!("pbs-random-{name}{suffix}"), expected.clone(), costs.clone(), fault));
         }
     };
@@ -999,7 +1022,6 @@ fn verify_pbs_random_fixtures(root: &std::path::Path) {
     for name in ["null","typed-null"] { add(name,vec![],vec![32,8],Some(prometeu_bytecode::TRAP_NULL_REFERENCE)); }
     let mut gc_costs=vec![32;1101]; gc_costs.extend([8,8,8]);
     add("gc",vec![long(words[2]),long(words[1]),long(words[0])],gc_costs,None);
-    let mut cycles_by_name = std::collections::BTreeMap::new();
     for (name,expected,costs,fault) in cases {
         let bytes = std::fs::read(root.join(format!("{name}.pbx"))).unwrap_or_else(|e|panic!("{name}: {e}"));
         let mut reference = None;
@@ -1051,9 +1073,6 @@ fn verify_pbs_random_fixtures(root: &std::path::Path) {
             reference=Some(total);
         }
         let total=reference.unwrap();
-        if let Some(original)=name.strip_suffix("-optimized") {
-            assert_eq!(cycles_by_name.get(original),Some(&total),"{name}: optimizer cycles");
-        } else { cycles_by_name.insert(name.clone(),total); }
         println!("RANDOM PASS {name}: {total} cycles, exact bits/fault and replay");
     }
     let bytes=std::fs::read(root.join("pbs-random-import.pbx")).expect("mandatory real Random SDK import");
@@ -1076,7 +1095,7 @@ fn verify_pbs_list_cursor_fixtures(root: &std::path::Path) {
         ("fault-insert",TRAP_EXPLICIT),("fault-length",TRAP_EXPLICIT),("fault-overflow",TRAP_EXPLICIT),
         ("fault-long-index",TRAP_EXPLICIT),("fault-constructor",TRAP_EXPLICIT)];
     let cases=successful.into_iter().map(|n|(n,None)).chain(faults.into_iter().map(|(n,c)|(n,Some(c))))
-        .flat_map(|(name,fault)|[(name.to_string(),fault),(format!("{name}-optimized"),fault)]);
+        .map(|(name,fault)|(name.to_string(),fault));
     for (name,fault) in cases {
         let bytes=std::fs::read(root.join(format!("pbs-list-{name}.pbx")))
             .unwrap_or_else(|e|panic!("missing mandatory SDK List/Cursor fixture {name}: {e}"));
@@ -1157,7 +1176,7 @@ fn verify_list_cursor_refusals(root:&std::path::Path) {
     use prometeu_bytecode::isa::core::CoreOpCode as Op;
     let mut copy_scratch=false;let mut return_carrier=false;let mut nodes=false;let mut candidate=false;let mut operand_preparation=false;
     for name in ["insert","remove","growth","cursor"] {
-      for suffix in ["","-optimized"] {
+      for suffix in [""] {
         println!("PHASE CORPUS list {name}{suffix}");
         let bytes=std::fs::read(root.join(format!("pbs-list-refusal-{name}{suffix}.pbx"))).expect("mandatory refusal fixture");
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
@@ -1274,8 +1293,8 @@ fn verify_copy_attempts(root:&std::path::Path) {
     use prometeu_vm::{LogicalFrameEndingReason as End,resource_budget::{RuntimeLimits,RuntimeResource as Q}};
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op,TRAP_OOB,TRAP_NULL_REFERENCE,TRAP_RESOURCE_LIMIT};
     for base in ["scalar","vec2","string","zero","bad-range","bad-empty-range","null-source","null-zero","negative-count","huge-count","fault-order"] {
-        for optimized in [false,true] {
-            let name=format!("common-copy-{base}{}",if optimized{"-optimized"}else{""});
+        for _ in [()] {
+            let name=format!("common-copy-{base}");
             let bytes=std::fs::read(root.join(format!("{name}.pbx"))).expect("mandatory copy oracle");
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
             let mut pc=0;let mut copies=Vec::new();
@@ -1328,7 +1347,7 @@ fn verify_copy_attempts(root:&std::path::Path) {
 fn verify_common_storage_fixtures(root:&std::path::Path) {
     use prometeu_vm::{LogicalFrameEndingReason as End,resource_budget::RuntimeLimits};
     verify_copy_attempts(root);
-    for name in ["common-storage","common-storage-optimized","common-fields","common-fields-optimized"] {
+    for name in ["common-storage","common-fields"] {
         let bytes=std::fs::read(root.join(format!("{name}.pbx"))).expect("mandatory non-PBS storage fixture");
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
         let mut vm=VirtualMachine::from_image(image,RuntimeLimits::default());vm.prepare_boot_call().unwrap();
@@ -1342,7 +1361,7 @@ fn verify_common_storage_fixtures(root:&std::path::Path) {
         let data=std::fs::read(root.join(format!("storage-immediate-{opcode:x}.pbx"))).unwrap();
         assert!(ValidatedProgramImage::load(&data,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).is_ok());
     }
-    for suffix in ["","-optimized"] {
+    for suffix in [""] {
         let bytes=std::fs::read(root.join(format!("common-partial-fault{suffix}.pbx"))).unwrap();
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
         let mut vm=VirtualMachine::from_image(image,RuntimeLimits::default());vm.prepare_boot_call().unwrap();
@@ -1396,7 +1415,7 @@ fn verify_pbs_linked_fixtures(root: &std::path::Path) {
     let faults=[("fault-read",TRAP_EXPLICIT),("fault-write",TRAP_EXPLICIT),("fault-negative",TRAP_EXPLICIT),
         ("fault-insert",TRAP_EXPLICIT),("fault-remove",TRAP_EXPLICIT),("fault-overflow",TRAP_EXPLICIT),("fault-long-index",TRAP_EXPLICIT)];
     let cases=successful.into_iter().map(|n|(n,None)).chain(faults.into_iter().map(|(n,c)|(n,Some(c))))
-        .flat_map(|(name,fault)|[(name.to_string(),fault),(format!("{name}-optimized"),fault)]);
+        .map(|(name,fault)|(name.to_string(),fault));
     for (name,fault) in cases {
         let bytes=std::fs::read(root.join(format!("pbs-linked-{name}.pbx")))
             .unwrap_or_else(|e|panic!("missing mandatory SDK Linked fixture {name}: {e}"));
@@ -1448,7 +1467,7 @@ fn verify_linked_refusals(root:&std::path::Path) {
     use prometeu_bytecode::isa::core::CoreOpCode as Op;
     let mut node_allocation=false;let mut optional_return=false;let mut snapshot_allocation=false;let mut preparation=false;
     for name in ["insert","add","addFirst","remove","removeFirst","removeLast","replace","clear","cursor","reverseCursor"] {
-      for suffix in ["","-optimized"] {
+      for suffix in [""] {
         println!("PHASE CORPUS linked {name}{suffix}");
         let bytes=std::fs::read(root.join(format!("pbs-linked-refusal-{name}{suffix}.pbx"))).expect("mandatory Linked refusal fixture");
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
@@ -1543,7 +1562,7 @@ fn verify_identity_hashing_fixtures(root: &std::path::Path) {
     use prometeu_vm::LogicalFrameEndingReason as End;
     use prometeu_bytecode::{isa::core::CoreOpCode as Op,registry::TypeId};
     let corpus=std::fs::read_to_string(root.join("hash-vectors.tsv")).expect("mandatory hashing oracle manifest");
-    let mut originals=std::collections::BTreeMap::new();let mut count=0;
+    let mut count=0;
     for row in corpus.lines() {
         let parts:Vec<_>=row.split_whitespace().collect();let name=parts[0];
         let expected=u64::from_str_radix(parts[1],16).unwrap() as i64;
@@ -1567,13 +1586,11 @@ fn verify_identity_hashing_fixtures(root: &std::path::Path) {
             assert!(total<100_000);
         }
         assert_eq!(calls,1,"{name}");assert_eq!(vm.operand_stack_top(1),vec![Value::Int64(expected)],"{name}");
-        if let Some(base)=name.strip_suffix("-optimized") {assert_eq!(originals.get(base),Some(&total),"{name}: optimizer charging");}
-        else{originals.insert(name.to_string(),total);}
         println!("HASH ORACLE/COST/FUEL PASS {name} result={expected} cycles={total}");count+=1;
     }
-    assert_eq!(count,60,"all 30 source scalar/String vectors in both optimizer paths");
+    assert_eq!(count,30,"all 30 source scalar/String vectors");
     for prefix in ["common-identity","pbs-hash-object","pbs-hash-contract","pbs-hash-array","pbs-hash-function","pbs-hash-random","pbs-hash-discard","pbs-hash-discard-reference"] {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let name=format!("{prefix}{suffix}");let bytes=std::fs::read(root.join(format!("{name}.pbx"))).expect("mandatory identity fixture");
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap_or_else(|e|panic!("{name}: {e:?}"));
             let code=image.code().to_vec();let registry=image.registry().clone();
@@ -1610,7 +1627,7 @@ fn verify_pbs_set_fixtures(root:&std::path::Path) {
         ("fault-callback-3",prometeu_bytecode::TRAP_EXPLICIT),("fault-callback-4",prometeu_bytecode::TRAP_EXPLICIT),
         ("fault-callback-5",prometeu_bytecode::TRAP_DIV_ZERO),("fault-overflow",prometeu_bytecode::TRAP_EXPLICIT)];
     for (base,fault) in successes.into_iter().map(|n|(n,None)).chain(faults.into_iter().map(|(n,f)|(n,Some(f)))) {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let name=format!("{base}{suffix}");let bytes=std::fs::read(root.join(format!("pbs-set-{name}.pbx"))).unwrap_or_else(|e|panic!("mandatory Set {name}: {e}"));
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap_or_else(|e|panic!("Set {name}: {e:?}"));
             let registry=image.registry().clone();let mut vm=VirtualMachine::from_image(image,Default::default());let observer=vm.resource_observer();
@@ -1695,7 +1712,7 @@ fn verify_set_refusals(root:&std::path::Path) {
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op,TRAP_RESOURCE_LIMIT};
     let mut node_refusal=false;let mut snapshot_refusal=false;let mut table_refusal=false;let mut guard_effect=false;
     for name in ["growth","add","duplicate","remove","clear","cursor"] {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let bytes=std::fs::read(root.join(format!("pbs-set-refusal-{name}{suffix}.pbx"))).expect("mandatory Set resource fixture");
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
             let marker=|value:i32|{let mut pc=0;let mut found=Vec::new();while pc<image.code().len(){let i=decode_next(pc,image.code()).unwrap();if i.opcode==Op::PushI32&&i.imm_i32().unwrap()==value{found.push(pc);}pc=i.next_pc;}assert_eq!(found.len(),1);found[0]};
@@ -1777,7 +1794,7 @@ fn verify_set_collection_gc(root:&std::path::Path) {
 fn verify_set_postpublication_injection(root:&std::path::Path) {
     use prometeu_vm::{LogicalFrameEndingReason as End,resource_budget::{RuntimeLimits,RuntimeResource as Q},resource_diagnostics::StorageValue as V};
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op,TRAP_RESOURCE_LIMIT};
-    for suffix in ["","-optimized"] {
+    for suffix in [""] {
         let bytes=std::fs::read(root.join(format!("pbs-set-injected-refusal-growth{suffix}.pbx"))).expect("explicit test-only post-publication injection");
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
         let limits=RuntimeLimits::default().lowered(Q::GuestBytes,500_000).unwrap();
@@ -1808,7 +1825,7 @@ fn verify_identity_negative_fixtures(root:&std::path::Path) {
     use prometeu_vm::LogicalFrameEndingReason as End;
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op};
     for base in ["bad-category","bad-right","dead-bad-category","bad-typeid"] {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let name=format!("common-identity-{base}{suffix}");let bytes=std::fs::read(root.join(format!("{name}.pbx"))).unwrap();
             assert!(ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).is_err(),"{name}");
             println!("IDENTITY NEUTRAL ADMISSION REJECT PASS {name}");
@@ -1901,7 +1918,7 @@ fn verify_map_refusals(root:&std::path::Path) {
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op,TRAP_RESOURCE_LIMIT};
     let mut node_refusal=false;let mut snapshot_refusal=false;let mut table_refusal=false;let mut guard_effect=false;
     for name in ["growth","add","replace","put","remove","clear","cursor","read"] {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let bytes=std::fs::read(root.join(format!("pbs-map-refusal-{name}{suffix}.pbx"))).expect("mandatory Map resource fixture");
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
             let marker=|value:i32|{let mut pc=0;let mut found=Vec::new();while pc<image.code().len(){let i=decode_next(pc,image.code()).unwrap();if i.opcode==Op::PushI32&&i.imm_i32().unwrap()==value{found.push(pc);}pc=i.next_pc;}assert_eq!(found.len(),1);found[0]};
@@ -1961,7 +1978,7 @@ fn verify_map_refusals(root:&std::path::Path) {
     assert!(node_refusal&&snapshot_refusal&&table_refusal&&guard_effect,"nodes/snapshot/table/guard refusal evidence required");
 }
 fn verify_map_collection_gc(root:&std::path::Path) {
-    for suffix in ["","-optimized"] {verify_map_collection_gc_variant(root,suffix);}
+    for suffix in [""] {verify_map_collection_gc_variant(root,suffix);}
 }
 fn verify_map_collection_gc_variant(root:&std::path::Path,suffix:&str) {
     use prometeu_vm::LogicalFrameEndingReason as End;
@@ -1987,7 +2004,7 @@ fn verify_map_collection_gc_variant(root:&std::path::Path,suffix:&str) {
 fn verify_map_postpublication_injection(root:&std::path::Path) {
     use prometeu_vm::{LogicalFrameEndingReason as End,resource_budget::{RuntimeLimits,RuntimeResource as Q},resource_diagnostics::StorageValue as V};
     use prometeu_bytecode::{decode_next,isa::core::CoreOpCode as Op,TRAP_RESOURCE_LIMIT};
-    for suffix in ["","-optimized"] {
+    for suffix in [""] {
         let bytes=std::fs::read(root.join(format!("pbs-map-injected-refusal-growth{suffix}.pbx"))).expect("explicit test-only post-publication injection");
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
         let limits=RuntimeLimits::default().lowered(Q::GuestBytes,500_000).unwrap();
@@ -2022,7 +2039,7 @@ fn verify_pbs_map_fixtures(root:&std::path::Path) {
         .chain(std::iter::once(("fault-overflow".to_string(),prometeu_bytecode::TRAP_EXPLICIT)));
     let mut count=0;
     for (base,fault) in successes.into_iter().map(|n|(n.to_string(),None)).chain(faults.map(|(n,f)|(n,Some(f)))) {
-        for suffix in ["","-optimized"] {
+        for suffix in [""] {
             let name=format!("{base}{suffix}");let bytes=std::fs::read(root.join(format!("pbs-map-{name}.pbx"))).unwrap_or_else(|e|panic!("mandatory Map {name}: {e}"));
             let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap_or_else(|e|panic!("Map {name}: {e:?}"));
             let registry=image.registry().clone();let mut vm=VirtualMachine::from_image(image,Default::default());let observer=vm.resource_observer();
@@ -2048,7 +2065,7 @@ fn verify_pbs_map_fixtures(root:&std::path::Path) {
 }
 
 fn verify_map_cursor_gc(root:&std::path::Path) {
-    for suffix in ["","-optimized"] {verify_map_cursor_gc_variant(root,suffix);}
+    for suffix in [""] {verify_map_cursor_gc_variant(root,suffix);}
 }
 fn verify_map_cursor_gc_variant(root:&std::path::Path,suffix:&str) {
     use prometeu_vm::LogicalFrameEndingReason as End;

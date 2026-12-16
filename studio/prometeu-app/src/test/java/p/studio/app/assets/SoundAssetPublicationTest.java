@@ -75,7 +75,7 @@ class SoundAssetPublicationTest {
     private p.studio.compiler.models.BuilderPipelineContext compile() {
         var context = p.studio.compiler.models.BuilderPipelineContext.fromConfig(
                 new p.studio.compiler.messages.BuilderPipelineConfig(false, project.toString()));
-        p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(context, p.studio.utilities.logs.LogAggregator.empty());
+        p.studio.test.InstalledBackendPipeline.create().compile(context, p.studio.utilities.logs.LogAggregator.empty());
         return context;
     }
 
@@ -106,7 +106,7 @@ class SoundAssetPublicationTest {
             int atLimit = Math.toIntExact(limit - initial.decodedBytes() + p.packer.messages.assets.WavePcm.decodedBytes(wave));
             SoundAssetFixture.writeMonoPcm16(wave, atLimit);
             assertEquals(limit, service.soundContents(context, id).decodedBytes());
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), service, json, new ExecutorOperationExecutor(workers));
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service, json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var accepted = shipper.prepare(game, event -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
             assertTrue(accepted.success(), accepted.diagnostics().toString());
             var table = json.readTree(accepted.manifestPath().toFile()).required("asset_table").get(0);
@@ -155,8 +155,8 @@ class SoundAssetPublicationTest {
                     Audio.unload_bank(0, 0);
                 }
                 """);
-        var calls = compile().bytecodeModule.syscalls().stream()
-                .filter(call -> call.module().equals("audio")).toList();
+        var calls = java.util.stream.StreamSupport.stream(p.studio.test.PbxInspector.inspect(compile().bytecodeBytes).path("syscalls").spliterator(), false)
+                .filter(call -> call.path("module").asText().equals("audio")).toList();
         var slots = java.util.Map.ofEntries(
                 java.util.Map.entry("play_sample", 5), java.util.Map.entry("play", 7),
                 java.util.Map.entry("stop", 1), java.util.Map.entry("set_volume", 2),
@@ -165,8 +165,8 @@ class SoundAssetPublicationTest {
                 java.util.Map.entry("set_effect", 6), java.util.Map.entry("set_send", 2),
                 java.util.Map.entry("unload_bank", 2));
         assertEquals(slots, calls.stream().collect(java.util.stream.Collectors.toMap(
-                call -> call.name(), call -> call.argSlots())));
-        assertTrue(calls.stream().allMatch(call -> call.version() == 1 && call.retSlots() == 1));
+                call -> call.path("name").asText(), call -> call.path("arg_slots").asInt())));
+        assertTrue(calls.stream().allMatch(call -> call.path("version").asInt() == 1 && call.path("ret_slots").asInt() == 1));
     }
 
     @Test void buildsEightStressConsoleSamplesAsOneSoundBank() throws Exception {
@@ -174,8 +174,8 @@ class SoundAssetPublicationTest {
         var json = new ObjectMapper();
         var game = new ProjectCatalogService(project.getParent(), json, new ProjectLocalStudioSetupStore(json)).openProject(project);
         try (var packer = Packer.bootstrap(json, event -> {}); var workers = Executors.newSingleThreadExecutor()) {
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers));
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(),
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build = shipper.prepare(game, event -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             byte[] archive = Files.readAllBytes(build.manifestPath().resolveSibling("assets.pa"));
@@ -236,8 +236,8 @@ class SoundAssetPublicationTest {
             assertEquals(first, result.get(0).required("source_id").asText());
             assertEquals(second, result.get(1).required("source_id").asText());
             assertArrayEquals(before, Files.readAllBytes(original));
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), service,
-                    json, new ExecutorOperationExecutor(workers));
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service,
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build = shipper.prepare(game, event -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             byte[] archive = Files.readAllBytes(build.manifestPath().resolveSibling("assets.pa"));

@@ -21,14 +21,9 @@ import p.studio.compiler.source.identifiers.ModuleId;
 import p.studio.compiler.source.tables.CallableSignatureRef;
 import p.studio.compiler.source.tables.ModuleReference;
 import p.studio.compiler.workspaces.stages.AssembleLifecyclePipelineStage;
-import p.studio.compiler.workspaces.stages.EmitBytecodePipelineStage;
 import p.studio.compiler.workspaces.stages.FrontendPhasePipelineStage;
-import p.studio.compiler.workspaces.stages.LinkBytecodePipelineStage;
 import p.studio.compiler.workspaces.stages.LoadSourcesPipelineStage;
-import p.studio.compiler.workspaces.stages.LowerToIRVMPipelineStage;
-import p.studio.compiler.workspaces.stages.OptimizeIRVMPipelineStage;
 import p.studio.compiler.workspaces.stages.ResolveDepsPipelineStage;
-import p.studio.compiler.workspaces.stages.VerifyBytecodePipelineStage;
 import p.studio.compiler.workspaces.stages.WriteBytecodeArtifactPipelineStage;
 import p.studio.utilities.logs.LogAggregator;
 import p.studio.utilities.structures.ReadOnlyList;
@@ -41,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BuilderPipelineServiceOrderTest {
 
     @Test
-    void canonicalOrderMustContainOptimizeBetweenLowerAndEmit() {
+    void defaultPipelineMustOnlyAnalyze() {
         final var analyses = stageNames("analyses");
         final var compile = stageNames("compile");
         final var build = stageNames("build");
@@ -53,14 +48,7 @@ class BuilderPipelineServiceOrderTest {
                         FrontendPhasePipelineStage.class.getSimpleName(),
                         AssembleLifecyclePipelineStage.class.getSimpleName()),
                 analyses);
-        assertEquals(
-                List.of(
-                        LowerToIRVMPipelineStage.class.getSimpleName(),
-                        OptimizeIRVMPipelineStage.class.getSimpleName(),
-                        EmitBytecodePipelineStage.class.getSimpleName(),
-                        LinkBytecodePipelineStage.class.getSimpleName(),
-                        VerifyBytecodePipelineStage.class.getSimpleName()),
-                compile);
+        assertTrue(compile.isEmpty());
         assertEquals(List.of(WriteBytecodeArtifactPipelineStage.class.getSimpleName()), build);
         assertEquals(
                 FrontendPhasePipelineStage.class.getSimpleName(),
@@ -68,6 +56,13 @@ class BuilderPipelineServiceOrderTest {
         assertEquals(
                 AssembleLifecyclePipelineStage.class.getSimpleName(),
                 analyses.getLast());
+    }
+
+    @Test
+    void compileAndBuildRequireExplicitBackend() {
+        var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
+        assertThrows(IllegalStateException.class, () -> BuilderPipelineService.INSTANCE.compile(ctx, LogAggregator.empty()));
+        assertThrows(IllegalStateException.class, () -> BuilderPipelineService.INSTANCE.build(ctx, LogAggregator.empty()));
     }
 
     @Test
@@ -83,7 +78,7 @@ class BuilderPipelineServiceOrderTest {
                 null);
         final var pipeline = new BuilderPipelineService(
                 List.of(new AssembleLifecyclePipelineStage()),
-                List.of(new LowerToIRVMPipelineStage()),
+                List.of((context, logs) -> { throw new AssertionError("analysis must not run backend"); }),
                 List.of());
 
         final var snapshot = pipeline.analyze(ctx, LogAggregator.empty());
@@ -95,9 +90,6 @@ class BuilderPipelineServiceOrderTest {
                 "__prometeu.lifecycle.frame_wrapper$m0",
                 snapshot.irBackend().getEntryPointCallableName());
         assertSame(ctx.irBackend.getLifecycleDeclaration(), snapshot.irBackend().getLifecycleDeclaration());
-        assertNull(ctx.irvm);
-        assertNull(ctx.optimizedIrvm);
-        assertNull(ctx.bytecodeModule);
         assertNull(ctx.bytecodeBytes);
         assertNull(ctx.bytecodeArtifactPath);
         assertTrue(snapshot.diagnostics().stream().noneMatch(issue ->

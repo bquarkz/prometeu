@@ -40,8 +40,6 @@ class AssembleLifecyclePipelineStageTest {
         assertEquals(
                 original.getLifecycleDeclaration(),
                 ctx.irBackend.getLifecycleDeclaration());
-        assertNull(ctx.irvm);
-        assertNull(ctx.bytecodeModule);
         assertNull(ctx.bytecodeBytes);
     }
 
@@ -63,7 +61,6 @@ class AssembleLifecyclePipelineStageTest {
         assertSame(original, ctx.irBackend);
         assertEquals(LifecycleAssemblerService.INVALID_DECLARATION, issues.asCollection().iterator().next().getCode());
         assertEquals(LifecycleAssemblerService.PHASE, issues.asCollection().iterator().next().getPhase());
-        assertNull(ctx.irvm);
     }
 
     @Test

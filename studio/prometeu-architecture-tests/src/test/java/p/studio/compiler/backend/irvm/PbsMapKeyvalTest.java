@@ -296,7 +296,7 @@ class PbsMapKeyvalTest {
     @Test void realSafepointsObserveKeysValuesAssociationsAndSnapshots()throws Exception {
         compile("gc","""
             declare struct Item(pub value:int);declare struct Garbage();
-            fn collect(){let marker:int=314159;}
+            fn collect() {for i:int from 0 until 1200 {let discarded=new Garbage();} let marker:int=314159;}
             fn makeCursor()->Cursor<keyval<Item,Item>>{
                 let values=new map<Item,Item>();for i:int from 0 until 1200{let key=new Item(i);let value=new Item(i);values[key]=value;}return values.cursor();
             }
@@ -333,7 +333,7 @@ class PbsMapKeyvalTest {
                 if sum!=42{let failure=1/0;}
             }
             """);
-        var compiled=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var compiled=p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(compiled.diagnostics().stream().anyMatch(d->d.isError()),compiled.diagnostics().toString());

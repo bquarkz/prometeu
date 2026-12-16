@@ -29,6 +29,11 @@ include = [
 studio-frame-profile = ["prometeu-host-desktop-winit/studio-frame-profile"]
 
 [dependencies]
+prometeu-irbackend = { path = "../prometeu-irbackend" }
+prometeu-packer = { path = "../prometeu-packer" }
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+prometeu-vm = { path = "../../console/prometeu-vm" }
+serde_json = "1"
 clap = { version = "4.5", features = ["derive"] }
 prometeu-host-desktop-winit = { path = "../../host/prometeu-host-desktop-winit" }
 prometeu-host-headless = { path = "../../host/prometeu-host-headless" }
@@ -36,8 +41,6 @@ prometeu-hal = { path = "../../console/prometeu-hal" }
 
 [dev-dependencies]
 jsonschema = { version = "0.33", default-features = false }
-serde_json = "1"
-prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
 base64 = "0.22"
 png = "0.17"
 prometeu-test-support = { path = "../../dev/prometeu-test-support" }

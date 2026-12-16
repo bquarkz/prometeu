@@ -19,7 +19,7 @@ class PbsSpriteAnimationTest {
         return text.toString();
     }
     @Test void directCoreLibraryUsesTheProductionCompiler() throws Exception {
-        for (var suffix : new String[]{"", "-optimized"}) {
+        for (var suffix : new String[]{""}) {
             PbsRuntimeAlignmentTest.compile("animation-basic"+suffix, core()+"""
                 declare service Probe {
                   fn main() -> result<AnimationError> int {
@@ -198,7 +198,7 @@ class PbsSpriteAnimationTest {
             """);
         var manifest = new StringBuilder("basic\n");
         for (var entry : cases.entrySet()) {
-            for (var suffix : new String[]{"", "-optimized"})
+            for (var suffix : new String[]{""})
                 PbsRuntimeAlignmentTest.compile("animation-"+entry.getKey()+suffix,
                     core()+build+"declare service Probe { fn main() -> result<AnimationError> int {"+entry.getValue()+"} }", SourceKind.PROJECT);
             manifest.append(entry.getKey()).append('\n');
@@ -226,10 +226,10 @@ class PbsSpriteAnimationTest {
                 return ok(42);
             } }
             """;
-        for(String suffix:new String[]{"","-optimized"}){
+        for(String suffix:new String[]{""}){
             var module=PbsRuntimeAlignmentTest.compile("animation-gc"+suffix,source,SourceKind.PROJECT);
-            module=PbsStructuredValuesTest.withTestSafepoint(module);
-            java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")).resolve("pbs-animation-gc"+suffix+".pbx"),module.serialize());
+            module=p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
+            java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")).resolve("pbs-animation-gc"+suffix+".pbx"),module);
         }
     }
 
@@ -251,7 +251,7 @@ class PbsSpriteAnimationTest {
         var context=p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString()));
         var analysis=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.analyze(context,p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(analysis.diagnostics().stream().anyMatch(d->d.isError()),analysis.diagnostics().toString());
-        var compiled=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),p.studio.utilities.logs.LogAggregator.stdout());
+        var compiled=p.studio.test.RustBackendPipeline.create().compile(p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),p.studio.utilities.logs.LogAggregator.stdout());
         assertTrue(compiled.bytecodeBytes().length>0);
         java.nio.file.Files.writeString(root.resolve("src/main.pbs"),imports+"[Frame] fn frame() -> void { let forged=new Sprite(3,7); }");
         analysis=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.analyze(p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),p.studio.utilities.logs.LogAggregator.stdout());

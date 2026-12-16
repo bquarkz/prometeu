@@ -119,6 +119,8 @@
       "previous_combined_baseline_percent": 59.75,
       "paths": [
         "crates/tools/prometeu-cli/src/",
+        "crates/tools/prometeu-irbackend/src/",
+        "crates/tools/prometeu-packer/src/",
         "crates/tools/pbxgen-dummy-boy/src/",
         "crates/tools/pbxgen-stress/src/"
       ]

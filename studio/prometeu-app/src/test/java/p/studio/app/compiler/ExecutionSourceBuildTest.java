@@ -26,7 +26,7 @@ class ExecutionSourceBuildTest {
         String text="import { value } from @lib:probe;\nimport { math } from @sdk:math;\n[Frame] fn frame() -> void { let number = math.abs(value()); }\n";
         Path main=root.resolve("src/main.pbs");Files.writeString(main,text);
         var project=new ProjectReference("app","1","pbs",1,ProjectTarget.Game,root);
-        var adapter=new CompilerBuildGatewayAdapter();var build=adapter.compile(project,ignored->{});
+        var adapter=p.studio.app.compiler.InstalledCompilerGateway.create(null);var build=adapter.compile(project,ignored->{});
         var capture=build.executionSources();
         assertEquals(ExecutionSources.digest(Files.readAllBytes(build.bytecodeArtifact())),capture.programSha256());
         assertTrue(capture.sources().values().stream().anyMatch(s->s.kind().equals("dependency")&&s.logicalPath().startsWith("@lib:")));

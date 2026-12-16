@@ -103,12 +103,11 @@ class PongProjectPipelineIntegrationTest {
         final var context = context(new BuilderPipelineConfig(false, projectRoot.toString()));
 
         final var result = assertDoesNotThrow(
-                () -> BuilderPipelineService.INSTANCE.compile(context, logs),
+                () -> p.studio.test.RustBackendPipeline.create().compile(context, logs),
                 () -> "compile unexpectedly failed for " + projectRoot);
 
         assertNotNull(result.analysisSnapshot(), "compile must retain analysis snapshot");
         assertNotNull(result.diagnostics(), "compile must expose diagnostics collection");
-        assertNotNull(result.bytecodeModule(), "compile must expose bytecode module");
         assertNotNull(result.bytecodeBytes(), "compile must expose bytecode bytes");
         assertTrue(result.bytecodeBytes().length > 0, "compile must expose non-empty bytecode bytes");
         assertFalse(Files.exists(outputPath), "compile must not write output: " + outputPath);
@@ -121,7 +120,7 @@ class PongProjectPipelineIntegrationTest {
         final var context = context(new BuilderPipelineConfig(false, projectRoot.toString()));
 
         final var result = assertDoesNotThrow(
-                () -> BuilderPipelineService.INSTANCE.build(context, logs),
+                () -> p.studio.test.RustBackendPipeline.create().build(context, logs),
                 () -> "build unexpectedly failed for " + projectRoot);
         assertNotNull(result.diagnostics(), "build must expose diagnostics collection");
         assertNotNull(result.compileResult(), "build must retain compile payload");

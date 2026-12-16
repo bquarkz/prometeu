@@ -70,7 +70,7 @@ class GlyphBanksIntegrationTest {
         var packer = fixture.packer.workspaceService();
         var project = new p.packer.messages.PackerProjectContext(fixture.project.name(), fixture.root);
         var pack = new p.packer.messages.PackWorkspaceRequest(project);
-        assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS, packer.packWorkspace(pack).status());
+        assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(packer, pack).status());
         var output = fixture.root.resolve("build/assets.pa");
         byte[] before = Files.readAllBytes(output);
 
@@ -79,10 +79,10 @@ class GlyphBanksIntegrationTest {
         var diagnostics = packer.validatePackWorkspace(new p.packer.messages.ValidatePackWorkspaceRequest(project))
                 .assets().getFirst().diagnostics().stream().map(d -> d.code()).toList();
         assertTrue(diagnostics.containsAll(List.of("GLYPH_GROUP_REQUIRED", "GLYPH_PALETTE_REQUIRED")), diagnostics.toString());
-        assertEquals(p.packer.messages.PackerOperationStatus.PARTIAL, packer.packWorkspace(pack).status());
+        assertEquals(p.packer.messages.PackerOperationStatus.PARTIAL, p.studio.app.packer.InstalledNativePacker.pack(packer, pack).status());
         assertArrayEquals(before, Files.readAllBytes(output));
         banks.saveGroup(bank.reference(), "restored", List.of(), original.artifacts(), false);
-        assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS, packer.packWorkspace(pack).status());
+        assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(packer, pack).status());
     }
 
     @Test void invalidTileRejectsCombinedInclusionBeforePublishingAnyFile() throws Exception {
@@ -204,7 +204,7 @@ class GlyphBanksIntegrationTest {
         source=images.confirm(new ImageLibrary.Source(source.id(),source.path(),520,512,16,List.of(full,extra),new ImageLibrary.Recipe("png",1,"free",16,16),source.bitmap()));
         var bank=banks.create("full",source.id(),List.of(full.id()),p.studio.api.assets.metadata.AssetStudioGlyphSpecialization.SPRITES);
         banks.include(bank.reference(),true);
-        var result=fixture.packer.workspaceService().packWorkspace(new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
+        var result=p.studio.app.packer.InstalledNativePacker.pack(fixture.packer.workspaceService(), new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
         assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS,result.status(),result.toString());
         var sourceId=source.id();assertThrows(RuntimeException.class,()->banks.append(bank.reference(),sourceId,List.of(extra.id())));
         assertEquals(1,banks.entries(bank.reference()).size());
@@ -638,7 +638,7 @@ class GlyphBanksIntegrationTest {
         manifest=fixture.json.readTree(bank.root().resolve("asset.json").toFile());assertEquals(2,manifest.path("output").path("pipeline").path("palettes").size());
         assertEquals(0xCC7733FF,manifest.path("output").path("pipeline").path("palettes").get(1).path("palette").path("rgba8888").get(0).intValue());
         banks.include(bank.reference(),true);
-        var packed=fixture.packer.workspaceService().packWorkspace(new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
+        var packed=p.studio.app.packer.InstalledNativePacker.pack(fixture.packer.workspaceService(), new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
         assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS,packed.status(),packed.toString());
         byte[] bytes=Files.readAllBytes(fixture.root.resolve("build/assets.pa"));
         int payload=(int)java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong(12);
@@ -686,7 +686,7 @@ class GlyphBanksIntegrationTest {
         banks.include(bank.reference(),true);
         var layout=fixture.packer.workspaceService().getGlyphBankLayout(new p.packer.messages.GetGlyphBankLayoutRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root),UUID.fromString(fixture.catalog.list(fixture.project,false).stream().filter(a->a.reference().equals(bank.reference())).findFirst().orElseThrow().assetUuid())));
         assertEquals(3,layout.glyphs().size());
-        var packed=fixture.packer.workspaceService().packWorkspace(new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
+        var packed=p.studio.app.packer.InstalledNativePacker.pack(fixture.packer.workspaceService(), new p.packer.messages.PackWorkspaceRequest(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root)));
         assertEquals(p.packer.messages.PackerOperationStatus.SUCCESS,packed.status(),packed.toString());
     }
 

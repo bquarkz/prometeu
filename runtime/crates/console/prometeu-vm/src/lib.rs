@@ -24,6 +24,7 @@ pub mod resource_budget;
 pub mod resource_diagnostics;
 mod roots;
 // Bounded Registry preflight is consumed by the upcoming v1 image loader.
+pub mod pbx_verify;
 mod program_image;
 #[allow(dead_code)]
 mod registry_verifier;

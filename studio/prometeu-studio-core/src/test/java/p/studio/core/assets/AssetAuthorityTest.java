@@ -17,6 +17,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AssetAuthorityTest {
     @TempDir Path root;
+    @Test void manualPackUsesConfiguredExecutionAndProjectRuntime() {
+        var project = new ProjectReference("Test", "1", "pbs", 1, ProjectTarget.Game, root);
+        var setup = new ProjectLocalStudioSetup("/configured/runtime", null);
+        var packer = (PackerWorkspaceService) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{PackerWorkspaceService.class},
+                (proxy, method, args) -> { throw new AssertionError("Legacy pack execution: " + method); });
+        var operations = new ControlledOperations();
+        var packing = new PackerAssetPacking(packer, operations).withPackExecution((request, actualSetup) -> {
+            assertEquals(root, request.project().rootPath());
+            assertEquals(setup, actualSetup);
+            assertEquals(SoundBanks.MAX_DECODED_BYTES, request.soundDecodedByteLimit());
+            return new p.packer.messages.PackWorkspaceResult(p.packer.messages.PackerOperationStatus.SUCCESS, "packed",
+                    new p.packer.dtos.PackerPackExecutionSummaryDTO("assets.pa", 0, 0, java.util.List.of()));
+        }, ignored -> setup);
+        var operation = packing.pack(project);
+        operations.last.finish();
+        assertEquals(AssetOperationStatus.SUCCESS, operation.completion().toCompletableFuture().join().status());
+    }
     @Test void actualMutatorsRejectDirectCallsButInspectionRemainsAvailable() {
         var access = new ProjectAccessRegistry();
         var automation = new DefaultAutomationSession(root, new ControlledOperations());

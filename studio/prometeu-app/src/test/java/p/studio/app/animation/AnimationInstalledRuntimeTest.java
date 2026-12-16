@@ -84,25 +84,17 @@ class AnimationInstalledRuntimeTest {
                 """);
             byte[] definition=Files.readAllBytes(f.bankRoot.resolve(AnimationDocument.FILE_NAME));
             Path corpus=Path.of(System.getProperty("pbs.registryConformanceDirectory"));Files.createDirectories(corpus);
-            for(boolean optimized:new boolean[]{false,true}){
-                p.studio.core.shipper.CompilerBuildGateway compiler=new p.studio.core.shipper.CompilerBuildGateway(){
-                    public CompilerBuildOutput compile(p.studio.api.project.ProjectReference project,java.util.function.Consumer<String> sink){return compile(project,p.studio.api.automation.BuildSelection.productionBuild(),project.rootPath().resolve("build"),sink);}
-                    public CompilerBuildOutput compile(p.studio.api.project.ProjectReference project,p.studio.api.automation.BuildSelection selection,Path output,java.util.function.Consumer<String> sink){
-                    var admitted=new p.studio.app.compiler.CompilerBuildGatewayAdapter(f.layouts).compile(project,selection,output,sink);
-                    var context=p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,project.rootPath().toString(),"core-v1",p.studio.compiler.utilities.SourceProviderFactory.filesystem(),selection.targetId(),output));context.glyphBankLayoutSource=f.layouts;
-                    p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.build(context,p.studio.utilities.logs.LogAggregator.with(sink));
-                    if(!optimized)try{Files.write(context.bytecodeArtifactPath,new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(context.irvm.coherentEmissionPlan()).serialize());}catch(java.io.IOException error){throw new java.io.UncheckedIOException(error);}
-                    return new p.studio.core.shipper.CompilerBuildGateway.CompilerBuildOutput(context.bytecodeArtifactPath,context.irBackend.getReservedMetadata().requiredCapabilities().asList(),admitted.issues(),admitted.context());
-                }};
-                var build=new StudioShipperService(compiler,f.packer.workspaceService(),f.mapper,new ExecutorOperationExecutor(workers)).withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(f.mapper,f.packer.workspaceService(),ignored->new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null))).prepare(f.project,ignored->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
+            {
+                p.studio.core.shipper.CompilerBuildGateway compiler=p.studio.app.compiler.InstalledCompilerGateway.create(f.layouts);
+                var build=new StudioShipperService(compiler,f.packer.workspaceService(),f.mapper,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(f.packer.workspaceService(), f.mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(f.mapper,f.packer.workspaceService(),ignored->new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null))).prepare(f.project,ignored->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
                 assertTrue(build.success(),build.diagnostics().toString());
-                String prefix="pbs-animation-composer"+(optimized?"-optimized":"");
+                String prefix="pbs-animation-composer";
                 Files.copy(root.resolve("build/program.pbx"),corpus.resolve(prefix+".pbx"),StandardCopyOption.REPLACE_EXISTING);
                 Files.copy(root.resolve("build/assets.pa"),corpus.resolve(prefix+".assets.pa"),StandardCopyOption.REPLACE_EXISTING);
                 Files.copy(build.manifestPath(),corpus.resolve(prefix+".manifest.json"),StandardCopyOption.REPLACE_EXISTING);
                 String install=System.getProperty("studio.test.runtimeInstall");assertNotNull(install);
                 var setup=new ProjectLocalStudioSetup(install,null);
-                var session=new HeadlessProcessGateway(f.mapper,ignored->setup).boot(f.project,"animation-"+optimized,build);
+                var session=new HeadlessProcessGateway(f.mapper,ignored->setup).boot(f.project,"animation-native",build);
                 var oracle=f.mapper.createArrayNode();
                 try{
                     for(int tick=0;tick<8;tick++){
@@ -115,7 +107,7 @@ class AnimationInstalledRuntimeTest {
                         var pixels=sample.putArray("rgba");
                         for(int y=0;y<16;y++)for(int dx=0;dx<16;dx++){
                             int pixel=expected.getRGB(dx,y);pixels.add(Integer.toUnsignedLong((pixel<<8)|(pixel>>>24)));
-                            for(int x:new int[]{32,64})assertEquals(pixel,frame.getRGB(x+dx,32+y),"tick "+tick+" at "+x+" optimized="+optimized);
+                            for(int x:new int[]{32,64})assertEquals(pixel,frame.getRGB(x+dx,32+y),"tick "+tick+" at "+x);
                         }
                     }
                 }finally{session.shutdown().toCompletableFuture().get(10,TimeUnit.SECONDS);}

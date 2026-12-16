@@ -32,7 +32,7 @@ class HeadlessInstalledRuntimeTest {
         var project = new ProjectCatalogService(root, mapper, setup).openProject(root);
         setup.save(project, new ProjectLocalStudioSetup(install, null));
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(mapper, ignored -> {})) {
-            var build = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers))
+            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(mapper,packer.workspaceService(),setup::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .prepare(project, ignored -> {}).completion().toCompletableFuture().get(15, TimeUnit.SECONDS);

@@ -16,7 +16,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real compiler/packer/project composition, no guest or runtime installation required. */
+/** Real compiler/packer/project composition using the configured runtime installation. */
 @org.junit.jupiter.api.Tag("integration")
 class TargetBuildIntegrationTest {
     @TempDir Path root;
@@ -35,7 +35,14 @@ class TargetBuildIntegrationTest {
             """);
         app=new SpringApplicationBuilder(StudioApplicationConfiguration.class).web(WebApplicationType.NONE).headless(true).run();
         mapper=app.getBean(ObjectMapper.class);project=app.getBean(ProjectSessionFactory.class).open(app.getBean(ProjectCatalog.class).openProject(root));
+        configureRuntime();
         tools=app.getBean(TaskTools.class);project.automation().grant(false).toCompletableFuture().get(5,TimeUnit.SECONDS);task=tools.acquire(root).task().value();
+    }
+    void configureRuntime() {
+        String installation = System.getProperty("studio.test.runtimeInstall", "");
+        if (installation.isBlank()) throw new IllegalStateException("studio.test.runtimeInstall is required");
+        app.getBean(p.studio.core.project.ProjectLocalStudioSetupStore.class).save(project.projectReference(),
+                new p.studio.api.project.ProjectLocalStudioSetup(installation, null));
     }
     @AfterEach void close(){try{if(project!=null)project.close();}finally{if(app!=null)app.close();}}
     TrackedOperation build(String request,String target)throws Exception {
@@ -124,6 +131,7 @@ class TargetBuildIntegrationTest {
         }
         assertTrue(files>=10,"Packaged isolated test example is missing");root=copy.toRealPath();
         project=app.getBean(ProjectSessionFactory.class).open(app.getBean(ProjectCatalog.class).openProject(root));
+        configureRuntime();
         project.automation().grant(false).toCompletableFuture().get(5,TimeUnit.SECONDS);task=tools.acquire(root).task().value();
         byte[] barrel=Files.readAllBytes(root.resolve("src/mod.barrel"));
         for(String target:List.of("life","life-fail","production")) {
@@ -149,10 +157,12 @@ class TargetBuildIntegrationTest {
         var actual=app.getBean(p.studio.core.shipper.CompilerBuildGateway.class);
         var wrapped=new p.studio.core.shipper.CompilerBuildGateway() {
             public CompilerBuildOutput compile(p.studio.api.project.ProjectReference project,java.util.function.Consumer<String> sink){return actual.compile(project,sink);}
-            public CompilerBuildOutput compile(p.studio.api.project.ProjectReference project,BuildSelection selection,Path output,java.util.function.Consumer<String> sink){
-                var result=actual.compile(project,selection,output,sink);after.accept(project,output);return result;
+            public CompilerBuildOutput compile(p.studio.api.project.ProjectReference project,BuildSelection selection,Path output,java.util.function.Consumer<String> sink, boolean nativeScene, p.studio.api.project.ProjectLocalStudioSetup setup){
+                var result=actual.compile(project,selection,output,sink,nativeScene,setup);after.accept(project,output);return result;
             }
         };
-        return new p.studio.core.shipper.StudioShipperService(wrapped,app.getBean(p.packer.PackerWorkspaceService.class),mapper,app.getBean(p.studio.api.operation.OperationExecutor.class));
+        return new p.studio.core.shipper.StudioShipperService(wrapped,app.getBean(p.packer.PackerWorkspaceService.class),mapper,app.getBean(p.studio.api.operation.OperationExecutor.class))
+                .withPackExecution(app.getBean(p.studio.core.assets.PackExecution.class)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
+                .withProjectSetup(app.getBean(p.studio.core.project.ProjectLocalStudioSetupStore.class)::load);
     }
 }

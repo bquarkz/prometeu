@@ -30,7 +30,7 @@ class AssetManagedBuildInstalledRuntimeTest {
             for(int i=0;i<16;i++)if(type.equals("glyph"))fixture.glyph("bank"+i,true);else fixture.scene("bank"+i,source,true);
             var budgets=new AssetBudgetInspection(fixture.json,fixture.packer.workspaceService(),p->setup);
             var snapshot=budgets.inspect(fixture.project);assertEquals(QualificationState.known,snapshot.qualification().state(),snapshot.qualification().reason());assertTrue(snapshot.managedExecutionAllowed(),snapshot.toString());
-            var shipper=new StudioShipperService(new CompilerBuildGatewayAdapter(),fixture.packer.workspaceService(),fixture.json,new ExecutorOperationExecutor(workers)).withAssetPreflight(budgets);
+            var shipper=new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),fixture.packer.workspaceService(),fixture.json,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budgets);
             var first=shipper.prepare(fixture.project,event->{}).completion().toCompletableFuture().get(45,TimeUnit.SECONDS);assertTrue(first.success(),first.diagnostics().toString());
             var before=files(fixture.root.resolve("build"));var extra=type.equals("glyph")?fixture.glyph("extra",true):fixture.scene("extra",source,true);
             var rejected=shipper.prepare(fixture.project,event->{}).completion().toCompletableFuture().get(45,TimeUnit.SECONDS);

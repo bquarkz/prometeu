@@ -182,6 +182,9 @@ fn raw_or_unbound_calls_cannot_reach_an_image() {
     ] {
         let bytes = fixture(code, 1, &[], None, &decls);
         let error = ValidatedProgramImage::load(&bytes, &mut budget(), caps::SYSTEM).unwrap_err();
+        let repeated =
+            ValidatedProgramImage::load(&bytes, &mut budget(), caps::SYSTEM).unwrap_err();
+        assert_eq!(format!("{error:?}"), format!("{repeated:?}"));
         assert!(matches!(
             (kind, error),
             (
@@ -682,4 +685,16 @@ fn renderer_emit_isolated_pgc_enforces_manifest_capabilities() {
         }
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn trap_cause_preload_checks_complete_nonzero_immediate() {
+    for code in [&[6, 0, 1, 0][..], &[6, 0, 255, 255][..]] {
+        let bytes = fixture(code, 0, &[], None, &[]);
+        assert!(ValidatedProgramImage::load(&bytes, &mut budget(), caps::NONE).is_ok());
+    }
+    for code in [&[6, 0, 0, 0][..], &[6, 0, 1][..]] {
+        let bytes = fixture(code, 0, &[], None, &[]);
+        assert!(ValidatedProgramImage::load(&bytes, &mut budget(), caps::NONE).is_err());
+    }
 }

@@ -1,10 +1,8 @@
 package p.studio.compiler.models;
 
 import p.studio.compiler.FrontendRegistryService;
-import p.studio.compiler.backend.bytecode.BytecodeModule;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.services.FrontendProvider;
-import p.studio.compiler.backend.irvm.IRVMProgram;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.source.tables.FileTable;
 import p.studio.compiler.utilities.SourceProviderFactory;
@@ -30,9 +28,6 @@ public class BuilderPipelineContext {
     public FileTable fileTable;
     public FESurfaceContext assetSurface;
     public IRBackend irBackend;
-    public IRVMProgram irvm;
-    public IRVMProgram optimizedIrvm;
-    public BytecodeModule bytecodeModule;
     public byte[] bytecodeBytes;
     public Path bytecodeArtifactPath;
 

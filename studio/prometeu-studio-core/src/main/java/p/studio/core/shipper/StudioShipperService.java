@@ -5,10 +5,7 @@ import static p.studio.api.shipper.ShipperLogSeverity.ERROR;
 import static p.studio.api.shipper.ShipperLogSeverity.INFO;
 import p.studio.core.project.ScenePlayCompositionFiles;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import p.packer.PackerWorkspaceService;
 import p.packer.messages.PackWorkspaceRequest;
 import p.packer.messages.PackerOperationStatus;
@@ -128,9 +125,9 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
         Objects.requireNonNull(setup);
         return access.submitManual(project.rootPath(), operations, "Publish " + project.name(), () -> {
             Path destination = publicationPath(project);
-            if (setup.prometeuRuntimePath() == null) throw new IOException("Select a runtime installation");
+            String installation = runtimeResolver.apply(setup.prometeuRuntimePath());
             String name = System.getProperty("os.name").startsWith("Windows") ? "prometeu.exe" : "prometeu";
-            Path executable = Path.of(setup.prometeuRuntimePath()).resolve(name).toAbsolutePath().normalize();
+            Path executable = Path.of(installation).resolve(name).toAbsolutePath().normalize();
             if (!Files.isRegularFile(executable) || !Files.isExecutable(executable)) throw new IOException("Runtime CLI not found: " + executable);
             admitOutput(project.rootPath(), destination.getParent());
             Files.createDirectories(destination.getParent());
@@ -175,6 +172,18 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
     }
     private p.studio.core.assets.AssetBuildPreflight assetPreflight;
     public StudioShipperService withAssetPreflight(p.studio.core.assets.AssetBuildPreflight preflight){this.assetPreflight=Objects.requireNonNull(preflight);return this;}
+    private java.util.function.Function<String, String> runtimeResolver = override -> {
+        if (override == null || override.isBlank()) throw new IllegalStateException("Runtime installation is missing");
+        return override.trim();
+    };
+    public StudioShipperService withRuntimeResolver(java.util.function.Function<String, String> resolver) { this.runtimeResolver = Objects.requireNonNull(resolver); return this; }
+    private ManifestExecution manifestExecution;
+    public StudioShipperService withManifestExecution(ManifestExecution execution) { this.manifestExecution = Objects.requireNonNull(execution); return this; }
+    private p.studio.core.assets.PackExecution packExecution;
+    public StudioShipperService withPackExecution(p.studio.core.assets.PackExecution execution) {
+        this.packExecution = Objects.requireNonNull(execution);
+        return this;
+    }
     private java.util.function.Function<p.studio.api.project.ProjectLocalStudioSetup, java.util.Optional<CompilerBuildGateway.NativeSceneTarget>> nativeSceneTarget = setup -> java.util.Optional.empty();
     private java.util.function.Function<ProjectReference, p.studio.api.project.ProjectLocalStudioSetup> projectSetup = project -> null;
     public StudioShipperService withProjectSetup(java.util.function.Function<ProjectReference, p.studio.api.project.ProjectLocalStudioSetup> setup) {
@@ -255,7 +264,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             // Complete workspace validation before freezing the input revision.
             packer.validatePackWorkspace(new ValidatePackWorkspaceRequest(new PackerProjectContext(project.name(), project.rootPath())));
             var inputs = inputHashes(project.rootPath());
-            var result = prepareInto(project, selection, stage, sink);
+            var result = prepareInto(project, selection, stage, sink, projectSetup.apply(project));
             if (!result.success()) return result;
             checkCancelled();
             if (!inputs.equals(inputHashes(project.rootPath()))) throw new IllegalStateException("Test build inputs changed before publication; build is not qualified");
@@ -384,7 +393,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
         try {
             checkCancelled(); stages.put(current, "running");
             var build = compiler.compile(project, selection, outputRoot,
-                    message -> emit(logs, sink, compilerLog(message, project.rootPath())), nativeScene.isPresent());
+                    message -> emit(logs, sink, compilerLog(message, project.rootPath())), nativeScene.isPresent(), effectiveSetup);
             inputs = build.context().isEmpty() ? java.util.Map.of("projectRoot", project.rootPath().toString(), "compilerDiagnosticCoverage", "legacy") : build.context();
             issues.addAll(build.issues());
             var compilerEvaluation = p.studio.api.diagnostic.DiagnosticValues.evaluate(issues.stream().map(p.studio.api.diagnostic.StudioDiagnostic::toMap).toList());
@@ -395,7 +404,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             stages.put(current, "passed");
             checkCancelled(); current = "pack-validation"; stages.put(current, "running");
             var cartridge = p.studio.core.project.ProjectCartridgeConfiguration.load(project, mapper);
-            if ((cartridge.memcardSlots() != null) != build.requiredCapabilities().contains("memcard"))
+            if ((cartridge.memcardSlots() != null) != (build.requiredCapabilities().contains("memcard") || build.requiredCapabilities().contains("all")))
                 throw new IllegalArgumentException("memcard_slots and compiled memcard capability must be declared together");
             if (build.bytecodeArtifact() != null) emit(logs, sink, ShipperLogEntry.event(ShipperLogSource.BUILD, INFO, "compiler.bytecode_prepared",
                     "Prepared program bytecode at {displayPath}", java.util.Map.of("path", LogValue.text(build.bytecodeArtifact().toString()),
@@ -430,7 +439,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                     stages.put(current,"rejected");return finish(ShipperPreparationStatus.FAILED,logs,null,List.of(),issues,stages,inputs,"rejected");
                 }
             }
-            var packed = packer.packWorkspace(new PackWorkspaceRequest(context,outputRoot,AssetBuildQualification.contract(capacity), p.studio.api.assets.SoundBanks.MAX_DECODED_BYTES));
+            var packed = Objects.requireNonNull(packExecution, "Native pack execution is not configured").pack(new PackWorkspaceRequest(context,outputRoot,AssetBuildQualification.contract(capacity), p.studio.api.assets.SoundBanks.MAX_DECODED_BYTES), effectiveSetup);
             checkCancelled(); emit(logs, sink, logFor(packed.status(), ShipperLogSource.PACK, packed.summary()));
             if (packed.status() != PackerOperationStatus.SUCCESS) {
                 for(var diagnostic:packed.diagnostics())issues.add(packerIssue(Objects.requireNonNullElse(diagnostic.code(),"PACKER_BUILD"),diagnostic.severity().name(),diagnostic.message(),diagnostic.context(),project,diagnostic.evidencePath()));
@@ -442,7 +451,8 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             var artifacts = packed.result().emittedArtifacts().stream().map(value -> value.path().toAbsolutePath().normalize()).toList();
             artifacts.forEach(path -> emit(logs, sink, ShipperLogEntry.event(ShipperLogSource.PACK, INFO, "packer.artifact_emitted", "Emitted {displayPath}", java.util.Map.of("path", LogValue.text(path.toString()), "displayPath", LogValue.text(displayPath(project.rootPath(),path))))));
             current = "manifest"; stages.put(current, "running"); checkCancelled();
-            var manifest = writeManifest(project, build, outputRoot, logs, sink); checkCancelled(); stages.put(current, "passed");
+            var manifest = Objects.requireNonNull(manifestExecution, "Native manifest execution is not configured").prepare(project, outputRoot, build.requiredCapabilities(), effectiveSetup);
+            emit(logs, sink, ShipperLogEntry.event(ShipperLogSource.MANIFEST, INFO, "studio.manifest_generated", "Generated manifest at {displayPath}", java.util.Map.of("path", LogValue.text(manifest.toString()), "displayPath", LogValue.text(displayPath(project.rootPath(), manifest))))); checkCancelled(); stages.put(current, "passed");
             AssetBuildQualification.write(mapper,outputRoot,capacity,
                     build.requiredCapabilities().contains("scene") ? nativeScene : java.util.Optional.empty());
             return finish(ShipperPreparationStatus.SUCCESS, logs, manifest, artifacts, issues, stages, inputs, "passed")
@@ -530,34 +540,6 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
         if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Build cancelled");
     }
 
-    private Path writeManifest(ProjectReference project, CompilerBuildGateway.CompilerBuildOutput build, Path buildRoot,
-                               List<ShipperLogEntry> logs, Consumer<ShipperLogEntry> sink) {
-        final Path manifestPath = buildRoot.resolve("manifest.json");
-        try {
-            Files.createDirectories(buildRoot);
-            final ObjectNode manifest = mapper.createObjectNode();
-            manifest.put("magic", "PMTU");
-            manifest.put("cartridge_version", 2);
-            final var cartridge = p.studio.core.project.ProjectCartridgeConfiguration.load(project, mapper);
-            manifest.put("app_id", cartridge.appId());
-            manifest.put("identity_sha256", cartridge.identitySha256());
-            if (cartridge.memcardSlots() != null) manifest.put("memcard_slots", cartridge.memcardSlots());
-            manifest.put("title", project.name());
-            manifest.put("app_version", project.version());
-            manifest.put("app_mode", project.target().exportReferenceName());
-            final ArrayNode capabilities = mapper.createArrayNode();
-            new LinkedHashSet<>(build.requiredCapabilities()).forEach(capabilities::add);
-            manifest.set("capabilities", capabilities);
-            manifest.set("asset_table", readArrayOrEmpty(buildRoot.resolve("asset_table.json")));
-            manifest.set("preload", readArrayOrEmpty(buildRoot.resolve("preload.json")));
-            mapper.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
-            emit(logs, sink, ShipperLogEntry.event(ShipperLogSource.MANIFEST, INFO, "studio.manifest_generated", "Generated manifest at {displayPath}", java.util.Map.of("path", LogValue.text(manifestPath.toString()), "displayPath", LogValue.text(displayPath(project.rootPath(),manifestPath)))));
-            return manifestPath;
-        } catch (IOException exception) {
-            throw new IllegalStateException("failed to write build manifest: " + manifestPath, exception);
-        }
-    }
-
     private static void admitOutput(Path root, Path output) throws IOException {
         Path parent = output;
         while (parent != null && !Files.exists(parent, java.nio.file.LinkOption.NOFOLLOW_LINKS)) parent = parent.getParent();
@@ -613,14 +595,6 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
     private static String digest(byte[] bytes) {
         try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)); }
         catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
-    }
-
-    private JsonNode readArrayOrEmpty(Path path) throws IOException {
-        if (!Files.isRegularFile(path)) {
-            return mapper.createArrayNode();
-        }
-        final JsonNode loaded = mapper.readTree(path.toFile());
-        return loaded != null && loaded.isArray() ? loaded : mapper.createArrayNode();
     }
 
     private ShipperLogEntry logFor(PackerOperationStatus status, ShipperLogSource source, String message) {

@@ -126,7 +126,7 @@ fn other_foreground_paths(root: &Path, name: &str) {
 }
 
 pub fn verify(root: &Path) {
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         for (case, expected, resume) in [("both", 230112, true), ("pause", 20109, false), ("resume", 30110, true), ("none", 107, false)] {
             let name = format!("pbs-lifecycle-{case}{suffix}");
             let mut vm = load(root, &name);

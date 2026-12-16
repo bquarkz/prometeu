@@ -14,8 +14,18 @@ pub(crate) fn validate_registry_instructions(
     constant_entries: usize,
     budget: &mut LoadBudget,
 ) -> Result<(), E> {
+    validate_registry_instructions_with_hosts(code, registry, constant_entries, None, budget)
+}
+
+pub(crate) fn validate_registry_instructions_with_hosts(
+    code: &[u8],
+    registry: &Registry,
+    constant_entries: usize,
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
+    budget: &mut LoadBudget,
+) -> Result<(), E> {
     let temporary_before = budget.used(Q::TemporaryBytes);
-    let result = validate_inner(code, registry, constant_entries, budget);
+    let result = validate_inner(code, registry, constant_entries, hosts, budget);
     // All maps live inside validate_inner and are already dropped here. Failure
     // refunds scratch while preserving attempted work and prior load ownership.
     budget.refund(Q::TemporaryBytes, budget.used(Q::TemporaryBytes) - temporary_before);
@@ -25,6 +35,7 @@ fn validate_inner(
     code: &[u8],
     registry: &Registry,
     constants: usize,
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
     budget: &mut LoadBudget,
 ) -> Result<(), E> {
     budget.check(Q::CodeBytes, code.len() as u64)?;
@@ -158,14 +169,16 @@ fn validate_inner(
                         }
                     }
                     Op::Hostcall => {
-                        return Err(with_id(
-                            fail(R::UnpatchedHostcall),
-                            instruction.imm_u32().unwrap(),
-                        ));
+                        let id = instruction.imm_u32().unwrap();
+                        if hosts.is_none_or(|h| id as usize >= h.len()) {
+                            return Err(with_id(fail(R::UnpatchedHostcall), id));
+                        }
                     }
                     Op::Syscall => {
                         let id = instruction.imm_u32().unwrap();
-                        if prometeu_hal::syscalls::Syscall::from_u32(id).is_none() {
+                        if hosts.is_some()
+                            || prometeu_hal::syscalls::Syscall::from_u32(id).is_none()
+                        {
                             return Err(with_id(reference_error(fail(R::NativeId)), id));
                         }
                     }
@@ -239,6 +252,6 @@ mod heights;
 // The executable v1 loader is the pending production consumer.
 #[allow(unused_imports)]
 pub(crate) use heights::validate_registry_stacks;
-mod types;
+pub(crate) mod types;
 #[allow(unused_imports)]
 pub(crate) use types::validate_registry_types;

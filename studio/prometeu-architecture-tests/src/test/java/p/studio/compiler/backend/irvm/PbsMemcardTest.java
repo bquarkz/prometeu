@@ -15,18 +15,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class PbsMemcardTest {
     @TempDir Path root;
     private CompileResult compile(Path project) {
-        return BuilderPipelineService.INSTANCE.compile(BuilderPipelineContext.fromConfig(
+        return p.studio.test.RustBackendPipeline.create().compile(BuilderPipelineContext.fromConfig(
                 new BuilderPipelineConfig(false, project.toString())), LogAggregator.stdout());
     }
     private void fixture(String name, CompileResult result) throws Exception {
         var directory = Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(directory);
-        for (boolean optimize : new boolean[]{false, true}) {
-            var program = optimize ? new OptimizeIRVMService().optimize(result.irvm()) : result.irvm();
-            var output = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(output);
-            Files.write(directory.resolve(name + (optimize ? "-optimized" : "") + ".pbx"), output.serialize());
-        }
+        Files.write(directory.resolve(name + ".pbx"), result.bytecodeBytes());
     }
     private Path project(String source, String configuration) throws Exception {
         Files.createDirectories(root.resolve("src"));
@@ -57,14 +52,20 @@ class PbsMemcardTest {
                 Map.entry("slot_commit", "2/2"), Map.entry("slot_clear", "2/1"), Map.entry("query", "2/3"),
                 Map.entry("release", "2/1"), Map.entry("info", "1/6"), Map.entry("metadata", "1/4"),
                 Map.entry("presentation", "8/1"), Map.entry("diagnostic", "2/1"), Map.entry("publish_presentation", "1/2"));
-        assertEquals(14, compiled.bytecodeModule().syscalls().size());
-        for (var binding : compiled.bytecodeModule().syscalls()) {
-            assertEquals("mem", binding.module()); assertEquals(1, binding.version());
-            assertEquals(expected.get(binding.name()), binding.argSlots() + "/" + binding.retSlots());
+        var image = p.studio.test.PbxInspector.inspect(compiled.bytecodeBytes());
+        var imports = image.path("syscalls");
+        assertEquals(14, imports.size());
+        for (var binding : imports) {
+            assertEquals("mem", binding.path("module").asText()); assertEquals(1, binding.path("version").asInt());
+            assertEquals(expected.get(binding.path("name").asText()), binding.path("arg_slots").asInt() + "/" + binding.path("ret_slots").asInt());
         }
-        var carrier = compiled.bytecodeModule().registry().types().stream()
-                .filter(t -> "MemcardBuffer".equals(t.name())).findFirst().orElseThrow();
-        assertEquals(new IRRegistry.Array(IRRegistry.TypeRef.builtin(0x10)), carrier.body());
+        var types = image.path("types");
+        var carrier = java.util.stream.StreamSupport.stream(types.spliterator(), false)
+                .filter(t -> "MemcardBuffer".equals(t.path("name").asText())).findFirst().orElseThrow();
+        var kind = carrier.path("kind").asText();
+        assertTrue(kind.matches("Array\\(TypeId\\(\\d+\\)\\)"), kind);
+        int element = Integer.parseInt(kind.replaceAll("\\D", ""));
+        assertEquals("Builtin(BuiltinId(16))", types.get(element).path("kind").asText());
         Path fixtures = Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(fixtures); Files.write(fixtures.resolve("pbs-memcard-abi.pbx"), compiled.bytecodeBytes());
     }
@@ -83,17 +84,11 @@ class PbsMemcardTest {
         assertEquals(1, backend.getLifecycleDeclaration().bootstrapCalls().size());
         Path fixtures = Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(fixtures);
-        for (boolean optimize : new boolean[]{false, true}) {
-            var program = result.irvm();
-            if (optimize) program = new OptimizeIRVMService().optimize(program);
-            var output = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(output);
-            assertEquals(1, output.functions().stream().filter(f -> f.metadata().role() == IRRegistry.Role.MEMCARD_BOOT).count());
-            assertNotEquals(IRRegistry.Role.MEMCARD_BOOT, output.functions().getFirst().metadata().role());
-            var imports = output.syscalls();
-            assertEquals(1, imports.stream().filter(s -> s.module().equals("mem") && s.name().equals("bootstrap") && s.version() == 1 && s.argSlots() == 0 && s.retSlots() == 1).count());
-            Files.write(fixtures.resolve("pbs-memcard-example" + (optimize ? "-optimized" : "") + ".pbx"), output.serialize());
-        }
+        var image = p.studio.test.PbxInspector.inspect(result.bytecodeBytes());
+        assertEquals(1, java.util.stream.StreamSupport.stream(image.path("functions").spliterator(), false).filter(f -> f.path("role").asText().equals("MemcardBoot")).count());
+        assertNotEquals("MemcardBoot", image.path("functions").get(0).path("role").asText());
+        assertEquals(1, java.util.stream.StreamSupport.stream(image.path("syscalls").spliterator(), false).filter(x -> x.path("module").asText().equals("mem") && x.path("name").asText().equals("bootstrap") && x.path("version").asInt() == 1 && x.path("arg_slots").asInt() == 0 && x.path("ret_slots").asInt() == 1).count());
+        Files.write(fixtures.resolve("pbs-memcard-example.pbx"), result.bytecodeBytes());
         var source = Files.readString(root.resolve("src/main.pbs"));
         Files.writeString(root.resolve("src/main.pbs"), source.replace("import {Mem, MemcardBuffer}",
                 "import {Mem as Card, MemcardBuffer as Bytes}")
@@ -246,8 +241,8 @@ class PbsMemcardTest {
         Files.writeString(root.resolve("src/facade/mod.barrel"), "pub fn selected(context: long) -> int;");
         Files.writeString(root.resolve("src/facade/main.pbs"), "import {selected} from @memcard:hooks;");
         var result = compile(root);
-        assertEquals(1, result.bytecodeModule().functions().stream()
-                .filter(f -> f.metadata().role() == IRRegistry.Role.MEMCARD_BOOT).count());
+        assertEquals(1, java.util.stream.StreamSupport.stream(p.studio.test.PbxInspector.inspect(result.bytecodeBytes()).path("functions").spliterator(), false)
+                .filter(f -> f.path("role").asText().equals("MemcardBoot")).count());
         fixture("pbs-memcard-imports", result);
         Files.writeString(root.resolve("src/conflict.pbs"), "[MemcardBoot] fn conflicting(context: long) -> int { return 0; }");
         var conflict = BuilderPipelineService.INSTANCE.analyze(BuilderPipelineContext.fromConfig(

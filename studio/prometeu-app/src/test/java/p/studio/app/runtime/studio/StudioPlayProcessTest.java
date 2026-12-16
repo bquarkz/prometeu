@@ -25,7 +25,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             var roots=new p.studio.app.compiler.CompilerProjectBundledSources(project).scan(()->false).roots();
@@ -47,7 +47,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withProjectSetup(ignored -> new p.studio.api.project.ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             int file=build.executionSources().sources().values().stream().filter(s->s.path().endsWith("main.pbs")).findFirst().orElseThrow().fileId();
@@ -93,7 +93,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             int file=build.executionSources().sources().values().stream().filter(s->s.path().endsWith("main.pbs")).findFirst().orElseThrow().fileId();
@@ -128,7 +128,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withProjectSetup(ignored -> new p.studio.api.project.ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             int file=build.executionSources().sources().values().stream().filter(s->s.path().endsWith("main.pbs"))
@@ -249,7 +249,7 @@ public class StudioPlayProcessTest {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var project = new p.studio.core.project.ProjectCatalogService(root, mapper, new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try (var workers = Executors.newFixedThreadPool(2); var packer = p.packer.Packer.bootstrap(mapper, e -> {})) {
-            var shipper = new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(), packer.workspaceService(), mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper = new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(), mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build = shipper.prepare(project, e -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             try (var run = new Native(root.resolve("build"), null)) {
@@ -296,7 +296,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             try(var nativeRun=new Native(root.resolve("build"),null)) {
@@ -320,7 +320,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             try(var nativeRun=new Native(root.resolve("build"),null)) {
@@ -369,7 +369,7 @@ public class StudioPlayProcessTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var project=new p.studio.core.project.ProjectCatalogService(root,mapper,new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,e->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(build.success(),build.diagnostics().toString());
             try(var nativeRun=new Native(root.resolve("build"),null)) {
@@ -437,8 +437,8 @@ public class StudioPlayProcessTest {
                 new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try (var workers = Executors.newFixedThreadPool(2); var packer = p.packer.Packer.bootstrap(mapper, event -> {})) {
             var shipper = new p.studio.core.shipper.StudioShipperService(
-                    new p.studio.app.compiler.CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers));
+                    p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(),
+                    mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build = shipper.prepare(project, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             var readerStalled = new CountDownLatch(1);
@@ -515,8 +515,8 @@ public class StudioPlayProcessTest {
                 new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try (var workers = Executors.newFixedThreadPool(2); var packer = p.packer.Packer.bootstrap(mapper, event -> {})) {
             var shipper = new p.studio.core.shipper.StudioShipperService(
-                    new p.studio.app.compiler.CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers));
+                    p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(),
+                    mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var build = shipper.prepare(project, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             for (int repetition = 1; repetition <= 3; repetition++) verifyDeliveryLatency(root.resolve("build"), repetition);

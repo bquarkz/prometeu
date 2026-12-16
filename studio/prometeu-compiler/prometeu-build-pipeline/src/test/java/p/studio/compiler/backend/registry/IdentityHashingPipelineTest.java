@@ -1,8 +1,6 @@
 package p.studio.compiler.backend.registry;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
-import p.studio.compiler.backend.irvm.*;
 import p.studio.compiler.models.*;
 import p.studio.compiler.models.registry.*;
 import p.studio.compiler.models.registry.IRRegistry.*;
@@ -45,62 +43,44 @@ class IdentityHashingPipelineTest {
                 ReadOnlyList.wrap(code),null,FunctionMetadata.ordinary(new Signature(null,ReadOnlyList.from(BOOL))));
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).entryPointCallableName("main")
                 .registry(registry).executableFunctions(ReadOnlyList.from(f)).build();
-        for(boolean optimized:new boolean[]{false,true}) {
-            var program=new LowerToIRVMService().lower(backend);
-            if(optimized)program=new OptimizeIRVMService().optimize(program);
-            var queries=program.module().functions().getFirst().instructions().stream()
-                    .filter(i->i.op().opcode()==0x97||i.op().opcode()==0x98).toList();
-            assertEquals(4,queries.size());
-            assertEquals(List.of(6,6,10,10),queries.stream().map(IRVMInstruction::encodedSize).toList());
-            assertEquals(List.of(1,2,3,2),queries.stream().map(i->i.op().pops()).toList());
-            var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());new BytecodePreloadVerifierService().verify(module);
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-identity"+(optimized?"-optimized":"")+".pbx"),module.serialize());
-            int pc=0,hashPc=-1,eqPc=-1;
-            for(var instruction:program.module().functions().getFirst().instructions()) {
-                if(hashPc<0&&instruction.op().opcode()==0x97)hashPc=pc;
-                if(eqPc<0&&instruction.op().opcode()==0x98)eqPc=pc;
-                pc+=instruction.encodedSize();
-            }
-            int boolId=LinkedRegistry.link(registry).id(BOOL).index();
-            for(var negative:new String[]{"bad-category","bad-right","dead-bad-category","bad-typeid"}) {
-                byte[] bad=module.code().clone();var buffer=java.nio.ByteBuffer.wrap(bad).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                if(negative.equals("bad-right"))buffer.putInt(eqPc+6,boolId);
-                else buffer.putInt(hashPc+2,negative.equals("bad-typeid")?-1:boolId);
-                if(negative.startsWith("dead"))for(int offset=0;offset<6;offset+=2)buffer.putShort(offset,(short)1);
-                var malformed=new BytecodeModule(module.version(),module.constPool(),module.functions(),bad,module.debugInfo(),module.exports(),module.syscalls(),module.registry(),module.intrinsicSignatures());
-                assertThrows(BytecodeMarshalingException.class,()->new BytecodePreloadVerifierService().verify(malformed),negative);
-                Files.write(directory.resolve("common-identity-"+negative+(optimized?"-optimized":"")+".pbx"),malformed.serialize());
-            }
+        var pbx=p.studio.test.RustFixtureCompiler.compile(backend);
+        var inspection=p.studio.test.PbxInspector.inspect(pbx);
+        var instructions=inspection.path("functions").get(0).path("instructions");
+        var queries=new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        for(var instruction:instructions)
+            if(Set.of("RefIdentityHash","RefIdentityEq").contains(instruction.path("opcode").asText())) queries.add(instruction);
+        assertEquals(4,queries.size());
+        assertEquals(List.of(6,6,10,10),queries.stream().map(i->2+i.path("immediate").size()).toList());
+        assertEquals(List.of(1,2,3,2),queries.stream().map(i->i.path("pops").asInt()).toList());
+        var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
+        Files.write(directory.resolve("common-identity.pbx"),pbx);
+        int hashPc=queries.get(0).path("pc").asInt();
+        int eqPc=queries.stream().filter(i->i.path("opcode").asText().equals("RefIdentityEq")).findFirst().orElseThrow().path("pc").asInt();
+        int boolId=-1;
+        for (var type:inspection.path("types"))
+            if(type.path("kind").asText().equals("Builtin(BuiltinId(19))")) boolId=type.path("id").asInt();
+        assertTrue(boolId>=0, "negative fixture must target bool");
+        int codeOffset=p.studio.test.RustFixtureCompiler.codeSectionOffset(pbx);
+        for(var negative:new String[]{"bad-category","bad-right","dead-bad-category","bad-typeid"}) {
+            byte[] malformed=pbx.clone();var buffer=java.nio.ByteBuffer.wrap(malformed).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            if(negative.equals("bad-right"))buffer.putInt(codeOffset+eqPc+6,boolId);
+            else buffer.putInt(codeOffset+hashPc+2,negative.equals("bad-typeid")?-1:boolId);
+            if(negative.startsWith("dead"))for(int offset=0;offset<6;offset+=2)buffer.putShort(codeOffset+offset,(short)1);
+            // Runtime conformance asserts admission rejection for each deliberately malformed PBX.
+            Files.write(directory.resolve("common-identity-"+negative+".pbx"),malformed);
         }
     }
-    @Test void neutralUnknownInputsKeepRuntimeValidationOfTheCompleteRightView()throws Exception {
-        var registry=new IRRegistry(ReadOnlyList.from(
-                new TypeDeclaration(LONG,null,new Builtin(0x11)),new TypeDeclaration(BOOL,null,new Builtin(0x13)),
-                new TypeDeclaration(OWNER,"Object",new Struct(null)),new TypeDeclaration(VIEW,"View",new Trait(null))),null);
-        var linked=LinkedRegistry.link(registry);int owner=linked.id(OWNER).index(),view=linked.id(VIEW).index();
-        for(var name:new String[]{"null-views","right-after-null","right-after-distinct","partial","truncated"}) {
-            var bytes=new java.io.ByteArrayOutputStream();
-            if(name.equals("truncated")){word(bytes,0x97);}
-            else {
-                if(name.equals("right-after-distinct"))instruction(bytes,0xa0,owner);else instruction(bytes,0x10,0);
-                if(name.startsWith("right")) {instruction(bytes,0x40,0);instruction(bytes,0x40,1);}
-                else {instruction(bytes,0x10,0);if(!name.equals("partial"))instruction(bytes,0x10,0);}
-                instruction(bytes,0x98,owner);integer(bytes,view);word(bytes,0x51);
-            }
-            byte[] raw=bytes.toByteArray();
-            var module=new BytecodeModule(0,ReadOnlyList.from(new BytecodeModule.NullConstant()),
-                    ReadOnlyList.from(new BytecodeModule.FunctionMeta(0,raw.length,0,0,1,3,
-                            FunctionMetadata.ordinary(new Signature(null,ReadOnlyList.from(BOOL))))),raw,null,ReadOnlyList.empty(),ReadOnlyList.empty(),registry);
-            if(name.equals("partial")||name.equals("truncated"))assertThrows(BytecodeMarshalingException.class,()->new BytecodePreloadVerifierService().verify(module));
-            else new BytecodePreloadVerifierService().verify(module);
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-identity-"+name+".pbx"),module.serialize());
-        }
+    @Test void neutralUnknownInputsKeepRuntimeValidationOfTheCompleteRightView() throws Exception {
+        String executable=System.getProperty("prometeu.test.pbxFixtureExecutable", "");
+        if(executable.isBlank()) throw new IllegalStateException("Set -PpbxFixtureExecutable to the Rust synthetic PBX generator");
+        var directory=Path.of("build/registry-conformance").toAbsolutePath();Files.createDirectories(directory);
+        var process=new ProcessBuilder(executable,directory.toString()).redirectErrorStream(true).start();
+        String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0,process.waitFor(),output);
+        for(var name:List.of("null-views","right-after-null","right-after-distinct","partial","truncated"))
+            assertTrue(Files.isRegularFile(directory.resolve("common-identity-"+name+".pbx")),name);
+        // Runtime conformance individually checks admission, rejection, and execution of these synthetic PBXs.
     }
-    private static void word(java.io.ByteArrayOutputStream out,int n){out.write(n);out.write(n>>>8);}
-    private static void integer(java.io.ByteArrayOutputStream out,int n){for(int i=0;i<4;i++)out.write(n>>>(8*i));}
-    private static void instruction(java.io.ByteArrayOutputStream out,int op,int n){word(out,op);integer(out,n);}
     @Test void identityEqualityRequiresTwoTypeOperands() {
         assertThrows(NullPointerException.class,()->new IRRegistryInstruction(REF_IDENTITY_EQ,OWNER,null,null,0));
         assertThrows(IllegalArgumentException.class,()->new IRRegistryInstruction(REF_IDENTITY_HASH,OWNER,VIEW,null,0));

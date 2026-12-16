@@ -1,8 +1,7 @@
 package p.studio.compiler.backend.registry;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
-import p.studio.compiler.backend.irvm.*;
+import p.studio.test.RustFixtureCompiler;
 import p.studio.compiler.models.*;
 import p.studio.compiler.models.registry.*;
 import p.studio.compiler.models.registry.IRRegistry.*;
@@ -15,7 +14,7 @@ import static p.studio.compiler.models.registry.IRRegistryInstruction.Kind.*;
 
 /** Neutral frontend fixtures with independent runtime cost/fault/storage oracles. */
 class ArrayCopyPipelineTest {
-    @Test void completeGroupsEmptyRangesOverlapAndFaultsUseBothProducerPaths() throws Exception {
+    @Test void completeGroupsEmptyRangesOverlapAndFaultsUseNativeProducer() throws Exception {
         for(String name:new String[]{"scalar","vec2","string","zero","bad-range","bad-empty-range",
                 "null-source","null-zero","negative-count","huge-count","fault-order"}) generate(name);
     }
@@ -59,13 +58,7 @@ class ArrayCopyPipelineTest {
                 ReadOnlyList.wrap(code),null,FunctionMetadata.empty());
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).entryPointCallableName("main")
                 .registry(registry).executableFunctions(ReadOnlyList.from(function)).build();
-        for(boolean optimize:new boolean[]{false,true}) {
-            var program=new LowerToIRVMService().lower(backend);
-            if(optimize)program=new OptimizeIRVMService().optimize(program);
-            var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new BytecodePreloadVerifierService().verify(module);
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-copy-"+name+(optimize?"-optimized":"")+".pbx"),module.serialize());
-        }
+        var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
+        Files.write(directory.resolve("common-copy-"+name+".pbx"), RustFixtureCompiler.compile(backend));
     }
 }

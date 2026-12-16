@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.models.IRBackend;
 import p.studio.compiler.models.IRBackendExecutableFunction;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.models.SourceKind;
@@ -16,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @org.junit.jupiter.api.Tag("integration")
 class PbsStructuredValuesTest {
-    static BytecodeModule compile(String name,String source) throws Exception {
+    static byte[] compile(String name,String source) throws Exception {
         var diagnostics=DiagnosticSink.empty();
         var fileId = new FileId(0);
         var ast = p.studio.compiler.pbs.parser.PbsParser.parse(p.studio.compiler.pbs.lexer.PbsLexer.lex(source,fileId,diagnostics),fileId,diagnostics,p.studio.compiler.pbs.parser.PbsParser.ParseMode.INTERFACE_MODULE);
@@ -46,34 +45,11 @@ class PbsStructuredValuesTest {
         }
         var backend=IRBackend.builder().entryPointCallableName(entry).entryPointModuleId(new ModuleId(0)).executableFunctions(ReadOnlyList.wrap(functions))
                 .globals(file.globals()).registry(file.registry()).intrinsicPool(file.intrinsicPool()).callableSignatures(ReadOnlyList.wrap(signatures)).build();
-        var program=new LowerToIRVMService().lower(backend);
-        var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        if (name.equals("gc-roots")) module = withTestSafepoint(module);
-        new BytecodePreloadVerifierService().verify(module);
+        var module=p.studio.test.RustFixtureCompiler.compile(backend);
+        if (name.equals("gc-roots")) module = p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
         var directory=Path.of(System.getProperty("pbs.registryConformanceDirectory"));Files.createDirectories(directory);
-        Files.write(directory.resolve("pbs-structured-"+name+".pbx"),module.serialize());
+        Files.write(directory.resolve("pbs-structured-"+name+".pbx"),module);
         return module;
-    }
-
-    // PBS sync/closure syntax belongs to AGD82. This test-only driver hook replaces
-    // an isolated marker assignment with FRAME_SYNC + NOPs, preserving every offset.
-    // All allocations, roots, field/array access and post-GC assertions are compiled PBS.
-    static BytecodeModule withTestSafepoint(BytecodeModule module) {
-        byte[] code = module.code().clone();
-        var marker = java.nio.ByteBuffer.allocate(6).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                .putShort((short) 0x17).putInt(314159).array();
-        int found = 0;
-        for (int offset = 0; offset + 12 <= code.length; offset++) {
-            if (!java.util.Arrays.equals(marker, java.util.Arrays.copyOfRange(code, offset, offset + 6))) continue;
-            assertEquals(0x43, code[offset + 6]);
-            assertEquals(0, code[offset + 7]);
-            java.util.Arrays.fill(code, offset, offset + 12, (byte) 0);
-            code[offset] = (byte) 0x80;
-            found++;
-        }
-        assertEquals(1, found, "exactly one test safepoint marker");
-        return new BytecodeModule(module.version(), module.constPool(), module.functions(), code,
-                module.debugInfo(), module.exports(), module.syscalls(), module.registry(), module.intrinsicSignatures());
     }
 
     @Test void presenceChecksUseNullWithoutTemporaryHolders() throws Exception {
@@ -101,27 +77,19 @@ class PbsStructuredValuesTest {
               }
             }
             """);
-        var code = java.nio.ByteBuffer.wrap(module.code()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        var inspected = p.studio.test.PbxInspector.inspect(module);
         int comparisons = 0;
-        for (var function : module.functions()) {
-            int end = function.codeOffset() + function.codeLen();
-            int previous = -1, beforePrevious = -1;
-            boolean previousWasNull = false;
-            for (int pc = function.codeOffset(); pc < end;) {
-                int op = Short.toUnsignedInt(code.getShort(pc));
-                if ((op == 0x30 || op == 0x31) && previousWasNull && previous == 0x10 && beforePrevious == 0x42) comparisons++;
-                beforePrevious = previous;
-                previous = op;
-                previousWasNull = op == 0x10 && module.constPool().get(code.getInt(pc + 2)) instanceof BytecodeModule.NullConstant;
-                int size = switch (op) {
-                    case 0x00,0x01,0x05,0x11,0x12,0x13,0x1d,0x1e,0x28,0x25,0x2a,0x20,0x21,0x22,0x23,0x24,
-                         0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x51,0x80 -> 2;
-                    case 0x16 -> 3;
-                    case 0x06 -> 4;
-                    case 0x14,0x15,0x52,0x58,0x93,0x94,0x95,0x96,0x98,0xa1,0xa2 -> 10;
-                    default -> 6;
-                };
-                pc += size;
+        for (var function : inspected.path("functions")) {
+            var instructions = function.path("instructions");
+            for (int i = 2; i < instructions.size(); i++) {
+                var op = instructions.get(i).path("opcode").asText();
+                var previous = instructions.get(i - 1);
+                var before = instructions.get(i - 2);
+                if (!op.equals("Eq") && !op.equals("Neq")) continue;
+                if (!before.path("opcode").asText().equals("GetLocal") || !previous.path("opcode").asText().equals("PushConst")) continue;
+                var bytes = previous.path("immediate");
+                int index = bytes.get(0).asInt() | bytes.get(1).asInt() << 8 | bytes.get(2).asInt() << 16 | bytes.get(3).asInt() << 24;
+                if (inspected.path("constants").get(index).asText().equals("Null")) comparisons++;
             }
         }
         assertTrue(comparisons >= 5, "array and optional presence compare locals directly with null");
@@ -459,10 +427,8 @@ class PbsStructuredValuesTest {
         var aggregator = IRBackend.aggregator();
         aggregator.merge(provider); aggregator.merge(client);
         var backend = aggregator.entryPointCallableName("Probe.main").entryPointModuleId(new ModuleId(1)).emit();
-        var program = new LowerToIRVMService().lower(backend);
-        var module = new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        new BytecodePreloadVerifierService().verify(module);
-        Files.write(Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-structured-imports.pbx"),module.serialize());
+        var module = p.studio.test.RustFixtureCompiler.compile(backend);
+        Files.write(Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-structured-imports.pbx"),module);
     }
     @Test void globalArraysAreInitializedBeforeUse() throws Exception {
         compile("global-array", """

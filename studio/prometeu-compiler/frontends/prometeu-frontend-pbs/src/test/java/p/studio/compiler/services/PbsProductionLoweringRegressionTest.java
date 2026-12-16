@@ -23,7 +23,9 @@ class PbsProductionLoweringRegressionTest {
     static Stream<String> cases() throws Exception {
         try(var input=PbsProductionLoweringRegressionTest.class.getResourceAsStream("/production-regressions/cases.json")) {
             byte[] corpus=input.readAllBytes();
-            assertEquals("0ad291942af21e990f5cae3348a5be368dee865aa2843ba0d0effd1a9136cb87",
+            // Pre-manifest-v2 corpus SHA-256: 0ad291942af21e990f5cae3348a5be368dee865aa2843ba0d0effd1a9136cb87.
+            // Each case retains its previousSourceSha256 to link the original file map.
+            assertEquals("04162a1a2293af174ad551dd5a4e592445cb79d24b9fdafabed3f11a48e44c45",
                     HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(corpus)));
             return new ObjectMapper().readTree(corpus).path("cases").findValuesAsText("id").stream();
         }

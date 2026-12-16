@@ -1,8 +1,6 @@
 package p.studio.compiler.backend.registry;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
-import p.studio.compiler.backend.irvm.*;
 import p.studio.compiler.models.*;
 import p.studio.compiler.models.registry.*;
 import p.studio.compiler.models.registry.IRRegistry.*;
@@ -31,7 +29,7 @@ class StoragePublicationPipelineTest {
     }
     private void number(long value){literal(PUSH_I64,Long.toString(value));}
 
-    @Test void ordinaryFieldStoresUseNeutralOrdinaryAndOptimizedProducers() throws Exception {
+    @Test void ordinaryFieldStoresUseNativeProducer() throws Exception {
         var registry = new IRRegistry(ReadOnlyList.from(
                 new TypeDeclaration(INTEGER,null,new Builtin(0x10)),
                 new TypeDeclaration(LONG,null,new Builtin(0x11)),
@@ -48,17 +46,12 @@ class StoragePublicationPipelineTest {
                 ReadOnlyList.wrap(instructions),null,new FunctionMetadata(new Signature(null,ReadOnlyList.from(INTEGER)),null,Role.NONE));
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).entryPointCallableName("main")
                 .registry(registry).executableFunctions(ReadOnlyList.from(function)).build();
-        for(boolean optimize:new boolean[]{false,true}) {
-            var program=new LowerToIRVMService().lower(backend);
-            if(optimize)program=new OptimizeIRVMService().optimize(program);
-            var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new BytecodePreloadVerifierService().verify(module);
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-fields"+(optimize?"-optimized":"")+".pbx"),module.serialize());
-        }
+        var pbx=p.studio.test.RustFixtureCompiler.compile(backend);
+        var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
+        Files.write(directory.resolve("common-fields.pbx"),pbx);
     }
 
-    @Test void terminalFailureKeepsEarlierStoresAndSourceSpanThroughBothProducerPaths() throws Exception {
+    @Test void terminalFailureKeepsEarlierStoresAndSourceSpan() throws Exception {
         var registry=new IRRegistry(ReadOnlyList.from(
                 new TypeDeclaration(INTEGER,null,new Builtin(0x10)),new TypeDeclaration(LONG,null,new Builtin(0x11)),
                 new TypeDeclaration(OWNER,"State",new Struct(ReadOnlyList.from(
@@ -71,19 +64,19 @@ class StoragePublicationPipelineTest {
                 ReadOnlyList.wrap(instructions),null,new FunctionMetadata(new Signature(null,ReadOnlyList.from(INTEGER)),null,Role.NONE));
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).entryPointCallableName("main")
                 .registry(registry).executableFunctions(ReadOnlyList.from(function)).build();
-        for(boolean optimize:new boolean[]{false,true}) {
-            var program=new LowerToIRVMService().lower(backend);
-            if(optimize)program=new OptimizeIRVMService().optimize(program);
-            assertTrue(program.module().functions().getFirst().instructions().getLast().op().terminator());
-            var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new BytecodePreloadVerifierService().verify(module);
-            assertTrue(module.debugInfo().pcToSpan().stream().anyMatch(s->s.span().start()==12&&s.span().end()==18));
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-partial-fault"+(optimize?"-optimized":"")+".pbx"),module.serialize());
-        }
+        var pbx=p.studio.test.RustFixtureCompiler.compile(backend);
+        var inspected=p.studio.test.PbxInspector.inspect(pbx);
+        var operations=inspected.path("functions").get(0).path("instructions");
+        assertEquals("Trap", operations.get(operations.size()-1).path("opcode").asText());
+        boolean span=false;
+        for(var entry:inspected.path("debug").path("pc_to_span"))
+            if(entry.get(1).path("start").asInt()==12 && entry.get(1).path("end").asInt()==18) span=true;
+        assertTrue(span, "trap source span must survive native emission");
+        var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
+        Files.write(directory.resolve("common-partial-fault.pbx"),pbx);
     }
 
-    @Test void typedCopyAndOrdinaryStoresSurviveBothProducerPaths() throws Exception {
+    @Test void typedCopyAndOrdinaryStoresSurviveNativeProducer() throws Exception {
         var registry=new IRRegistry(ReadOnlyList.from(
                 new TypeDeclaration(INTEGER,null,new Builtin(0x10)),new TypeDeclaration(LONG,null,new Builtin(0x11)),
                 new TypeDeclaration(BUFFER,"Buffer",new Array(INTEGER)),
@@ -101,19 +94,18 @@ class StoragePublicationPipelineTest {
                 ReadOnlyList.wrap(instructions),null,new FunctionMetadata(new Signature(null,ReadOnlyList.from(INTEGER)),null,Role.NONE));
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).entryPointCallableName("main")
                 .registry(registry).executableFunctions(ReadOnlyList.from(function)).build();
-        for(boolean optimize:new boolean[]{false,true}) {
-            var program=new LowerToIRVMService().lower(backend);
-            if(optimize)program=new OptimizeIRVMService().optimize(program);
-            for (var instruction:program.module().functions().getFirst().instructions())
-                assertFalse(java.util.Set.of(0xa7,0xa8,0xaa,0xab).contains(instruction.op().opcode()));
-            var copy=program.module().functions().getFirst().instructions().stream()
-                    .filter(i->i.op().opcode()==0xa9).findFirst().orElseThrow();
-            assertEquals(6,copy.encodedSize());
-            var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new BytecodePreloadVerifierService().verify(module);
-            var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
-            Files.write(directory.resolve("common-storage"+(optimize?"-optimized":"")+".pbx"),module.serialize());
+        var pbx=p.studio.test.RustFixtureCompiler.compile(backend);
+        var operations=p.studio.test.PbxInspector.inspect(pbx).path("functions").get(0).path("instructions");
+        boolean copy=false;
+        for(var instruction:operations) {
+            assertFalse(java.util.Set.of(0xa7,0xa8,0xaa,0xab).contains(instruction.path("opcodeValue").asInt()));
+            if(instruction.path("opcode").asText().equals("ArrayCopy")) {
+                assertEquals(4,instruction.path("immediate").size()); copy=true;
+            }
         }
+        assertTrue(copy,"ARRAY_COPY must be present");
+        var directory=Path.of("build/registry-conformance");Files.createDirectories(directory);
+        Files.write(directory.resolve("common-storage.pbx"),pbx);
         for (int opcode:new int[]{0xa7,0xa8,0xaa,0xab})
             assertFalse(java.util.Arrays.stream(IRRegistryInstruction.Kind.values()).anyMatch(k->k.opcode()==opcode));
     }

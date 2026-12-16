@@ -1,7 +1,6 @@
 package p.studio.compiler.backend.irvm;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.models.*;
 import p.studio.compiler.pbs.*;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -17,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PbsGenericContractsTest {
     private static final String ECHO = "declare contract Echo<T> { fn echo(value: T) -> T; } declare service Strategy {}\n";
 
-    static BytecodeModule compile(String name, String source) throws Exception {
+    static void compile(String name, String source) throws Exception {
         var diagnostics = DiagnosticSink.empty();
         var id = new FileId(0);
         var ast = PbsParser.parse(PbsLexer.lex(source, id, diagnostics), id, diagnostics, PbsParser.ParseMode.ORDINARY);
@@ -38,17 +37,14 @@ class PbsGenericContractsTest {
         var backend = IRBackend.builder().entryPointCallableName("Probe.main").entryPointModuleId(new ModuleId(0))
                 .executableFunctions(file.executableFunctions()).globals(file.globals()).registry(file.registry())
                 .intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
-        var program = new LowerToIRVMService().lower(backend);
-        var module = new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        if (name.equals("gc")) module = PbsStructuredValuesTest.withTestSafepoint(module);
+        var module = p.studio.test.RustFixtureCompiler.compile(backend);
+        if (name.equals("gc")) module = p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
         var directory = Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(directory);
         Files.writeString(directory.resolve("pbs-generic-contract-"+name+".ir.txt"), file.executableFunctions().stream()
                 .map(f -> f.callableName()+" "+f.metadata()+"\n"+f.instructions().stream().map(Object::toString).collect(java.util.stream.Collectors.joining("\n")))
                 .collect(java.util.stream.Collectors.joining("\n\n")));
-        new BytecodePreloadVerifierService().verify(module);
-        Files.write(directory.resolve("pbs-generic-contract-"+name+".pbx"), module.serialize());
-        return module;
+        Files.write(directory.resolve("pbs-generic-contract-"+name+".pbx"), module);
     }
 
     @Test void concreteAndGenericContractsHaveTheSameBehavior() throws Exception {
@@ -225,7 +221,7 @@ class PbsGenericContractsTest {
                     if left.tag() + right.tag() != 42 { let fail = 1 / 0; }
                 }
                 """);
-        var result = p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false, root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d -> d.isError()), result.diagnostics().toString());

@@ -12,6 +12,22 @@ dependencies {
     implementation(project(":prometeu-compiler:prometeu-compiler-core"))
     implementation(project(":prometeu-compiler:prometeu-frontend-api"))
     implementation(project(":prometeu-compiler:prometeu-frontend-registry"))
+    testImplementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
+}
+
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("rustBackendExecutable").orNull?.let {
+        systemProperty("prometeu.test.rustBackendExecutable", it)
+    }
+    providers.gradleProperty("pbxInspectorExecutable").orNull?.let {
+        systemProperty("studio.test.pbxInspector", it)
+    }
+    providers.gradleProperty("pbxFixtureExecutable").orNull?.let {
+        systemProperty("prometeu.test.pbxFixtureExecutable", it)
+    }
+    providers.gradleProperty("pbxRegistryFixtureExecutable").orNull?.let {
+        systemProperty("prometeu.test.pbxRegistryFixtureExecutable", it)
+    }
 }
 
 // Package the shared, generated catalog under the existing resource namespace.

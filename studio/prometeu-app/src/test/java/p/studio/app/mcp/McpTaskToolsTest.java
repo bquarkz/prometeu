@@ -273,8 +273,8 @@ class McpTaskToolsTest {
             Files.createDirectories(file.getParent()); Files.writeString(file, reference.text());
         }
         try (var packer = p.packer.Packer.bootstrap(mapper, ignored -> {})) {
-            var shipper = new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),
-                    packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers), access);
+            var shipper = new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),
+                    packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers), access).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             compose(shipper);
             try (var server = new LocalMcpServer(mapper, tools); var client = java.net.http.HttpClient.newHttpClient()) {
                 server.start();
@@ -394,7 +394,7 @@ class McpTaskToolsTest {
         Files.createDirectories(root.resolve("src")); Files.writeString(root.resolve("src/probe.synth"), "x");
         var reports = mapper.createArrayNode();
         try (var packer = p.packer.Packer.bootstrap(mapper, ignored -> {})) {
-            compose(new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(), packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers), access));
+            compose(new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers), access).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()));
             try (var server = new LocalMcpServer(mapper, tools); var client = java.net.http.HttpClient.newHttpClient()) {
                 server.start(); var credential = server.credentials().prepare(root); credential.activate(); httpAuthorization = "Bearer " + credential.secret();
                 String connection = connect(client, server); session.grant(false).toCompletableFuture().join();

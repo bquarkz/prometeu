@@ -129,6 +129,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn registry_operands_have_exact_sizes_and_are_required() {
+        let array = crate::assemble("ARRAY_LEN 7").unwrap();
+        assert_eq!(array.len(), 6);
+        assert_eq!(decode_next(0, &array).unwrap().imm_u32().unwrap(), 7);
+        let field = crate::assemble("STRUCT_GET type=7,field=2").unwrap();
+        assert_eq!(field.len(), 10);
+        assert_eq!(decode_next(0, &field).unwrap().imm_u32x2().unwrap(), (7, 2));
+        for source in ["ARRAY_LEN", "STRUCT_GET", "STRUCT_GET type=7", "STRUCT_GET field=2"] {
+            assert!(crate::assemble(source).is_err(), "{source}");
+        }
+        for bytes in [&array[..2], &field[..6]] {
+            assert!(matches!(decode_next(0, bytes), Err(DecodeError::TruncatedImmediate { .. })));
+        }
+    }
+
+    #[test]
     fn trap_cause_encoding_roundtrips_and_rejects_reserved_or_truncated() {
         let bytes = crate::assemble("TRAP_CAUSE 4660").unwrap();
         assert_eq!(bytes, [6, 0, 0x34, 0x12]);

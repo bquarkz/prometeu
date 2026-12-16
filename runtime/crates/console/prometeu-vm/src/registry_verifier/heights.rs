@@ -22,7 +22,17 @@ pub(crate) fn validate_registry_stacks(
     constants: usize,
     budget: &mut LoadBudget,
 ) -> Result<(), E> {
-    validate_registry_instructions(code, registry, constants, budget)?;
+    validate_registry_stacks_with_hosts(code, registry, constants, None, budget)
+}
+
+pub(crate) fn validate_registry_stacks_with_hosts(
+    code: &[u8],
+    registry: &Registry,
+    constants: usize,
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
+    budget: &mut LoadBudget,
+) -> Result<(), E> {
+    validate_registry_instructions_with_hosts(code, registry, constants, hosts, budget)?;
     let before = budget.used(Q::TemporaryBytes);
     let result = (|| {
         for (id, function) in registry.declarations().functions.iter().enumerate() {
@@ -33,7 +43,7 @@ pub(crate) fn validate_registry_stacks(
             let start = function.code_offset as usize;
             let body = &code[start..start + function.code_len as usize];
             let mut at_pc = 0;
-            let result = analyze(body, registry, id as u32, budget, &mut at_pc)
+            let result = analyze(body, registry, id as u32, hosts, budget, &mut at_pc)
                 .map_err(|e| e.in_section(2).in_function(id as u32, Some((start + at_pc) as u32)));
             // analyze has dropped all blocks, states and the worklist here.
             budget.refund(Q::TemporaryBytes, budget.used(Q::TemporaryBytes) - function_before);
@@ -49,6 +59,7 @@ fn analyze(
     body: &[u8],
     registry: &Registry,
     id: u32,
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
     budget: &mut LoadBudget,
     at_pc: &mut usize,
 ) -> Result<(), E> {
@@ -128,6 +139,10 @@ fn analyze(
                         return Err(count_error(R::ReturnHeight, height as u64, results as u64));
                     }
                     effect = (results as u64, 0);
+                }
+                Op::Hostcall => {
+                    let host = &hosts.unwrap()[instruction.imm_u32().unwrap() as usize];
+                    effect = (host.arg_slots as u64, host.ret_slots as u64);
                 }
                 Op::Syscall => {
                     budget.work(1)?;

@@ -28,6 +28,7 @@ dependencies {
     testImplementation(project(":prometeu-compiler:prometeu-compiler-core"))
     testImplementation(project(":prometeu-compiler:prometeu-frontend-api"))
     testImplementation(project(":prometeu-compiler:prometeu-build-pipeline"))
+    testImplementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
     testImplementation(project(":prometeu-compiler:prometeu-deps"))
     testImplementation(project(":prometeu-infra"))
     testImplementation(project(":prometeu-lsp:prometeu-lsp-api"))
@@ -46,6 +47,12 @@ tasks.named<JacocoReport>("jacocoTestReport") {
 
 // Keep PBS conformance fixtures beside the common pipeline fixtures for the runtime harness.
 tasks.named<Test>("test") {
+    providers.gradleProperty("rustBackendExecutable").orNull?.let {
+        systemProperty("prometeu.test.rustBackendExecutable", it)
+    }
+    providers.gradleProperty("pbxInspectorExecutable").orNull?.let {
+        systemProperty("studio.test.pbxInspector", it)
+    }
     listOf(frontendApiCompileConsumer, frontendApiRuntimeConsumer, arenaContractsConsumer).forEach { consumer ->
         systemProperty(consumer.name + ".components", consumer.incoming.resolutionResult.allComponents
             .joinToString("\n") { it.id.displayName })

@@ -25,6 +25,7 @@ tasks.processResources {
 }
 
 // Configure the application-capable UI module before lazy classpath queries configure it.
+evaluationDependsOn(":prometeu-compiler:prometeu-irbackend-protobuf")
 evaluationDependsOn(":prometeu-studio-ui-javafx")
 
 dependencies {
@@ -34,6 +35,7 @@ dependencies {
     implementation(project(":prometeu-lsp:prometeu-lsp-v1"))
     implementation(project(":prometeu-compiler:prometeu-compiler-core"))
     implementation(project(":prometeu-compiler:prometeu-build-pipeline"))
+    implementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
     implementation(project(":prometeu-compiler:prometeu-frontend-registry"))
     implementation(project(":prometeu-compiler:prometeu-deps"))
     implementation(project(":prometeu-packer:prometeu-packer-api"))
@@ -140,7 +142,10 @@ tasks.processTestResources {
     }
 }
 
-tasks.named<Test>("test") { exclude("**/GlyphBanksDesktopTest.class", "**/GuestTestsInstalledRuntimeTest.class", "**/AssetAuthoringDesktopTest.class", "**/AnimationInstalledRuntimeTest.class", "**/InstalledKnowledgeTest.class", "**/HeadlessInstalledRuntimeTest.class", "**/HeadlessTaskIntegrationTest.class", "**/HeadlessMcpDesktopTest.class", "**/MemcardInstalledRuntimeTest.class") }
+tasks.named<Test>("test") {
+    exclude("**/GlyphBanksDesktopTest.class", "**/GuestTestsInstalledRuntimeTest.class", "**/AssetAuthoringDesktopTest.class", "**/AnimationInstalledRuntimeTest.class", "**/InstalledKnowledgeTest.class", "**/HeadlessInstalledRuntimeTest.class", "**/HeadlessTaskIntegrationTest.class", "**/HeadlessMcpDesktopTest.class", "**/MemcardInstalledRuntimeTest.class", "**/NativePackInstalledTest.class")
+    providers.gradleProperty("studioRuntimeInstall").orNull?.let { systemProperty("studio.test.runtimeInstall", it) }
+}
 tasks.register<Test>("assetAuthoringDesktopTest") {
     group = "verification"
     description = "Inspects and qualifies the actual Assets authoring workspace (requires a display)."
@@ -175,6 +180,7 @@ tasks.register<Test>("headlessProcessTest") {
     include("**/GuestTestsInstalledRuntimeTest.class")
     include("**/AnimationInstalledRuntimeTest.class")
     include("**/BeaconWorkshopInstalledRuntimeTest.class")
+    include("**/NativePackInstalledTest.class")
     include("**/PongSceneInstalledRuntimeTest.class")
     inputs.files(fileTree(rootProject.file("test-projects/pong")) {
         include("prometeu.json", "src/**", "scenes/*.json", "prefabs/*.json", "assets/**", "sources/**", "i18n/**")
@@ -220,6 +226,9 @@ tasks.register<Test>("headlessMcpDesktopTest") {
 
 // Subprocess tests exercise the actual Studio main and OS ownership boundaries.
 tasks.withType<Test>().configureEach {
+    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    systemProperty("studio.test.pbxInspector", providers.gradleProperty("pbxInspectorExecutable").getOrElse(
+        rootProject.file("../runtime/target/debug/examples/pbx_inspect" + if (System.getProperty("os.name").startsWith("Windows")) ".exe" else "").absolutePath))
     systemProperty("studio.test.classpath", sourceSets["test"].runtimeClasspath.asPath)
     systemProperty("studio.test.studioHost", providers.gradleProperty("studioPlayHost").getOrElse(
         rootProject.file("../runtime/target/debug/prometeu-host-desktop-winit" + if (System.getProperty("os.name").startsWith("Windows")) ".exe" else "").absolutePath))
@@ -482,5 +491,15 @@ tasks.register<Test>("glyphBanksRuntimeTest") {
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
     include("**/GlyphBanksRuntimeTest.class", "**/TilemapLoadingRuntimeTest.class")
+    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+}
+
+// Exercise target builds against the selected installed Rust compiler.
+tasks.register<Test>("targetBuildIntegrationTest") {
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("integration") }
+    include("**/TargetBuildIntegrationTest.class")
     systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
 }

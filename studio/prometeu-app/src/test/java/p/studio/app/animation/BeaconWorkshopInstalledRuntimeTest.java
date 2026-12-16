@@ -65,9 +65,13 @@ class BeaconWorkshopInstalledRuntimeTest {
         setup.save(project, new ProjectLocalStudioSetup(install.toString(), null));
         try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(), mapper,
+            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(), mapper,
                     new ExecutorOperationExecutor(workers)).withAssetPreflight(new AssetBudgetInspection(
                             mapper, packer.workspaceService(), setup::load))
+                    .withPackExecution(new p.studio.app.packer.NativePackExecution(new p.studio.api.preferences.RuntimeSettingsStore() {
+                        @Override public String load() { return install.toString(); }
+                        @Override public void save(String value) { }
+                    }, mapper, packer.workspaceService())).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);
             assertTrue(build.success(), () -> build.issues().stream().map(issue -> issue.toMap().toString()).toList().toString());
@@ -77,6 +81,35 @@ class BeaconWorkshopInstalledRuntimeTest {
             assertEquals(0xff182735, image.getRGB(42, 92), "Floor tile must render from the terrain bank");
             assertNotNull(robot(image), "The sprite bank must render the robot");
             assertIndicators(image, false, false, false);
+        }
+    }
+
+    @Test void productionBuildPublishesNativeCartridgeAndRuns() throws Exception {
+        BeaconWorkshopFixture.extract(root, mapper);
+        var setupStore = new ProjectLocalStudioSetupStore(mapper);
+        var project = new ProjectCatalogService(root.getParent(), mapper, setupStore).openProject(root);
+        var install = Path.of(System.getProperty("studio.test.runtimeInstall"));
+        var setup = new ProjectLocalStudioSetup(install.toString(), null);
+        setupStore.save(project, setup);
+        try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
+            var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(), mapper,
+                    new ExecutorOperationExecutor(workers)).withAssetPreflight(new AssetBudgetInspection(mapper, packer.workspaceService(), setupStore::load))
+                    .withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper))
+                    .withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
+                    .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget);
+            var build = shipper.prepare(project, setup, ignored -> {}).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);
+            assertTrue(build.success(), () -> build.issues().toString());
+            Path pgc = shipper.publish(project, setup, 1, null).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);
+            assertTrue(java.nio.file.Files.isRegularFile(pgc));
+            var directoryFrame = p.studio.app.runtime.UnqualifiedHeadlessTestSession.captureAfter(mapper, install, build.manifestPath().getParent(), root, 120);
+            var packedFrame = p.studio.app.runtime.UnqualifiedHeadlessTestSession.captureAfter(mapper, install, pgc, root, 120);
+            var directoryImage = ImageIO.read(new ByteArrayInputStream(directoryFrame));
+            var packedImage = ImageIO.read(new ByteArrayInputStream(packedFrame));
+            assertEquals(directoryImage.getWidth(), packedImage.getWidth());
+            assertEquals(directoryImage.getHeight(), packedImage.getHeight());
+            assertArrayEquals(directoryImage.getRGB(0, 0, directoryImage.getWidth(), directoryImage.getHeight(), null, 0, directoryImage.getWidth()),
+                    packedImage.getRGB(0, 0, packedImage.getWidth(), packedImage.getHeight(), null, 0, packedImage.getWidth()));
         }
     }
 
@@ -301,8 +334,8 @@ class BeaconWorkshopInstalledRuntimeTest {
         setup.save(project, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
         try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(), mapper,
-                    new ExecutorOperationExecutor(workers)).withAssetPreflight(new AssetBudgetInspection(
+            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(), mapper,
+                    new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(new AssetBudgetInspection(
                             mapper, packer.workspaceService(), setup::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);

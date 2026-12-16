@@ -118,7 +118,7 @@ The verifier statically checks bytecode for structural safety and stack‑shape 
 - Call/return shape
   - Direct calls and returns must match the declared argument counts and return slot counts. Mismatches are rejected.
 - Syscalls
-  - The verifier runs only on the patched executable image. `HOSTCALL` is invalid at verification time. Final `SYSCALL` IDs must exist per `SyscallMeta`, and arity/declared return slot counts must match metadata.
+  - The same verification rules support two inputs. Independent PBX audit validates pre-load `HOSTCALL` against its declared symbolic identity and slot counts without requiring an installed host or capabilities; raw `SYSCALL` is invalid in that artifact. Runtime admission resolves and patches host calls, then verifies the executable image. Final `SYSCALL` IDs must exist per `SyscallMeta`, and arity/declared return slot counts must match metadata. Audit success does not authorize publication or execution.
 - Closures
   - Expected FnTypeId determines complete parameter/result groups even when the concrete FunctionId is unknown. Known mismatch rejects; Unknown retains runtime checks. Capture indices and target metadata are checked, and direct entry into capturing bodies rejects.
 - Trait calls

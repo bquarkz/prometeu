@@ -18,6 +18,13 @@ public final class PackerAssetPacking implements AssetPacking {
 
     private AssetBuildPreflight preflight;
     public PackerAssetPacking withAssetPreflight(AssetBuildPreflight value){preflight=java.util.Objects.requireNonNull(value);return this;}
+    private PackExecution execution;
+    private java.util.function.Function<ProjectReference, p.studio.api.project.ProjectLocalStudioSetup> projectSetup = project -> null;
+    public PackerAssetPacking withPackExecution(PackExecution execution, java.util.function.Function<ProjectReference, p.studio.api.project.ProjectLocalStudioSetup> projectSetup) {
+        this.execution = Objects.requireNonNull(execution);
+        this.projectSetup = Objects.requireNonNull(projectSetup);
+        return this;
+    }
     private final PackerWorkspaceService packer;
     private final OperationExecutor operations;
 
@@ -78,7 +85,7 @@ public final class PackerAssetPacking implements AssetPacking {
         var budget=preflight==null?null:preflight.inspect(project);
         if(budget!=null&&!budget.buildAllowed())return new AssetPackExecution(AssetOperationStatus.FAILED,"Asset capacity validation rejected publication","assets.pa",0,0,java.util.List.of(),budget.diagnostics().stream().map(PackerAssetPacking::diagnostic).toList());
         var contract=budget==null||budget.qualification().profile()==null?null:new PackCapacityContract(budget.qualification().profile().profileId(),budget.qualification().selectedExecutableSha256(),budget.qualification().profile().limits().entrySet().stream().collect(java.util.stream.Collectors.toMap(e->e.getKey().runtimeTag(),java.util.Map.Entry::getValue)));
-        final var result = packer.packWorkspace(new PackWorkspaceRequest(context(project),null,contract, SoundBanks.MAX_DECODED_BYTES));
+        final var result = Objects.requireNonNull(execution, "Native pack execution is not configured").pack(new PackWorkspaceRequest(context(project),null,contract, SoundBanks.MAX_DECODED_BYTES), projectSetup.apply(project));
         return new AssetPackExecution(
                 status(result.status()), result.summary(), result.result().canonicalArtifactName(),
                 result.result().packedAssetCount(), result.result().elapsedMillis(),

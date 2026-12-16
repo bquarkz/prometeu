@@ -170,7 +170,7 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         final var summary = service.getPackWorkspaceSummary(new PackWorkspaceSummaryRequest(project(projectRoot)));
         final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
-        final var pack = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var pack = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, summary.status());
         assertEquals(PackerOperationStatus.PARTIAL, validation.status());
@@ -271,7 +271,7 @@ final class FileSystemPackerWorkspaceServiceTest {
         artifacts.addObject().put("file", "confirm.png").put("index", 0);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
-        final var result = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertEquals("assets.pa", result.result().canonicalArtifactName());
@@ -301,7 +301,7 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         GlyphGroupFixture.attach(MAPPER, assetRoot, 0xFF0000FF);
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals("assets.pa", result.result().canonicalArtifactName());
@@ -379,7 +379,7 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         GlyphGroupFixture.attach(MAPPER, assetRoot, 0xFF0000FF);
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         final byte[] assetsPa = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
@@ -456,7 +456,7 @@ final class FileSystemPackerWorkspaceServiceTest {
                 """.formatted(fingerprint(assetRoot.resolve("confirm.png"))));
 
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         final byte[] assetsPa = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
@@ -490,7 +490,7 @@ final class FileSystemPackerWorkspaceServiceTest {
         GlyphGroupFixture.attach(MAPPER, assetRoot, 0xFF0000FF);
         final FileSystemPackerWorkspaceService service = service();
         final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
-        final var pack = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var pack = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, validation.status());
         assertTrue(validation.canPack());
@@ -520,7 +520,7 @@ final class FileSystemPackerWorkspaceServiceTest {
         service = service();
 
         final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
-        final var pack = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var pack = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, validation.status());
         assertFalse(validation.canPack());
@@ -699,9 +699,9 @@ final class FileSystemPackerWorkspaceServiceTest {
         Files.writeString(assetRoot.resolve("layer-1.tmx"), "editor surface should be ignored by packer");
         writeScenePackRequest(assetRoot.resolve("scene-bank.pack-request.json"));
 
-        final var result = service.packWorkspace(new PackWorkspaceRequest(project(projectRoot)));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
 
-        assertEquals(PackerOperationStatus.SUCCESS, result.status());
+        assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.summary());
         final byte[] assetsPa = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
         final int headerLength = readLeInt(assetsPa, 8);
         final long payloadOffset = readLeLong(assetsPa, 12);
@@ -1662,6 +1662,58 @@ final class FileSystemPackerWorkspaceServiceTest {
     }
 
     @Test
+    void planProjectsPreloadSlotsByRuntimeTypeWithoutPublishingArtifacts() throws Exception {
+        final Path root = tempDir.resolve("plan-audio");
+        final Path assets = Files.createDirectories(root.resolve("assets"));
+        final Path registryDirectory = Files.createDirectories(assets.resolve(".prometeu"));
+        final var registry = MAPPER.createObjectNode().put("schema_version", 1).put("next_asset_id", 10);
+        final var entries = registry.putArray("assets");
+        final Path fixture = PackerFixtureLocator.fixtureRoot("audio");
+        // Deliberately enter IDs out of order; SOUND and MUSIC have distinct slot sequences.
+        for (int id : List.of(7, 2, 9, 5)) {
+            boolean music = id == 2;
+            Path bank = Files.createDirectories(assets.resolve("bank" + id));
+            String composition = music ? "mixed-music.json" : "pcm-only.json";
+            for (String file : music ? List.of(composition, "mono.wav", "stereo.wav") : List.of(composition, "mono.wav"))
+                Files.copy(fixture.resolve(file), bank.resolve(file));
+            var manifest = MAPPER.createObjectNode().put("schema_version", 1).put("asset_uuid", "bank-" + id)
+                    .put("name", "bank" + id).put("type", music ? "music_bank" : "sound_bank");
+            manifest.putObject("output").put("format", music ? "MUSIC/bank_v1" : "SOUND/bank_v1").put("codec", "NONE");
+            manifest.putObject("preload").put("enabled", id != 9);
+            manifest.putArray("artifacts").addObject().put("file", composition).put("index", 0);
+            MAPPER.writeValue(bank.resolve("asset.json").toFile(), manifest);
+            entries.addObject().put("asset_id", id).put("asset_uuid", "bank-" + id)
+                    .put("root", "bank" + id).put("included_in_build", true);
+        }
+        MAPPER.writeValue(registryDirectory.resolve("index.json").toFile(), registry);
+        var service = service();
+        var plan = service.planPackWorkspace(project(root));
+        assertTrue(plan.diagnostics().stream().noneMatch(d -> d.blocking()), plan.diagnostics().toString());
+        assertEquals(List.of(
+                new p.packer.dtos.PackerPackPlanDTO.Preload(2, 0, "MUSIC"),
+                new p.packer.dtos.PackerPackPlanDTO.Preload(5, 0, "SOUNDS"),
+                new p.packer.dtos.PackerPackPlanDTO.Preload(7, 1, "SOUNDS")), plan.preload());
+        assertFalse(Files.exists(root.resolve("build/assets.pa")));
+        assertEquals(PackerOperationStatus.SUCCESS, p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(root))).status());
+        var emitted = MAPPER.readTree(root.resolve("build/preload.json").toFile());
+        assertEquals(plan.preload().size(), emitted.size());
+        for (int index = 0; index < emitted.size(); index++) {
+            assertEquals(plan.preload().get(index).assetId(), emitted.get(index).path("asset_id").asInt());
+            assertEquals(plan.preload().get(index).slot(), emitted.get(index).path("slot").asInt());
+        }
+    }
+
+    @Test
+    void planPreservesBlockingValidationDiagnosticsWithoutPacking() throws Exception {
+        final Path root = copyFixture("workspaces/managed-basic", tempDir.resolve("plan-invalid"));
+        final var plan = service().planPackWorkspace(project(root));
+        assertTrue(plan.preload().isEmpty());
+        assertTrue(plan.diagnostics().stream().anyMatch(d -> d.blocking() && "GLYPH_GROUP_REQUIRED".equals(d.code())));
+        assertTrue(plan.diagnostics().stream().anyMatch(d -> d.blocking() && "GLYPH_PALETTE_REQUIRED".equals(d.code())));
+        assertFalse(Files.exists(root.resolve("build/assets.pa")));
+    }
+
+    @Test
     void packsSoundAndSelfContainedMusicThroughExistingWorkspacePipeline() throws Exception {
         Path projectRoot=copyFixture("workspaces/orphan-valid",tempDir.resolve("audio-packing"));
         Path fixture=PackerFixtureLocator.fixtureRoot("audio");Path musicRoot=projectRoot.resolve("assets/music");Files.createDirectories(musicRoot);
@@ -1672,14 +1724,14 @@ final class FileSystemPackerWorkspaceServiceTest {
         var service=service();var context=project(projectRoot);
         assertEquals(PackerOperationStatus.SUCCESS,service.registerAsset(new RegisterAssetRequest(context,AssetReference.forRelativeAssetRoot("orphans/ui_sounds"))).status());
         assertEquals(PackerOperationStatus.SUCCESS,service.registerAsset(new RegisterAssetRequest(context,AssetReference.forRelativeAssetRoot("music"))).status());
-        var result=service.packWorkspace(new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,result.status(),result.summary());
+        var result=p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,result.status(),result.summary());
         var table=MAPPER.readTree(projectRoot.resolve("build/asset_table.json").toFile());assertEquals(2,table.size());
         byte[] first=Files.readAllBytes(projectRoot.resolve("build/assets.pa"));int payload=(int)readLeLong(first,12);boolean found=false;
         for(var asset:table){if(asset.path("bank_type").asText().equals("MUSIC")){found=true;int begin=payload+asset.path("offset").asInt();int end=begin+asset.path("size").asInt();assertArrayEquals(Files.readAllBytes(fixture.resolve("mixed-music.mbnk")),java.util.Arrays.copyOfRange(first,begin,end));assertEquals(6395,asset.path("decoded_size").asInt());}}
         assertTrue(found);assertEquals(1,MAPPER.readTree(projectRoot.resolve("build/preload.json").toFile()).size());
-        assertEquals(PackerOperationStatus.SUCCESS,service.packWorkspace(new PackWorkspaceRequest(context)).status());assertArrayEquals(first,Files.readAllBytes(projectRoot.resolve("build/assets.pa")));
+        assertEquals(PackerOperationStatus.SUCCESS,p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(context)).status());assertArrayEquals(first,Files.readAllBytes(projectRoot.resolve("build/assets.pa")));
         byte[] changed=Files.readAllBytes(musicRoot.resolve("mono.wav"));changed[44]=100;Files.write(musicRoot.resolve("mono.wav"),changed);
-        assertEquals(PackerOperationStatus.SUCCESS,service.packWorkspace(new PackWorkspaceRequest(context)).status());assertFalse(java.util.Arrays.equals(first,Files.readAllBytes(projectRoot.resolve("build/assets.pa"))));
+        assertEquals(PackerOperationStatus.SUCCESS,p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(context)).status());assertFalse(java.util.Arrays.equals(first,Files.readAllBytes(projectRoot.resolve("build/assets.pa"))));
     }
 
     private FileSystemPackerWorkspaceService service() {

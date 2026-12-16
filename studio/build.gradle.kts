@@ -51,7 +51,11 @@ val jacocoTestReport = tasks.register<JacocoReport>("jacocoTestReport") {
 
     additionalSourceDirs.setFrom(javaSubprojects.map { it.layout.projectDirectory.dir("src/main/java") })
     sourceDirectories.setFrom(javaSubprojects.map { it.layout.projectDirectory.dir("src/main/java") })
-    classDirectories.setFrom(javaSubprojects.map { it.layout.buildDirectory.dir("classes/java/main") })
+    classDirectories.setFrom(javaSubprojects.map { project ->
+        project.fileTree(project.layout.buildDirectory.dir("classes/java/main")) {
+            exclude("p/studio/compiler/irbackend/protobuf/wire/**")
+        }
+    })
     // Opt-in integration tasks must not contribute coverage to the unit gate.
     executionData.setFrom(javaSubprojects.map { it.layout.buildDirectory.file("jacoco/test.exec") })
 

@@ -71,7 +71,7 @@ class GlyphBanksRuntimeTest {
                                 Composer.bind_tilemap_bank(0);
                             }
                             """);
-                    var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), fixture.packer.workspaceService(), fixture.json, operations).withAssetPreflight(budget);
+                    var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), fixture.packer.workspaceService(), fixture.json, operations).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budget);
                     var build = shipper.prepare(fixture.project, ignored -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
                     assertTrue(build.success(), build.diagnostics().toString());
                     var frames = p.studio.app.runtime.UnqualifiedHeadlessTestSession.captureRepeated(fixture.json, Path.of(install), build.manifestPath().getParent(), fixture.root);
@@ -129,7 +129,7 @@ class GlyphBanksRuntimeTest {
                             if Composer.emit_hud_glyph(1, 1, 0, 170, 10) != 0 { let fail = 1 / 0; }
                         }
                         """);
-                var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), fixture.packer.workspaceService(), fixture.json, operations).withAssetPreflight(budget);
+                var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), fixture.packer.workspaceService(), fixture.json, operations).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budget);
                 var build = shipper.prepare(fixture.project, ignored -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
                 assertTrue(build.success(), build.diagnostics().toString());
                 byte[] capture = p.studio.app.runtime.UnqualifiedHeadlessTestSession.capture(fixture.json, Path.of(install), build.manifestPath().getParent(), fixture.root);
@@ -196,7 +196,7 @@ class GlyphBanksRuntimeTest {
                 var metadata = new p.studio.core.assets.metadata.AssetStudioMetadataService(fixture.json);
                 new p.studio.core.assets.scene.SceneBankWorkflowService(fixture.catalog, fixture.json).writeComposition(fixture.project, sceneRoot, metadata.read(sceneRoot, AssetFamily.SCENE_BANK).sceneBankMetadata());
                 Files.writeString(fixture.root.resolve("src/main.pbs"), "import { Composer } from @sdk:composer;\n[Frame] fn frame() -> void { Composer.bind_tilemap_bank(0); }\n");
-                var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), fixture.packer.workspaceService(), fixture.json, operations).withAssetPreflight(budget);
+                var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), fixture.packer.workspaceService(), fixture.json, operations).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budget);
                 var build = shipper.prepare(fixture.project, ignored -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
                 assertTrue(build.success(), build.diagnostics().toString());
                 byte[] capture = p.studio.app.runtime.UnqualifiedHeadlessTestSession.capture(fixture.json, Path.of(install), build.manifestPath().getParent(), fixture.root);
@@ -232,7 +232,7 @@ class GlyphBanksRuntimeTest {
                 var metadata=new p.studio.core.assets.metadata.AssetStudioMetadataService(fixture.json);
                 new p.studio.core.assets.scene.SceneBankWorkflowService(fixture.catalog,fixture.json).writeComposition(fixture.project,sceneRoot,metadata.read(sceneRoot,AssetFamily.SCENE_BANK).sceneBankMetadata());
                 String code="import { Composer } from @sdk:composer;\n// assets.glyphs.forest is a comment\n[Frame] fn frame() -> void { let bank = assets.glyphs.forest; Composer.bind_tilemap_bank(0); }\n";Files.writeString(fixture.root.resolve("src/main.pbs"),code);
-                var shipper=new StudioShipperService(new CompilerBuildGatewayAdapter(),fixture.packer.workspaceService(),fixture.json,operations).withAssetPreflight(budget);
+                var shipper=new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),fixture.packer.workspaceService(),fixture.json,operations).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budget);
                 var evidence=new ArrayList<Map<String,Object>>();
                 var before=frame(fixture,shipper,setup,"before",evidence);assertEquals(0xff207040,before.getRGB(0,0));
                 var entries=banks.entries(bank.reference());var order=new ArrayList<>(entries);Collections.reverse(order);banks.reorder(bank.reference(),order.stream().map(GlyphBanks.Entry::path).toList());

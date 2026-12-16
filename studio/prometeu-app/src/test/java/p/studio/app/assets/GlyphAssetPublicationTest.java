@@ -110,7 +110,7 @@ class GlyphAssetPublicationTest {
         try (var packer = Packer.bootstrap(json, event -> {}); var workers = Executors.newSingleThreadExecutor()) {
             var reopened = catalog.openProject(project);
             var service = packer.workspaceService();
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), service, json, new ExecutorOperationExecutor(workers));
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service, json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var setup = ProjectLocalStudioSetup.defaults();
             assertEquals(id, assertArenaTilemap(uuid, "assets.field"));
             assertArrayEquals(authored, Files.readAllBytes(arena));
@@ -318,7 +318,7 @@ class GlyphAssetPublicationTest {
             assertArrayEquals(full, Files.readAllBytes(path));
             rows.remove(2);
             assertTrue(service.applyPaletteOverhauling(new p.packer.messages.ApplyPaletteOverhaulingRequest(context, bank, rows)).success());
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(new PackWorkspaceRequest(context)).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, new PackWorkspaceRequest(context)).status());
             var ledger = json.readTree(path.toFile()).path("palette_slots");
             assertEquals("replacement", ledger.get(64).asText());
             assertEquals("variant-2", ledger.get(2).asText());
@@ -354,7 +354,7 @@ class GlyphAssetPublicationTest {
 
             slots.set(1, slots.get(2));
             json.writeValue(path.toFile(), manifest);
-            var pack = service.packWorkspace(new PackWorkspaceRequest(new PackerProjectContext(game.name(), project)));
+            var pack = p.studio.app.packer.InstalledNativePacker.pack(service, new PackWorkspaceRequest(new PackerProjectContext(game.name(), project)));
             assertEquals(PackerOperationStatus.PARTIAL, pack.status());
             assertArrayEquals(published, Files.readAllBytes(project.resolve("build/assets.pa")));
         }
@@ -421,10 +421,10 @@ class GlyphAssetPublicationTest {
             var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(context));
             assertTrue(validation.assets().stream().flatMap(a -> a.diagnostics().stream())
                     .anyMatch(d -> "SCENE_GLYPH_UNAVAILABLE".equals(d.code()) && d.message().contains("cell (0,0)")));
-            assertEquals(PackerOperationStatus.PARTIAL, service.packWorkspace(new PackWorkspaceRequest(context)).status());
+            assertEquals(PackerOperationStatus.PARTIAL, p.studio.app.packer.InstalledNativePacker.pack(service, new PackWorkspaceRequest(context)).status());
             assertArrayEquals(published, Files.readAllBytes(project.resolve("build/assets.pa")));
             writeScene(game, service, scene.root(), 1, 0);
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(new PackWorkspaceRequest(context)).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, new PackWorkspaceRequest(context)).status());
         }
     }
 
@@ -464,7 +464,7 @@ class GlyphAssetPublicationTest {
             assertEquals(uuid, layer.path("glyph_bank_uuid").textValue());
             assertFalse(layer.has("tileset_asset_root"));
             assertEquals(uuid, json.readTree(request.toFile()).at("/layers/0/glyph_bank_uuid").textValue());
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             baseline = Files.readAllBytes(packed);
             assertPackedDiamond(baseline, 1);
 
@@ -484,7 +484,7 @@ class GlyphAssetPublicationTest {
             assertEquals("markers", layer.tilesetAssetRoot());
             assertEquals(uuid, layer.glyphBankUuid());
             assertArrayEquals(authored, Files.readAllBytes(support));
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             assertArrayEquals(baseline, Files.readAllBytes(packed));
 
             var outputs = new java.util.LinkedHashMap<Path, byte[]>();
@@ -494,7 +494,7 @@ class GlyphAssetPublicationTest {
             }
             var commands = new PackerAssetCommands(service);
             assertTrue(commands.updateBuildParticipation(reopened, bank, false).successful());
-            var failed = service.packWorkspace(pack);
+            var failed = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.PARTIAL, failed.status());
             var diagnostic = failed.diagnostics().stream().filter(d -> "SCENE_BANK_UNAVAILABLE".equals(d.code())).findFirst().orElseThrow();
             assertEquals(request, diagnostic.evidencePath());
@@ -507,11 +507,11 @@ class GlyphAssetPublicationTest {
             var missing = metadata.read(board, AssetFamily.SCENE_BANK).sceneBankMetadata().layerBindings().getFirst();
             assertEquals(uuid, missing.glyphBankUuid());
             assertTrue(missing.tilesetAssetRoot().isEmpty());
-            assertTrue(service.packWorkspace(pack).diagnostics().stream().anyMatch(d -> diagnostic.code().equals(d.code())
+            assertTrue(p.studio.app.packer.InstalledNativePacker.pack(service, pack).diagnostics().stream().anyMatch(d -> diagnostic.code().equals(d.code())
                     && diagnostic.evidencePath().equals(d.evidencePath()) && diagnostic.context().equals(d.context())));
             for (var output : outputs.entrySet()) assertArrayEquals(output.getValue(), Files.readAllBytes(output.getKey()));
             Files.move(detached, originalRoot);
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             assertArrayEquals(baseline, Files.readAllBytes(packed));
         }
     }
@@ -540,7 +540,7 @@ class GlyphAssetPublicationTest {
             assertEquals(diamond.identity().artifactId(), cell.path("artifact_id").textValue());
             assertFalse(cell.has("glyph_id"));
             assertEquals(cell, json.readTree(request.toFile()).at("/layers/0/tiles/0"));
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             baseline = Files.readAllBytes(data);
             var positions = json.readTree(root.resolve(StudioGlyphLayout.FILE).toFile()).path("slots");
             workspace.moveStudioGlyph(game, bank, diamond.identity().artifactId(),
@@ -550,7 +550,7 @@ class GlyphAssetPublicationTest {
             var reopened = catalog.openProject(project);
             var service = packer.workspaceService();
             var workspace = new FileAssetBatchWorkspace(json, service, ignored -> null);
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             assertArrayEquals(baseline, Files.readAllBytes(data));
             assertArrayEquals(authored, Files.readAllBytes(support));
             var manifest = json.readTree(root.resolve("asset.json").toFile());
@@ -595,13 +595,13 @@ class GlyphAssetPublicationTest {
             assertFalse(saved.has("glyph_id"));
             assertEquals(moon.id(), saved.path("palette_ref").textValue());
             assertEquals(saved, json.readTree(request.toFile()).at("/layers/0/tiles/0"));
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             var bytes = Files.readAllBytes(data);
             assertPackedDiamond(bytes, 1);
 
             var repairedRequest = Files.readAllBytes(request);
             Files.write(request, staleRequest);
-            var blocked = service.packWorkspace(pack);
+            var blocked = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.PARTIAL, blocked.status());
             assertTrue(blocked.diagnostics().stream().anyMatch(d -> "SCENE_GLYPH_UNAVAILABLE".equals(d.code())
                     && original.equals(d.context().get("artifactId")) && d.message().contains("cell (0,0)")));
@@ -634,7 +634,7 @@ class GlyphAssetPublicationTest {
             assertEquals(night.id(), saved.path("palette_ref").textValue());
             assertFalse(saved.has("palette_id"));
             assertEquals(saved, json.readTree(request.toFile()).at("/layers/0/tiles/0"));
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             commit(workspace, game, new AssetBatches.EditGlyphPalette("rename", bank, night.id(), "Lunar", night.colors(), true, night.scheme()));
         }
         try (var packer = Packer.bootstrap(json, event -> {})) {
@@ -652,13 +652,13 @@ class GlyphAssetPublicationTest {
             var choices = metadata.scenePalettes(root);
             assertTrue(choices.stream().anyMatch(p -> p.id().equals(cell.paletteRef()) && p.name().equals("Lunar") && !p.published()));
             assertTrue(choices.stream().anyMatch(p -> p.name().equals("Dawn") && p.published()));
-            var blocked = service.packWorkspace(pack);
+            var blocked = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.PARTIAL, blocked.status());
             assertTrue(blocked.diagnostics().stream().anyMatch(d -> "SCENE_PALETTE_UNAVAILABLE".equals(d.code())
                     && night.id().equals(d.context().get("paletteRef")) && request.equals(d.evidencePath())));
             assertArrayEquals(baseline, Files.readAllBytes(data));
             commit(workspace, reopened, new AssetBatches.EditGlyphPalette("restore", bank, night.id(), "Lunar", night.colors(), true, night.scheme()));
-            var restored = service.packWorkspace(pack);
+            var restored = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.SUCCESS, restored.status(), restored.summary());
             assertArrayEquals(authored, Files.readAllBytes(support));
             var bytes = Files.readAllBytes(data);
@@ -704,7 +704,7 @@ class GlyphAssetPublicationTest {
             var sceneRequest = Files.readAllBytes(scenePath);
             var context = new PackerProjectContext(game.name(), project);
             var pack = new PackWorkspaceRequest(context);
-            var initial = service.packWorkspace(pack);
+            var initial = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.SUCCESS, initial.status(), initial.summary());
             var outputs = new java.util.LinkedHashMap<Path, byte[]>();
             for (var file : List.of("assets.pa", "asset_table.json", "asset_table_metadata.json", "preload.json")) {
@@ -724,7 +724,7 @@ class GlyphAssetPublicationTest {
             assertEquals(scenePath, issue.evidencePath());
             assertEquals(Map.of("assetId", 1, "layer", 1, "cell", 0, "paletteId", 1), issue.context());
             assertTrue(issue.message().contains("cell (0,0)"), issue.message());
-            var blocked = service.packWorkspace(pack);
+            var blocked = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.PARTIAL, blocked.status());
             assertTrue(blocked.diagnostics().contains(issue));
             for (var output : outputs.entrySet()) assertArrayEquals(output.getValue(), Files.readAllBytes(output.getKey()));
@@ -732,7 +732,7 @@ class GlyphAssetPublicationTest {
             commit(workspace, game, new AssetBatches.EditGlyphPalette("restore", bank, night.id(), night.name(),
                     night.colors(), true, night.scheme()));
             assertTrue(service.validatePackWorkspace(new ValidatePackWorkspaceRequest(context)).canPack());
-            var restored = service.packWorkspace(pack);
+            var restored = p.studio.app.packer.InstalledNativePacker.pack(service, pack);
             assertEquals(PackerOperationStatus.SUCCESS, restored.status(), restored.summary());
             assertArrayEquals(sceneRequest, Files.readAllBytes(scenePath));
             for (var output : outputs.entrySet()) assertArrayEquals(output.getValue(), Files.readAllBytes(output.getKey()));
@@ -755,7 +755,7 @@ class GlyphAssetPublicationTest {
             disabledLayerCell.put("active", true).put("palette_id", 63);
             json.writeValue(path.toFile(), request);
             var context = new PackerProjectContext(game.name(), project);
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(new PackWorkspaceRequest(context)).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, new PackWorkspaceRequest(context)).status());
 
             secondCell.put("active", true);
             json.writeValue(path.toFile(), request);
@@ -802,17 +802,17 @@ class GlyphAssetPublicationTest {
         try (var packer = Packer.bootstrap(json, event -> {})) {
             var service = packer.workspaceService();
             var pack = new PackWorkspaceRequest(context);
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             var apply = service.applyBankComposition(new p.packer.messages.ApplyBankCompositionRequest(context, bank,
                     List.of(second, first, "extra.png")));
             assertTrue(apply.success(), apply.errorMessage());
             var active = json.readTree(path.toFile()).path("artifacts");
             assertEquals(256, active.get(2).path("index").asInt());
-            assertEquals(PackerOperationStatus.SUCCESS, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.SUCCESS, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             byte[] published = Files.readAllBytes(project.resolve("build/assets.pa"));
             slots.set(1, slots.get(0));
             json.writeValue(path.toFile(), manifest);
-            assertEquals(PackerOperationStatus.PARTIAL, service.packWorkspace(pack).status());
+            assertEquals(PackerOperationStatus.PARTIAL, p.studio.app.packer.InstalledNativePacker.pack(service, pack).status());
             assertArrayEquals(published, Files.readAllBytes(project.resolve("build/assets.pa")));
         }
     }
@@ -824,7 +824,7 @@ class GlyphAssetPublicationTest {
 
     private byte[] buildAssets(ProjectReference game, PackerWorkspaceService service) throws Exception {
         try (var workers = Executors.newSingleThreadExecutor()) {
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), service, json, new ExecutorOperationExecutor(workers));
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service, json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var result = shipper.prepare(game, event -> {}).completion().toCompletableFuture().get(45, TimeUnit.SECONDS);
             assertTrue(result.success(), result.diagnostics().toString());
             return Files.readAllBytes(result.manifestPath().resolveSibling("assets.pa"));
@@ -833,26 +833,30 @@ class GlyphAssetPublicationTest {
 
     @Test void aMaterialEditAfterCaptureAppliesToTheNextPack() throws Exception {
         var material = project.resolve("assets/signals/glyph-material.json");
-        var mapper = new ObjectMapper() {
-            // The packer copies the mapper for canonical output serialization.
-            @Override public ObjectMapper copy() { return json.copy(); }
-
-            @Override public JsonNode readTree(File file) throws IOException {
-                var value = super.readTree(file);
-                if (Files.isSameFile(file.toPath(), material)) {
-                    Files.writeString(material, "{}");
-                }
-                return value;
-            }
-        };
         var request = new PackWorkspaceRequest(new PackerProjectContext("pong", project));
-        try (var packer = Packer.bootstrap(mapper, event -> {})) {
-            var first = packer.workspaceService().packWorkspace(request);
+        try (var packer = Packer.bootstrap(json, event -> {})) {
+            var baseline = p.studio.app.packer.InstalledNativePacker.pack(packer.workspaceService(), request);
+            assertEquals(PackerOperationStatus.SUCCESS, baseline.status(), baseline.summary());
+            byte[] baselineBytes = Files.readAllBytes(project.resolve("build/assets.pa"));
+            Path installation = Files.createDirectories(project.resolve(".studio/snapshot-test-cli"));
+            Path executable = installation.resolve("prometeu");
+            String actualCli = Path.of(System.getProperty("studio.test.runtimeInstall"), "prometeu").toAbsolutePath().toString();
+            String quotedMaterial = "'" + material.toString().replace("'", "'\\''") + "'";
+            String quotedCli = "'" + actualCli.replace("'", "'\\''") + "'";
+            Files.writeString(executable, "#!/bin/sh\nprintf '{}' > " + quotedMaterial + "\nexec " + quotedCli + " \"$@\"\n");
+            assertTrue(executable.toFile().setExecutable(true));
+            var settings = new p.studio.api.preferences.RuntimeSettingsStore() {
+                @Override public String load() { return installation.toString(); }
+                @Override public void save(String value) { }
+            };
+            var execution = new p.studio.app.packer.NativePackExecution(settings, json, packer.workspaceService());
+            var first = execution.pack(request, null);
             assertEquals(PackerOperationStatus.SUCCESS, first.status(), first.summary());
             assertEquals("{}", Files.readString(material));
             var artifact = project.resolve("build/assets.pa");
             var published = Files.readAllBytes(artifact);
-            var second = packer.workspaceService().packWorkspace(request);
+            assertArrayEquals(baselineBytes, published);
+            var second = execution.pack(request, null);
             assertEquals(PackerOperationStatus.PARTIAL, second.status(), second.summary());
             assertArrayEquals(published, Files.readAllBytes(artifact));
         }

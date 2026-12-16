@@ -504,7 +504,7 @@ class Runner:
     def gradle_tests(self, name, tasks, headless, required):
         reports = self.run / name
         args = [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/integration.init.gradle", *tasks,
-                f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", f"-PstudioRuntimeInstall={self.runtime_install}", f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
+                f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", *self.compiler_test_properties(), f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
                 "--no-daemon", "--no-parallel", "--console=plain"]
         record = self.step(name, args, self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(headless),
                   "PROMETEU_STAGE_REPORTS": str(reports), "PROMETEU_STUDIO_INSTALL": str(self.studio_install),
@@ -533,8 +533,44 @@ class Runner:
         self.runtime_unit_gate()
         self.studio_unit_gate()
 
+    def compiler_test_properties(self):
+        return [f"-PstudioRuntimeInstall={self.runtime_install}",
+                f"-PrustBackendExecutable={self.runtime_install / 'prometeu'}",
+                f"-PpbxInspectorExecutable={self.run / 'inspector-target/debug/examples/pbx_inspect'}",
+                f"-PpbxFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_catalog_fixtures'}",
+                f"-PpbxRegistryFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_registry_fixtures'}"]
+
+    def build_pbx_inspector(self):
+        self.step("build-pbx-inspector", ["cargo", "build", "-p", "prometeu-irbackend", "--example", "pbx_inspect", "--example", "pbx_catalog_fixtures", "--example", "pbx_registry_fixtures"],
+                  self.c.runtime, {"CARGO_TARGET_DIR": str(self.run / "inspector-target")})
+
+    def generate_pbx_catalog(self):
+        self.step("pbx-catalog-fixtures", [self.run / "inspector-target/debug/examples/pbx_catalog_fixtures",
+                  self.c.studio / "prometeu-compiler/prometeu-build-pipeline/build/registry-conformance"], self.c.runtime)
+        self.step("pbx-registry-fixtures", [self.run / "inspector-target/debug/examples/pbx_registry_fixtures",
+                  self.c.studio / "prometeu-compiler/prometeu-build-pipeline/build/registry-conformance"], self.c.runtime)
+
+    def run_pbx_conformance(self):
+        self.step("pbx-conformance", [sys.executable, self.c.root / "scripts/pbx-conformance/run.py",
+                  "--studio", self.c.studio, "--runtime", self.c.runtime], self.c.root,
+                  {"CARGO_TARGET_DIR": str(self.runtime_cache("pbx-conformance"))})
+
+    def installed_pbx_producers(self):
+        self.gradle_tests("installed-pbx-producers", [":prometeu-app:installedKnowledgeTest", ":prometeu-app:headlessProcessTest"], True,
+                          ["p.studio.app.compiler.InstalledKnowledgeTest", "p.studio.app.animation.AnimationInstalledRuntimeTest"])
+
+    def clear_pbx_fixtures(self):
+        if self.c.dry:
+            return
+        path = self.c.studio / "prometeu-compiler/prometeu-build-pipeline/build/registry-conformance"
+        if path.is_symlink():
+            raise Failure(f"Refusing symlinked PBX fixture directory: {path}")
+        if path.exists():
+            shutil.rmtree(path)
+
     def runtime_unit_gate(self):
         self.step("runtime-unit-gate", ["make", "ci-domain-tests"], self.c.runtime)
+        self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime)
 
     def studio_build_directories(self):
         for root, dirs, files in os.walk(self.c.studio, followlinks=False):
@@ -562,7 +598,7 @@ class Runner:
                     path.unlink()
 
     def studio_unit_gate(self):
-        self.step("studio-unit-gate", [self.c.studio / "gradlew", f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
+        self.step("studio-unit-gate", [self.c.studio / "gradlew", f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             reports = [report for build in self.studio_build_directories()
@@ -637,10 +673,47 @@ class Runner:
                       "--studio", self.c.studio, "--runtime", self.c.runtime, "--rom-only",
                       "--fixtures", self.run / "typed-rom-fixtures/cartridges"], self.c.root,
                       {"CARGO_TARGET_DIR": str(integration_target)})
-            self.gradle_tests("compiler-fixtures", [":prometeu-architecture-tests:toolingFixturesTest",
+            self.clear_pbx_fixtures()
+            self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
                               ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
                               ["p.studio.compiler.backend.irvm.PbsMemcardTest",
-                               "p.studio.compiler.integration.PongProjectPipelineIntegrationTest"])
+                               "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
+                               "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
+                               "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
+                               "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
+                               "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
+                               "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
+                               "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
+            self.generate_pbx_catalog()
+            self.installed_pbx_producers()
+            self.run_pbx_conformance()
+            fixture_record = self.step("irbackend-java-fixture", [self.c.studio / "gradlew",
+                      ":prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture",
+                      "--no-daemon", "--no-parallel", "--console=plain"], self.c.studio,
+                      {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+            fixture = self.c.studio / "prometeu-compiler/prometeu-irbackend-protobuf/build/interop-fixtures"
+            if not self.c.dry:
+                archived_fixture = self.run / "irbackend-fixtures"
+                archived_fixture.mkdir()
+                fixture_files = ("assembled.pb", "assembled.oracle.json", "closure.pb", "closure.oracle.json",
+                                 "array-copy.pb", "array-copy.oracle.json", "array-copy-fault.pb",
+                                 "identity.pb", "identity.oracle.json", "dynamic-array.pb", "dynamic-array.oracle.json",
+                                 "trait-call.pb", "trait-call.oracle.json", "arithmetic.pb", "arithmetic.oracle.json",
+                                 "rom-operations.pb", "rom-operations.oracle.json", "calls-traps.pb", "calls-traps.oracle.json")
+                for name in fixture_files:
+                    shutil.copyfile(fixture / name, archived_fixture / name)
+                with self.lock:
+                    fixture_record["files"] = {name: digest(archived_fixture / name) for name in fixture_files}
+                    self.save()
+                fixture = archived_fixture
+            record = self.step("irbackend-rust-interop", ["cargo", "test", "-p", "prometeu-irbackend",
+                               "--features", "java-fixture", "--test", "interop", "--", "--include-ignored"], self.c.runtime,
+                               {"CARGO_TARGET_DIR": str(integration_target), "IRBACKEND_JAVA_FIXTURE": str(fixture)})
+            if not self.c.dry:
+                summary = rust_summary(record["log"])
+                with self.lock:
+                    record["rust"] = summary
+                    self.save()
             self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
             self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--test", "automation_process", "--", "--include-ignored"], integration_target)
             self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"], integration_target)
@@ -691,13 +764,25 @@ class Runner:
                 self.promote_runtime()
             if self.target in ("build", "build-studio") or integration:
                 self.build_studio()
+            if integration:
+                self.build_pbx_inspector()
             if self.target == "verify":
                 self.verify_parallel()
             elif integration:
-                self.gradle_tests("compiler-fixtures", [":prometeu-architecture-tests:toolingFixturesTest",
+                self.clear_pbx_fixtures()
+                self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
                                   ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
                                   ["p.studio.compiler.backend.irvm.PbsMemcardTest",
-                                   "p.studio.compiler.integration.PongProjectPipelineIntegrationTest"])
+                                   "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
+                                   "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
+                                   "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
+                                   "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
+                                   "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
+                                   "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
+                                   "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
+                self.generate_pbx_catalog()
+                self.installed_pbx_producers()
+                self.run_pbx_conformance()
                 if self.target != "integration-desktop":
                     self.rust_tests("runtime-integration", ["make", "test-integration"])
                     self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--test", "automation_process", "--", "--include-ignored"])

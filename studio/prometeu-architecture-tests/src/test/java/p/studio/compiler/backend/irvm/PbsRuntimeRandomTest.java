@@ -13,7 +13,7 @@ class PbsRuntimeRandomTest {
         }
     }
     @Test void mixedCallsPreserveAliasing() throws Exception {
-        for (var suffix : new String[]{"", "-optimized"}) {
+        for (var suffix : new String[]{""}) {
             PbsRuntimeAlignmentTest.compile("random-mixed"+suffix, sdk()+"""
                 declare service Probe {
                   fn main() -> (a: float, b: long, c: long) {
@@ -31,7 +31,7 @@ class PbsRuntimeRandomTest {
     }
 
     private static void pair(String name, String source) throws Exception {
-        for (var suffix : new String[]{"", "-optimized"})
+        for (var suffix : new String[]{""})
             compile("random-"+name+suffix, source);
     }
     static void compile(String name, String source) throws Exception {
@@ -85,35 +85,37 @@ class PbsRuntimeRandomTest {
         var aggregator = p.studio.compiler.models.IRBackend.aggregator();
         aggregator.merge(provider); aggregator.merge(client);
         var backend = aggregator.entryPointCallableName(entry).entryPointModuleId(new p.studio.compiler.source.identifiers.ModuleId(0)).emit();
-        var program = new LowerToIRVMService().lower(backend);
-        if(name.endsWith("-optimized")) program = new OptimizeIRVMService().optimize(program);
-        var module = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
+        var module = p.studio.test.RustFixtureCompiler.compile(backend);
         if (name.startsWith("random-null") || name.startsWith("random-typed-null")) module = withInjectedNull(module);
-        if (name.startsWith("random-gc")) module = PbsStructuredValuesTest.withTestSafepoint(module);
-        new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(module);
-        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-"+name+".pbx"),module.serialize());
+        if (name.startsWith("random-gc")) module = p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
+        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-"+name+".pbx"),module);
     }
-    // Controlled provider fixture: compile valid, fully initialized source, then
-    // suppress its unique one-slot field store. Allocation, field defaults, typed
-    // Array access and Random consumption still use the production provider.
-    private static p.studio.compiler.backend.bytecode.BytecodeModule withInjectedNull(
-            p.studio.compiler.backend.bytecode.BytecodeModule module) {
-        byte[] code = module.code().clone();
-        var entry = module.debugInfo().functionNames().stream().filter(f -> f.name().contains("Empty.$ctor.create")).findFirst().orElseThrow();
-        var function = module.functions().get(entry.funcIdx());
+    // Suppress the unique field store in the controlled provider constructor.
+    private static byte[] withInjectedNull(byte[] pbx) {
+        var image = p.studio.test.PbxInspector.inspect(pbx);
+        int functionId = -1;
+        for (var entry : image.path("debug").path("function_names")) {
+            if (entry.get(1).asText().contains("Empty.$ctor.create")) {
+                assertEquals(-1, functionId, "unique constructor");
+                functionId = entry.get(0).asInt();
+            }
+        }
+        assertTrue(functionId >= 0, "constructor present");
+        var function = image.path("functions").get(functionId);
+        int codeOffset = p.studio.test.RustFixtureCompiler.codeSectionOffset(pbx);
+        byte[] result = pbx.clone();
         int replaced = 0;
-        for (int pc = function.codeOffset(); pc + 10 <= function.codeOffset() + function.codeLen(); pc += 2) {
-            if (code[pc] == (byte) 0xa2 && code[pc + 1] == 0
-                    && java.nio.ByteBuffer.wrap(code, pc + 6, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt() == 0) {
-                java.util.Arrays.fill(code, pc, pc + 10, (byte) 0);
-                code[pc] = 0x11; code[pc + 2] = 0x11; // discard field value and receiver
+        for (var instruction : function.path("instructions")) {
+            int pc = codeOffset + instruction.path("pc").asInt();
+            if (result[pc] == (byte) 0xa2 && result[pc + 1] == 0
+                    && java.nio.ByteBuffer.wrap(result, pc + 6, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt() == 0) {
+                java.util.Arrays.fill(result, pc, pc + 10, (byte) 0);
+                result[pc] = 0x11; result[pc + 2] = 0x11;
                 replaced++;
             }
         }
         assertEquals(1, replaced, "unique controlled provider field store");
-        return new p.studio.compiler.backend.bytecode.BytecodeModule(module.version(), module.constPool(),
-                module.functions(), code, module.debugInfo(), module.exports(), module.syscalls(),
-                module.registry(), module.intrinsicSignatures());
+        return result;
     }
     @Test void providerSeedVectors() throws Exception {
         String corpus;
@@ -131,7 +133,7 @@ class PbsRuntimeRandomTest {
                 String name = "vector-"+index++;
                 pair(name, "declare service Probe { fn main() -> "+type+" { let seed: long = "+parts[0]+"; let rng = random.new(seed); "
                         + "random.next(rng);".repeat(draw-1)+"return random."+kind+"(rng); } }");
-                for (var suffix : new String[]{"", "-optimized"})
+                for (var suffix : new String[]{""})
                     manifest.append("pbs-random-").append(name).append(suffix).append(" ")
                         .append(kind.equals("next") ? "l:"+parts[3] : "f:"+parts[4].toLowerCase())
                         .append(" ").append(draw).append("\n");
@@ -245,7 +247,7 @@ class PbsRuntimeRandomTest {
                 if rng.range(generator, -7 as long, -6 as long) != -7 as long { let fail = 1 / 0; }
             }
             """);
-        var result = p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.RustBackendPipeline.create().compile(
             p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),
             p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d->d.isError()),result.diagnostics().toString());

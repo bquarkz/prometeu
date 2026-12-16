@@ -2,7 +2,6 @@ package p.studio.compiler.workspaces.stages;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import p.studio.compiler.backend.bytecode.BytecodeModule;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.models.BuilderPipelineContext;
 import p.studio.utilities.logs.LogAggregator;
@@ -74,24 +73,14 @@ class WriteBytecodeArtifactPipelineStageTest {
     }
 
     @Test
-    void runMustWriteBuildProgramPbxFromModuleWhenByteArrayIsMissing() throws Exception {
+    void runMustRejectMissingByteArray() throws Exception {
         final var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
         ctx.rootProjectPathCanon = tempDir;
-        ctx.bytecodeModule = new BytecodeModule(
-                0,
-                ReadOnlyList.empty(),
-                ReadOnlyList.empty(),
-                new byte[] { (byte) 0x51, 0x00 },
-                null,
-                ReadOnlyList.empty(),
-                ReadOnlyList.empty());
+
 
         final var issues = new WriteBytecodeArtifactPipelineStage().run(ctx, LogAggregator.empty());
-        final var outputPath = tempDir.resolve("build").resolve("program.pbx");
-
-        assertFalse(issues.hasErrors());
-        assertTrue(Files.exists(outputPath));
-        assertArrayEquals(ctx.bytecodeModule.serialize(), Files.readAllBytes(outputPath));
-        assertEquals(outputPath, ctx.bytecodeArtifactPath);
+        assertTrue(issues.hasErrors());
+        assertEquals("MARSHAL_FORMAT_STAGE_INPUT_MISSING", issues.asCollection().iterator().next().getCode());
+        assertNull(ctx.bytecodeArtifactPath);
     }
 }

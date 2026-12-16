@@ -1,7 +1,6 @@
 package p.studio.compiler.backend.irvm;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.models.*;
 import p.studio.compiler.pbs.*;
 import p.studio.compiler.pbs.lexer.PbsLexer;
@@ -21,7 +20,7 @@ class PbsGenericStructsTest {
             }
             """;
     private static Path directory() { return Path.of(System.getProperty("pbs.registryConformanceDirectory")); }
-    private static BytecodeModule compile(String name, String source) throws Exception {
+    private static void compile(String name, String source) throws Exception {
         var diagnostics = DiagnosticSink.empty(); var id = new FileId(0);
         var ast = PbsParser.parse(PbsLexer.lex(source, id, diagnostics), id, diagnostics, PbsParser.ParseMode.ORDINARY);
         if (PbsMixins.needed(ast)) {
@@ -35,13 +34,10 @@ class PbsGenericStructsTest {
         var backend = IRBackend.builder().entryPointCallableName("Probe.main").entryPointModuleId(new ModuleId(0))
                 .executableFunctions(file.executableFunctions()).globals(file.globals()).registry(file.registry())
                 .intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
-        var program = new LowerToIRVMService().lower(backend);
-        var module = new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        if (name.equals("gc")) module = PbsStructuredValuesTest.withTestSafepoint(module);
-        new BytecodePreloadVerifierService().verify(module);
+        var module = p.studio.test.RustFixtureCompiler.compile(backend);
+        if (name.equals("gc")) module = p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
         Files.createDirectories(directory());
-        Files.write(directory().resolve("pbs-generic-struct-"+name+".pbx"), module.serialize());
-        return module;
+        Files.write(directory().resolve("pbs-generic-struct-"+name+".pbx"), module);
     }
 
     @Test void composedDefaultsAndExplicitConstructorsExecute() throws Exception {
@@ -207,7 +203,7 @@ class PbsGenericStructsTest {
                     if f(reader) != 42 { let fail = 1 / 0; }
                 }
                 """);
-        var result = p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false, root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d -> d.isError()), result.diagnostics().toString());
@@ -236,7 +232,7 @@ class PbsGenericStructsTest {
                     if a.get().hp + b.get().hp != 42 { let fail = 1 / 0; }
                 }
                 """);
-        var result = p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false, root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d -> d.isError()), result.diagnostics().toString());

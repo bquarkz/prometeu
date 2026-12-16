@@ -75,10 +75,9 @@ class PbsSceneReferenceTest {
         assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
         var entry = ir.getExecutableFunctions().stream().filter(fn -> fn.callableName().equals("frame")).findFirst().orElseThrow();
         var executable = p.studio.compiler.models.IRBackend.builder().entryPointCallableName(entry.callableName()).entryPointModuleId(entry.moduleId()).executableFunctions(ir.getExecutableFunctions()).globals(ir.getGlobals()).registry(ir.getRegistry()).intrinsicPool(ir.getIntrinsicPool()).callableSignatures(ir.getCallableSignatures()).build();
-        var pbx = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(new LowerToIRVMService().lower(executable).coherentEmissionPlan());
-        new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(pbx);
+        var pbx = p.studio.test.RustFixtureCompiler.compile(executable);
         var directory = java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")); java.nio.file.Files.createDirectories(directory);
-        java.nio.file.Files.write(directory.resolve("pbs-scene-workload-4096-churn.pbx"), pbx.serialize());
+        java.nio.file.Files.write(directory.resolve("pbs-scene-workload-4096-churn.pbx"), pbx);
     }
 
     @Test void sceneWorkloadFixturesEmitPbx() throws Exception {
@@ -126,10 +125,9 @@ class PbsSceneReferenceTest {
             assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
             var entry = ir.getExecutableFunctions().stream().filter(fn -> fn.callableName().equals("frame")).findFirst().orElseThrow();
             var executable = p.studio.compiler.models.IRBackend.builder().entryPointCallableName(entry.callableName()).entryPointModuleId(entry.moduleId()).executableFunctions(ir.getExecutableFunctions()).globals(ir.getGlobals()).registry(ir.getRegistry()).intrinsicPool(ir.getIntrinsicPool()).callableSignatures(ir.getCallableSignatures()).build();
-            var pbx = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(new LowerToIRVMService().lower(executable).coherentEmissionPlan());
-            new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(pbx);
-            var directory = java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")); java.nio.file.Files.createDirectories(directory);
-            java.nio.file.Files.write(directory.resolve("pbs-scene-workload-"+count+"-"+(reverse?"reverse":"ascending")+".pbx"), pbx.serialize());
+            var pbx = p.studio.test.RustFixtureCompiler.compile(executable);
+                var directory = java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")); java.nio.file.Files.createDirectories(directory);
+            java.nio.file.Files.write(directory.resolve("pbs-scene-workload-"+count+"-"+(reverse?"reverse":"ascending")+".pbx"), pbx);
         }
     }
 
@@ -180,11 +178,9 @@ class PbsSceneReferenceTest {
         assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
         var entry = ir.getExecutableFunctions().stream().filter(fn -> fn.callableName().equals("frame")).findFirst().orElseThrow();
         var executable = p.studio.compiler.models.IRBackend.builder().entryPointCallableName(entry.callableName()).entryPointModuleId(entry.moduleId()).executableFunctions(ir.getExecutableFunctions()).globals(ir.getGlobals()).registry(ir.getRegistry()).intrinsicPool(ir.getIntrinsicPool()).callableSignatures(ir.getCallableSignatures()).build();
-        var modulePbx = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(new LowerToIRVMService().lower(executable).coherentEmissionPlan());
-        modulePbx = PbsStructuredValuesTest.withTestSafepoint(modulePbx);
-        new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(modulePbx);
+        var modulePbx = p.studio.test.RustFixtureCompiler.withTestSafepoint(p.studio.test.RustFixtureCompiler.compile(executable));
         var directory = java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory")); java.nio.file.Files.createDirectories(directory);
-        java.nio.file.Files.write(directory.resolve("pbs-scene-sdk-project.pbx"), modulePbx.serialize());
+        java.nio.file.Files.write(directory.resolve("pbs-scene-sdk-project.pbx"), modulePbx);
     }
     @Test void sceneReferenceUsesNativeCarrierThroughHostcalls() throws Exception {
         var module = PbsStructuredValuesTest.compile("scene-native-ref", """
@@ -214,6 +210,7 @@ class PbsSceneReferenceTest {
               }
             }
             """);
-        assertTrue(module.registry().types().stream().anyMatch(type -> type.body() instanceof p.studio.compiler.models.registry.IRRegistry.Builtin builtin && builtin.id()==0x1C), () -> module.registry().types().asList().toString());
+        var types = p.studio.test.PbxInspector.inspect(module).path("types");
+        assertTrue(java.util.stream.StreamSupport.stream(types.spliterator(), false).anyMatch(type -> type.path("kind").asText().equals("Builtin(BuiltinId(28))")), types.toString());
     }
 }

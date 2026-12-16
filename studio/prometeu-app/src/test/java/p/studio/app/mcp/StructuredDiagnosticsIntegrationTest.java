@@ -57,7 +57,7 @@ class StructuredDiagnosticsIntegrationTest {
                 var registration = access.register(root, session::enterManual, () -> !session.snapshot().closed(), session);
                 lsp.boot(project);
                 try {
-                    var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(), json, operations, access);
+                    var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(), json, operations, access).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
                     var tasks = new DefaultTaskTools(access, catalog, shipper, Optional.empty());
                     var language = new TaskLanguageQueries(access, lsp.savedQueries());
                     var handlers = new LinkedHashMap<>(McpTaskTools.handlers(tasks, json, false)); handlers.putAll(McpLanguageTools.handlers(language, json));

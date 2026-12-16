@@ -28,8 +28,8 @@ pub fn verify(root: &std::path::Path) {
         ("trap", vec![]),
     ];
     let manifest = std::fs::read_to_string(root.join("pbs-result-manifest.txt")).expect("mandatory result manifest");
-    assert_eq!(manifest.lines().count(), cases.len() * 2);
-    for (name, expected) in cases { for suffix in ["", "-optimized"] {
+    assert_eq!(manifest.lines().count(), cases.len());
+    for (name, expected) in cases { for suffix in [""] {
         let bytes = std::fs::read(root.join(format!("pbs-result-{name}{suffix}.pbx"))).expect("mandatory result fixture");
         let image = ValidatedProgramImage::load(&bytes, &mut LoadBudget::new(LoadLimits::default()), caps::NONE)
             .unwrap_or_else(|e| panic!("result/{name}{suffix}: load {e:?}"));

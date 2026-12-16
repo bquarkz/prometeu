@@ -7,7 +7,7 @@ pub fn verify(root: &std::path::Path) {
     let manifest = std::fs::read_to_string(root.join("pbs-animation-manifest.txt")).expect("mandatory animation manifest");
     let names: Vec<_> = manifest.lines().collect();
     assert_eq!(names, ["basic", "loop", "once", "negative", "overflow", "draft", "limits", "matrix", "errors"]);
-    for name in names { for suffix in ["", "-optimized"] {
+    for name in names { for suffix in [""] {
         let bytes = std::fs::read(root.join(format!("pbs-animation-{name}{suffix}.pbx"))).expect("mandatory animation fixture");
         let image = ValidatedProgramImage::load(&bytes, &mut LoadBudget::new(LoadLimits::default()), caps::NONE)
             .unwrap_or_else(|e| panic!("animation/{name}{suffix}: load {e:?}"));
@@ -49,7 +49,7 @@ pub fn verify(root: &std::path::Path) {
 }
 
 fn verify_gc(root: &std::path::Path) {
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         let bytes=std::fs::read(root.join(format!("pbs-animation-gc{suffix}.pbx"))).unwrap();
         let image=ValidatedProgramImage::load(&bytes,&mut LoadBudget::new(LoadLimits::default()),caps::NONE).unwrap();
         let mut vm=VirtualMachine::from_image(image.clone(),Default::default());vm.prepare_boot_call().unwrap();
@@ -71,7 +71,7 @@ fn verify_installed(root: &std::path::Path) {
     use prometeu_drivers::TestPlatform;
     use prometeu_firmware::firmware::Firmware;
     use prometeu_hal::{InputSignals,app_mode::AppMode,cartridge::{Cartridge,AssetsPayloadSource}};
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         let name=format!("pbs-animation-installed{suffix}");
         let mut fw=Firmware::new(None);let mut platform=TestPlatform::new();
         fw.load_cartridge(Cartridge{app_id: "00000000-0000-4000-8000-000000000054".parse().unwrap(), identity_sha256: "0000000000000000000000000000000000000000000000000000000000000000".parse().unwrap(),title:"Studio animation".into(),app_version:"1.0.0".into(),app_mode:AppMode::Game,capabilities:caps::NONE,memcard_slots:None,program:std::fs::read(root.join(format!("{name}.pbx"))).unwrap(),assets:AssetsPayloadSource::empty(),asset_table:vec![],preload:vec![]});
@@ -87,7 +87,7 @@ fn verify_composer(root: &std::path::Path) {
     use prometeu_drivers::TestPlatform;
     use prometeu_firmware::firmware::Firmware;
     use prometeu_hal::{InputSignals,app_mode::AppMode,cartridge::{Cartridge,AssetsPayloadSource,AssetsPackPrelude}};
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         let prefix=format!("pbs-animation-composer{suffix}");
         let manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(root.join(format!("{prefix}.manifest.json"))).unwrap()).unwrap();
         let oracle:serde_json::Value=serde_json::from_slice(&std::fs::read(root.join(format!("{prefix}.oracle.json"))).unwrap()).unwrap();

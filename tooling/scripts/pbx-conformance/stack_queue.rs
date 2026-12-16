@@ -130,7 +130,7 @@ pub(super) fn verify(root: &std::path::Path) {
             )
             .chain((collection == "queue").then_some(("wrap", None)))
         {
-            for suffix in ["", "-optimized"] {
+            for suffix in [""] {
                 let image = load(root, collection, name, suffix);
                 let mut vm = VirtualMachine::from_image(image, Default::default());
                 vm.prepare_boot_call().unwrap();
@@ -189,7 +189,7 @@ fn refusals(root: &std::path::Path, collection: &str) {
     .into_iter()
     .chain((collection == "queue").then_some("wrapped"))
     {
-        for suffix in ["", "-optimized"] {
+        for suffix in [""] {
             let image = load(root, collection, &format!("refusal-{name}"), suffix);
             let before_pc = marker(&image, 314160);
             let after_pc = marker(&image, 314161);
@@ -399,7 +399,7 @@ fn refusals(root: &std::path::Path, collection: &str) {
 }
 fn postwrite_probe(root: &std::path::Path, collection: &str) {
     // Separate test-only instrumentation: not natural failure frequency evidence.
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         let image = load(root, collection, "injected-growth", suffix);
         let mut vm = VirtualMachine::from_image(
             image.clone(),
@@ -451,7 +451,7 @@ fn postwrite_probe(root: &std::path::Path, collection: &str) {
     }
 }
 fn gc(root: &std::path::Path, collection: &str) {
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         for (name, counts) in [
             ("gc-snapshot", vec![1200, 1, 1, 0]),
             ("gc-collection", vec![64, 61, 0, 1, 0]),

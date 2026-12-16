@@ -121,3 +121,10 @@ frontend. Follow the compiler and packer modules for their respective pipelines.
 See the [workspace README](../README.md) for the other projects and shared
 validation tooling, and the workspace [engineering instructions](../AGENTS.md)
 before contributing.
+
+### Compiler runtime
+
+Studio compiles through `prometeu compile` in the selected runtime installation.
+Set a project runtime installation or the machine-local Studio runtime default.
+A missing executable or failed compilation reports an error. Build input configuration
+records `rust` as `compilerBackend`.

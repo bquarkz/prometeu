@@ -57,7 +57,7 @@ class StudioPlayInstalledRuntimeTest {
         var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
@@ -86,7 +86,7 @@ class StudioPlayInstalledRuntimeTest {
         var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
@@ -147,7 +147,7 @@ class StudioPlayInstalledRuntimeTest {
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var layouts = new p.studio.app.assets.PackerGlyphBankLayouts(packer.workspaceService(), json);
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var modes = profiles.supportsNativeScene(setup) ? List.of(false, true, false, true) : List.of(false, true);
@@ -291,7 +291,7 @@ class StudioPlayInstalledRuntimeTest {
         Path image=root.resolve("development-save.pmc");var setup=new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null,null,image.toString());store.save(project,setup);
         var logs=new CopyOnWriteArrayList<RuntimeLogEntry>();
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(json,e->{})){
-            var shipper=new StudioShipperService(new CompilerBuildGatewayAdapter(),packer.workspaceService(),json,new ExecutorOperationExecutor(workers))
+            var shipper=new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),json,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(json,packer.workspaceService(),store::load));
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);assertTrue(build.success(),build.diagnostics().toString());
             var headless=new HeadlessProcessGateway(json,store::load);
@@ -437,7 +437,7 @@ class StudioPlayInstalledRuntimeTest {
         var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);

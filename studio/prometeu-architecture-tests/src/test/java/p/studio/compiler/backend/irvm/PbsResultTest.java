@@ -47,10 +47,12 @@ class PbsResultTest {
         try(var input=p.studio.compiler.pbs.PbsFrontendCompiler.class.getResourceAsStream("/game/stdlib/1/core/color/main.pbs")){assertNotNull(input);color=new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}
         String support="declare global calls: int=0; fn answer() -> int { return 42; } declare contract Fallible { fn read() -> result<E> int; } declare struct ReaderValue(pub value:int); implements Fallible for ReaderValue using reader { fn read() -> result<E> int { return ok(reader.value); } }\n";
         var manifest = new StringBuilder();
-        for (var entry : fixtures.entrySet()) for (var suffix : new String[]{"", "-optimized"}) {
+        for (var entry : fixtures.entrySet()) for (var suffix : new String[]{""}) {
             var source = errors + support + color + "declare contract Reader { fn read() -> int; }\n" + entry.getValue().replace("Probe.", "");
             var module = PbsRuntimeAlignmentTest.compile("result-" + entry.getKey() + suffix, source, SourceKind.SDK_INTERFACE, "main");
-            assertEquals(IRRegistry.TypeRef.builtin(0x10), module.functions().getFirst().metadata().signature().results().getFirst());
+            var inspected = p.studio.test.PbxInspector.inspect(module);
+            var statusType = inspected.path("functions").get(0).path("resultTypes").get(0).asInt();
+            assertEquals("Builtin(BuiltinId(16))", inspected.path("types").get(statusType).path("kind").asText());
             manifest.append(entry.getKey()).append(suffix).append('\n');
         }
         Files.writeString(Path.of(System.getProperty("pbs.registryConformanceDirectory")).resolve("pbs-result-manifest.txt"), manifest);

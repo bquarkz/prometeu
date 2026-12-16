@@ -2,7 +2,6 @@ package p.studio.compiler.backend.irvm;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.lifecycle.LifecycleAssemblerService;
 import p.studio.compiler.messages.*;
 import p.studio.compiler.models.*;
@@ -67,33 +66,32 @@ class PbsGuestLifecycleTest {
         assertFalse(issues.hasErrors(), issues.asCollection().toString());
         Files.createDirectories(directory());
         Files.writeString(directory().resolve("pbs-lifecycle-"+name+".pbs"), source);
-        for (boolean optimize : new boolean[]{false, true}) {
-            var program = new LowerToIRVMService().lower(assembled);
-            if (optimize) program = new OptimizeIRVMService().optimize(program);
-            var output = new BytecodeEmitter().emit(program.coherentEmissionPlan());
-            assertEquals(IRRegistry.Role.NONE, output.functions().get(0).metadata().role());
-            for (var role : List.of(IRRegistry.Role.BEFORE_PAUSE, IRRegistry.Role.BEFORE_RESUME)) {
-                int found = 0;
-                for (int i = 0; i < output.functions().size(); i++) {
-                    var metadata = output.functions().get(i).metadata();
-                    if (metadata.role() != role) continue;
-                    found++; assertNotEquals(0, i);
-                    assertTrue(metadata.signature().parameters().isEmpty());
-                    assertTrue(metadata.signature().results().isEmpty());
-                    assertTrue(metadata.captures().isEmpty());
-                }
-                assertEquals((role == IRRegistry.Role.BEFORE_PAUSE ? pause : resume) ? 1 : 0, found);
+        var output = p.studio.test.RustFixtureCompiler.compile(assembled);
+        var image = p.studio.test.PbxInspector.inspect(output);
+        var functions = image.path("functions");
+        assertEquals("None", functions.get(0).path("role").asText());
+        for (var role : List.of("BeforePause", "BeforeResume")) {
+            int found = 0;
+            for (int i = 0; i < functions.size(); i++) {
+                var f = functions.get(i);
+                if (!f.path("role").asText().equals(role)) continue;
+                found++; assertNotEquals(0, i);
+                assertEquals(0, f.path("parameterCount").asInt());
+                assertTrue(f.path("resultTypes").isEmpty());
+                assertEquals(0, f.path("captureCount").asInt());
             }
-            new BytecodePreloadVerifierService().verify(output);
-            var prefix = "pbs-lifecycle-"+name+(optimize ? "-optimized" : "");
-            Files.write(directory().resolve(prefix+".pbx"), output.serialize());
-            for (int i = 0; i < program.module().functions().size(); i++) {
-                if (program.module().functions().get(i).name().contains("readTrace")) {
-                    Files.writeString(directory().resolve(prefix+".probe"), Integer.toString(i));
-                }
-            }
-            if (pause || resume) assertTrue(program.module().functions().stream().anyMatch(f -> f.name().contains("effect")));
+            assertEquals((role.equals("BeforePause") ? pause : resume) ? 1 : 0, found);
         }
+        var prefix = "pbs-lifecycle-"+name;
+        Files.write(directory().resolve(prefix+".pbx"), output);
+        boolean effect = false;
+        for (var entry : image.path("debug").path("function_names")) {
+            var functionName = entry.get(1).asText();
+            if (functionName.contains("readTrace")) Files.writeString(directory().resolve(prefix+".probe"), entry.get(0).asText());
+            if (functionName.contains("effect")) effect = true;
+        }
+        if ((pause || resume) && !name.startsWith("synthetic-")) assertTrue(effect);
+
     }
 
     @Test void sourceHooksSurviveAssemblyOptimizationAndExecuteWithNoCallers() throws Exception {
@@ -135,24 +133,20 @@ class PbsGuestLifecycleTest {
     }
 
     private static CompileResult project(Path root) {
-        return p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        return p.studio.test.RustBackendPipeline.create().compile(
                 BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString())), p.studio.utilities.logs.LogAggregator.empty());
     }
 
     @Test void syntheticPbxSyncFixturesCoverDirectAndTransitiveRejection() throws Exception {
-        // Independently labeled binary fixtures: PBS intentionally has no sync syntax.
+        // Compile valid PBS and insert FRAME_SYNC into the designated hook or callee.
         for (boolean transitive : new boolean[]{false, true}) {
-            byte[] code = transitive ? new byte[]{0x51,0, 0x50,0,2,0,0,0, 0x51,0, (byte)0x80,0, 0x51,0}
-                    : new byte[]{0x51,0, (byte)0x80,0, 0x51,0};
-            var functions = new java.util.ArrayList<BytecodeModule.FunctionMeta>();
-            functions.add(new BytecodeModule.FunctionMeta(0,2,0,0,0,0,IRRegistry.FunctionMetadata.empty()));
-            functions.add(new BytecodeModule.FunctionMeta(2,transitive ? 8 : 4,0,0,0,0,
-                    new IRRegistry.FunctionMetadata(IRRegistry.Signature.empty(),null,IRRegistry.Role.BEFORE_PAUSE)));
-            if (transitive) functions.add(new BytecodeModule.FunctionMeta(10,4,0,0,0,0,IRRegistry.FunctionMetadata.empty()));
-            var module = new BytecodeModule(0,null,ReadOnlyList.wrap(functions),code,null,null,null,IRRegistry.empty());
-            new BytecodePreloadVerifierService().verify(module);
-            Files.createDirectories(directory());
-            Files.write(directory().resolve("synthetic-lifecycle-sync-"+(transitive ? "transitive" : "direct")+".pbx"),module.serialize());
+            String suffix = transitive ? "transitive" : "direct";
+            String helper = transitive ? "fn helper() -> void { let marker = 314159; }" : "";
+            String hook = transitive ? "helper();" : "let marker = 314159;";
+            compile("synthetic-" + suffix, "[Frame] fn frame() -> void {} " + helper + " [BeforePause] fn pause() -> void { " + hook + " }", true, false);
+            var compiled = Files.readAllBytes(directory().resolve("pbs-lifecycle-synthetic-" + suffix + ".pbx"));
+            Files.write(directory().resolve("synthetic-lifecycle-sync-"+suffix+".pbx"), p.studio.test.RustFixtureCompiler.withTestSafepoint(compiled));
         }
+
     }
 }

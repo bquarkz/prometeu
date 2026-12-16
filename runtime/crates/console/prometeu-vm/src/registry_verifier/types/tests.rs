@@ -308,3 +308,12 @@ fn type_analysis_is_metered_and_releases_scratch_on_success_and_failure() {
     assert_eq!(limited.used(Q::TemporaryBytes), 7);
     assert!(limited.used(Q::Work) <= limits.work);
 }
+
+#[test]
+fn color_parameter_cannot_be_returned_as_integer_despite_equal_slot_width() {
+    let mut code = vec![];
+    arg(&mut code, Op::GetLocal, 0);
+    op(&mut code, Op::Ret);
+    let r = registry(&code, vec![function(0, code.len(), &[6], &[1], 0, 1)]);
+    assert_eq!(check(&code, &r, &[]).unwrap_err().reason, R::TypeMismatch);
+}

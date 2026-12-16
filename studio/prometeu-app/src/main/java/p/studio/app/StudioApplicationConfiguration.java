@@ -104,8 +104,9 @@ public class StudioApplicationConfiguration {
     }
 
     @Bean
-    AssetPacking assetPacking(PackerWorkspaceService packer, OperationExecutor operations, p.studio.api.automation.ProjectAccess access,p.studio.app.assets.AssetBudgetInspection budgets) {
-        return new PackerAssetPacking(packer, operations, access).withAssetPreflight(budgets);
+    AssetPacking assetPacking(PackerWorkspaceService packer, OperationExecutor operations, p.studio.api.automation.ProjectAccess access,p.studio.app.assets.AssetBudgetInspection budgets,
+            p.studio.core.assets.PackExecution execution, ProjectLocalStudioSetupStore setups) {
+        return new PackerAssetPacking(packer, operations, access).withAssetPreflight(budgets).withPackExecution(execution, setups::load);
     }
 
     @Bean
@@ -164,6 +165,10 @@ public class StudioApplicationConfiguration {
                 Path.of(System.getProperty("user.home"), ".prometeu-studio", "runtime-settings.json"), mapper);
     }
     @Bean
+    p.studio.core.assets.PackExecution packExecution(p.studio.api.preferences.RuntimeSettingsStore runtimeSettings, ObjectMapper mapper, PackerWorkspaceService packer) {
+        return new p.studio.app.packer.NativePackExecution(runtimeSettings, mapper, packer);
+    }
+    @Bean
     p.studio.api.preferences.AgentSettingsStore agentSettingsStore(ObjectMapper mapper) {
         return new p.studio.core.project.preferences.JsonAgentSettingsStore(
                 Path.of(System.getProperty("user.home"),".prometeu-studio","ai-settings.json"),mapper);
@@ -195,17 +200,17 @@ public class StudioApplicationConfiguration {
     }
 
     @Bean
-    CompilerBuildGateway compilerBuildGateway(p.animation.GlyphBankLayoutSource layouts) {
-        return new CompilerBuildGatewayAdapter(layouts);
+    CompilerBuildGateway compilerBuildGateway(p.animation.GlyphBankLayoutSource layouts, p.studio.api.preferences.RuntimeSettingsStore runtimeSettings) {
+        return new CompilerBuildGatewayAdapter(layouts, runtimeSettings);
     }
 
     @Bean
     StudioShipperService shipper(CompilerBuildGateway compiler, PackerWorkspaceService packer, ObjectMapper mapper,
             OperationExecutor operations, p.studio.api.automation.ProjectAccess access,p.studio.app.assets.AssetBudgetInspection budgets,
-            ProjectLocalStudioSetupStore setupStore) {
+            ProjectLocalStudioSetupStore setupStore, p.studio.core.assets.PackExecution packExecution, p.studio.api.preferences.RuntimeSettingsStore runtimeSettings) {
         var runtimeProfiles = new p.studio.app.assets.AssetCapacityProfiles(mapper);
         return new StudioShipperService(compiler, packer, mapper, operations, access)
-                .withAssetPreflight(budgets).withNativeSceneTarget(runtimeProfiles::nativeSceneTarget).withProjectSetup(setupStore::load);
+                .withAssetPreflight(budgets).withNativeSceneTarget(runtimeProfiles::nativeSceneTarget).withProjectSetup(setupStore::load).withPackExecution(packExecution).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(runtimeSettings)).withRuntimeResolver(runtimeSettings::resolve);
     }
 
     @Bean(destroyMethod = "shutdown")

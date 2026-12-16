@@ -3,6 +3,8 @@ import p.studio.compiler.FrontendRegistryService;
 import p.studio.compiler.messages.BuildingIssue;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.models.BuilderPipelineContext;
+import p.studio.compiler.irbackend.protobuf.RustBackendPipelineStage;
+import p.studio.compiler.irbackend.protobuf.IRBackendProtobufCodec;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.workspaces.BuilderPipelineService;
 import p.studio.compiler.workspaces.PipelineStage;
@@ -22,12 +24,9 @@ public final class PbsProductionCorpusProbe {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]).toRealPath();
-        boolean optimize = args[1].equals("optimized");
-        boolean publicEntry = args.length > 3 && args[3].equals("public");
         var result = new LinkedHashMap<String, Object>();
         result.put("projectRoot", root.toString());
-        result.put("optimization", optimize ? "optimized" : "unoptimized");
-        result.put("entrypoint", publicEntry ? "BuilderPipelineService.compile" : "public analysis + production compile stages");
+        result.put("entrypoint", "RustBackendPipelineStage");
         result.put("frontendOrigin", FrontendRegistryService.require("pbs").getClass().getProtectionDomain().getCodeSource().getLocation().toString());
         result.put("sdkOrigin", p.studio.compiler.pbs.stdlib.StdlibEnvironmentResolver.class.getProtectionDomain().getCodeSource().getLocation().toString());
         result.put("javaVersion", System.getProperty("java.version"));
@@ -38,41 +37,15 @@ public final class PbsProductionCorpusProbe {
         result.put("phases", phases);
         result.put("status", "infrastructure_failure");
         try {
-            if (publicEntry) {
-                var compiled = BuilderPipelineService.INSTANCE.compile(ctx, logs);
-                result.put("diagnostics", compiled.diagnostics().stream().map(i -> issue(i, ctx)).toList());
-                result.put("status", "compiled");
-            } else {
-                var analyzed = BuilderPipelineService.INSTANCE.analyze(ctx, logs);
-                var phase = new LinkedHashMap<String, Object>();
-                phase.put("phase", "analysis");
-                phase.put("diagnostics", analyzed.diagnostics().stream().map(i -> issue(i, ctx)).toList());
-                boolean failed = analyzed.diagnostics().stream().anyMatch(BuildingIssue::isError);
-                phase.put("status", failed ? "failed" : "passed");
-                phases.add(phase);
-                if (failed) result.put("status", "analysis_failed");
-                else {
-                    var stages = new ArrayList<PipelineStage>();
-                    stages.add(new LowerToIRVMPipelineStage());
-                    if (optimize) stages.add(new OptimizeIRVMPipelineStage());
-                    stages.add(new EmitBytecodePipelineStage());
-                    stages.add(new LinkBytecodePipelineStage());
-                    stages.add(new VerifyBytecodePipelineStage());
-                    result.put("status", "compiled");
-                    for (var stage : stages) {
-                        if (!optimize && stage instanceof EmitBytecodePipelineStage) ctx.optimizedIrvm = ctx.irvm;
-                        var issues = stage.run(ctx, logs).asCollection();
-                        var item = new LinkedHashMap<String, Object>();
-                        item.put("phase", stage.getClass().getSimpleName());
-                        item.put("diagnostics", issues.stream().map(i -> issue(i, ctx)).toList());
-                        boolean errors = issues.stream().anyMatch(BuildingIssue::isError);
-                        item.put("status", errors ? "failed" : "passed");
-                        phases.add(item);
-                        if (errors) { result.put("status", "compile_failed"); break; }
-                    }
-                }
-            }
+            var compiled = BuilderPipelineService.INSTANCE
+                    .withBackend(new RustBackendPipelineStage(Path.of(args[1])))
+                    .compile(ctx, logs);
+            result.put("diagnostics", compiled.diagnostics().stream().map(i -> issue(i, ctx)).toList());
+            result.put("status", "compiled");
             if (result.get("status").equals("compiled")) {
+                byte[] envelope = new IRBackendProtobufCodec().encode(ctx.irBackend, ctx.config.vmProfile());
+                Files.write(root.resolve("irbackend.pb"), envelope);
+                result.put("protobufSha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(envelope)));
                 Path cartridge = root.resolve("cartridge");
                 Files.createDirectories(cartridge);
                 Files.write(cartridge.resolve("program.pbx"), ctx.bytecodeBytes);

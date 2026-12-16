@@ -1,5 +1,11 @@
 # Studio PBX producer conformance
 
+Collection fixture producers use the Rust backend once per source. The former
+Java optimizer variants are retired; the native collection harness checks the
+same successful results, traps, resource refusals and GC behavior on the Rust
+artifact. Compiler and PBX inspector executables must be supplied explicitly to
+the Studio qualification tasks.
+
 Owner: compiler/general. This harness uses the production runtime loader and VM;
 it does not implement a Java approximation of runtime admission.
 
@@ -94,15 +100,16 @@ Imported/reexported and installed examples execute through the production loader
 and VM and actually construct the shared entry Cursor. This is local semantic and
 resource qualification, not a performance benchmark or a new provider contract.
 
-From the Studio root:
+Build the `prometeu-irbackend` examples with Cargo and use their resulting paths
+below; use the configured native CLI for `prometeu`. From the Studio root:
 
 ```sh
-./gradlew :prometeu-compiler:prometeu-build-pipeline:test --tests '*LinkedRegistryTest' --tests '*PbxRegistryConformanceTest' --tests '*TypedCommonPipelineTest' --tests '*RuntimeCatalogPipelineTest'
-./gradlew :prometeu-architecture-tests:test --tests '*PbsRuntimeAlignmentTest' --tests '*PbsStructuredValuesTest' --tests '*PbsClosuresTest' --tests '*PbsGenericContractsTest'
+./gradlew :prometeu-compiler:prometeu-build-pipeline:test --tests '*PbxRegistryConformanceTest' --tests '*TypedCommonPipelineTest' --tests '*RuntimeCatalogPipelineTest' -PrustBackendExecutable=/absolute/path/to/prometeu -PpbxInspectorExecutable=/absolute/path/to/pbx_inspect -PpbxFixtureExecutable=/absolute/path/to/pbx_catalog_fixtures -PpbxRegistryFixtureExecutable=/absolute/path/to/pbx_registry_fixtures
+./gradlew :prometeu-architecture-tests:test --tests '*PbsRuntimeAlignmentTest' --tests '*PbsStructuredValuesTest' --tests '*PbsClosuresTest' --tests '*PbsGenericContractsTest' -PrustBackendExecutable=/absolute/path/to/prometeu -PpbxInspectorExecutable=/absolute/path/to/pbx_inspect
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime
 ```
 
-The Java tests generate PBX in the build-pipeline module's
+The component tests invoke the native compiler and test-only Rust fixture producers to write PBX in the build-pipeline module's
 `build/registry-conformance`. `run.py` creates a temporary Cargo project, copies
 the runtime lockfile and references its bytecode/hal/vm/system crates by path.
 It never modifies the runtime checkout. Add `--online` for an uncached machine;
@@ -569,3 +576,26 @@ The encounter cartridges exercise multiple encounters pointing to one enemy ID. 
 The two troop cartridges exercise ordered ROM reference arrays after pause and resume, including duplicate entries resolving to the same handle, an empty array, element bounds, missing target IDs and a malformed payload range. Moving the wolf preserves the array's UUID binding. Editing its HP updates both occurrences while the boss keeps its value.
 
 The role-map cartridges test two names for one wolf and one name for the boss. Firmware queries with a RAM string, checks missing and empty results, and follows a retained ROM reference after resume. The compiler tests verify stable output after reordering or moving a target, and changing only the wolf updates both roles.
+
+## Preparing all native conformance fixtures
+
+The ordinary Gradle `test` task excludes integration-tagged tests. For a fresh
+checkout, generate the compiler fixtures using the existing Tooling init script,
+then run the installed knowledge and animation producers. Use the actual absolute
+runtime installation directory; keep the reports directory in an ignored build
+location. For example from the workspace root:
+
+```sh
+PROMETEU_STAGE_REPORTS="$PWD/tooling/build/pbx-fixture-reports" PROMETEU_TEST_TASKS=toolingFixturesTest PROMETEU_TEST_HEADLESS=true \
+  studio/gradlew -p studio --init-script "$PWD/tooling/scripts/integration.init.gradle" :prometeu-architecture-tests:toolingFixturesTest
+studio/gradlew -p studio :prometeu-app:installedKnowledgeTest
+studio/gradlew -p studio :prometeu-app:headlessProcessTest \
+  --tests p.studio.app.animation.AnimationInstalledRuntimeTest \
+  -PstudioRuntimeInstall=/absolute/runtime/installation
+python3 tooling/scripts/pbx-conformance/run.py --studio studio --runtime runtime
+```
+
+The animation test
+produces the Composer PBX, assets, manifest and oracle used by the full native
+suite. These producer tests and the native runner must all pass; neither a partial
+fixture directory nor a filtered native run establishes full conformance.

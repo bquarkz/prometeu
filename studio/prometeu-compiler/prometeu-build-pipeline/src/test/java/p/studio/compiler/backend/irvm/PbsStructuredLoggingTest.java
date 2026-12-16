@@ -6,7 +6,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import p.studio.compiler.backend.bytecode.BytecodeModule.SyscallDecl;
 import p.studio.compiler.exceptions.BuildException;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.models.BuilderPipelineContext;
@@ -16,6 +15,7 @@ import p.studio.utilities.logs.LogAggregator;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PbsStructuredLoggingTest {
+    private record SyscallDecl(String module, String name, int version, int argSlots, int retSlots) {}
     @Test
     void allScalarHelpersEmitVersionedLogSyscallDeclarations(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("prometeu.json"), """
@@ -44,7 +44,7 @@ class PbsStructuredLoggingTest {
 
         var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
         try {
-            BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty());
+            p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
         } catch (BuildException failure) {
             throw new AssertionError("Unexpected compiler diagnostics: " + failure.getDiagnostics().stream()
                     .map(issue -> issue.getCode() + ": " + issue.getMessage()).toList(), failure);
@@ -55,6 +55,10 @@ class PbsStructuredLoggingTest {
                 new SyscallDecl("log", "enabled", 1, 1, 1),
                 new SyscallDecl("log", "encode_field", 1, 3, 1),
                 new SyscallDecl("log", "encode_event", 1, 5, 1)
-        ), context.bytecodeModule.syscalls().stream().collect(Collectors.toSet()));
+        ), java.util.stream.StreamSupport.stream(
+                p.studio.test.PbxInspector.inspect(context.bytecodeBytes).path("syscalls").spliterator(), false)
+                .map(call -> new SyscallDecl(call.path("module").asText(), call.path("name").asText(),
+                        call.path("version").asInt(), call.path("arg_slots").asInt(), call.path("ret_slots").asInt()))
+                .collect(Collectors.toSet()));
     }
 }

@@ -49,6 +49,8 @@ class InstalledKnowledgeTest {
         Path output = outsideRepository.resolve("probe.log");
         var command = new java.util.ArrayList<>(java.util.List.of(distribution.resolve("runtime/bin/java").toString(),
                 "-Dpbs.registryConformanceDirectory=" + System.getProperty("pbs.registryConformanceDirectory"),
+                "-Dstudio.test.runtimeInstall=" + System.getProperty("studio.test.runtimeInstall", ""),
+                "-Dstudio.test.pbxInspector=" + System.getProperty("studio.test.pbxInspector", ""),
                 "-cp", jars + java.io.File.pathSeparator + probeClasses, InstalledKnowledgeProbe.class.getName()));
         command.addAll(java.util.List.of(arguments));
         var process = new ProcessBuilder(command)

@@ -339,7 +339,7 @@ class PbsSetTest {
                 if total!=42{let failure=1/0;}
             }
             """);
-        var result=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result=p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d->d.isError()),result.diagnostics().toString());
@@ -379,7 +379,7 @@ class PbsSetTest {
     @Test void snapshotPrefixesFinalValuesAndRemovedNodesUseRealGc()throws Exception {
         compile("gc","""
             declare struct Item(pub value:int);declare struct Garbage();
-            fn collect(){let marker:int=314159;}
+            fn collect() {for i:int from 0 until 1200 {let discarded=new Garbage();} let marker:int=314159;}
             fn makeCursor()->Cursor<Item>{
                 let values=new set<Item>();for i:int from 0 until 1200 {values.add(new Item(i));}return values.cursor();
             }

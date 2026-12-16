@@ -30,32 +30,45 @@ public class BuilderPipelineService {
                 new AssembleLifecyclePipelineStage()
         );
 
-        final var compile = List.<PipelineStage>of(
-                new LowerToIRVMPipelineStage(),
-                new OptimizeIRVMPipelineStage(),
-                new EmitBytecodePipelineStage(),
-                new LinkBytecodePipelineStage(),
-                new VerifyBytecodePipelineStage()
-        );
+        final var compile = List.<PipelineStage>of();
 
         final var build = List.<PipelineStage>of(
                 new WriteBytecodeArtifactPipelineStage()
         );
 
-        INSTANCE = new BuilderPipelineService(analyses, compile, build);
+        INSTANCE = new BuilderPipelineService(analyses, compile, build, false);
     }
 
     private final List<PipelineStage> analyses;
     private final List<PipelineStage> compile;
     private final List<PipelineStage> build;
+    private final boolean backendConfigured;
 
     BuilderPipelineService(
             final List<PipelineStage> analyses,
             final List<PipelineStage> compile,
             final List<PipelineStage> build) {
+        this(analyses, compile, build, true);
+    }
+
+    private BuilderPipelineService(List<PipelineStage> analyses, List<PipelineStage> compile,
+                                   List<PipelineStage> build, boolean backendConfigured) {
         this.analyses = analyses;
         this.compile = compile;
         this.build = build;
+        this.backendConfigured = backendConfigured;
+    }
+
+    /** Return a pipeline using the supplied backend after the normal analysis stages. */
+    public BuilderPipelineService withBackend(PipelineStage backend) {
+        return withBackend(List.of(java.util.Objects.requireNonNull(backend)));
+    }
+
+    /** Return a pipeline using the supplied backend stages in order. */
+    public BuilderPipelineService withBackend(List<PipelineStage> backend) {
+        var stages = List.copyOf(backend);
+        if (stages.isEmpty()) throw new IllegalArgumentException("Backend stages must not be empty");
+        return new BuilderPipelineService(analyses, stages, build);
     }
 
     public AnalysisSnapshot analyze(
@@ -73,6 +86,9 @@ public class BuilderPipelineService {
     public CompileResult compile(
             final BuilderPipelineContext ctx,
             final LogAggregator logs) {
+        if (!backendConfigured) {
+            throw new IllegalStateException("A backend must be explicitly configured before compilation");
+        }
         final var analysisSnapshot = this.analyze(ctx, logs);
         if (hasErrors(analysisSnapshot.diagnostics())) {
             var stage = analysisSnapshot.diagnostics().stream().filter(BuildingIssue::isError)
@@ -84,9 +100,6 @@ public class BuilderPipelineService {
         return new CompileResult(
                 analysisSnapshot,
                 diagnostics,
-                ctx.irvm,
-                ctx.optimizedIrvm,
-                ctx.bytecodeModule,
                 ctx.bytecodeBytes);
     }
 

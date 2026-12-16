@@ -183,7 +183,7 @@ class PbsStackQueueTest {
     @Test void realGcFixturesObserveRemovalClearReplacedBackingAndSnapshotRelease() throws Exception {
         for (String type:java.util.List.of("stack","queue")) {
             compile(type,"gc-snapshot","""
-                declare struct Item(pub value:int);declare struct Garbage();fn collect(){let marker:int=314159;}
+                declare struct Item(pub value:int);declare struct Garbage();fn collect(){for i:int from 0 until 1200{let x=new Garbage();}let marker:int=314159;}
                 fn make()->Cursor<Item>{let values=new TYPE<Item>(0);for i:int from 0 until 1200{values.INSERT(new Item(i));}return values.cursor();}
                 fn use(){let c=make();collect();for i:int from 0 until 1199{c.next();}collect();for i:int from 0 until 1200{c.next();}collect();}
                 declare service Probe{fn main()->int{use();for i:int from 0 until 1200{let x=new Garbage();}collect();return 42;}}
@@ -214,7 +214,7 @@ class PbsStackQueueTest {
                 a.next();b.next();if (a.current() else 0)!=20 or (b.current() else 0)!=22{let failure=1/0;}
             }
             """);
-        var compiled=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var compiled=p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(compiled.diagnostics().stream().anyMatch(d->d.isError()),compiled.diagnostics().toString());

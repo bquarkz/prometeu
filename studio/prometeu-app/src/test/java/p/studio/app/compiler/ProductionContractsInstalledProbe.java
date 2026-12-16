@@ -43,13 +43,15 @@ public final class ProductionContractsInstalledProbe {
             String status;
             List<Map<String, Object>> issues = List.of();
             try {
-                var result = BuilderPipelineService.INSTANCE.compile(context, LogAggregator.with(line -> {}));
+                var result = p.studio.test.InstalledBackendPipeline.create().compile(context, LogAggregator.with(line -> {}));
                 if (result.diagnostics().stream().anyMatch(issue -> issue.isError())) throw new AssertionError(result.diagnostics());
                 status = "compiled";
                 Path cartridge = Files.createDirectories(artifacts.resolve(id));
                 Files.write(cartridge.resolve("program.pbx"), result.bytecodeBytes());
+                var projectManifest = JSON.readTree(root.resolve("prometeu.json").toFile());
                 JSON.writerWithDefaultPrettyPrinter().writeValue(cartridge.resolve("manifest.json").toFile(), Map.of(
-                        "magic", "PMTU", "cartridge_version", 1, "app_id", 169, "title", "PBS production contracts",
+                        "magic", "PMTU", "cartridge_version", 2, "app_id", projectManifest.get("app_id").asText(),
+                        "identity_sha256", projectManifest.get("identity_sha256").asText(), "title", "PBS production contracts",
                         "app_version", "1.0.0", "app_mode", "Game", "capabilities", List.of(), "asset_table", List.of(), "preload", List.of()));
                 report.put("cartridge", cartridge.toAbsolutePath().toString());
                 report.put("bytecodeSha256", sha(cartridge.resolve("program.pbx")));

@@ -108,13 +108,14 @@ public final class InstalledKnowledgeProbe {
             }
             check(actual.toString().equals(reference.text()), "Incorrect installed reference: " + reference.id());
         }
-        var result = BuilderPipelineService.INSTANCE.compile(
+        var result = p.studio.test.InstalledBackendPipeline.create().compile(
                 BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString())), LogAggregator.stdout());
         check(result.diagnostics().stream().noneMatch(issue -> issue.isError()), "Example must compile without errors");
         check(result.bytecodeBytes().length > 0, "Example must produce bytecode");
-        for (var role : java.util.List.of(p.studio.compiler.models.registry.IRRegistry.Role.BEFORE_PAUSE,
-                p.studio.compiler.models.registry.IRRegistry.Role.BEFORE_RESUME)) {
-            check(result.bytecodeModule().functions().stream().filter(f -> f.metadata().role() == role).count() == 1,
+        var inspected = p.studio.test.PbxInspector.inspect(result.bytecodeBytes());
+        for (var role : java.util.List.of("BeforePause", "BeforeResume")) {
+            check(java.util.stream.StreamSupport.stream(inspected.path("functions").spliterator(), false)
+                    .filter(f -> f.path("role").asText().equals(role)).count() == 1,
                     "Installed example must preserve exactly one " + role);
         }
         verifyIsolatedTargets(root.resolve("isolated-tests"));
@@ -127,19 +128,21 @@ public final class InstalledKnowledgeProbe {
                     if collectionsExample()!=42 {let failure=1/0;}
                 }
                 """);
-        var listResult=BuilderPipelineService.INSTANCE.compile(
+        var listResult=p.studio.test.InstalledBackendPipeline.create().compile(
                 BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false,listRoot.toString())),LogAggregator.stdout());
         check(listResult.diagnostics().stream().noneMatch(issue->issue.isError()),"Installed List/Cursor example must compile");
         Path fixtures=Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(fixtures);Files.write(fixtures.resolve("pbs-list-installed.pbx"),listResult.bytecodeBytes());
         check(docs.stream().anyMatch(r -> r.id().equals("pbs:sdk:game:1:sdk/mem/main.pbs")), "Missing installed mem SDK");
-        var memcardResult = BuilderPipelineService.INSTANCE.compile(
+        var memcardResult = p.studio.test.InstalledBackendPipeline.create().compile(
                 BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.resolve("memcard").toString())), LogAggregator.stdout());
         check(memcardResult.diagnostics().stream().noneMatch(issue -> issue.isError()), "Installed opt-in memcard project must compile");
-        check(memcardResult.bytecodeModule().functions().stream().filter(f -> f.metadata().role()
-                == p.studio.compiler.models.registry.IRRegistry.Role.MEMCARD_BOOT).count() == 1, "Installed MemcardBoot role");
-        check(memcardResult.bytecodeModule().syscalls().stream().anyMatch(s -> s.module().equals("mem")
-                && s.name().equals("slot_stat") && s.retSlots() == 7), "Installed memcard ABI must preserve all seven stat results");
+        var memcardPbx = p.studio.test.PbxInspector.inspect(memcardResult.bytecodeBytes());
+        check(java.util.stream.StreamSupport.stream(memcardPbx.path("functions").spliterator(), false)
+                .filter(f -> f.path("role").asText().equals("MemcardBoot")).count() == 1, "Installed MemcardBoot role");
+        check(java.util.stream.StreamSupport.stream(memcardPbx.path("syscalls").spliterator(), false)
+                .anyMatch(call -> call.path("module").asText().equals("mem") && call.path("name").asText().equals("slot_stat")
+                        && call.path("ret_slots").asInt() == 7), "Installed memcard ABI must preserve all seven stat results");
         Files.write(fixtures.resolve("pbs-memcard-installed.pbx"), memcardResult.bytecodeBytes());
         System.out.println("Installed memcard execution fixture generated");
         System.out.println("Installed List/Cursor execution fixture generated");
@@ -152,7 +155,7 @@ public final class InstalledKnowledgeProbe {
                     if linkedExample()!=42 {let failure=1/0;}
                 }
                 """);
-        var linkedResult=BuilderPipelineService.INSTANCE.compile(
+        var linkedResult=p.studio.test.InstalledBackendPipeline.create().compile(
                 BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false,linkedRoot.toString())),LogAggregator.stdout());
         check(linkedResult.diagnostics().stream().noneMatch(issue->issue.isError()),"Installed Linked example must compile");
         Files.write(fixtures.resolve("pbs-linked-installed.pbx"),linkedResult.bytecodeBytes());
@@ -165,7 +168,7 @@ public final class InstalledKnowledgeProbe {
             String function=switch(example.getKey()){case "animation"->"animationExample";case "set"->"setExample";case "map"->"mapsExample";case "stack-queue"->"stackQueueExample";default->"hashingExample";};
             Files.writeString(exampleRoot.resolve("src/main.pbs"),Files.readString(root.resolve("src/"+example.getValue()))
                     +(example.getKey().equals("animation")?"\n[Frame] fn frame()->void { animationExample(); }":"\n[Frame] fn frame()->void {if "+function+"()!=42 {let failure=1/0;}}"));
-            var exampleResult=BuilderPipelineService.INSTANCE.compile(
+            var exampleResult=p.studio.test.InstalledBackendPipeline.create().compile(
                     BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false,exampleRoot.toString())),LogAggregator.stdout());
             check(exampleResult.diagnostics().stream().noneMatch(issue->issue.isError()),"Installed "+example.getKey()+" example must compile: "+exampleResult.diagnostics());
             Files.write(fixtures.resolve("pbs-"+example.getKey()+"-installed.pbx"),exampleResult.bytecodeBytes());
@@ -192,11 +195,12 @@ public final class InstalledKnowledgeProbe {
             Path output = target.equals("production") ? null : root.resolve(".studio/test-builds/" + target + "/installed");
             var config = target.equals("production") ? new BuilderPipelineConfig(false, root.toString())
                     : new BuilderPipelineConfig(false, root.toString(), null, null, target, output);
-            var result = BuilderPipelineService.INSTANCE.compile(BuilderPipelineContext.fromConfig(config), LogAggregator.stdout());
+            var result = p.studio.test.InstalledBackendPipeline.create().compile(BuilderPipelineContext.fromConfig(config), LogAggregator.stdout());
             check(result.diagnostics().stream().noneMatch(issue -> issue.isError()),
                     "Installed isolated target must compile: " + target + " " + result.diagnostics());
             check(result.bytecodeBytes().length > 0, "Installed isolated target must produce bytecode: " + target);
-            boolean logs = result.bytecodeModule().syscalls().stream().anyMatch(call -> call.module().equals("log"));
+            boolean logs = java.util.stream.StreamSupport.stream(p.studio.test.PbxInspector.inspect(result.bytecodeBytes()).path("syscalls").spliterator(), false)
+                    .anyMatch(call -> call.path("module").asText().equals("log"));
             check(logs == !target.equals("production"), "Test log support must remain outside production: " + target);
             for (var original : originals.entrySet())
                 check(java.util.Arrays.equals(original.getValue(), Files.readAllBytes(original.getKey())),
@@ -343,8 +347,8 @@ public final class InstalledKnowledgeProbe {
         var project = new ProjectCatalogService(root.getParent(), mapper, setup).openProject(root);
         try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new p.studio.app.assets.PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(layouts),
-                packer.workspaceService(), mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers))
+            var build = new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts),
+                packer.workspaceService(), mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                 .prepare(project, ignored -> {}).completion().toCompletableFuture().get(60, java.util.concurrent.TimeUnit.SECONDS);
             check(build.success(), "Installed Beacon Workshop must compile and pack: " + build.diagnostics());
             Path output = Path.of(System.getProperty("pbs.registryConformanceDirectory")).resolve("beacon-workshop/installed-cartridge");

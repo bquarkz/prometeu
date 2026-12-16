@@ -88,6 +88,9 @@ pub enum LoadReason {
     ConstantIndex,
     NativeId,
     UnpatchedHostcall,
+    /// A symbolic SYSC declaration was not referenced during offline PBX audit.
+    /// Runtime admission reports unused bindings through its own binding diagnostics.
+    UnusedSyscallDecl,
     StackUnderflow,
     StackOverflow,
     StackJoin,

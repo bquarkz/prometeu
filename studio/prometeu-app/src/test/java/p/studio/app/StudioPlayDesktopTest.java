@@ -884,7 +884,7 @@ class StudioPlayDesktopTest {
                 """);
         var mapper=new ObjectMapper();var project=new ProjectCatalogService(root,mapper,new ProjectLocalStudioSetupStore(mapper)).openProject(root);
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,event->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers));
+            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
             var prepared=shipper.prepare(project,ignored->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
             assertTrue(prepared.success(),prepared.diagnostics().toString());
         }

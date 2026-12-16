@@ -100,7 +100,7 @@ class PongSceneInstalledRuntimeTest {
         try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
             var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(),
-                    mapper, new ExecutorOperationExecutor(workers)).withAssetPreflight(new AssetBudgetInspection(
+                    mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(new AssetBudgetInspection(
                     mapper, packer.workspaceService(), setup::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget);
             var preparation = scoring ? shipper.prepare(project, setup.load(project), ignored -> {})

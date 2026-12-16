@@ -40,7 +40,7 @@ class PbsCoreArenaTest {
                 .change(workshop.name(), true).change(presentation.name(), true).change(workshop.name(), false);
         var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
         context.scenePlay = rows;
-        BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty());
+        p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
 
         assertSame(FrontendRegistryService.getDefaultProvider(), context.resolvedWorkspace.frontendProvider());
         var surface = context.assetSurface;
@@ -82,7 +82,7 @@ class PbsCoreArenaTest {
             }
             """);
         var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
-        BuilderPipelineService.INSTANCE.compile(context, LogAggregator.stdout());
+        p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.stdout());
         assertSame(FrontendRegistryService.getDefaultProvider(), context.resolvedWorkspace.frontendProvider());
         var records = context.irBackend.getRomAssets();
         var assets = context.assetSurface.assets().stream().toList();
@@ -145,7 +145,7 @@ class PbsCoreArenaTest {
             }
             """);
         var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
-        var compiled = BuilderPipelineService.INSTANCE.compile(context, LogAggregator.stdout());
+        var compiled = p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.stdout());
         assertTrue(compiled.bytecodeBytes().length > 0);
     }
 }

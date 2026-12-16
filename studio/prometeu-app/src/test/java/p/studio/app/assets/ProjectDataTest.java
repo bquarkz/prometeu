@@ -18,8 +18,8 @@ class ProjectDataTest {
         try (var fixture = new SmallAssetProject(temp.resolve("game"))) {
             p.studio.app.DataProbeFixture.copyTo(fixture.root);
             try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor()) {
-                var shipper = new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),
-                        fixture.packer.workspaceService(), fixture.json, new p.studio.app.operation.ExecutorOperationExecutor(workers));
+                var shipper = new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),
+                        fixture.packer.workspaceService(), fixture.json, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
                 var project = new p.studio.core.project.ProjectCatalogService(temp, fixture.json,
                         new p.studio.core.project.ProjectLocalStudioSetupStore(fixture.json)).openProject(fixture.root);
                 var result = shipper.preparePlay(project, p.studio.api.project.ProjectLocalStudioSetup.defaults(), ignored -> {})
@@ -64,8 +64,8 @@ class ProjectDataTest {
                     p.studio.api.project.EditorScene.BehaviourReferenceTarget.member(UUID.fromString(uuid), "EnemyDef")), Set.of());
             Files.writeString(fixture.root.resolve("scenes/.play.json"), "{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
             try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor()) {
-                var shipper = new p.studio.core.shipper.StudioShipperService(new p.studio.app.compiler.CompilerBuildGatewayAdapter(),
-                        service, fixture.json, new p.studio.app.operation.ExecutorOperationExecutor(workers));
+                var shipper = new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),
+                        service, fixture.json, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
                 var result = shipper.preparePlay(fixture.project, p.studio.api.project.ProjectLocalStudioSetup.defaults(), ignored -> {})
                         .completion().toCompletableFuture().get(45, java.util.concurrent.TimeUnit.SECONDS);
                 assertTrue(result.success(), result::toString);

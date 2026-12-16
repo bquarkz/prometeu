@@ -158,7 +158,7 @@ class PbsArenaSchemaProjectionTest {
     private static BuilderPipelineContext compile(Path root, boolean play) {
         var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
         if (play) context.scenePlay = new ScenePlayComposition(List.of(new ScenePlayComposition.Row("Lab", true)));
-        BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty());
+        p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
         return context;
     }
 

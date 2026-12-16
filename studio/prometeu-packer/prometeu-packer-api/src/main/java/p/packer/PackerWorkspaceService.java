@@ -111,8 +111,6 @@ public interface PackerWorkspaceService {
 
     ValidatePackWorkspaceResult validatePackWorkspace(ValidatePackWorkspaceRequest request);
 
-    PackWorkspaceResult packWorkspace(PackWorkspaceRequest request);
-
     CreateAssetResult createAsset(CreateAssetRequest request);
 
     RegisterAssetResult registerAsset(RegisterAssetRequest request);

@@ -365,3 +365,25 @@ with TypeId 0, no serialized widths, no extra locals and max 2. Its fourteen cod
 bytes are `42 00 00 00 00 00 42 00 01 00 00 00 51 00`: GET_LOCAL 0,
 GET_LOCAL 1, RET. Both signature widths resolve to 2. Complement these oracles with
 roundtrips; do not derive every expected byte from the producer under test.
+
+## Independent PBX audit and admission policy
+
+`prometeu verify <artifact.pbx>` audits a PBX without an active VM, source
+frontend, compiler services, host binding or capability grant. Audit validates
+format, instruction operands, control flow, stack/type flow, registry and
+references using the same verification rules as mandatory runtime admission.
+Pre-load host calls are checked symbolically against their declared import and
+slot counts. An unavailable host is not by itself an audit failure; a known
+contract with incompatible ABI is invalid. Raw syscall instructions are not
+valid in pre-load PBX. An audit result does not authorize loading or execution:
+runtime admission still resolves hosts, enforces capabilities and performs its
+mandatory bounded verification.
+
+The caller selects `core-v1` or `experimental-v1`; both use the current PBX v0
+executable ISA. PBX v0 does not identify the profile of its producer, so the
+selected profile is an audit policy, not a recovered provenance claim. Work and
+temporary-memory budgets can be lowered for an audit, but cannot exceed the
+implementation's safety ceiling. Budget exhaustion is a structured refusal and
+never skips verification. Reports identify the selected profile, effective
+limits and measured usage. Compiler-side full PBX preflight is optional and is
+not a substitute for runtime admission.

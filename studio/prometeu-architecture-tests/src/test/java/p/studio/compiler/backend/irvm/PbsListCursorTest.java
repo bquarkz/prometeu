@@ -1,7 +1,6 @@
 package p.studio.compiler.backend.irvm;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.models.*;
 import p.studio.compiler.pbs.*;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -18,13 +17,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @org.junit.jupiter.api.Tag("integration")
 class PbsListCursorTest {
     private static Path directory() { return Path.of(System.getProperty("pbs.registryConformanceDirectory")); }
-    static BytecodeModule compile(String name,String source) throws Exception {
-        return compileCollection("list", name, source);
+    static void compile(String name,String source) throws Exception {
+        compileCollection("list", name, source);
     }
-    static BytecodeModule compileCollection(String collection,String name,String source) throws Exception {
-        return compileCollection(collection,name,source,null);
+    static void compileCollection(String collection,String name,String source) throws Exception {
+        compileCollection(collection,name,source,null);
     }
-    static BytecodeModule compileCollection(String collection,String name,String source,String sdkOverride) throws Exception {
+    static void compileCollection(String collection,String name,String source,String sdkOverride) throws Exception {
         var diagnostics=DiagnosticSink.empty();var id=new FileId(0);var sdkId=new FileId(1);
         String sdk=sdkOverride;
         if(sdk==null) {
@@ -40,19 +39,9 @@ class PbsListCursorTest {
         var backend=IRBackend.builder().entryPointCallableName("Probe.main").entryPointModuleId(new ModuleId(0))
                 .executableFunctions(file.executableFunctions()).globals(file.globals()).registry(file.registry())
                 .intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
-        var program=new LowerToIRVMService().lower(backend);
-        var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        if(name.startsWith("gc"))module=PbsStructuredValuesTest.withTestSafepoint(module);
-        new BytecodePreloadVerifierService().verify(module);
-        Files.createDirectories(directory());Files.write(directory().resolve("pbs-"+collection+"-"+name+".pbx"),module.serialize());
-        if(!name.startsWith("gc") || java.util.Set.of("map","stack","queue").contains(collection)) {
-            var optimized=new OptimizeIRVMService().optimize(new LowerToIRVMService().lower(backend));
-            var optimizedModule=new BytecodeEmitter().emit(optimized.coherentEmissionPlan());
-            if(name.startsWith("gc"))optimizedModule=PbsStructuredValuesTest.withTestSafepoint(optimizedModule);
-            new BytecodePreloadVerifierService().verify(optimizedModule);
-            Files.write(directory().resolve("pbs-"+collection+"-"+name+"-optimized.pbx"),optimizedModule.serialize());
-        }
-        return module;
+        var module=p.studio.test.RustFixtureCompiler.compile(backend);
+        if(name.startsWith("gc"))module=p.studio.test.RustFixtureCompiler.withTestSafepoint(module);
+        Files.createDirectories(directory());Files.write(directory().resolve("pbs-"+collection+"-"+name+".pbx"),module);
     }
     @Test void defaultConstructionAndSourceAlgorithmsCompile() throws Exception {
         compile("basic","""
@@ -332,7 +321,7 @@ class PbsListCursorTest {
         compile("gc","""
                 declare struct Item(pub value:int);
                 declare struct Garbage();
-                fn collect() {let marker:int=314159;}
+                fn collect() {for i:int from 0 until 1200 {let discarded=new Garbage();} let marker:int=314159;}
                 fn makeCursor()->Cursor<Item> {
                     let values=new list<Item>(1200);
                     for i:int from 0 until 1200 {values.add(new Item(i));}
@@ -376,7 +365,7 @@ class PbsListCursorTest {
                     if total!=42 {let failure=1/0;}
                 }
                 """);
-        var result=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(
+        var result=p.studio.test.RustBackendPipeline.create().compile(
                 p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString())),
                 p.studio.utilities.logs.LogAggregator.stdout());
         assertFalse(result.diagnostics().stream().anyMatch(d->d.isError()),result.diagnostics().toString());

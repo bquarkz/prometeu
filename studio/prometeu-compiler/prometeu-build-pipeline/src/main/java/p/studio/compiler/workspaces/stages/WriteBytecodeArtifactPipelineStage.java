@@ -28,7 +28,7 @@ public class WriteBytecodeArtifactPipelineStage implements PipelineStage {
                             .message("[BUILD]: root project path is missing before WriteBytecodeArtifact stage"));
         }
 
-        final var bytes = resolveBytes(ctx);
+        final var bytes = ctx.bytecodeBytes;
         if (bytes == null || bytes.length == 0) {
             return BuildingIssueSink.empty()
                     .report(builder -> builder
@@ -73,13 +73,4 @@ public class WriteBytecodeArtifactPipelineStage implements PipelineStage {
         }
     }
 
-    private byte[] resolveBytes(final BuilderPipelineContext ctx) {
-        if (ctx.bytecodeBytes != null && ctx.bytecodeBytes.length > 0) {
-            return ctx.bytecodeBytes;
-        }
-        if (ctx.bytecodeModule != null) {
-            return ctx.bytecodeModule.serialize();
-        }
-        return null;
-    }
 }

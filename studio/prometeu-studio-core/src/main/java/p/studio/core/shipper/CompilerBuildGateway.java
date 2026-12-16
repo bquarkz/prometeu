@@ -31,6 +31,12 @@ public interface CompilerBuildGateway {
         return compile(project, selection, outputDirectory, logSink);
     }
 
+    default CompilerBuildOutput compile(ProjectReference project, p.studio.api.automation.BuildSelection selection,
+            Path outputDirectory, Consumer<String> logSink, boolean nativeScene,
+            p.studio.api.project.ProjectLocalStudioSetup setup) {
+        return compile(project, selection, outputDirectory, logSink, nativeScene);
+    }
+
     record CompilerBuildOutput(Path bytecodeArtifact, List<String> requiredCapabilities,
                                List<StudioDiagnostic> issues, Map<String, Object> context,
                                p.studio.api.execution.ExecutionSources executionSources) {

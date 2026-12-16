@@ -61,7 +61,7 @@ class BeaconDenseGlyphBuildTest {
 
     private void build(Packer packer, PackerGlyphBankLayouts layouts, int expected) throws Exception {
         var context = new PackerProjectContext("beacon-workshop", root);
-        var result = packer.workspaceService().packWorkspace(new PackWorkspaceRequest(context));
+        var result = p.studio.app.packer.InstalledNativePacker.pack(packer.workspaceService(), new PackWorkspaceRequest(context));
         assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.toString());
         var table = new ObjectMapper().readTree(root.resolve("build/asset_table_metadata.json").toFile());
         var glyph = table.findValues("glyph_indices").getFirst();
@@ -80,7 +80,7 @@ class BeaconDenseGlyphBuildTest {
         assertEquals(expected == 25 ? 16 : 15, drone.glyphId());
         var build = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, root.toString()));
         build.glyphBankLayoutSource = layouts;
-        assertTrue(BuilderPipelineService.INSTANCE.compile(build, LogAggregator.stdout()).bytecodeBytes().length > 0);
+        assertTrue(p.studio.test.InstalledBackendPipeline.create().compile(build, LogAggregator.stdout()).bytecodeBytes().length > 0);
     }
 
     private static void remove(ArrayNode values, String field, String id) {

@@ -27,10 +27,34 @@ class StudioMemcardShipperTest {
                     default -> throw new AssertionError(method.getName());
                 });
         var executor = new OperationExecutor() { public <R> OperationHandle<R> submit(String text, Callable<R> task) { throw new AssertionError("direct prepare only"); } };
-        return new StudioShipperService((project, logs) -> new CompilerBuildGateway.CompilerBuildOutput(null, capabilities), packer, mapper, executor);
+        return new StudioShipperService((project, logs) -> new CompilerBuildGateway.CompilerBuildOutput(null, capabilities), packer, mapper, executor)
+                .withPackExecution((request, setup) -> new PackWorkspaceResult(PackerOperationStatus.SUCCESS, "packed",
+                        new PackerPackExecutionSummaryDTO("test", 0, 0, List.of())))
+                .withManifestExecution((project, output, required, setup) -> {
+                    var source = mapper.readTree(project.rootPath().resolve("prometeu.json").toFile());
+                    var manifest = mapper.createObjectNode();
+                    manifest.put("cartridge_version", 2);
+                    manifest.set("app_id", source.get("app_id"));
+                    manifest.set("identity_sha256", source.get("identity_sha256"));
+                    if (source.has("memcard_slots")) manifest.set("memcard_slots", source.get("memcard_slots"));
+                    Files.createDirectories(output);
+                    Path path = output.resolve("manifest.json");
+                    mapper.writeValue(path.toFile(), manifest);
+                    return path;
+                });
     }
     private ProjectReference project() { return new ProjectReference("Game", "1", "pbs", 1, ProjectTarget.Game, root); }
     String identity() { return "\"manifest_version\":2,\"app_id\":\"12345678-1234-4234-8234-1234deadbeef\",\"identity_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""; }
+    @Test void allCapabilityRequiresAndAcceptsMemcardSlots() throws Exception {
+        var path = root.resolve("prometeu.json");
+        Files.writeString(path, "{" + identity() + ",\"memcard_slots\":1}");
+        var accepted = shipper(List.of("all")).prepareNow(project(), log -> {});
+        assertTrue(accepted.success(), accepted.diagnostics().toString());
+        Files.writeString(path, "{" + identity() + "}");
+        var rejected = shipper(List.of("all")).prepareNow(project(), log -> {});
+        assertFalse(rejected.success());
+        assertTrue(rejected.diagnostics().stream().anyMatch(d -> d.contains("memcard_slots")));
+    }
     @Test void transportsFullIdentityWithoutRewritingProject() throws Exception {
         for(int count:List.of(1,64)) {
             var path=root.resolve("prometeu.json");

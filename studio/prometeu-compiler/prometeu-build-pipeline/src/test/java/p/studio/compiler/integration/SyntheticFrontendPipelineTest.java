@@ -35,7 +35,7 @@ class SyntheticFrontendPipelineTest {
         try {
             var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, projectRoot.toString()));
             var failure = org.junit.jupiter.api.Assertions.assertThrows(p.studio.compiler.exceptions.BuildException.class,
-                    () -> BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty()));
+                    () -> p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty()));
             var issue = failure.getDiagnostics().stream().filter(item ->
                     "MARSHAL_VERIFY_PRECHECK_BAD_RET_STACK_HEIGHT".equals(item.getCode())).findFirst().orElseThrow();
             assertTrue(failure.hasDiagnosticPayload());
@@ -45,7 +45,7 @@ class SyntheticFrontendPipelineTest {
             assertEquals(projectRoot.resolve("src/probe.synth").toRealPath().toString(),
                     failure.getSourceReferences().get(issue.getFileId()).canonicalPath());
             assertTrue(noPbsSources(projectRoot));
-            org.junit.jupiter.api.Assertions.assertNull(context.irvm);
+            org.junit.jupiter.api.Assertions.assertNull(context.bytecodeBytes);
         } finally {
             FrontendRegistryService.unregister(SyntheticFrontendProvider.LANGUAGE_ID);
         }
@@ -59,7 +59,7 @@ class SyntheticFrontendPipelineTest {
         try {
             final var context = BuilderPipelineContext.fromConfig(
                     new BuilderPipelineConfig(false, projectRoot.toString()));
-            final var result = BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty());
+            final var result = p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
 
             assertTrue(provider.syntheticCompiler().invoked(), "synthetic compiler must be the effective frontend");
             assertEquals(
@@ -70,7 +70,6 @@ class SyntheticFrontendPipelineTest {
             assertTrue(
                     result.diagnostics().stream().noneMatch(issue -> issue.isError()),
                     result.diagnostics().toString());
-            assertNotNull(result.bytecodeModule());
             assertNotNull(result.bytecodeBytes());
             assertTrue(result.bytecodeBytes().length > 0);
 

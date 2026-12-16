@@ -6,7 +6,6 @@ import p.studio.api.assets.animation.AnimationService;
 import p.studio.compiler.models.BuilderPipelineContext;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.workspaces.BuilderPipelineService;
-import p.studio.compiler.backend.bytecode.BytecodeEmitter;
 import p.studio.utilities.logs.LogAggregator;
 
 /** Runs only with installed product JARs, outside the checkout. No runtime checkout is read. */
@@ -35,15 +34,18 @@ public final class AnimationInstalledProbe {
                 fn animationProbe()->int {return trace;}
                 """);
             var context=BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false,root.toString()));context.glyphBankLayoutSource=f.layouts;
-            var result=BuilderPipelineService.INSTANCE.compile(context,LogAggregator.stdout());
+            var result=p.studio.test.InstalledBackendPipeline.create().compile(context,LogAggregator.stdout());
             if(result.diagnostics().stream().anyMatch(d->d.isError()))throw new AssertionError(result.diagnostics());
             Files.createDirectories(corpus);
-            for(boolean optimized:new boolean[]{false,true}){
-                var program=optimized?context.optimizedIrvm:context.irvm;
-                var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-                String prefix="pbs-animation-installed"+(projectName.equals("app")?"":"-hyphenated")+(optimized?"-optimized":"");Files.write(corpus.resolve(prefix+".pbx"),module.serialize());
-                for(int i=0;i<program.module().functions().size();i++)if(program.module().functions().get(i).name().contains("animationProbe"))Files.writeString(corpus.resolve(prefix+".probe"),Integer.toString(i));
+            String prefix="pbs-animation-installed"+(projectName.equals("app")?"":"-hyphenated");
+            Files.write(corpus.resolve(prefix+".pbx"), result.bytecodeBytes());
+            var functions=p.studio.test.PbxInspector.inspect(result.bytecodeBytes()).path("debug").path("function_names");
+            boolean found=false;
+            for(var function:functions) if(function.get(1).asText().equals("animationProbe")) {
+                Files.writeString(corpus.resolve(prefix+".probe"),function.get(0).asText());
+                found=true;
             }
+            if(!found) throw new AssertionError("animationProbe missing from native PBX");
             var bridge=new p.studio.lsp.services.compiler.CompilerLanguageServiceBridge(f.layouts);
             var lsp=new p.studio.lsp.messages.LspProjectContext(projectName,"pbs",root);
             for(var id:context.fileTable.identifiers()){
@@ -55,7 +57,7 @@ public final class AnimationInstalledProbe {
             var schema=AnimationInstalledProbe.class.getClassLoader().getResource("mcp/studio-tools-v1.json");
             if(schema==null||!schema.getProtocol().equals("jar"))throw new AssertionError("Installed MCP schema missing");
             try(var input=schema.openStream()){String text=new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);for(var name:new String[]{"studio_animation_query","studio_animation_update"})if(!text.contains(name))throw new AssertionError(name);}
-            System.out.println("Installed generated animation verified: shared save, factories, read-only origins, MCP schemas, ordinary/optimized corpus");
+            System.out.println("Installed generated animation verified: shared save, factories, read-only origins, MCP schemas, native corpus");
             System.out.println("Installed generated animation project: "+projectName);
         }finally{f.close();}
     }

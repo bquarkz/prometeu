@@ -204,7 +204,7 @@ class AssetSurfaceContextLoaderTest {
         });
 
         context.scenePlay = play;
-        BuilderPipelineService.INSTANCE.compile(context, LogAggregator.empty());
+        p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
 
         assertEquals(1, resolutions.get());
         assertEquals(1, projections.get());

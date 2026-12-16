@@ -140,10 +140,8 @@ class PbsClosuresTest {
         var aggregator = p.studio.compiler.models.IRBackend.aggregator();
         aggregator.merge(provider); aggregator.merge(client);
         var backend = aggregator.entryPointCallableName("Probe.main").entryPointModuleId(new p.studio.compiler.source.identifiers.ModuleId(1)).emit();
-        var program = new LowerToIRVMService().lower(backend);
-        var output = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
-        new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(output);
-        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-structured-closure-import.pbx"),output.serialize());
+        var output = p.studio.test.RustFixtureCompiler.compile(backend);
+        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"pbs-structured-closure-import.pbx"),output);
     }
 
     @Test void installedExampleProducesExecutableClosures() throws Exception {
@@ -198,10 +196,8 @@ class PbsClosuresTest {
         var issues = p.studio.compiler.messages.BuildingIssueSink.empty();
         var assembled = new p.studio.compiler.lifecycle.LifecycleAssemblerService().assemble(backend,issues);
         assertFalse(issues.hasErrors(), issues.asCollection().toString());
-        var program = new LowerToIRVMService().lower(assembled);
-        var output = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
-        new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(output);
-        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"closure-frame-lifecycle.pbx"),output.serialize());
+        var output = p.studio.test.RustFixtureCompiler.compile(assembled);
+        java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("pbs.registryConformanceDirectory"),"closure-frame-lifecycle.pbx"),output);
     }
 
     @Test void retiredCallbackDeclarationsAndExportsReject() {

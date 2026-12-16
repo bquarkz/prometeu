@@ -111,6 +111,13 @@ it never derives, repairs, adopts or regenerates missing identity. It copies bot
 values unchanged to the version 2 cartridge manifest. Missing/malformed fields
 produce an identity diagnostic and stop packaging without publishing invalid output.
 
+The native CLI prepares the directory-cartridge manifest with
+`prometeu prepare-cartridge`, consuming the existing project identity and
+Packer tables. `prometeu ship` publishes a prepared build as a PGC through the
+native cartridge writer and loader. Preparing the directory build remains a
+separate operation because Studio Play consumes it directly. Studio owns project
+selection, build orchestration, user-facing events and publication configuration.
+
 Cartridge version is checked before decoding version-specific identity fields.
 Version 1 and unknown versions produce an unsupported-version diagnostic before
 execution or any save admission. No 32-bit derivation, truncation, suffix lookup,

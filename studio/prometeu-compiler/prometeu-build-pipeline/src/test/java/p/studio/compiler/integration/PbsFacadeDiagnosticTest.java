@@ -27,7 +27,7 @@ class PbsFacadeDiagnosticTest {
         var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, project.toString()));
         var logs = new ArrayList<String>();
         var failure = assertThrows(BuildException.class,
-                () -> BuilderPipelineService.INSTANCE.compile(ctx, LogAggregator.with(logs::add)));
+                () -> p.studio.test.RustBackendPipeline.create().compile(ctx, LogAggregator.with(logs::add)));
         assertTrue(failure.hasDiagnosticPayload());
         var issue = failure.getDiagnostics().stream().filter(item ->
                 "E_SEM_APPLY_NON_CALLABLE_TARGET".equals(item.getCode())).findFirst().orElseThrow();
@@ -46,7 +46,7 @@ class PbsFacadeDiagnosticTest {
     void materializedControlMustStillCompileThroughPublicFacade() throws Exception {
         var project = writeProject("F1-local");
         var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, project.toString()));
-        var result = BuilderPipelineService.INSTANCE.compile(ctx, LogAggregator.empty());
+        var result = p.studio.test.RustBackendPipeline.create().compile(ctx, LogAggregator.empty());
         assertNotNull(result.bytecodeBytes());
         assertTrue(result.diagnostics().stream().noneMatch(issue -> issue.isError()));
     }

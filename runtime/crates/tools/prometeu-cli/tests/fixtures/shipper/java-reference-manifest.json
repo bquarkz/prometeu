@@ -1,0 +1,26 @@
+{
+  "magic" : "PMTU",
+  "cartridge_version" : 2,
+  "app_id" : "12345678-1234-4234-8234-1234deadbeef",
+  "identity_sha256" : "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "title" : "Oracle Game",
+  "app_version" : "1.2.3",
+  "app_mode" : "Game",
+  "capabilities" : [ "asset", "scene" ],
+  "asset_table" : [ {
+    "asset_id" : 7,
+    "asset_name" : "tiles",
+    "bank_type" : "GLYPH",
+    "offset" : 0,
+    "size" : 64,
+    "decoded_size" : 64,
+    "codec" : "NONE",
+    "metadata" : {
+      "version" : 1
+    }
+  } ],
+  "preload" : [ {
+    "asset_id" : 7,
+    "slot" : 0
+  } ]
+}

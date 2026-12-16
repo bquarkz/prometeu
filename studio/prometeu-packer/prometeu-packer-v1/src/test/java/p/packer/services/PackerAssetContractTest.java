@@ -26,7 +26,6 @@ import java.util.Objects;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Producer contract checks only: no runtime executable or runtime decoder. */
-@org.junit.jupiter.api.Tag("integration")
 final class PackerAssetContractTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int[] COLORS = {0x123456ff, 0xabcdef80, 0x34567800, 0x876543ff};
@@ -114,7 +113,7 @@ final class PackerAssetContractTest {
         ObjectNode manifest = (ObjectNode) JSON.readTree(manifestPath.toFile());
         ((ObjectNode) manifest.path("output").path("pipeline").path("palettes").get(0)).put("index", -1);
         JSON.writeValue(manifestPath.toFile(), manifest);
-        final var result = service().packWorkspace(new PackWorkspaceRequest(project()));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
         assertFalse(Files.exists(projectRoot.resolve("build/assets.pa")));
@@ -129,7 +128,7 @@ final class PackerAssetContractTest {
         JSON.writeValue(path.toFile(), manifest);
         scene(99);
         registry(99, 16909060);
-        var result = service().packWorkspace(new PackWorkspaceRequest(project()));
+        var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
     }
@@ -193,13 +192,13 @@ final class PackerAssetContractTest {
         manifest.withArray("artifacts").addObject().put("file", "extra.png").put("index", 1);
         JSON.writeValue(path.toFile(), manifest);
         GlyphGroupFixture.attach(JSON, bank, COLORS);
-        var result = service().packWorkspace(new PackWorkspaceRequest(project()));
+        var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
     }
 
     private Envelope pack() throws Exception {
-        final var result = service().packWorkspace(new PackWorkspaceRequest(project()));
+        final var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.toString());
         final byte[] bytes = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
         final ByteBuffer prelude = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);

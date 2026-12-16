@@ -54,7 +54,7 @@ class TilemapLoadingRuntimeTest {
         var project = new ProjectCatalogService(temp, json, new ProjectLocalStudioSetupStore(json)).openProject(root);
         try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(json, event -> {})) {
             var service = packer.workspaceService();
-            var shipper = new StudioShipperService(new CompilerBuildGatewayAdapter(), service, json, new ExecutorOperationExecutor(workers))
+            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service, json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withAssetPreflight(new AssetBudgetInspection(json, service, ignored -> setup));
             var build = shipper.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());

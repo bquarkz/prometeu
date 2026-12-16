@@ -73,7 +73,7 @@ class MemcardInstalledRuntimeTest {
             }
             [Frame] fn frame() -> void { Gfx.clear(Color.rgb(0, 127, 255)); }
             """;
-    private ShipperPrepareResult build(Path projectRoot, String source, String version, boolean optimized, p.packer.Packer packer) throws Exception {
+    private ShipperPrepareResult build(Path projectRoot, String source, String version, p.packer.Packer packer) throws Exception {
         Files.createDirectories(projectRoot.resolve("src"));
         Files.writeString(projectRoot.resolve("prometeu.json"), """
                 {"name":"process-memcard","version":"%s","language":"pbs","stdlib":"1","target":"Game",
@@ -84,30 +84,24 @@ class MemcardInstalledRuntimeTest {
         CompilerBuildGateway compiler = new CompilerBuildGateway(){
             public CompilerBuildOutput compile(ProjectReference project,java.util.function.Consumer<String> log){return compile(project,BuildSelection.productionBuild(),project.rootPath().resolve("build"),log);}
             public CompilerBuildOutput compile(ProjectReference project,BuildSelection selection,Path output,java.util.function.Consumer<String> log){
-            var admitted=new p.studio.app.compiler.CompilerBuildGatewayAdapter().compile(project,selection,output,log);
-            var result = BuilderPipelineService.INSTANCE.build(BuilderPipelineContext.fromConfig(
-                    new BuilderPipelineConfig(false, project.rootPath().toString(),"core-v1",p.studio.compiler.utilities.SourceProviderFactory.filesystem(),selection.targetId(),output)), LogAggregator.with(log));
-            var compiled = result.compileResult();
-            var program = optimized ? compiled.optimizedIrvm() : compiled.irvm();
-            var module = new p.studio.compiler.backend.bytecode.BytecodeEmitter().emit(program.coherentEmissionPlan());
-            new p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService().verify(module);
-            if (source.equals(READER)) verifyReadOnlyOracle(program.coherentEmissionPlan());
-            try { Files.write(result.bytecodeArtifactPath(), module.serialize()); }
-            catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-            return new CompilerBuildGateway.CompilerBuildOutput(result.bytecodeArtifactPath(),
-                    compiled.analysisSnapshot().irBackend().getReservedMetadata().requiredCapabilities().asList(),admitted.issues(),admitted.context());
+            var admitted=p.studio.app.compiler.InstalledCompilerGateway.create(null).compile(project,selection,output,log);
+            if (source.equals(READER)) {
+                try { verifyReadOnlyOracle(p.studio.test.PbxInspector.inspect(Files.readAllBytes(admitted.bytecodeArtifact()))); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            }
+            return admitted;
         }};
         var setup = new ProjectLocalStudioSetupStore(mapper);
         var project = new ProjectCatalogService(projectRoot, mapper, setup).openProject(projectRoot);
         try (var workers = Executors.newSingleThreadExecutor()) {
-            var build = new StudioShipperService(compiler, packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers))
+            var build = new StudioShipperService(compiler, packer.workspaceService(), mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(mapper,packer.workspaceService(),ignored->new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null)))
                     .prepare(project, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             var manifest = mapper.readTree(build.manifestPath().toFile());
             assertEquals("00000000-0000-4000-8000-0000ffffffff", manifest.path("app_id").asText()); assertEquals(version, manifest.path("app_version").asText());
             System.out.println("MEMCARD ARTIFACT " + mapper.writeValueAsString(Map.of(
-                    "optimized", optimized, "version", version, "producer", source.equals(WRITER) ? "writer" : source.equals(READER) ? "reader" : "dirty",
+                    "backend", "rust", "version", version, "producer", source.equals(WRITER) ? "writer" : source.equals(READER) ? "reader" : "dirty",
                     "pbxSha256", sha(Files.readAllBytes(build.manifestPath().getParent().resolve("program.pbx"))),
                     "manifestSha256", sha(Files.readAllBytes(build.manifestPath())),
                     "sourceSha256", sha(source.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
@@ -117,25 +111,27 @@ class MemcardInstalledRuntimeTest {
     private static String sha(byte[] bytes) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
     }
-    private void verifyReadOnlyOracle(p.studio.compiler.backend.bytecode.BytecodeEmitter.EmissionPlan plan) {
-        // SDK definitions may retain unused imports. Follow executable entry/roles,
-        // including closure construction, rather than treating imports as calls.
+    private void verifyReadOnlyOracle(com.fasterxml.jackson.databind.JsonNode pbx) {
+        var functions = pbx.path("functions");
+        var syscalls = pbx.path("syscalls");
         var pending = new ArrayDeque<Integer>(); pending.add(0);
-        for (int i = 0; i < plan.functions().size(); i++)
-            if (plan.functions().get(i).metadata().role() != p.studio.compiler.models.registry.IRRegistry.Role.NONE) pending.add(i);
+        for (var function : functions)
+            if (!function.path("role").asText().equals("None")) pending.add(function.path("id").asInt());
         var visited = new HashSet<Integer>();
         while (!pending.isEmpty()) {
             int index = pending.remove(); if (!visited.add(index)) continue;
-            for (var operation : plan.functions().get(index).operations()) {
-                if (operation.kind() == p.studio.compiler.backend.bytecode.BytecodeEmitter.OperationKind.CALL_FUNC) pending.add(operation.immediate());
-                if (operation.kind() == p.studio.compiler.backend.bytecode.BytecodeEmitter.OperationKind.REGISTRY) {
-                    var instruction = operation.registryInstruction();
-                    if (instruction.op().opcode() == 0x52) pending.add(instruction.immediate());
-                    assertNotEquals(0x53, instruction.op().opcode(), "Reader oracle must have a statically inspectable call graph");
-                    assertNotEquals(0x58, instruction.op().opcode(), "Reader oracle must have no dynamic contract call");
+            assertTrue(index >= 0 && index < functions.size(), "Invalid function target");
+            for (var instruction : functions.get(index).path("instructions")) {
+                if (!instruction.path("callTarget").isNull()) pending.add(instruction.path("callTarget").asInt());
+                if (!instruction.path("closureTarget").isNull()) pending.add(instruction.path("closureTarget").asInt());
+                assertNotEquals("CallClosure", instruction.path("opcode").asText(), "Reader oracle must have a statically inspectable call graph");
+                assertNotEquals("CallTrait", instruction.path("opcode").asText(), "Reader oracle must have no dynamic contract call");
+                if (!instruction.path("syscallIndex").isNull()) {
+                    int syscall = instruction.path("syscallIndex").asInt();
+                    assertTrue(syscall >= 0 && syscall < syscalls.size(), "Invalid syscall target");
+                    assertFalse(Set.of("slot_write", "slot_commit", "slot_clear", "presentation", "publish_presentation")
+                            .contains(syscalls.get(syscall).path("name").asText()), "Reader must not reach a saving or presentation call");
                 }
-                if (operation.syscallDecl() != null) assertFalse(Set.of("slot_write", "slot_commit", "slot_clear", "presentation", "publish_presentation")
-                        .contains(operation.syscallDecl().name()), "Reader must not reach a saving or presentation call");
             }
         }
     }
@@ -159,10 +155,10 @@ class MemcardInstalledRuntimeTest {
     }
     @Test void savesThenDifferentProcessesReadExactBytesAcrossVersionUpgradeWithoutResaving() throws Exception {
         try (var packer = p.packer.Packer.bootstrap(mapper, ignored -> {})) {
-            for (boolean optimized : new boolean[]{false, true}) {
-                Path project = root.resolve(optimized ? "optimized" : "ordinary");
-                Path image = root.resolve(optimized ? "optimized.pmc" : "ordinary.pmc");
-                var writer = boot(project, build(project, WRITER, "1", optimized, packer), image, "create", "persistent", "read_write");
+            {
+                Path project = root.resolve("native");
+                Path image = root.resolve("native.pmc");
+                var writer = boot(project, build(project, WRITER, "1", packer), image, "create", "persistent", "read_write");
                 long writerPid = writer.pid();
                 try {
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
@@ -177,7 +173,7 @@ class MemcardInstalledRuntimeTest {
                 } finally { close(writer); }
                 byte[] durable = Files.readAllBytes(image);
                 for (String version : List.of("1", "2")) {
-                    var reader = boot(project, build(project, READER, version, optimized, packer), image, "open", "persistent", "read_write");
+                    var reader = boot(project, build(project, READER, version, packer), image, "open", "persistent", "read_write");
                     assertNotEquals(writerPid, reader.pid());
                     try {
                         var outcome = reader.advance(2, ignored -> {});
@@ -190,7 +186,7 @@ class MemcardInstalledRuntimeTest {
                         assertEquals("00000000-0000-4000-8000-0000ffffffff", state.path("session").path("appId").asText());
                     } finally { close(reader); }
                     assertArrayEquals(durable, Files.readAllBytes(image), "Readback must not rewrite media");
-                    System.out.println("PASS PBS process save/reopen optimizer=" + optimized + " version=" + version + " unchangedImageSha256=" + sha(durable));
+                    System.out.println("PASS PBS process save/reopen backend=rust version=" + version + " unchangedImageSha256=" + sha(durable));
                 }
             }
         }
@@ -209,7 +205,7 @@ class MemcardInstalledRuntimeTest {
                         Gfx.clear(Color.rgb(1, 2, 3));
                     }
                     """;
-            var build = build(project, dirty, "1", true, packer);
+            var build = build(project, dirty, "1", packer);
             var store = new ProjectLocalStudioSetupStore(mapper);
             var reference = new ProjectCatalogService(project, mapper, store).openProject(project);
             store.save(reference, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));

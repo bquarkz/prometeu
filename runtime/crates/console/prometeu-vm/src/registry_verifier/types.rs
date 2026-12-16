@@ -44,7 +44,17 @@ pub(crate) fn validate_registry_types(
     constants: &[Constant],
     budget: &mut LoadBudget,
 ) -> Result<(), E> {
-    heights::validate_registry_stacks(code, registry, constants.len(), budget)?;
+    validate_registry_types_with_hosts(code, registry, constants, None, budget)
+}
+
+pub(crate) fn validate_registry_types_with_hosts(
+    code: &[u8],
+    registry: &Registry,
+    constants: &[Constant],
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
+    budget: &mut LoadBudget,
+) -> Result<(), E> {
+    heights::validate_registry_stacks_with_hosts(code, registry, constants.len(), hosts, budget)?;
     let before = budget.used(Q::TemporaryBytes);
     let result = (|| {
         for (id, function) in registry.declarations().functions.iter().enumerate() {
@@ -52,7 +62,7 @@ pub(crate) fn validate_registry_types(
             let start = function.code_offset as usize;
             let body = &code[start..start + function.code_len as usize];
             let mut pc = 0;
-            let result = analyze(body, registry, id as u32, constants, budget, &mut pc)
+            let result = analyze(body, registry, id as u32, constants, hosts, budget, &mut pc)
                 .map_err(|e| e.in_section(2).in_function(id as u32, Some((start + pc) as u32)));
             budget.refund(Q::TemporaryBytes, budget.used(Q::TemporaryBytes) - phase_before);
             result?;
@@ -68,6 +78,7 @@ fn analyze(
     registry: &Registry,
     id: u32,
     constants: &[Constant],
+    hosts: Option<&[prometeu_bytecode::model::SyscallDecl]>,
     budget: &mut LoadBudget,
     at_pc: &mut usize,
 ) -> Result<(), E> {
@@ -114,7 +125,15 @@ fn analyze(
         while pc < end {
             *at_pc = pc;
             let instruction = metered_decode(pc, body, budget)?;
-            transfer(&instruction, &mut working, scope, &mut height, registry, constants, budget)?;
+            transfer(
+                &instruction,
+                &mut working,
+                scope,
+                &mut height,
+                registry,
+                (constants, hosts),
+                budget,
+            )?;
             let spec = instruction.opcode.spec();
             if spec.is_branch {
                 let target = instruction.imm_u32().unwrap() as usize;
@@ -162,7 +181,15 @@ fn analyze(
             *at_pc = pc;
             let instruction = metered_decode(pc, body, budget)?;
             check(&instruction, &working, locals, height, registry, id, budget)?;
-            transfer(&instruction, &mut working, scope, &mut height, registry, constants, budget)?;
+            transfer(
+                &instruction,
+                &mut working,
+                scope,
+                &mut height,
+                registry,
+                (constants, hosts),
+                budget,
+            )?;
             if instruction.opcode.spec().is_branch
                 && instruction.imm_u32().unwrap() as usize == body.len()
             {
@@ -273,9 +300,10 @@ fn transfer(
     scope: FunctionScope,
     height: &mut usize,
     registry: &Registry,
-    constants: &[Constant],
+    inputs: (&[Constant], Option<&[prometeu_bytecode::model::SyscallDecl]>),
     budget: &mut LoadBudget,
 ) -> Result<(), E> {
+    let (constants, hosts) = inputs;
     let FunctionScope { id, locals } = scope;
     budget.work(1)?;
     let opcode = instruction.opcode;
@@ -317,6 +345,11 @@ fn transfer(
             // Stack analysis has already proved exact height; no continuation.
             pops = *height;
             pushes = 0;
+        }
+        Op::Hostcall => {
+            let host = &hosts.unwrap()[instruction.imm_u32().unwrap() as usize];
+            pops = host.arg_slots as usize;
+            pushes = host.ret_slots as usize;
         }
         Op::Syscall => {
             budget.work(1)?;

@@ -3,7 +3,6 @@ package p.studio.compiler.backend.irvm;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.models.IRBackend;
-import p.studio.compiler.backend.bytecode.*;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.models.SourceKind;
@@ -18,28 +17,26 @@ class PbsRuntimeAlignmentTest {
             assertNotNull(stream); return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
     }
-    static BytecodeModule compile(String name,String source) throws Exception {
+    static byte[] compile(String name,String source) throws Exception {
         return compile(name, source, SourceKind.SDK_INTERFACE);
     }
-    static BytecodeModule compile(String name,String source,SourceKind sourceKind) throws Exception {
+    static byte[] compile(String name,String source,SourceKind sourceKind) throws Exception {
         return compile(name,source,sourceKind,"Probe.main");
     }
-    static BytecodeModule compile(String name,String source,SourceKind sourceKind,String entryPoint) throws Exception {
+    static byte[] compile(String name,String source,SourceKind sourceKind,String entryPoint) throws Exception {
         var diagnostics=DiagnosticSink.empty();
         var fileId = new FileId(0);
         var ast = p.studio.compiler.pbs.parser.PbsParser.parse(p.studio.compiler.pbs.lexer.PbsLexer.lex(source,fileId,diagnostics),fileId,diagnostics,p.studio.compiler.pbs.parser.PbsParser.ParseMode.INTERFACE_MODULE);
         var file=new PbsFrontendCompiler().compileParsedFile(fileId,ast,diagnostics,sourceKind,
-                new p.studio.compiler.source.identifiers.ModuleId(0),p.studio.utilities.structures.ReadOnlyList.empty(),
+                new p.studio.compiler.source.identifiers.ModuleId(0),p.studio.utilities.structures.ReadOnlyList.from(
+                        new p.studio.compiler.source.tables.ModuleReference("core", p.studio.utilities.structures.ReadOnlyList.empty())),
                 p.studio.compiler.messages.HostAdmissionContext.permissiveDefault(),p.studio.compiler.messages.FESurfaceContext.empty(),new p.studio.compiler.source.tables.NameTable());
         assertFalse(diagnostics.hasErrors(), ()->diagnostics.stream().map(d->d.getCode()+":"+d.getMessage()).toList().toString());
         var backend=IRBackend.builder().entryPointCallableName(entryPoint).entryPointModuleId(new p.studio.compiler.source.identifiers.ModuleId(0)).executableFunctions(file.executableFunctions())
-                .globals(file.globals()).registry(file.registry()).intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
-        var program=new LowerToIRVMService().lower(backend);
-        if (name.endsWith("-optimized")) program = new OptimizeIRVMService().optimize(program);
-        var module=new BytecodeEmitter().emit(program.coherentEmissionPlan());
-        new BytecodePreloadVerifierService().verify(module);
+                .globals(file.globals()).modulePool(file.modulePool()).registry(file.registry()).intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
+        var module=p.studio.test.RustFixtureCompiler.compile(backend);
         var directory=Path.of(System.getProperty("pbs.registryConformanceDirectory"));Files.createDirectories(directory);
-        Files.write(directory.resolve("pbs-"+name+".pbx"),module.serialize());
+        Files.write(directory.resolve("pbs-"+name+".pbx"),module);
         return module;
     }
     @Test void numericValuesAndExplicitConversionsReachProductionPbx() throws Exception {
@@ -155,11 +152,10 @@ class PbsRuntimeAlignmentTest {
         var executable = IRBackend.builder().entryPointCallableName(entry.callableName()).entryPointModuleId(entry.moduleId())
                 .executableFunctions(ir.getExecutableFunctions()).globals(ir.getGlobals()).registry(ir.getRegistry())
                 .intrinsicPool(ir.getIntrinsicPool()).callableSignatures(ir.getCallableSignatures()).build();
-        var pbx = new BytecodeEmitter().emit(new LowerToIRVMService().lower(executable).coherentEmissionPlan());
-        new BytecodePreloadVerifierService().verify(pbx);
+        var pbx = p.studio.test.RustFixtureCompiler.compile(executable);
         var directory = Path.of(System.getProperty("pbs.registryConformanceDirectory"));
         Files.createDirectories(directory);
-        Files.write(directory.resolve("pbs-vec2-scene-transform.pbx"), pbx.serialize());
+        Files.write(directory.resolve("pbs-vec2-scene-transform.pbx"), pbx);
     }
     @Test void wrongNumericAndButtonTypesAreRejected() throws Exception {
         for(var expression:new String[]{"1","1 as long","true","Other.A","\"A\""}) {

@@ -26,7 +26,7 @@ class PbsIdentityHashingTest {
         String executable=matcher.replaceFirst("fn _hashProbe()->"+result);
         executable=executable.substring(0,executable.lastIndexOf('}'));
         executable+="declare service Probe {fn main()->"+result+" {return _hashProbe();}}";
-        for(var suffix:new String[]{"","-optimized"})
+        for(var suffix:new String[]{""})
             PbsRuntimeAlignmentTest.compile("hash-"+name+suffix,sdk()+extraSdk+executable);
     }
     @Test void scalarWrappersMatchIndependentProviderOracle() throws Exception {
@@ -55,7 +55,7 @@ class PbsIdentityHashingTest {
             }
             String name="vector-"+count++;
             compile(name,"declare service Probe {fn main()->long {return "+expression+";}}");
-            for(var suffix:new String[]{"","-optimized"})
+            for(var suffix:new String[]{""})
                 manifest.append("pbs-hash-").append(name).append(suffix).append('\t').append(parts[2])
                         .append('\t').append(id).append('\t').append(8+bytes).append('\n');
         }

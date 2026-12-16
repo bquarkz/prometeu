@@ -34,7 +34,7 @@ class PbsMixinModulesTest {
 
     private void build() {
         var config = new BuilderPipelineConfig(false, root.toString());
-        BuilderPipelineService.INSTANCE.compile(BuilderPipelineContext.fromConfig(config), LogAggregator.empty());
+        p.studio.test.RustBackendPipeline.create().compile(BuilderPipelineContext.fromConfig(config), LogAggregator.empty());
     }
     @Test void rejectsBothConstructorsEvenAcrossAliasesAndIntermediateMixins() throws Exception {
         project("import { Behaviour as Base } from @core:scene/arena;\n",

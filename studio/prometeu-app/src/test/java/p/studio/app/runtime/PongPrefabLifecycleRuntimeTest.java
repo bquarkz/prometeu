@@ -324,8 +324,8 @@ class PongPrefabLifecycleRuntimeTest {
         setup.save(project, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
         try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(),
-                    mapper, new ExecutorOperationExecutor(workers))
+            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(),
+                    mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
                     .withAssetPreflight(new AssetBudgetInspection(mapper, packer.workspaceService(), setup::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);

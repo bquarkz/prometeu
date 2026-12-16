@@ -41,7 +41,7 @@ class BuilderPipelinePublicSurfaceTest {
 
         assertTrue(componentNames.contains("analysisSnapshot"), "compile result must retain analysis snapshot");
         assertTrue(componentNames.contains("diagnostics"), "compile result must expose diagnostics");
-        assertTrue(componentNames.contains("bytecodeModule"), "compile result must expose bytecode module");
+        assertFalse(componentNames.contains("bytecodeModule"), "compile result must not expose a Java backend module");
         assertTrue(componentNames.contains("bytecodeBytes"), "compile result must expose serialized bytecode bytes");
     }
 

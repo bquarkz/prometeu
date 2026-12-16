@@ -81,13 +81,13 @@ class AnimationIntegrationTest {
         for (var glyph : layouts.resolve(root, uuid).glyphs())
             bindings.addObject().put("artifact_id", glyph.artifactId()).put("fingerprint", glyph.fingerprint());
         mapper.writeValue(bankRoot.resolve("glyph-material.json").toFile(), material);
-        var context=new PackerProjectContext("app",root);var before=packer.workspaceService().packWorkspace(new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,before.status(),before.toString());byte[] binary=Files.readAllBytes(root.resolve("build/assets.pa"));
+        var context=new PackerProjectContext("app",root);var before=p.studio.app.packer.InstalledNativePacker.pack(packer.workspaceService(), new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,before.status(),before.toString());byte[] binary=Files.readAllBytes(root.resolve("build/assets.pa"));
         var saved=manual.execute(AnimationService.Request.save(project,uuid,null,document())).view();assertTrue(saved.diagnostics().isEmpty());
         assertEquals(2, saved.document().bindings().get(1).glyphId());
         var preview = manual.execute(request(AnimationService.Operation.PREVIEW, saved.revision(), null, null, null)).preview();
         assertEquals("g1", preview.observation().artifactId());
         assertEquals(1, preview.observation().glyphId());
-        var after=packer.workspaceService().packWorkspace(new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,after.status());assertArrayEquals(binary,Files.readAllBytes(root.resolve("build/assets.pa")));
+        var after=p.studio.app.packer.InstalledNativePacker.pack(packer.workspaceService(), new PackWorkspaceRequest(context));assertEquals(PackerOperationStatus.SUCCESS,after.status());assertArrayEquals(binary,Files.readAllBytes(root.resolve("build/assets.pa")));
         Files.writeString(root.resolve("src/mod.barrel"),"pub fn frame() -> void;");
         String module="b_"+uuid.toString().replace("-","");
         Files.writeString(root.resolve("src/main.pbs"),"import { create_hero } from @app:generated/animations/"+module+";\nimport { AnimationError } from @core:animation;\n"+"""
@@ -96,7 +96,7 @@ class AnimationIntegrationTest {
             [Frame] fn frame() -> void { verify(); }
             """);
         var build=p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString()));build.glyphBankLayoutSource=layouts;
-        var result=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(build,p.studio.utilities.logs.LogAggregator.stdout());assertTrue(result.bytecodeBytes().length>0);
+        var result=p.studio.test.InstalledBackendPipeline.create().compile(build,p.studio.utilities.logs.LogAggregator.stdout());assertTrue(result.bytecodeBytes().length>0);
         var source=new p.studio.compiler.workspaces.AssetSurfaceContextLoader(layouts).load(root, p.studio.compiler.FrontendRegistryService.getDefaultProvider()).animations().getFirst();
         Path generatedPath=null;String generatedText=null;
         var captured=p.studio.compiler.source.diagnostics.ConsumedSources.capture(build.fileTable,4*1024*1024,1024,16*1024*1024);
@@ -159,8 +159,8 @@ class AnimationIntegrationTest {
         byte[] previous=null;String generated=null;
         for(int repeat=0;repeat<2;repeat++){
             var context=p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false,root.toString()));context.glyphBankLayoutSource=layouts;
-            var result=p.studio.compiler.workspaces.BuilderPipelineService.INSTANCE.compile(context,p.studio.utilities.logs.LogAggregator.stdout());
-            assertTrue(result.bytecodeModule().constPool().stream().anyMatch(c->c instanceof p.studio.compiler.backend.bytecode.BytecodeModule.StringConstant text&&text.value().equals(clip)));
+            var result=p.studio.test.InstalledBackendPipeline.create().compile(context,p.studio.utilities.logs.LogAggregator.stdout());
+            assertTrue(java.util.stream.StreamSupport.stream(p.studio.test.PbxInspector.inspect(result.bytecodeBytes()).path("constants").spliterator(), false).anyMatch(c -> c.path("String").asText().equals(clip)));
             if(previous!=null)assertArrayEquals(previous,result.bytecodeBytes());previous=result.bytecodeBytes();
             for(var id:context.fileTable.identifiers()){var handle=context.fileTable.get(id);if(handle.getCanonPath().startsWith(Path.of("/virtual/generated/animations"))&&handle.getFilename().equals("main.pbs"))generated=handle.readUtf8().orElseThrow();}
         }

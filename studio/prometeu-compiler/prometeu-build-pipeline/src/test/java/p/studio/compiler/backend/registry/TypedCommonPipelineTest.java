@@ -1,8 +1,8 @@
 package p.studio.compiler.backend.registry;
 
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.backend.bytecode.*;
-import p.studio.compiler.backend.irvm.*;
+import p.studio.test.PbxInspector;
+import p.studio.test.RustFixtureCompiler;
 import p.studio.compiler.models.*;
 import p.studio.compiler.models.registry.*;
 import p.studio.compiler.models.registry.IRRegistry.*;
@@ -18,7 +18,7 @@ class TypedCommonPipelineTest {
     private static IRBackendExecutableFunction.Instruction typed(IRRegistryInstruction operand) {
         return new IRBackendExecutableFunction.Instruction(IRBackendExecutableFunction.InstructionKind.REGISTRY,null,null,null,null,null,null,null,null,null,null,operand);
     }
-    @Test void syntheticFrontendClosureSurvivesLinkLowerOptimizeAndEmit() throws Exception {
+    @Test void syntheticFrontendClosureSurvivesNativeLoweringAndEmission() throws Exception {
         var integer=TypeRef.builtin(0x10);var fn=new TypeRef("synthetic:fn");
         var signature=new Signature(null,ReadOnlyList.from(integer));
         var registry=new IRRegistry(ReadOnlyList.from(new TypeDeclaration(integer,null,new Builtin(0x10)),new TypeDeclaration(fn,null,new Fn(signature))),null);
@@ -32,15 +32,14 @@ class TypedCommonPipelineTest {
             ReadOnlyList.from(typed(new IRRegistryInstruction(IRRegistryInstruction.Kind.GET_CAPTURE,null,null,null,0)),
                 plain(IRBackendExecutableFunction.InstructionKind.RET,null)),null,new FunctionMetadata(signature,ReadOnlyList.from(integer),Role.NONE));
         var backend=IRBackend.builder().entryPointModuleId(new ModuleId(0)).registry(registry).executableFunctions(ReadOnlyList.from(body,main)).build();
-        var lowered=new LowerToIRVMService().lower(backend);
-        var optimized=new OptimizeIRVMService().optimize(lowered);
-        assertEquals(registry,optimized.module().registry());
-        assertEquals(body.metadata(),optimized.module().functions().get(1).metadata());
-        var module=new BytecodeEmitter().emit(optimized.coherentEmissionPlan());
-        new BytecodePreloadVerifierService().verify(module);
-        var repeated=new BytecodeEmitter().emit(new OptimizeIRVMService().optimize(new LowerToIRVMService().lower(backend)).coherentEmissionPlan());
-        assertArrayEquals(module.serialize(),repeated.serialize());
+        var module=RustFixtureCompiler.compile(backend);
+        var decoded=PbxInspector.inspect(module);
+        assertEquals(2,decoded.path("types").size());
+        assertEquals(2,decoded.path("functions").size());
+        assertEquals(1,decoded.path("functions").get(1).path("captureCount").asInt());
+        assertEquals(1,decoded.path("functions").get(1).path("resultTypes").size());
+        assertArrayEquals(module,RustFixtureCompiler.compile(backend));
         Files.createDirectories(Path.of("build/registry-conformance"));
-        Files.write(Path.of("build/registry-conformance/common-pipeline.pbx"),module.serialize());
+        Files.write(Path.of("build/registry-conformance/common-pipeline.pbx"),module);
     }
 }

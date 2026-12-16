@@ -9,8 +9,7 @@ import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.utilities.structures.ReadOnlyList;
-import p.studio.compiler.backend.bytecode.BytecodeEmitter;
-import p.studio.compiler.backend.bytecode.BytecodePreloadVerifierService;
+import p.studio.compiler.irbackend.protobuf.IRBackendProtobufCodec;
 
 /** Uses the existing compiler with an explicit FRAME_SYNC fixture hook. */
 public class CompileFixture {
@@ -25,9 +24,6 @@ public class CompileFixture {
         var backend = IRBackend.builder().entryPointCallableName("main").entryPointModuleId(new ModuleId(0))
                 .executableFunctions(file.executableFunctions()).globals(file.globals()).registry(file.registry())
                 .intrinsicPool(file.intrinsicPool()).callableSignatures(file.callableSignatures()).build();
-        var module = new BytecodeEmitter().emit(new LowerToIRVMService().lower(backend).coherentEmissionPlan());
-        var synced = PbsStructuredValuesTest.withTestSafepoint(module);
-        new BytecodePreloadVerifierService().verify(synced);
-        Files.write(Path.of(args[1], "resident.pbx"), synced.serialize());
+        Files.write(Path.of(args[1], "resident.pb"), new IRBackendProtobufCodec().encodeStructural(backend, "core-v1"));
     }
 }

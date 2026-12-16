@@ -206,6 +206,9 @@ class DispatchTest(unittest.TestCase):
         steps = run.manifest["steps"]
         names = [step["name"] for step in steps]
         self.assertLess(names.index("studio-unit-gate"), names.index("studio-headless"))
+        self.assertLess(names.index("compiler-fixtures"), names.index("irbackend-java-fixture"))
+        self.assertLess(names.index("irbackend-java-fixture"), names.index("irbackend-rust-interop"))
+        self.assertLess(names.index("irbackend-rust-interop"), names.index("studio-headless"))
         self.assertLess(names.index("studio-headless"), names.index("runtime-coverage-gate"))
         self.assertLess(names.index("runtime-coverage-gate"), names.index("studio-coverage-gate"))
         self.assertEqual(["make", "ci-domain-tests"], steps[names.index("runtime-unit-gate")]["argv"])

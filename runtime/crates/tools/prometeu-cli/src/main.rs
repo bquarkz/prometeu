@@ -3,6 +3,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+mod prepare_cartridge;
+mod verify;
+
 /// PROMETEU Dispatcher (CLI).
 ///
 /// The main entry point for the user. This binary does not implement
@@ -19,6 +22,59 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Pack the published assets of a project into a build directory.
+    Pack {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, requires = "capacity_executable_sha256")]
+        capacity_profile: Option<String>,
+        #[arg(long, requires = "capacity_profile")]
+        capacity_executable_sha256: Option<String>,
+        #[arg(long, requires = "capacity_profile")]
+        capacity_limit: Vec<String>,
+        #[arg(long)]
+        sound_decoded_byte_limit: Option<u64>,
+    },
+    /// Prepare a directory cartridge manifest from existing project artifacts.
+    PrepareCartridge {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        app_version: String,
+        #[arg(long)]
+        app_mode: String,
+        #[arg(long)]
+        capability: Vec<String>,
+    },
+    /// Audit a PBX without binding or executing its host imports.
+    Verify {
+        /// PBX artifact to inspect.
+        input: PathBuf,
+        /// Target ISA profile. PBX v0 does not record its producer's profile.
+        #[arg(long, default_value = "core-v1", value_parser = ["core-v1", "experimental-v1"])]
+        profile: String,
+        /// Maximum verification work units, at most the runtime ceiling.
+        #[arg(long)]
+        work_limit: Option<u64>,
+        /// Maximum temporary verification bytes, at most the runtime ceiling.
+        #[arg(long)]
+        memory_limit: Option<u64>,
+    },
+    /// Compile an IRBackend envelope to PBX.
+    Compile {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        profile: String,
+    },
     /// Publish a prepared build as a PGC cartridge.
     Ship {
         /// Directory containing manifest.json, program.pbx and optional assets.pa.
@@ -79,7 +135,34 @@ enum VerifyCommands {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            if std::env::args_os().nth(1).is_some_and(|arg| arg == "verify")
+                && !matches!(
+                    error.kind(),
+                    clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+                )
+            {
+                eprintln!(
+                    "{{\"version\":1,\"code\":\"arguments\",\"message\":\"invalid verify arguments\"}}"
+                );
+                std::process::exit(2);
+            }
+            if std::env::args_os().nth(1).is_some_and(|arg| arg == "compile")
+                && !matches!(
+                    error.kind(),
+                    clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+                )
+            {
+                eprintln!(
+                    "{{\"version\":1,\"code\":\"arguments\",\"message\":\"expected --input FILE --output FILE --profile PROFILE\",\"path\":\"\",\"diagnostic\":null}}"
+                );
+                std::process::exit(2);
+            }
+            error.exit();
+        }
+    };
 
     let exe_dir = match env::current_exe() {
         Ok(exe_path) => exe_path.parent().unwrap_or_else(|| Path::new("../../../..")).to_path_buf(),
@@ -90,6 +173,112 @@ fn main() {
     };
 
     match cli.command {
+        Some(Commands::Pack {
+            project,
+            output,
+            capacity_profile,
+            capacity_executable_sha256,
+            capacity_limit,
+            sound_decoded_byte_limit,
+        }) => {
+            let result = (|| {
+                let capacity = match (capacity_profile, capacity_executable_sha256) {
+                    (Some(profile_id), Some(executable_sha256)) => {
+                        if profile_id.is_empty()
+                            || executable_sha256.len() != 64
+                            || !executable_sha256
+                                .bytes()
+                                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                        {
+                            return Err("invalid capacity identity".to_owned());
+                        }
+                        let mut limits = std::collections::BTreeMap::new();
+                        for item in capacity_limit {
+                            let (kind, raw) =
+                                item.split_once('=').ok_or("invalid capacity limit")?;
+                            let count = raw
+                                .parse::<u32>()
+                                .ok()
+                                .filter(|n| *n > 0)
+                                .ok_or("invalid capacity limit")?;
+                            if kind.is_empty() || limits.insert(kind.to_owned(), count).is_some() {
+                                return Err("duplicate or invalid capacity limit".to_owned());
+                            }
+                        }
+                        if limits.is_empty() {
+                            return Err("missing capacity limits".to_owned());
+                        }
+                        Some(prometeu_packer::Capacity { profile_id, executable_sha256, limits })
+                    }
+                    (None, None) if capacity_limit.is_empty() => None,
+                    _ => return Err("invalid capacity identity".to_owned()),
+                };
+                Ok(prometeu_packer::PackOptions {
+                    project,
+                    output,
+                    capacity,
+                    sound_decoded_byte_limit,
+                })
+            })();
+            let result = result
+                .map_err(|message| prometeu_packer::PackFailure {
+                    code: "PACK_ARGUMENTS",
+                    category: "BUILD",
+                    message,
+                    context: serde_json::json!({}),
+                    evidence_path: None,
+                })
+                .and_then(|options| prometeu_packer::pack(&options));
+            match result {
+                Ok(count) => println!(
+                    "{}",
+                    serde_json::json!({"status":"SUCCESS","summary":"Pack workspace completed successfully.","packedAssetCount":count,"diagnostics":[]})
+                ),
+                Err(error) => {
+                    let status = if error.category == "STRUCTURAL" { "PARTIAL" } else { "FAILED" };
+                    println!(
+                        "{}",
+                        serde_json::json!({"status":status,"summary":error.message,"packedAssetCount":0,"diagnostics":[{"severity":"ERROR","category":error.category,"code":error.code,"message":error.message,"evidencePath":error.evidence_path,"blocking":true,"context":error.context}]})
+                    );
+                    std::process::exit(4);
+                }
+            }
+        }
+        Some(Commands::PrepareCartridge {
+            project,
+            output,
+            title,
+            app_version,
+            app_mode,
+            capability,
+        }) => {
+            if let Err(error) = prepare_cartridge::prepare(
+                &project,
+                &output,
+                &title,
+                &app_version,
+                &app_mode,
+                &capability,
+            ) {
+                eprintln!("prometeu prepare-cartridge: {error}");
+                std::process::exit(1);
+            }
+            println!("{}", output.join("manifest.json").display());
+        }
+        Some(Commands::Verify { input, profile, work_limit, memory_limit }) => {
+            if let Err((status, diagnostic)) =
+                verify::run(&input, &profile, work_limit, memory_limit)
+            {
+                eprintln!("{diagnostic}");
+                std::process::exit(status);
+            }
+        }
+        Some(Commands::Compile { input, output, profile }) => {
+            if let Err(error) = prometeu_irbackend::cli::compile_file(&input, &output, &profile) {
+                eprintln!("{}", error.body);
+                std::process::exit(error.exit);
+            }
+        }
         Some(Commands::Ship {
             build,
             output,

@@ -19,6 +19,18 @@ gradle.projectsEvaluated {
         useJUnitPlatform { includeTags('integration') }
         include('p/studio/compiler/backend/irvm/*Test.class')
         systemProperty('pbs.registryConformanceDirectory', corpus.absolutePath)
+        systemProperty('prometeu.test.rustBackendExecutable', root.findProperty('rustBackendExecutable'))
+        systemProperty('studio.test.pbxInspector', root.findProperty('pbxInspectorExecutable'))
+    }
+
+    def pipeline = root.project(':prometeu-compiler:prometeu-build-pipeline')
+    pipeline.tasks.register('toolingRegistryFixturesTest', Test) {
+        testClassesDirs = pipeline.sourceSets.test.output.classesDirs
+        classpath = pipeline.sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        include('**/RuntimeCatalogPipelineTest.class', '**/ArrayCopyPipelineTest.class',
+                '**/IdentityHashingPipelineTest.class', '**/PbxRegistryConformanceTest.class',
+                '**/StoragePublicationPipelineTest.class', '**/TypedCommonPipelineTest.class')
     }
 
     def app = root.project(':prometeu-app')

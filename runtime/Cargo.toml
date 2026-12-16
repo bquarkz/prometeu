@@ -12,6 +12,8 @@ members = [
   "crates/tools/prometeu-cli",
   "crates/tools/pbxgen-dummy-boy",
   "crates/tools/pbxgen-stress",
+  "crates/tools/prometeu-irbackend",
+  "crates/tools/prometeu-packer",
   "crates/dev/prometeu-test-support",
   "crates/dev/prometeu-layer-tests",
   "crates/dev/prometeu-quality-checks",

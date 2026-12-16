@@ -1,0 +1,27 @@
+[package]
+name = "prometeu-irbackend"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+build = "build.rs"
+
+[dependencies]
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+protobuf = "=3.7.2"
+sha2 = "0.10.8"
+serde_json = "1"
+
+[build-dependencies]
+protobuf-codegen = "=3.7.2"
+
+[features]
+java-fixture = []
+
+[dev-dependencies]
+prometeu-vm = { path = "../../console/prometeu-vm" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+
+[[test]]
+name = "interop"
+required-features = ["java-fixture"]

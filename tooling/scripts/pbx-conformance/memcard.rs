@@ -162,7 +162,7 @@ pub fn verify(root: &Path) {
     )
     .unwrap();
     println!("NATIVE LOAD PASS all 14 mem imports against the production loader");
-    for suffix in ["", "-optimized"] {
+    for suffix in [""] {
         let name = format!("pbs-memcard-example{suffix}");
         let path = work.join(format!("save{suffix}.pmc"));
         let (mut fw, mut p) = start(
@@ -389,7 +389,7 @@ pub fn verify(root: &Path) {
         println!("NATIVE PASS {name}: 64-slot admission");
     }
     for (kind, expected) in [(1, RequestState::Failure), (2, RequestState::Indeterminate)] {
-        for suffix in ["", "-optimized"] {
+        for suffix in [""] {
             let path = work.join(format!("fault-{kind}{suffix}.pmc"));
             let fault = Fault {
                 inner: fresh(&path),
@@ -431,7 +431,7 @@ pub fn verify(root: &Path) {
         "pbs-memcard-byte-overflow",
         "pbs-memcard-transfer-overflow",
     ] {
-        for suffix in ["", "-optimized"] {
+        for suffix in [""] {
             let name = format!("{name}{suffix}");
             let (mut fw, mut p) = start(
                 root,

@@ -63,8 +63,8 @@ class SceneAbiQualificationTest {
         var captureDirectory = System.getenv("PROMETEU_SCENE_ABI_EVIDENCE");
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var layouts = new p.studio.app.assets.PackerGlyphBankLayouts(packer.workspaceService(), json);
-            var service = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withAssetPreflight(
+            var service = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts, null), packer.workspaceService(),
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load));
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());

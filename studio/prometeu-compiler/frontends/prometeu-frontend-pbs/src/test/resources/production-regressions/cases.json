@@ -9,11 +9,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"5ac8c217-f736-43c2-bb23-3a9fb9cc3c3a\",\n  \"identity_sha256\": \"a1246dba567aa5d156bcee7ec05b7a9d98801191b83f71711f32dc32690777af\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } }\ndeclare global data: Probe = new Probe();\nfn check() -> bool { let value=data.value(); return value!=0; }\n[Frame] fn frame() -> void { if !check() { let failure=1/0; } }\n"
       },
-      "sourceSha256": "35df5a71b9d508b20e8b293a769ba1397a3209d99246c39240e8788cda932990"
+      "sourceSha256": "1985a794a9142973720f9db947e170c796f1fda022aca2a41c507fd9e884efae",
+      "previousSourceSha256": "35df5a71b9d508b20e8b293a769ba1397a3209d99246c39240e8788cda932990"
     },
     {
       "id": "F1-direct",
@@ -23,11 +24,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"1adfe679-a31a-4784-9a62-92c5c07d3677\",\n  \"identity_sha256\": \"b51b595898cdb98af6bf9206227921f09bf7c9dfd7b6c30f69eebc29cb3bd5cd\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } }\ndeclare global data: Probe = new Probe();\nfn check() -> bool { return data.value()!=0; }\n[Frame] fn frame() -> void { if !check() { let failure=1/0; } }\n"
       },
-      "sourceSha256": "382223b4c520762a93e3ee767255175adec8b24f69949b335c1a0030c9d75e61"
+      "sourceSha256": "d5bb099786b4ebe26ec8dedf8db7b15f0743d720ff75b3daa595babc2214a67c",
+      "previousSourceSha256": "382223b4c520762a93e3ee767255175adec8b24f69949b335c1a0030c9d75e61"
     },
     {
       "id": "F1-two-calls",
@@ -37,11 +39,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"9c716720-9b91-433c-b233-6553d1bc90f6\",\n  \"identity_sha256\": \"a197b053b7fdf69f8d0d90e7f28d5cded1da3160c2614474fae3182355ab775e\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } }\ndeclare global data: Probe = new Probe();\nfn check() -> bool { return data.value()==data.value(); }\n[Frame] fn frame() -> void { if !check() { let failure=1/0; } }\n"
       },
-      "sourceSha256": "2e3da1c805c18b5cdc34ca372fae737804a9274205ef377ac21d5b0034d60c4f"
+      "sourceSha256": "8743ae04661d80f67460fa9df963d71d397de516fa2cbbd583fa07941b415fc6",
+      "previousSourceSha256": "2e3da1c805c18b5cdc34ca372fae737804a9274205ef377ac21d5b0034d60c4f"
     },
     {
       "id": "F1-service-this",
@@ -51,11 +54,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"c8abfd43-fc2b-4126-bc7f-746d3606d6d2\",\n  \"identity_sha256\": \"eea978e0bcb09fb9f0e4a139b625f0bb9f93f86017ba02e2308459413fd31d56\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare service Probe { fn value() -> int { return 1; } fn check() -> bool { return this.value()!=0; } }\n[Frame] fn frame() -> void { if !Probe.check() { let failure=1/0; } }\n"
       },
-      "sourceSha256": "78a7ba39a880d9136b49f82ecbee7d409333c26861ff0a6b429ae6a55f08d089"
+      "sourceSha256": "75b22ecf461d970e1eee0fea52650559947f5563c4b0d1477a8285839cc96869",
+      "previousSourceSha256": "78a7ba39a880d9136b49f82ecbee7d409333c26861ff0a6b429ae6a55f08d089"
     },
     {
       "id": "F1-service-local",
@@ -65,11 +69,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"e3b3d1da-e28a-4d8e-b1c5-ead77b0a5f35\",\n  \"identity_sha256\": \"37aaccb299912cccedd62a18bae104a7922ceb2ae8e83b40be0c7076ffe03eae\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare service Probe { fn value() -> int { return 1; } fn check() -> bool { let value=this.value(); return value!=0; } }\n[Frame] fn frame() -> void { if !Probe.check() { let failure=1/0; } }\n"
       },
-      "sourceSha256": "f07038dc6f42923a65b1df8c4d17aa61eb1714ae7907d82b87fcda9e6c4b73fb"
+      "sourceSha256": "0703ef980eaf068a47561b092c106706b89baa4a9a32de79ddf659dd7b8a412a",
+      "previousSourceSha256": "f07038dc6f42923a65b1df8c4d17aa61eb1714ae7907d82b87fcda9e6c4b73fb"
     },
     {
       "id": "F1-condition",
@@ -79,11 +84,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"ece4bd17-5d51-4f45-b4cf-bd1db9b2fff2\",\n  \"identity_sha256\": \"1836ab75b2947231b2299e80dcfc238b34a9d8b4b033bf105ee949c01029c4c2\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } }\ndeclare global data: Probe = new Probe();\n[Frame] fn frame() -> void { if data.value()!=1 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "415d08d0155fc8e8b4e0df3c1eb47c0a6aa7bda6481fdc4f5024c14d0f70d014"
+      "sourceSha256": "23130628f9c3cdc6d7ff738726b17250ae62960558c2075dcb392db54d18f89e",
+      "previousSourceSha256": "415d08d0155fc8e8b4e0df3c1eb47c0a6aa7bda6481fdc4f5024c14d0f70d014"
     },
     {
       "id": "F2-locals",
@@ -93,11 +99,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"393f7f48-180e-403e-a735-14ab312f5326\",\n  \"identity_sha256\": \"0c3950722500bf7ac379a664132058fde5472113c50f693828cf8c2ba7931817\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare global calls: int=0;\nfn next() -> int { calls+=1; return calls; }\nfn add(a: int,b: int) -> int { return a+b; }\n[Frame] fn frame() -> void { calls=0; let a=next(); let b=next(); let value=add(a,b); if value!=3 || calls!=2 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "1eb4dbd0bfa6fbc9e002793e6c23eefa80eb091d40ccf2253520b532b3420218"
+      "sourceSha256": "1267c7677ea4ccb6ec557e68ef6b5c3424826dfc03b1be306cdf013c4297deda",
+      "previousSourceSha256": "1eb4dbd0bfa6fbc9e002793e6c23eefa80eb091d40ccf2253520b532b3420218"
     },
     {
       "id": "F2-arguments",
@@ -107,11 +114,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"3bba193a-ff17-4fc2-a9ca-0ec7f6ebed54\",\n  \"identity_sha256\": \"47ff3cd901937a7ed3e88a449dad3e460683786c5917770424c95c4061c3c956\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare global calls: int=0;\nfn next() -> int { calls+=1; return calls; }\nfn add(a: int,b: int) -> int { return a+b; }\n[Frame] fn frame() -> void { calls=0; let value=add(next(),next()); if value!=3 || calls!=2 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "b8713121ffe7afacdd9d4ad6046768ff4ad681b44fcc153f84a432f6df75717c"
+      "sourceSha256": "82d880af8c5b72040bc1bd7f70fbe775488a3ad79f57911c15966cba850cc330",
+      "previousSourceSha256": "b8713121ffe7afacdd9d4ad6046768ff4ad681b44fcc153f84a432f6df75717c"
     },
     {
       "id": "F2-expression",
@@ -121,11 +129,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"28da6e18-bff4-465d-b1be-59cbef7241c9\",\n  \"identity_sha256\": \"fd4076c93ed4a5c97802ecb0a843bd9797ff03463094dde5bae6e9ee2b90eafc\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare global calls: int=0;\nfn next() -> int { calls+=1; return calls; }\nfn add(a: int,b: int) -> int { return a+b; }\n[Frame] fn frame() -> void { calls=0; let value=add(next()+next(),next()); if value!=6 || calls!=3 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "c6ede06ecfad7bdd167b8f3afb849df362787484db1968f74b62c24909818073"
+      "sourceSha256": "bdc971381015beacf69701a9f131fc8c00616a4783f2484240f6b62e18174c36",
+      "previousSourceSha256": "c6ede06ecfad7bdd167b8f3afb849df362787484db1968f74b62c24909818073"
     },
     {
       "id": "F2-struct-method",
@@ -135,11 +144,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"f6d36609-1e14-468a-b7f8-ea51ebf12677\",\n  \"identity_sha256\": \"74f69fc859599cfa409bafb58a0ca738e4aa6cb9954f231f1f729fee1356b761\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } }\ndeclare global data: Probe = new Probe();\nfn add(a: int,b: int) -> int { return a+b; }\n[Frame] fn frame() -> void { let value=add(data.value(),data.value()); if value!=2 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "8ed2b002ef5c20f01ae09949dc0ae75c574cce782dbe27bd304b25fa94045894"
+      "sourceSha256": "3f71edb3206bb07f5cbd2203e5f7d5c181ecdc755122ebcf4659f5fb433bedf7",
+      "previousSourceSha256": "8ed2b002ef5c20f01ae09949dc0ae75c574cce782dbe27bd304b25fa94045894"
     },
     {
       "id": "F3-single-file",
@@ -149,11 +159,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"efd1a8ee-b0ea-4541-b51c-1101f532cd3e\",\n  \"identity_sha256\": \"6c565e03b3d321f72662d894c0cf80dc7cd708ec0574e8577d1772d11737b886\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "fn increment(value: int) -> int { return value+1; }\n[Frame] fn frame() -> void { let value=increment(2); if value!=3 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "aff9dbc6f5e3b67b713da29e7e20eb97913464bedcc5f858964ec110ed7b8c4a"
+      "sourceSha256": "3a8c1d529dae74a1690612cab88323be805dcfaa0ecaf6848d46bfb76ca1fb7e",
+      "previousSourceSha256": "aff9dbc6f5e3b67b713da29e7e20eb97913464bedcc5f858964ec110ed7b8c4a"
     },
     {
       "id": "F3-function",
@@ -163,12 +174,13 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"421049b4-dba8-45af-ad2b-aa2959a73b61\",\n  \"identity_sha256\": \"3f21f542af5f650d70d5b54ef9a0bc42c575ef0bb7c5ebf74d9d50e04ab07160\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\nmod fn increment(value: int) -> int;\n",
         "src/helpers.pbs": "fn increment(value: int) -> int { return value+1; }\n",
         "src/main.pbs": "[Frame] fn frame() -> void { let value=increment(2); if value!=3 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "bcf9162dd44b7b7a50428e368789d10ab929301f382bae7c35cab06f1595c4b1"
+      "sourceSha256": "bb5a5c09086b196dc7227514d00c1c9a9f5ce6dd58b6e4bd39170382b46c0341",
+      "previousSourceSha256": "bcf9162dd44b7b7a50428e368789d10ab929301f382bae7c35cab06f1595c4b1"
     },
     {
       "id": "F3-global",
@@ -178,12 +190,13 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"16f2c850-ad04-401e-a511-21e96c784bdb\",\n  \"identity_sha256\": \"164b0ab9786b4f0568bd952be8549dd370316aeda3e2cce3fbf83eb15f2a6eb4\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\nmod global count;\n",
         "src/state.pbs": "declare global count: int=0;\n",
         "src/main.pbs": "[Frame] fn frame() -> void { count=4; if count!=4 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "89c0749385172457659ca2e337ebc368e349065626a815198c314a089d95fc34"
+      "sourceSha256": "58501aeade4dfa6beefba8682a47dcc9e0e22344dd607718d7f05aef4757a3a9",
+      "previousSourceSha256": "89c0749385172457659ca2e337ebc368e349065626a815198c314a089d95fc34"
     },
     {
       "id": "F3-service",
@@ -193,12 +206,13 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"c4d2562d-a519-409f-a15b-22c39d64f95e\",\n  \"identity_sha256\": \"3c7e86da4906556edefe19c2c50d9702b3e5828bafc811c9e7f732a247d18e7a\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\nmod service Helper;\n",
         "src/helpers.pbs": "declare service Helper { fn value() -> int { return 3; } }\n",
         "src/main.pbs": "[Frame] fn frame() -> void { let value=Helper.value(); if value!=3 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "37b6c3b4c7d94d1f6f1cc258c84791fdd32c20ea38a88940b735fccf1c7f3b22"
+      "sourceSha256": "71edc442be3ffdb432930019e68726270638c0bb6505a0b634ecdf0ec5148c9c",
+      "previousSourceSha256": "37b6c3b4c7d94d1f6f1cc258c84791fdd32c20ea38a88940b735fccf1c7f3b22"
     },
     {
       "id": "F3-global-local",
@@ -208,11 +222,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"283831a7-9f3f-4939-bcdc-e7b786786e01\",\n  \"identity_sha256\": \"a9439a17693584e9bc77cbca2157200594d496cd10e099a9804846b510fad3d0\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare global count: int=0;\n[Frame] fn frame() -> void { count=4; if count!=4 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "e175339cc069d0e14deb8e4e098b1310d877851f2415991ad65b446563aea924"
+      "sourceSha256": "3f383015317aea61f1763ce92100fec12e5fa92366ac024d67e05af3199ee20e",
+      "previousSourceSha256": "e175339cc069d0e14deb8e4e098b1310d877851f2415991ad65b446563aea924"
     },
     {
       "id": "F3-service-local",
@@ -222,11 +237,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"c361a3c6-b622-402c-8e55-e0ed12e2a7a5\",\n  \"identity_sha256\": \"e59b655b5a245103a6fc41e8973b7f3b54770a79dc7664157b02967d7bbb5fde\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "declare service Helper { fn value() -> int { return 3; } }\n[Frame] fn frame() -> void { let value=Helper.value(); if value!=3 { let failure=1/0; } }\n"
       },
-      "sourceSha256": "387e15a0de25644a8862b6f88b74fc7839795e10c8736ebc5ada31670ffd79cb"
+      "sourceSha256": "274a6cb31d20ba3be213139ea09cdd725d015d9d34af40c787447bd1f6647959",
+      "previousSourceSha256": "387e15a0de25644a8862b6f88b74fc7839795e10c8736ebc5ada31670ffd79cb"
     },
     {
       "id": "F3-file-private",
@@ -236,12 +252,13 @@
       "expectedCompile": "rejected",
       "expectedRuntime": "not_run",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"b810bbc5-432c-41c1-a51a-476406d3d45b\",\n  \"identity_sha256\": \"d42dc3e3a5862e44e6db0a87bf44501665a892ead775e1234c9b4d3ae5a4db94\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/helpers.pbs": "fn increment(value: int) -> int { return value+1; }\n",
         "src/main.pbs": "[Frame] fn frame() -> void { let value=increment(2); }\n"
       },
-      "sourceSha256": "b9359695e141c6fd14d5fbfcab68a8829ef4d87c3c7408dbc366465184ec2cfb"
+      "sourceSha256": "5e7141445aa312da6ef64a5c1599e3929aad11da4e23fa33a0d4071ec5e30dd1",
+      "previousSourceSha256": "b9359695e141c6fd14d5fbfcab68a8829ef4d87c3c7408dbc366465184ec2cfb"
     },
     {
       "id": "F4-distinct",
@@ -251,7 +268,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"0f19d688-cb10-40b3-a1d3-4243ddf4df37\",\n  \"identity_sha256\": \"a548769e891d369a7f86889488255bfb65fd4e9cd84cfb3b91f91178cfd4be24\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { A } from @caseapp:a;\nimport { B } from @caseapp:b;\n[Frame] fn frame() -> void { let value=A.value(); if value!=3 { let failure=1/0; } let other=B.value(); if other!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub service A;\nmod struct ARoomData;\n",
@@ -261,7 +278,8 @@
         "src/b/data.pbs": "declare struct BRoomData() { fn value() -> int { return 2; } }\n",
         "src/b/main.pbs": "declare global room: BRoomData = new BRoomData();\ndeclare service B { fn value() -> int { return room.value(); } }\n"
       },
-      "sourceSha256": "99c527e7749e4ea7c1cecce4063467e4f411b5481cdd641186975fee42299811"
+      "sourceSha256": "7d70b50dcddad9c88a29ae8b236d35a84e76336a9666449afd03a06ba973e541",
+      "previousSourceSha256": "99c527e7749e4ea7c1cecce4063467e4f411b5481cdd641186975fee42299811"
     },
     {
       "id": "F4-same-no-dependency",
@@ -271,7 +289,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"a51c0adf-4e94-4d34-a041-c6edeb91a987\",\n  \"identity_sha256\": \"d230c404ca33525166fda7998c33f2d345142f58646d6b141a45a8789f84e7e4\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { A } from @caseapp:a;\nimport { B } from @caseapp:b;\n[Frame] fn frame() -> void { let value=A.value(); if value!=1 { let failure=1/0; } let other=B.value(); if other!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub service A;\nmod struct RoomData;\n",
@@ -281,7 +299,8 @@
         "src/b/data.pbs": "declare struct RoomData() { fn value() -> int { return 2; } }\n",
         "src/b/main.pbs": "declare global room: RoomData = new RoomData();\ndeclare service B { fn value() -> int { return room.value(); } }\n"
       },
-      "sourceSha256": "db3c59d1f4f618856ed554310e5774f60d64f70e9ed0b122a5ab57d4e9870ce5"
+      "sourceSha256": "13d2181f52f2b65c12ab771e6489b250410e377ecd44cd090cf728b3b981bf71",
+      "previousSourceSha256": "db3c59d1f4f618856ed554310e5774f60d64f70e9ed0b122a5ab57d4e9870ce5"
     },
     {
       "id": "F4-same-dependency",
@@ -291,7 +310,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"1698868e-4612-4e71-a761-e5957280a89d\",\n  \"identity_sha256\": \"95f3b5511d0528ad393cb80e95f0115b4ed4feed229be387516ce437ef82615b\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { A } from @caseapp:a;\nimport { B } from @caseapp:b;\n[Frame] fn frame() -> void { let value=A.value(); if value!=3 { let failure=1/0; } let other=B.value(); if other!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub service A;\nmod struct RoomData;\n",
@@ -301,7 +320,8 @@
         "src/b/data.pbs": "declare struct RoomData() { fn value() -> int { return 2; } }\n",
         "src/b/main.pbs": "declare global room: RoomData = new RoomData();\ndeclare service B { fn value() -> int { return room.value(); } }\n"
       },
-      "sourceSha256": "c4c624cb3556b8d05927ceda69e596482f4ec1d7b82f7f4ca7442483e2b8b831"
+      "sourceSha256": "c7abd99b53aa9012afad1d055617aabe264e917c50e69dc8adc0869cbd476bbb",
+      "previousSourceSha256": "c4c624cb3556b8d05927ceda69e596482f4ec1d7b82f7f4ca7442483e2b8b831"
     },
     {
       "id": "F4-rename-a",
@@ -311,7 +331,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"23e4564e-d225-44e3-a9ff-6bab6c4528cd\",\n  \"identity_sha256\": \"731fdcd41af70a693d485f20de096fd1f14d6f36bde265bc6e68ff0ab5946e2c\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { A } from @caseapp:a;\nimport { B } from @caseapp:b;\n[Frame] fn frame() -> void { let value=A.value(); if value!=3 { let failure=1/0; } let other=B.value(); if other!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub service A;\nmod struct StartRoomData;\n",
@@ -321,7 +341,8 @@
         "src/b/data.pbs": "declare struct RoomData() { fn value() -> int { return 2; } }\n",
         "src/b/main.pbs": "declare global room: RoomData = new RoomData();\ndeclare service B { fn value() -> int { return room.value(); } }\n"
       },
-      "sourceSha256": "6cab04b1fbc3724cec1670a11ab46a792e5b83ea1fb12b4bf80f98d178c1290e"
+      "sourceSha256": "23672bea090df4b33633ab88efc45a7cfac3dfeb0bfaffc856db9c4fbd6b8b91",
+      "previousSourceSha256": "6cab04b1fbc3724cec1670a11ab46a792e5b83ea1fb12b4bf80f98d178c1290e"
     },
     {
       "id": "F4-same-direct",
@@ -331,7 +352,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"1ff62108-a80a-4815-a28f-426b714ff3f7\",\n  \"identity_sha256\": \"4ca3ab6568bb53a26244bb39b430f30b48e06d514a4736a5909333ac0ad78d33\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { A } from @caseapp:a;\nimport { B } from @caseapp:b;\n[Frame] fn frame() -> void { let value=A.value(); if value!=3 { let failure=1/0; } let other=B.value(); if other!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub service A;\nmod struct RoomData;\n",
@@ -341,7 +362,8 @@
         "src/b/data.pbs": "declare struct RoomData() { fn value() -> int { return 2; } }\n",
         "src/b/main.pbs": "declare global room: RoomData = new RoomData();\ndeclare service B { fn value() -> int { return room.value(); } }\n"
       },
-      "sourceSha256": "79fc0901e3e60e7b50b83f5d10ba4e548bd57b0c83d281def25369cadb74633e"
+      "sourceSha256": "1fcab775d486673c382ec1131672ba302c6074fa7c2ffea05c5182b117c1d60f",
+      "previousSourceSha256": "79fc0901e3e60e7b50b83f5d10ba4e548bd57b0c83d281def25369cadb74633e"
     },
     {
       "id": "F4-public-aliases",
@@ -351,7 +373,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"a04556eb-13fe-4b99-87d0-dcae08d254b9\",\n  \"identity_sha256\": \"ec14980ac39f20d99488f6cb0c32500a4ad85b19de639dffebc367754fd1628f\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { RoomData as LeftData } from @caseapp:a;\nimport { RoomData as RightData } from @caseapp:b;\ndeclare global left: LeftData = new LeftData(1);\ndeclare global right: RightData = new RightData(2);\n[Frame] fn frame() -> void { let a=left.value(); let b=right.value(); if a!=1 || b!=2 { let failure=1/0; } }\n",
         "src/a/mod.barrel": "pub struct RoomData;\n",
@@ -359,7 +381,8 @@
         "src/b/mod.barrel": "pub struct RoomData;\n",
         "src/b/main.pbs": "declare struct RoomData(number: int) { fn value() -> int { return this.number; } }\n"
       },
-      "sourceSha256": "9379bc7c71cd6c1ff287f5771a78590a2e25b8dead05e78c563ff25ee8d1c207"
+      "sourceSha256": "d3212fc908f23bb848a6b6f90327daacc6a023f31200883473b5b94cc04ee073",
+      "previousSourceSha256": "9379bc7c71cd6c1ff287f5771a78590a2e25b8dead05e78c563ff25ee8d1c207"
     },
     {
       "id": "F5-shopvisit",
@@ -369,7 +392,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"bab2d789-cfff-424c-8a82-709d725ca478\",\n  \"identity_sha256\": \"ad12f6b2e54a646e8e74060c040e99a34175518df3258af90f1577309a0f45f1\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { ShopVisit } from @caseapp:scene;\nimport { Link } from @caseapp:link;\ndeclare global scene: ShopVisit = new ShopVisit.make(10);\n[Frame] fn frame() -> void { let value=Link.read(scene); if value!=10 { let failure=1/0; } }\n",
         "src/scene/mod.barrel": "pub struct ShopVisit;\n",
@@ -377,7 +400,8 @@
         "src/link/mod.barrel": "pub service Link;\n",
         "src/link/main.pbs": "import { ShopVisit } from @caseapp:scene;\ndeclare service Link { fn read(scene: ShopVisit) -> int { return scene.read(); } }\n"
       },
-      "sourceSha256": "5373eaa6bece79658cb4cbd74fecc47d7d2a5954eee1812576243155fecb4c38"
+      "sourceSha256": "5c6ee238e9b34f49bf99dfd042d6365f012e35b56c6c6ad3058b146abc570f22",
+      "previousSourceSha256": "5373eaa6bece79658cb4cbd74fecc47d7d2a5954eee1812576243155fecb4c38"
     },
     {
       "id": "F5-scene",
@@ -387,7 +411,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"5739d0e5-166e-4b37-bcbc-94fe07eabb2c\",\n  \"identity_sha256\": \"d64fb3689bf710b56a8094bf258a02240a2158d34ff7d420262e7c8b1475e6d4\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { Scene } from @caseapp:scene;\nimport { Link } from @caseapp:link;\ndeclare global scene: Scene = new Scene.make(10);\n[Frame] fn frame() -> void { let value=Link.read(scene); if value!=10 { let failure=1/0; } }\n",
         "src/scene/mod.barrel": "pub struct Scene;\n",
@@ -395,7 +419,8 @@
         "src/link/mod.barrel": "pub service Link;\n",
         "src/link/main.pbs": "import { Scene } from @caseapp:scene;\ndeclare service Link { fn read(scene: Scene) -> int { return scene.read(); } }\n"
       },
-      "sourceSha256": "f84b4a4f6eb21100dfff74f26e4f453d4300d3e2dd79d70ee9b3992ed4c8d09f"
+      "sourceSha256": "968fe316692f437d2e76761dcec11ede1474e008dab35fc319362420f8ade0ef",
+      "previousSourceSha256": "f84b4a4f6eb21100dfff74f26e4f453d4300d3e2dd79d70ee9b3992ed4c8d09f"
     },
     {
       "id": "F5-scene-alias",
@@ -405,7 +430,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"6d2001c1-d64c-4512-b1de-222315545858\",\n  \"identity_sha256\": \"58957a2079bd188da8bdd678b8ed298da680a90f1973466ceb0fce83b5c4f141\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { Scene as WorldScene } from @caseapp:scene;\nimport { Link } from @caseapp:link;\ndeclare global scene: WorldScene = new WorldScene.make(10);\n[Frame] fn frame() -> void { let value=Link.read(scene); if value!=10 { let failure=1/0; } }\n",
         "src/scene/mod.barrel": "pub struct Scene;\n",
@@ -413,7 +438,8 @@
         "src/link/mod.barrel": "pub service Link;\n",
         "src/link/main.pbs": "import { Scene } from @caseapp:scene;\ndeclare service Link { fn read(scene: Scene) -> int { return scene.read(); } }\n"
       },
-      "sourceSha256": "0f53a73f0f969919df0ad0df8a93e5b8e8db552310b69d37cae0f3ff9d625959"
+      "sourceSha256": "d62d92877a58122c73f696c2af2bc77ad66b87ba48e84060a49e2a1440047fd1",
+      "previousSourceSha256": "0f53a73f0f969919df0ad0df8a93e5b8e8db552310b69d37cae0f3ff9d625959"
     },
     {
       "id": "F5-scene-positional",
@@ -423,7 +449,7 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "passed",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"b9ad7be3-276b-4cca-b2f8-bb39bdbf85f8\",\n  \"identity_sha256\": \"bd7c31c897b5815b9bd1056314f997b4e248f0df2f51b9a39a92daf0e6fbbd54\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "import { Scene } from @caseapp:scene;\nimport { Link } from @caseapp:link;\ndeclare global scene: Scene = new Scene(10);\n[Frame] fn frame() -> void { let value=Link.read(scene); if value!=10 { let failure=1/0; } }\n",
         "src/scene/mod.barrel": "pub struct Scene;\n",
@@ -431,7 +457,8 @@
         "src/link/mod.barrel": "pub service Link;\n",
         "src/link/main.pbs": "import { Scene } from @caseapp:scene;\ndeclare service Link { fn read(scene: Scene) -> int { return scene.read(); } }\n"
       },
-      "sourceSha256": "65b3452b0e30037b1e744de8e36dc629f2f5d11f5fb97068566d1a4b38baaeb7"
+      "sourceSha256": "3786d7e0358e83303444f4605fafd88ffc6c0a5f8c8ed306c25c5c47ec1c3997",
+      "previousSourceSha256": "65b3452b0e30037b1e744de8e36dc629f2f5d11f5fb97068566d1a4b38baaeb7"
     },
     {
       "id": "runtime-trap-control",
@@ -441,11 +468,12 @@
       "expectedCompile": "compiled",
       "expectedRuntime": "fault",
       "files": {
-        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": []\n}\n",
+        "prometeu.json": "{\n  \"name\": \"caseapp\",\n  \"version\": \"1.0.0\",\n  \"language\": \"pbs\",\n  \"stdlib\": \"1\",\n  \"target\": \"Game\",\n  \"dependencies\": [],\n  \"manifest_version\": 2,\n  \"app_id\": \"bf95c3f6-dcc7-4e7e-b407-82adb5372a22\",\n  \"identity_sha256\": \"9d6b818c1841d80c88159175d0bd41a877fec7539d1034f44bef82fee81489f5\"\n}\n",
         "src/mod.barrel": "pub fn frame() -> void;\n",
         "src/main.pbs": "[Frame] fn frame() -> void { let failure=1/0; }\n"
       },
-      "sourceSha256": "60013483001b50eb3e7f8a9360142ec5ab49f8ca56edf1d6b0ca5b32251510d9"
+      "sourceSha256": "1489dd56a659b93e7c0334e7c31a0e2d2256f677014228d091229708c2b0563a",
+      "previousSourceSha256": "60013483001b50eb3e7f8a9360142ec5ab49f8ca56edf1d6b0ca5b32251510d9"
     }
   ]
 }

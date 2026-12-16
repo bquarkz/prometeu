@@ -472,7 +472,7 @@ fn shared_slice<T>(items: Vec<T>, b: &mut LoadBudget) -> Result<Arc<[T]>, E> {
     b.refund(Q::TemporaryBytes, capacity);
     Ok(shared)
 }
-fn same_text(left: &str, right: &str, b: &mut LoadBudget) -> Result<bool, E> {
+pub(crate) fn same_text(left: &str, right: &str, b: &mut LoadBudget) -> Result<bool, E> {
     b.work(1)?;
     if left.len() != right.len() {
         return Ok(false);
@@ -522,9 +522,11 @@ fn bind(module: &mut OwnedPbx, b: &mut LoadBudget, caps: CapFlags) -> Result<(),
                         name: diagnostic_text(&decl.name, b)?,
                         version: decl.version,
                     })
-                } else if decl.arg_slots != value.meta.arg_slots as u16
-                    || decl.ret_slots != value.meta.ret_slots
-                {
+                } else if !crate::pbx_verify::host_abi_matches(
+                    decl,
+                    value.meta.arg_slots as u16,
+                    value.meta.ret_slots,
+                ) {
                     Some(DeclaredLoadError::AbiMismatch {
                         module: diagnostic_text(&decl.module, b)?,
                         name: diagnostic_text(&decl.name, b)?,

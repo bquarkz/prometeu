@@ -5,15 +5,12 @@ import p.packer.messages.assets.PublishedBankOrder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import p.packer.PackerWorkspacePaths;
 import p.packer.PackerWorkspaceService;
 import p.packer.events.PackerEventKind;
 import p.packer.events.PackerEventSink;
 import p.packer.events.PackerProgress;
 import p.packer.dtos.PackerDiagnosticDTO;
-import p.packer.dtos.PackerEmittedArtifactDTO;
-import p.packer.dtos.PackerPackExecutionSummaryDTO;
 import p.packer.dtos.PackerPackSummaryAssetDTO;
 import p.packer.dtos.PackerPackSummaryDTO;
 import p.packer.dtos.PackerPackValidationAssetDTO;
@@ -28,10 +25,7 @@ import p.packer.repositories.PackerContractFingerprint;
 import p.packer.repositories.PackerRuntimeAssetMaterializer;
 import p.packer.repositories.PackerRuntimeRegistry;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -130,9 +124,26 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
             var inputs = capturePackInputs(snapshot, published);
             for (var input : inputs) diagnostics.addAll(toPackValidationAssetDTO(input, null).diagnostics());
             if(diagnostics.stream().anyMatch(PackerDiagnosticDTO::blocking))return new p.packer.dtos.PackerPackPlanDTO(banks,List.of(),diagnostics);
-            var packed=buildPackedWorkspaceArtifacts(inputs);var types=new HashMap<Integer,String>();
-            packed.assetTable().forEach(a->types.put(((Number)a.get("asset_id")).intValue(),a.get("bank_type").toString()));
-            var preload=packed.preload().stream().map(p->new p.packer.dtos.PackerPackPlanDTO.Preload(((Number)p.get("asset_id")).intValue(),((Number)p.get("slot")).intValue(),types.get(((Number)p.get("asset_id")).intValue()))).toList();
+            // Inputs are already ordered by asset ID, exactly as publication orders them.
+            // Preload slots are independent per runtime bank type.
+            var nextSlot = new HashMap<String, Integer>();
+            var preload = new ArrayList<p.packer.dtos.PackerPackPlanDTO.Preload>();
+            for (var input : inputs) {
+                var asset = input.asset();
+                var declaration = asset.parsedDeclaration().declaration();
+                if (!declaration.preloadEnabled()) continue;
+                String type = switch (declaration.assetFamily()) {
+                    case GLYPH_BANK -> "GLYPH";
+                    case SCENE_BANK -> "TILEMAP";
+                    case SOUND_BANK -> "SOUNDS";
+                    case MUSIC_BANK -> "MUSIC";
+                    default -> throw new IllegalStateException("Unsupported pack output family for current implementation.");
+                };
+                int slot = nextSlot.getOrDefault(type, 0);
+                nextSlot.put(type, slot + 1);
+                preload.add(new p.packer.dtos.PackerPackPlanDTO.Preload(
+                        asset.registryEntry().orElseThrow().assetId(), slot, type));
+            }
             return new p.packer.dtos.PackerPackPlanDTO(banks,preload,diagnostics);
         });
     }
@@ -676,13 +687,6 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
     }
 
     @Override
-    public PackWorkspaceResult packWorkspace(PackWorkspaceRequest request) {
-        final PackWorkspaceRequest safeRequest = Objects.requireNonNull(request, "request");
-        final PackerProjectContext project = safeRequest.project();
-        return writeCoordinator.execute(project, () -> packWorkspaceInWriteLane(safeRequest));
-    }
-
-    @Override
     public CreateAssetResult createAsset(CreateAssetRequest request) {
         final CreateAssetRequest safeRequest = Objects.requireNonNull(request, "request");
         final PackerProjectContext project = safeRequest.project();
@@ -802,82 +806,6 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
                     assetRoot,
                     manifestPath,
                     List.of(relativeAssetRoot));
-        }
-    }
-
-    private PackWorkspaceResult packWorkspaceInWriteLane(PackWorkspaceRequest request) {
-        final PackerProjectContext project = request.project();
-        final long startedAt = System.currentTimeMillis();
-        workspaceFoundation.initWorkspace(new InitWorkspaceRequest(project));
-
-        final PackerRuntimeSnapshot refreshedSnapshot = refreshAfterArtifactIdentityBackfill(project);
-        final PackerRuntimeSnapshot frozenSnapshot = createFrozenPackingSnapshot(refreshedSnapshot);
-        final List<PackInput> inputs = capturePackInputs(frozenSnapshot);
-        final List<PackerPackValidationAssetDTO> blockedAssets = inputs.stream()
-                .map(input -> toPackValidationAssetDTO(input, request.soundDecodedByteLimit()))
-                .filter(PackerPackValidationAssetDTO::blocked)
-                .toList();
-        if (!blockedAssets.isEmpty()) {
-            return new PackWorkspaceResult(
-                    PackerOperationStatus.PARTIAL,
-                    "Pack validation found blocking diagnostics in " + blockedAssets.size() + " included assets.",
-                    new PackerPackExecutionSummaryDTO("assets.pa", 0, System.currentTimeMillis() - startedAt, List.of()),
-                    blockedAssets.stream().flatMap(asset -> asset.diagnostics().stream()).toList());
-        }
-
-        final Path buildRoot = request.outputDirectory() == null ? project.rootPath().resolve("build").toAbsolutePath().normalize()
-                : request.outputDirectory();
-        final String operationId = randomOperationId();
-        final Path stagingRoot = buildRoot.resolve(".staging").resolve(operationId);
-        final Path stagedAssetsPath = stagingRoot.resolve("assets.pa");
-        final Path stagedAssetTablePath = stagingRoot.resolve("asset_table.json");
-        final Path stagedPreloadPath = stagingRoot.resolve("preload.json");
-        final Path stagedAssetTableMetadataPath = stagingRoot.resolve("asset_table_metadata.json");
-        try {
-            var existingParent = buildRoot;
-            while (existingParent != null && !Files.exists(existingParent, java.nio.file.LinkOption.NOFOLLOW_LINKS)) existingParent = existingParent.getParent();
-            if (existingParent == null || !existingParent.toRealPath().startsWith(project.rootPath().toRealPath())) throw new IOException("Pack output escapes the project");
-            Files.createDirectories(buildRoot);
-            if (!buildRoot.toRealPath().startsWith(project.rootPath().toRealPath())) throw new IOException("Pack output escapes the project");
-            Files.createDirectories(stagingRoot);
-            final PackedWorkspaceArtifacts packedWorkspace = buildPackedWorkspaceArtifacts(inputs);
-            var paths=new HashMap<Integer,String>();frozenSnapshot.assets().forEach(a->a.registryEntry().ifPresent(e->paths.put(e.assetId(),a.assetRoot().toString())));
-            var capacityDiagnostics=PackerCapacityValidation.validate(request.capacity(),packedWorkspace.assetTable(),packedWorkspace.preload(),paths);
-            if(!capacityDiagnostics.isEmpty())return new PackWorkspaceResult(PackerOperationStatus.PARTIAL,"Qualified preload capacity rejected.",
-                new PackerPackExecutionSummaryDTO("assets.pa",0,System.currentTimeMillis()-startedAt,List.of()),capacityDiagnostics);
-            writeJson(stagedAssetTablePath, packedWorkspace.assetTable());
-            writeJson(stagedPreloadPath, packedWorkspace.preload());
-            writeJson(stagedAssetTableMetadataPath, packedWorkspace.assetTableMetadata());
-            Files.write(stagedAssetsPath, packedWorkspace.assetsPaBytes());
-
-            final Path finalAssetsPath = buildRoot.resolve("assets.pa");
-            final Path finalAssetTablePath = buildRoot.resolve("asset_table.json");
-            final Path finalPreloadPath = buildRoot.resolve("preload.json");
-            final Path finalAssetTableMetadataPath = buildRoot.resolve("asset_table_metadata.json");
-            Files.createDirectories(buildRoot);
-            Files.move(stagedAssetsPath, finalAssetsPath, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(stagedAssetTablePath, finalAssetTablePath, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(stagedPreloadPath, finalPreloadPath, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(stagedAssetTableMetadataPath, finalAssetTableMetadataPath, StandardCopyOption.REPLACE_EXISTING);
-
-            final List<PackerEmittedArtifactDTO> emittedArtifacts = List.of(
-                    emittedArtifact("assets.pa", finalAssetsPath, true),
-                    emittedArtifact("asset_table.json", finalAssetTablePath, false),
-                    emittedArtifact("preload.json", finalPreloadPath, false),
-                    emittedArtifact("asset_table_metadata.json", finalAssetTableMetadataPath, false));
-            return new PackWorkspaceResult(
-                    PackerOperationStatus.SUCCESS,
-                    "Pack workspace completed successfully.",
-                    new PackerPackExecutionSummaryDTO(
-                            "assets.pa",
-                            packedWorkspace.packedAssetCount(),
-                            System.currentTimeMillis() - startedAt,
-                            emittedArtifacts));
-        } catch (Exception exception) {
-            return new PackWorkspaceResult(
-                    PackerOperationStatus.FAILED,
-                    "Pack workspace failed: " + exception.getMessage(),
-                    new PackerPackExecutionSummaryDTO("assets.pa", 0, System.currentTimeMillis() - startedAt, List.of()));
         }
     }
 
@@ -1700,71 +1628,6 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
                 PackerRuntimeMaterializationConfig.packingBuild()).runtimeAsset();
     }
 
-    private PackedWorkspaceArtifacts buildPackedWorkspaceArtifacts(List<PackInput> inputs) throws IOException {
-        final List<PackedAsset> packedAssets = inputs.stream()
-                .map(this::packRuntimeAsset)
-                .toList();
-
-        final List<Map<String, Object>> assetTable = new ArrayList<>();
-        final List<Map<String, Object>> preload = new ArrayList<>();
-        final List<Map<String, Object>> assetTableMetadata = new ArrayList<>();
-        final Map<String, Integer> nextPreloadSlotByBankType = new HashMap<>();
-        final ByteArrayOutputStream payload = new ByteArrayOutputStream();
-        for (PackedAsset packedAsset : packedAssets) {
-            final int offset = payload.size();
-            payload.write(packedAsset.payload());
-            assetTable.add(new LinkedHashMap<>(Map.of(
-                    "asset_id", packedAsset.assetId(),
-                    "asset_name", packedAsset.assetName(),
-                    "bank_type", packedAsset.bankType(),
-                    "offset", offset,
-                    "size", packedAsset.payload().length,
-                    "decoded_size", packedAsset.decodedSize(),
-                    "codec", packedAsset.codec(),
-                    "metadata", packedAsset.runtimeMetadata())));
-            if (packedAsset.preloadEnabled()) {
-                final int slot = nextPreloadSlotByBankType.getOrDefault(packedAsset.bankType(), 0);
-                nextPreloadSlotByBankType.put(packedAsset.bankType(), slot + 1);
-                preload.add(new LinkedHashMap<>(Map.of(
-                        "asset_id", packedAsset.assetId(),
-                        "slot", slot)));
-            }
-            assetTableMetadata.add(new LinkedHashMap<>(Map.of(
-                    "asset_id", packedAsset.assetId(),
-                    "metadata", packedAsset.toolingMetadata())));
-        }
-
-        final byte[] headerBytes = canonicalJsonBytes(Map.of(
-                "asset_table", assetTable,
-                "preload", preload));
-        final byte[] preludeBytes = buildPrelude(headerBytes.length);
-        final ByteArrayOutputStream assetsPa = new ByteArrayOutputStream();
-        assetsPa.write(preludeBytes);
-        assetsPa.write(headerBytes);
-        assetsPa.write(payload.toByteArray());
-        return new PackedWorkspaceArtifacts(
-                assetsPa.toByteArray(),
-                assetTable,
-                preload,
-                assetTableMetadata,
-                packedAssets.size());
-    }
-
-    private PackedAsset packRuntimeAsset(PackInput input) {
-        final PackerRuntimeAsset runtimeAsset = input.asset();
-        final PackerAssetDeclaration declaration = runtimeAsset.parsedDeclaration().declaration();
-        if (declaration == null) {
-            throw new IllegalStateException("Unsupported pack output family for current implementation.");
-        }
-        return switch (declaration.assetFamily()) {
-            case GLYPH_BANK -> packGlyphBank(runtimeAsset, declaration, input.material(),
-                    input.published().slots().get(runtimeAsset.registryEntry().orElseThrow().assetId()));
-            case SCENE_BANK -> packSceneBank(runtimeAsset, declaration, input.published());
-            case SOUND_BANK, MUSIC_BANK -> packAudioBank(runtimeAsset, declaration);
-            default -> throw new IllegalStateException("Unsupported pack output family for current implementation.");
-        };
-    }
-
     private boolean isEffectivelyIncludedInPackSet(PackerRuntimeAsset runtimeAsset) {
         if (runtimeAsset.registryEntry().isEmpty() || !runtimeAsset.registryEntry().get().includedInBuild()) {
             return false;
@@ -1778,111 +1641,6 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
             return true;
         }
         return !declaration.artifacts().isEmpty();
-    }
-
-    private PackedAsset packAudioBank(PackerRuntimeAsset asset, PackerAssetDeclaration declaration) {
-        try {
-            boolean music = declaration.assetFamily() == AssetFamilyCatalog.MUSIC_BANK;
-            Map<Path,byte[]> snapshot = new LinkedHashMap<>();
-            for(var file:asset.walkProjection().buildCandidateFiles())snapshot.put(asset.assetRoot().resolve(file.relativePath()).toAbsolutePath().normalize(),file.contentBytes().orElseThrow(()->new IllegalStateException("Audio source missing from packing snapshot")));
-            Path manifest = asset.assetRoot().resolve(declaration.artifacts().getFirst().file()).toAbsolutePath().normalize();
-            var packed = AudioBankPacker.packSnapshot(asset.assetRoot(),manifest,music,mapper,snapshot);
-            var registry = asset.registryEntry().orElseThrow();
-            Map<String,Object> metadata = Map.of("version",1);
-            Map<String,Object> tooling = Map.of("version",1,"pcm_bytes",packed.pcmBytes(),"cartridge_bytes",packed.payload().length,"decoded_size",packed.decodedSize(),"compression_ratio",packed.pcmBytes()==0?1.0:(double)packed.payload().length/packed.pcmBytes());
-            return new PackedAsset(registry.assetId(),declaration.name(),music?"MUSIC":"SOUNDS","NONE",packed.payload(),packed.decodedSize(),metadata,tooling,declaration.preloadEnabled());
-        } catch(IOException error) { throw new IllegalStateException("Unable to pack audio bank",error); }
-    }
-
-    private PackedAsset packGlyphBank(PackerRuntimeAsset runtimeAsset, PackerAssetDeclaration declaration,
-                                      PackerGlyphMaterialSupport.Snapshot material, PublishedBankSlots slots) {
-        final String specialization = declaration.outputMetadata().get("specialization");
-        if ((specialization == null || !Set.of("sprite", "ui", "tilemap").contains(specialization)))
-            throw new IllegalStateException("Glyph bank requires explicit specialization: sprite, ui or tilemap");
-        final int tileSize = specialization.equals("tilemap") ? parseTileSize(declaration.outputMetadata().get("tile_size")) : 0;
-        final Map<String, PackerRuntimeWalkFile> selectedByPath = new LinkedHashMap<>();
-        runtimeAsset.walkProjection().buildCandidateFiles().forEach(file -> selectedByPath.put(file.relativePath(), file));
-        final Map<Integer, Integer> declaredPaletteIndexByRgba = declaredPaletteIndexByRgba(declaration);
-        final var schemes = material.colorIndicesByArtifact();
-        final var directory = new ByteArrayOutputStream();
-        final var pixels = new ByteArrayOutputStream();
-        for (var artifact : declaration.artifacts().stream().sorted(Comparator.comparingInt(PackerAssetArtifactSelection::index)).toList()) {
-            var walkFile = selectedByPath.get(artifact.file());
-            if (walkFile == null || !(walkFile.metadata().get("tile") instanceof PackerTileIndexedV1 tile))
-                throw new IllegalStateException("Selected glyph missing normalized pixels: " + artifact.file());
-            int id = slots.glyphs().get(artifact.index());
-            if (id < 0 || id > 65535 || tile.width() < 8 || tile.height() < 8 || tile.width() > 65535 || tile.height() > 65535
-                    || tile.width() % 8 != 0 || tile.height() % 8 != 0
-                    || (tileSize != 0 && (tile.width() != tileSize || tile.height() != tileSize)))
-                throw new IllegalStateException("Invalid glyph ID or dimensions: " + artifact.file());
-            if ((long) pixels.size() + (long) tile.width() * tile.height() > 262144)
-                throw new IllegalStateException("Glyph pixel budget exceeded (262144)");
-            writeShortLE(directory, id);
-            writeShortLE(directory, tile.width());
-            writeShortLE(directory, tile.height());
-            writeShortLE(directory, 0);
-            writeIntLE(directory, pixels.size());
-            writeBytes(pixels, remapTilePaletteIndices(tile, walkFile.metadata().get("palette"), artifact.file(),
-                    schemes.getOrDefault(artifact.artifactId(), declaredPaletteIndexByRgba)));
-        }
-        final int paletteCount = slots.paletteRows().size();
-        final byte[] paletteBytes = emitGlyphBankPalettes(slots.paletteRows());
-        final var output = new ByteArrayOutputStream();
-        writeBytes(output, directory.toByteArray());
-        writeBytes(output, pixels.toByteArray());
-        writeBytes(output, paletteBytes);
-        final byte[] payload = output.toByteArray();
-        final LinkedHashMap<String, Object> runtimeMetadata = new LinkedHashMap<>();
-        runtimeMetadata.put("version", 1);
-        runtimeMetadata.put("specialization", specialization);
-        runtimeMetadata.put("tile_size", tileSize);
-        runtimeMetadata.put("glyph_count", declaration.artifacts().size());
-        runtimeMetadata.put("pixel_count", pixels.size());
-        runtimeMetadata.put("palette_count", paletteCount);
-        runtimeMetadata.put("palette_authored", paletteCount);
-        runtimeMetadata.put("codec", Map.of());
-
-        final LinkedHashMap<String, Object> toolingMetadata = new LinkedHashMap<>(runtimeMetadata);
-        toolingMetadata.put("pipeline", normalizeToolingPipelineMetadata(declaration, slots));
-        toolingMetadata.put("glyph_indices", slots.glyphIds());
-
-        final PackerRegistryEntry registryEntry = runtimeAsset.registryEntry()
-                .orElseThrow(() -> new IllegalStateException("Packed runtime asset must be registered"));
-        return new PackedAsset(
-                registryEntry.assetId(),
-                declaration.name(),
-                "GLYPH",
-                "NONE",
-                payload,
-                payload.length,
-                runtimeMetadata,
-                toolingMetadata,
-                declaration.preloadEnabled());
-    }
-
-    private byte[] remapTilePaletteIndices(
-            PackerTileIndexedV1 tile,
-            Object paletteMetadata,
-            String artifactFile,
-            Map<Integer, Integer> declaredPaletteIndexByRgba) {
-        final int[] rgba8888 = paletteColors(paletteMetadata);
-        if (rgba8888.length == 0) {
-            throw new IllegalStateException("Selected tile artifact is missing palette metadata required for palette remapping: " + artifactFile);
-        }
-        final byte[] remapped = Arrays.copyOf(tile.paletteIndices(), tile.paletteIndices().length);
-        for (int index = 0; index < remapped.length; index += 1) {
-            final int paletteIndex = Byte.toUnsignedInt(remapped[index]);
-            if (paletteIndex >= rgba8888.length) {
-                throw new IllegalStateException("Tile palette index exceeds discovered palette size for artifact: " + artifactFile);
-            }
-            final int rgba = rgba8888[paletteIndex];
-            final Integer materialIndex = declaredPaletteIndexByRgba.get(rgba);
-            if (materialIndex == null || materialIndex < 0 || materialIndex > 23) {
-                throw new IllegalStateException("Unable to resolve canonical palette index for artifact color in " + artifactFile);
-            }
-            remapped[index] = materialIndex.byteValue();
-        }
-        return remapped;
     }
 
     private Map<Integer, Integer> declaredPaletteIndexByRgba(PackerAssetDeclaration declaration) {
@@ -1903,80 +1661,6 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
             mapping.put(colorNode.intValue(), index);
         }
         return Map.copyOf(mapping);
-    }
-
-    private int[] paletteColors(Object paletteMetadata) {
-        if (paletteMetadata instanceof PackerPaletteV1 palette) {
-            return palette.rgba8888();
-        }
-        if (!(paletteMetadata instanceof Map<?, ?> map)) {
-            return new int[0];
-        }
-        final Object colors = map.get("rgba8888");
-        if (!(colors instanceof List<?> list)) {
-            return new int[0];
-        }
-        final int[] values = new int[list.size()];
-        for (int index = 0; index < list.size(); index += 1) {
-            final Object color = list.get(index);
-            if (!(color instanceof Number number)) {
-                return new int[0];
-            }
-            values[index] = number.intValue();
-        }
-        return values;
-    }
-
-    private PackedAsset packSceneBank(PackerRuntimeAsset runtimeAsset, PackerAssetDeclaration declaration, PublishedSceneBanks published) {
-        // The editorial Scene family/request is retained; only its current tilemap
-        // projection is published to the runtime as a TilemapBank (TILEMAP/TMAP).
-        final ScenePackRequest request = runtimeAsset.walkProjection().buildCandidateFiles().stream()
-                .map(file -> file.metadata().get("scenePackRequest"))
-                .filter(ScenePackRequest.class::isInstance)
-                .map(ScenePackRequest.class::cast)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Accepted Scene Bank request artifact is missing from the packing snapshot: " + SCENE_PACK_REQUEST_FILE));
-
-        final byte[] payload = encodeScenePackRequest(request, published);
-        final LinkedHashMap<String, Object> runtimeMetadata = new LinkedHashMap<>();
-        runtimeMetadata.put("version", request.version());
-        runtimeMetadata.put("layer_count", request.layers().size());
-        runtimeMetadata.put("codec", Map.of());
-
-        final LinkedHashMap<String, Object> toolingMetadata = new LinkedHashMap<>(runtimeMetadata);
-        final PackerRegistryEntry registryEntry = runtimeAsset.registryEntry()
-                .orElseThrow(() -> new IllegalStateException("Packed runtime asset must be registered"));
-        return new PackedAsset(
-                registryEntry.assetId(),
-                declaration.name(),
-                "TILEMAP",
-                "NONE",
-                payload,
-                sceneDecodedSize(request),
-                runtimeMetadata,
-                toolingMetadata,
-                declaration.preloadEnabled());
-    }
-
-    private int parseTileSize(String value) {
-        return switch (Objects.requireNonNullElse(value, "")) {
-            case "8x8" -> 8;
-            case "16x16" -> 16;
-            case "32x32" -> 32;
-            case "64x64" -> 64;
-            case "128x128" -> 128;
-            default -> throw new IllegalStateException("Unsupported tile_size for tile-bank packing: " + value);
-        };
-    }
-
-    private byte[] packNibbles(byte[] logicalPixels) {
-        final byte[] packed = new byte[(logicalPixels.length + 1) / 2];
-        for (int offset = 0; offset < logicalPixels.length; offset += 2) {
-            final int high = logicalPixels[offset] & 0x0F;
-            final int low = offset + 1 < logicalPixels.length ? logicalPixels[offset + 1] & 0x0F : 0;
-            packed[offset / 2] = (byte) ((high << 4) | low);
-        }
-        return packed;
     }
 
     private byte[] emitGlyphBankPalettes(List<JsonNode> rows) {
@@ -2004,161 +1688,62 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
         return paletteCount * GLYPH_BANK_COLORS_PER_PALETTE * GLYPH_BANK_RGBA8888_BYTES_PER_COLOR;
     }
 
-    private byte[] encodeScenePackRequest(ScenePackRequest request, PublishedSceneBanks published) {
-        // Native tilemap layout v1: four layers, independent of the editorial request tag.
-        final ByteArrayOutputStream output = new ByteArrayOutputStream();
-        writeBytes(output, new byte[]{'T', 'M', 'A', 'P'});
-        writeShortLE(output, request.version());
-        writeShortLE(output, request.layers().size());
-        writeIntLE(output, 0);
-        var layerBanks = request.publishedLayerBanks();
-        for (int i = 0; i < request.layers().size(); i++) {
-            var layer = request.layers().get(i);
-            writeByte(output, layer.active() ? 0b0000_0001 : 0);
-            int assetId = published.assetId(layerBanks.get(i));
-            writeIntLE(output, assetId);
-            writeByte(output, layer.tileSize());
-            writeShortLE(output, 0);
-            writeFloatLE(output, layer.parallaxFactorX());
-            writeFloatLE(output, layer.parallaxFactorY());
-            writeIntLE(output, layer.width());
-            writeIntLE(output, layer.height());
-            writeIntLE(output, layer.width() * layer.height());
-            writeIntLE(output, 0);
-            for (ScenePackTileRequest tile : layer.tiles()) {
-                int flags = tile.active() ? 0b0000_0001 : 0;
-                if (tile.flipX()) {
-                    flags |= 0b0000_0010;
-                }
-                if (tile.flipY()) {
-                    flags |= 0b0000_0100;
-                }
-                writeByte(output, flags);
-                var slots = published.slots().get(assetId);
-                int paletteId = tile.paletteId();
-                int glyphId = tile.glyphId();
-                if (slots != null && layer.active() && tile.active()) {
-                    paletteId = tile.paletteRef() == null ? slots.palettes().get(tile.paletteId()) : slots.paletteIds().get(tile.paletteRef());
-                    glyphId = tile.artifactId() == null ? slots.glyphs().get(tile.glyphId()) : slots.glyphIds().get(tile.artifactId());
-                }
-                writeByte(output, paletteId);
-                writeShortLE(output, glyphId);
+    private byte[] remapTilePaletteIndices(
+            PackerTileIndexedV1 tile,
+            Object paletteMetadata,
+            String artifactFile,
+            Map<Integer, Integer> declaredPaletteIndexByRgba) {
+        final int[] rgba8888 = paletteColors(paletteMetadata);
+        if (rgba8888.length == 0) {
+            throw new IllegalStateException("Selected tile artifact is missing palette metadata required for palette remapping: " + artifactFile);
+        }
+        final byte[] remapped = Arrays.copyOf(tile.paletteIndices(), tile.paletteIndices().length);
+        for (int index = 0; index < remapped.length; index += 1) {
+            final int paletteIndex = Byte.toUnsignedInt(remapped[index]);
+            if (paletteIndex >= rgba8888.length) {
+                throw new IllegalStateException("Tile palette index exceeds discovered palette size for artifact: " + artifactFile);
             }
+            final int rgba = rgba8888[paletteIndex];
+            final Integer materialIndex = declaredPaletteIndexByRgba.get(rgba);
+            if (materialIndex == null || materialIndex < 0 || materialIndex > 23) {
+                throw new IllegalStateException("Unable to resolve canonical palette index for artifact color in " + artifactFile);
+            }
+            remapped[index] = materialIndex.byteValue();
         }
-        return output.toByteArray();
+        return remapped;
     }
 
-    private int sceneDecodedSize(ScenePackRequest request) {
-        int decodedSize = 0;
-        for (ScenePackLayerRequest layer : request.layers()) {
-            decodedSize += 16 + (layer.tiles().size() * 8);
+    private int[] paletteColors(Object paletteMetadata) {
+        if (paletteMetadata instanceof PackerPaletteV1 palette) {
+            return palette.rgba8888();
         }
-        return decodedSize;
-    }
-
-    private void writeIntLE(ByteArrayOutputStream output, int value) {
-        writeBytes(output, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array());
-    }
-
-    private void writeShortLE(ByteArrayOutputStream output, int value) {
-        writeBytes(output, ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((short) value).array());
-    }
-
-    private void writeFloatLE(ByteArrayOutputStream output, float value) {
-        writeBytes(output, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value).array());
-    }
-
-    private void writeByte(ByteArrayOutputStream output, int value) {
-        output.write(value & 0xFF);
-    }
-
-    private void writeBytes(ByteArrayOutputStream output, byte[] bytes) {
-        output.writeBytes(bytes);
-    }
-
-    private Map<String, Object> normalizeToolingPipelineMetadata(PackerAssetDeclaration declaration, PublishedBankSlots slots) {
-        var pipeline = new LinkedHashMap<>(declaration.outputPipelineMetadata());
-        var rows = mapper.createArrayNode();
-        for (var row : slots.paletteRows()) {
-            var published = (ObjectNode) row.deepCopy();
-            published.put("index", rows.size());
-            rows.add(published);
+        if (!(paletteMetadata instanceof Map<?, ?> map)) {
+            return new int[0];
         }
-        pipeline.put("palettes", rows);
-        return PackerReadMessageMapper.normalizeMetadata(pipeline);
-    }
-
-    private byte[] buildPrelude(int headerLength) {
-        final int preludeLength = 32;
-        final ByteBuffer buffer = ByteBuffer.allocate(preludeLength).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.put((byte) 'A').put((byte) 'S').put((byte) 'P').put((byte) 'A');
-        buffer.putInt(1);
-        buffer.putInt(headerLength);
-        buffer.putLong((long) preludeLength + headerLength);
-        buffer.putInt(0);
-        buffer.putInt(0);
-        buffer.putInt(0);
-        return buffer.array();
-    }
-
-    private byte[] canonicalJsonBytes(Object value) throws IOException {
-        final Object canonical = canonicalizeJsonValue(value);
-        return mapper.copy()
-                .configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
-                .writeValueAsBytes(canonical);
-    }
-
-    private Object canonicalizeJsonValue(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            final LinkedHashMap<String, Object> sorted = new LinkedHashMap<>();
-            map.entrySet().stream()
-                    .sorted(Comparator.comparing(entry -> String.valueOf(entry.getKey())))
-                    .forEach(entry -> sorted.put(String.valueOf(entry.getKey()), canonicalizeJsonValue(entry.getValue())));
-            return sorted;
+        final Object colors = map.get("rgba8888");
+        if (!(colors instanceof List<?> list)) {
+            return new int[0];
         }
-        if (value instanceof List<?> list) {
-            return list.stream().map(this::canonicalizeJsonValue).toList();
+        final int[] values = new int[list.size()];
+        for (int index = 0; index < list.size(); index += 1) {
+            final Object color = list.get(index);
+            if (!(color instanceof Number number)) {
+                return new int[0];
+            }
+            values[index] = number.intValue();
         }
-        return value;
+        return values;
     }
 
-    private void writeJson(Path path, Object value) throws IOException {
-        Files.createDirectories(path.getParent());
-        mapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), value);
-    }
-
-    private PackerEmittedArtifactDTO emittedArtifact(String label, Path path, boolean canonical) throws IOException {
-        return new PackerEmittedArtifactDTO(label, path, canonical, Files.size(path));
-    }
-
-    private String randomOperationId() {
-        final String alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        final StringBuilder builder = new StringBuilder(20);
-        final Random random = new Random();
-        for (int index = 0; index < 20; index += 1) {
-            builder.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        }
-        return builder.toString();
-    }
-
-    private record PackedAsset(
-            int assetId,
-            String assetName,
-            String bankType,
-            String codec,
-            byte[] payload,
-            int decodedSize,
-            Map<String, Object> runtimeMetadata,
-            Map<String, Object> toolingMetadata,
-            boolean preloadEnabled) {
-    }
-
-    private record PackedWorkspaceArtifacts(
-            byte[] assetsPaBytes,
-            List<Map<String, Object>> assetTable,
-            List<Map<String, Object>> preload,
-            List<Map<String, Object>> assetTableMetadata,
-            int packedAssetCount) {
+    private int parseTileSize(String value) {
+        return switch (Objects.requireNonNullElse(value, "")) {
+            case "8x8" -> 8;
+            case "16x16" -> 16;
+            case "32x32" -> 32;
+            case "64x64" -> 64;
+            case "128x128" -> 128;
+            default -> throw new IllegalStateException("Unsupported tile_size for tile-bank packing: " + value);
+        };
     }
 
     private PackerRegistryState removeRegistryEntry(
