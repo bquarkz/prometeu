@@ -364,6 +364,17 @@ pub fn pack(options: &PackOptions) -> Result<usize, PackFailure> {
         }
         metadata.push(json!({"asset_id":item.id,"metadata":item.tooling}));
     }
+    for (kind, required) in &slots {
+        if !matches!(*kind, "GLYPH" | "SOUNDS" | "MUSIC" | "TILEMAP") || *required > 16 {
+            return Err(PackFailure {
+                code: "PRELOAD_CAPACITY_EXCEEDED",
+                category: "STRUCTURAL",
+                message: format!("Preload requires {required} {kind} slots; runtime limit is 16"),
+                context: json!({"bankType":kind,"required":required,"limit":16}),
+                evidence_path: None,
+            });
+        }
+    }
     if let Some(capacity) = &options.capacity {
         for (kind, required) in &slots {
             let limit = capacity.limits.get(*kind).copied();

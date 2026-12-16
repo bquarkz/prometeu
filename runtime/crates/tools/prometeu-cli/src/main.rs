@@ -13,7 +13,7 @@ mod verify;
 /// front-end that locates and dispatches commands to specialized
 /// components like `prometeu-host-desktop-winit` or `prometeu-build-pipeline`.
 #[derive(Parser)]
-#[command(name = "prometeu")]
+#[command(name = "prometeu", version = prometeu_hal::PRODUCT_VERSION)]
 #[command(about = "Dispatcher for the Prometeu ecosystem", long_about = None)]
 struct Cli {
     #[command(subcommand)]

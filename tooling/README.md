@@ -171,15 +171,13 @@ corresponding check. No existing validation is skipped to make relocation pass.
 
 Before managed integration, the dispatcher calls this repository's
 `scripts/qualify.py` with explicit `--studio` and `--runtime` paths. The script runs
-Studio's native 16/17 tests before profile publication. Its Python unit tests live
+Studio's native 16/17 tests and captures their evidence. Its Python unit tests live
 in `tests/test_qualify.py`; the Java integration tests and fixtures remain in Studio.
 The qualifier writes generated records into the run's ignored
-`qualification-resources` directory. Before packaging Studio, the dispatcher
-checks their hashes and publishes compact qualification metadata into the run's
-`qualification-distribution` directory; raw evidence stays with the run. The
-canonical catalog retains metadata for previously qualified bundles. Admission
-still requires the exact identities of all three executables. `make build`
-alone does not qualify or publish a profile.
+`qualification-resources` directory. The dispatcher checks the evidence and
+artifact hashes and retains the records with the run. Studio checks the selected
+runtime's product version independently of this evidence. `make build` alone
+does not run qualification.
 
 Each `build/runs/<timestamp-id>/manifest.json` records commands, exit codes,
 durations, source HEAD/dirty fingerprints, the native archive/executable hashes,

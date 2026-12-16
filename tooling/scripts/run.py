@@ -24,12 +24,23 @@ import quality_report
 ROOT = Path(__file__).resolve().parents[1]
 BINARIES = ("prometeu", "prometeu-runtime", "prometeu-headless")
 RUNTIME_PACKAGES = ("prometeu-cli", "prometeu-host-desktop-winit", "pbxgen-dummy-boy", "pbxgen-stress")
-HEADLESS_TASKS = ("headlessProcessTest", "memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest")
+# headlessProcessTest runs once in installed-pbx-producers, before PBX conformance.
+HEADLESS_PROCESS_SUITES = (
+    "p.studio.app.runtime.HeadlessInstalledRuntimeTest",
+    "p.studio.app.runtime.GuestTestsInstalledRuntimeTest",
+    "p.studio.app.runtime.HeadlessTaskIntegrationTest",
+    "p.studio.app.runtime.PongSceneInstalledRuntimeTest",
+    "p.studio.app.runtime.PongPrefabLifecycleRuntimeTest",
+    "p.studio.app.runtime.PbsArenaLifecycleInstalledRuntimeTest",
+    "p.studio.app.animation.AnimationInstalledRuntimeTest",
+    "p.studio.app.animation.BeaconWorkshopInstalledRuntimeTest",
+    "p.studio.app.packer.NativePackInstalledTest",
+)
+HEADLESS_TASKS = ("memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest")
 DESKTOP_TASKS = ("studioPlayDesktopTest", "headlessMcpDesktopTest", "installedConnectorTest")
 HEADLESS_SUITES = tuple("p.studio.app.runtime." + name for name in (
-    "HeadlessInstalledRuntimeTest", "GuestTestsInstalledRuntimeTest", "HeadlessTaskIntegrationTest",
     "MemcardInstalledRuntimeTest", "AssetCapacityInstalledRuntimeTest", "AssetManagedBuildInstalledRuntimeTest",
-    "StudioPlayInstalledRuntimeTest", "studio.StudioPlayProcessTest")) + ("p.studio.app.animation.AnimationInstalledRuntimeTest",)
+    "StudioPlayInstalledRuntimeTest", "studio.StudioPlayProcessTest"))
 TARGETS = ("doctor", "build", "build-runtime", "build-studio", "qualify-runtime", "integration-headless", "integration-desktop", "verify")
 
 
@@ -114,12 +125,15 @@ def junit_summary(directory, required=()):
         raise Failure(f"No current JUnit reports produced in {directory}")
     total = dict(tests=0, failures=0, errors=0, skipped=0)
     suites = set()
+    executed = set()
     for file in files:
         suite = ET.parse(file).getroot()
         suites.add(suite.attrib["name"])
+        if int(suite.attrib.get("tests", "0")) > 0:
+            executed.add(suite.attrib["name"])
         for key in total:
             total[key] += int(suite.attrib.get(key, "0"))
-    missing = set(required) - suites
+    missing = set(required) - executed
     if missing or total["tests"] == 0 or any(total[k] for k in ("failures", "errors", "skipped")):
         raise Failure(f"JUnit gate failed: {total}; missing suites: {sorted(missing)}")
     return dict(total, suites=sorted(suites))
@@ -177,36 +191,17 @@ def validate_distribution(directory, target):
             raise Failure(f"Invalid distribution checksum: {checksum}")
 
 
-def promote_qualification_resources(resources, destination):
-    """Publish compact attestations only after checking every new raw record."""
-    catalog = json.loads((resources / "asset-capacity/catalog.json").read_bytes())
-    if catalog.get("schemaVersion") != 2:
-        raise Failure("Unsupported qualification catalog")
-    for bundle in catalog["profiles"]:
-        if bundle.get("retainedAttestation") is True:
-            continue
-        for boundary in bundle["profile"]["evidence"]:
-            if digest(resources / boundary["evidencePath"]) != boundary["evidenceSha256"]:
-                raise Failure("Capacity qualification evidence has changed")
-        marker = bundle.get("nativeSceneAbi")
-        if marker:
-            evidence = resources / marker["evidencePath"]
-            if digest(evidence) != marker["evidenceSha256"]:
-                raise Failure("ScenePlay qualification evidence has changed")
-            record = json.loads(evidence.read_bytes())
-            if (record.get("executables") != bundle["executables"]
-                    or record.get("capacityProfileId") != bundle["profile"]["profileId"]
-                    or record.get("abi") != marker["version"]):
-                raise Failure("ScenePlay qualification identity mismatch")
-            base = evidence.with_suffix("")
-            for suffix, key in ((".pbx", "programSha256"), (".xml", "junitSha256"),
-                                ("-manifest.json", "manifestSha256")):
-                if digest(Path(str(base) + suffix)) != record[key]:
-                    raise Failure("ScenePlay qualification artifact has changed")
-        bundle["retainedAttestation"] = True
-    output = destination / "asset-capacity/catalog.json"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+def validate_scene_evidence(evidence, capacity, identities):
+    record = json.loads(evidence.read_text())
+    if (record.get("executables") != identities or record.get("abi") != "scene-arena-v1-generated-link"
+            or record.get("capacityEvidenceSha256") != digest(capacity)):
+        raise Failure("ScenePlay qualification does not identify this runtime")
+    base = evidence.with_suffix("")
+    for suffix, key in ((".pbx", "programSha256"), (".xml", "junitSha256"),
+                        ("-manifest.json", "manifestSha256")):
+        if digest(Path(str(base) + suffix)) != record[key]:
+            raise Failure(f"ScenePlay qualification artifact has changed: {suffix}")
+    return record
 
 
 class Runner:
@@ -391,7 +386,7 @@ class Runner:
             print(f"Runtime installation: {self.runtime_install}", flush=True)
 
     def build_studio(self):
-        self.step("build-studio", [self.c.studio / "gradlew", ":prometeu-app:installDist", *([f"-PstudioQualificationResources={self.run / 'qualification-distribution'}"] if self.target in ("integration-headless", "integration-desktop", "verify") else []), "--no-daemon", "--console=plain"], self.c.studio)
+        self.step("build-studio", [self.c.studio / "gradlew", ":prometeu-app:installDist", "--no-daemon", "--console=plain"], self.c.studio)
         if not self.c.dry:
             source = self.c.studio / "prometeu-app/build/install/prometeu-app"
             if not (source / "runtime/bin/java").is_file() or not (source / "lib").is_dir():
@@ -416,18 +411,10 @@ class Runner:
                   {"JAVA_TOOL_OPTIONS": self.java_options(True)})
         if not self.c.dry:
             resources = self.run / "qualification-resources"
-            catalog = json.loads((resources / "asset-capacity/catalog.json").read_text())
             identities = self.manifest["artifacts"]["runtime"]["executables"]
-            matches = [item for item in catalog["profiles"] if item["executables"] == identities]
-            if len(matches) != 1 or not matches[0].get("nativeSceneAbi"):
-                raise Failure("ScenePlay qualification is missing for the runtime")
-            marker = matches[0]["nativeSceneAbi"]
-            evidence = resources / marker["evidencePath"]
-            if digest(evidence) != marker["evidenceSha256"]:
-                raise Failure("ScenePlay qualification evidence has changed")
-            record = json.loads(evidence.read_text())
-            if record.get("executables") != identities or record.get("abi") != marker["version"]:
-                raise Failure("ScenePlay qualification does not identify this runtime")
+            evidence = resources / "asset-capacity/evidence/scene-arena.json"
+            capacity = resources / "asset-capacity/evidence/native-capacity-boundaries.json"
+            record = validate_scene_evidence(evidence, capacity, identities)
             evidence_dir = self.run / "scene-qualification"
             evidence_dir.mkdir()
             shutil.copyfile(evidence, evidence_dir / "record.json")
@@ -442,15 +429,10 @@ class Runner:
             self.manifest["artifacts"]["sceneQualification"] = dict(tree_identity(evidence_dir), path=str(evidence_dir))
         self.step("admit-sceneplay", [str(self.c.studio / "gradlew"), ":prometeu-app:studioPlayProcessTest",
                   "--tests", "p.studio.app.runtime.StudioPlayInstalledRuntimeTest.generatedScenePlayUsesOnlyAnExplicitlyPairedNativeTarget",
-                  f"-PstudioRuntimeInstall={self.runtime_install}", f"-PstudioQualificationResources={self.run / 'qualification-resources'}", "--no-daemon", "--console=plain", "--rerun-tasks"],
+                  f"-PstudioRuntimeInstall={self.runtime_install}", "--no-daemon", "--console=plain", "--rerun-tasks"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "PROMETEU_TEST_NATIVE_SCENE_REQUIRED": "1"})
         if not self.c.dry:
-            destination = self.run / "qualification-distribution"
-            promote_qualification_resources(self.run / "qualification-resources", destination)
-            catalog = destination / "asset-capacity/catalog.json"
-            self.manifest["artifacts"]["qualificationCatalog"] = {"path": str(catalog), "sha256": digest(catalog)}
             self.save()
-            print(f"Qualification catalog: {catalog}", flush=True)
 
     def promote_runtime(self):
         """Publish a qualified, immutable candidate without changing user configuration."""
@@ -503,8 +485,9 @@ class Runner:
 
     def gradle_tests(self, name, tasks, headless, required):
         reports = self.run / name
-        args = [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/integration.init.gradle", *tasks,
-                f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", *self.compiler_test_properties(), f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
+        args = [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/integration.init.gradle",
+                "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *tasks,
+                *self.compiler_test_properties(), f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
                 "--no-daemon", "--no-parallel", "--console=plain"]
         record = self.step(name, args, self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(headless),
                   "PROMETEU_STAGE_REPORTS": str(reports), "PROMETEU_STUDIO_INSTALL": str(self.studio_install),
@@ -517,6 +500,7 @@ class Runner:
             with self.lock:
                 record["junit"] = summary
                 self.save()
+        return record
 
     def rust_tests(self, name, args, target_dir=None):
         env = {"PROMETEU_PROTOCOL_TEST_INSTALL": str(self.runtime_install)}
@@ -541,8 +525,26 @@ class Runner:
                 f"-PpbxRegistryFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_registry_fixtures'}"]
 
     def build_pbx_inspector(self):
+        cache = self.runtime_cache("pbx-inspector")
         self.step("build-pbx-inspector", ["cargo", "build", "-p", "prometeu-irbackend", "--example", "pbx_inspect", "--example", "pbx_catalog_fixtures", "--example", "pbx_registry_fixtures"],
-                  self.c.runtime, {"CARGO_TARGET_DIR": str(self.run / "inspector-target")})
+                  self.c.runtime, {"CARGO_TARGET_DIR": str(cache)})
+        if not self.c.dry:
+            # Keep each run's executable bytes independent of later cache updates.
+            for directory in (cache / "debug", cache / "debug/examples"):
+                if directory.is_symlink():
+                    raise Failure(f"Refusing symlinked PBX inspector cache directory: {directory}")
+            destination = self.run / "inspector-target/debug/examples"
+            destination.mkdir(parents=True)
+            executables = {}
+            for name in ("pbx_inspect", "pbx_catalog_fixtures", "pbx_registry_fixtures"):
+                source = cache / "debug/examples" / name
+                if source.is_symlink() or not source.is_file() or not os.access(source, os.X_OK):
+                    raise Failure(f"Missing or unsafe PBX inspector executable: {source}")
+                output = destination / name
+                shutil.copy2(source, output)
+                executables[name] = {"path": str(output), "sha256": digest(output)}
+            self.manifest["artifacts"]["pbxInspector"] = {"executables": executables}
+            self.save()
 
     def generate_pbx_catalog(self):
         self.step("pbx-catalog-fixtures", [self.run / "inspector-target/debug/examples/pbx_catalog_fixtures",
@@ -556,8 +558,18 @@ class Runner:
                   {"CARGO_TARGET_DIR": str(self.runtime_cache("pbx-conformance"))})
 
     def installed_pbx_producers(self):
-        self.gradle_tests("installed-pbx-producers", [":prometeu-app:installedKnowledgeTest", ":prometeu-app:headlessProcessTest"], True,
-                          ["p.studio.app.compiler.InstalledKnowledgeTest", "p.studio.app.animation.AnimationInstalledRuntimeTest"])
+        knowledge = "p.studio.app.compiler.InstalledKnowledgeTest"
+        record = self.gradle_tests("installed-pbx-producers", [":prometeu-app:installedKnowledgeTest", ":prometeu-app:headlessProcessTest"], True,
+                                   [knowledge, *HEADLESS_PROCESS_SUITES])
+        if not self.c.dry:
+            reports = self.run / "installed-pbx-producers/_prometeu-app"
+            by_task = {
+                "installedKnowledgeTest": junit_summary(reports / "installedKnowledgeTest/xml", [knowledge]),
+                "headlessProcessTest": junit_summary(reports / "headlessProcessTest/xml", HEADLESS_PROCESS_SUITES),
+            }
+            with self.lock:
+                record["junitByTask"] = by_task
+                self.save()
 
     def clear_pbx_fixtures(self):
         if self.c.dry:
@@ -598,7 +610,7 @@ class Runner:
                     path.unlink()
 
     def studio_unit_gate(self):
-        self.step("studio-unit-gate", [self.c.studio / "gradlew", f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
+        self.step("studio-unit-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             reports = [report for build in self.studio_build_directories()
@@ -635,7 +647,7 @@ class Runner:
             shutil.copyfile(self.run / "runtime-domain-audit.log", self.run / "runtime-domain-audit.json")
             if self.studio_exec_identity() != self.studio_unit_exec:
                 raise Failure("Studio unit JaCoCo execution data changed during integration")
-        self.step("studio-coverage-gate", [self.c.studio / "gradlew", f"-PstudioQualificationResources={self.run / 'qualification-distribution'}", "jacocoTestReport", "-x", "test", "--no-daemon", "--console=plain"],
+        self.step("studio-coverage-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", "jacocoTestReport", "-x", "test", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             if self.studio_exec_identity() != self.studio_unit_exec:

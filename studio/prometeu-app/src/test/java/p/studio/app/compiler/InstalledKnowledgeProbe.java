@@ -34,25 +34,11 @@ public final class InstalledKnowledgeProbe {
         verifySpecificationAliases(provider.getClass().getClassLoader(), docs);
         var assetGuide=docs.stream().filter(r->r.id().equals("pbs:example:game:1:asset-authoring/GUIDE.md")).findFirst().orElseThrow();
         for(var term:java.util.List.of("compose_palettes","SCENE_TILED_V1","affectedReferences","cartridge","Sound"))check(assetGuide.text().contains(term),"Missing installed asset guidance: "+term);
-        try(var input=guideType.getClassLoader().getResourceAsStream("asset-capacity/catalog.json")) {
-            check(input!=null,"Missing installed capacity catalog");var profiles=new ObjectMapper().readTree(input).required("profiles");
-            boolean soundQualified = false;
-            for (var bundle : profiles) {
-                var profile = bundle.required("profile");
-                for (var boundary : profile.required("evidence")) {
-                    var bankType = boundary.required("bankType").asText();
-                    check(profile.required("limits").required(bankType).intValue() == boundary.required("acceptedPreloads").intValue(),
-                            "Installed capacity limit differs from evidence");
-                    if (!bundle.path("retainedAttestation").asBoolean(false)) try (var evidence=guideType.getClassLoader().getResourceAsStream(boundary.required("evidencePath").asText())) {
-                        check(evidence!=null,"Missing installed boundary evidence");
-                        check(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(evidence.readAllBytes())).equals(boundary.required("evidenceSha256").asText()),"Installed capacity evidence changed");
-                    }
-                    soundQualified |= bankType.equals("sound");
-                }
-            }
-            check(soundQualified, "Missing installed sound preload qualification");
+        try(var input=guideType.getClassLoader().getResourceAsStream("product-version.txt")) {
+            check(input!=null && !new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).isBlank(),
+                    "Missing installed product version");
         }
-        System.out.println("Installed shared asset authoring and capacity evidence verified");
+        System.out.println("Installed shared asset authoring and product version verified");
 
         check(docs.stream().anyMatch(r -> r.id().equals("pbs:spec:generic-contracts.md")), "Missing installed generic-contract specification");
         check(docs.stream().anyMatch(r -> r.id().equals("pbs:example:game:1:src/contracts.pbs")), "Missing installed generic-contract example");

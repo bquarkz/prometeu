@@ -1,5 +1,5 @@
 //! Reproducible fixture measurement; times include diagnostics and do not qualify a handheld.
-#[path = "../tests/support/mod.rs"]
+#[path = "../../../../../runtime/crates/tools/pbxgen-stress/tests/support/mod.rs"]
 mod support;
 use pbxgen_stress::{Preset, DEFAULT_SEED};
 use prometeu_host_headless::{AdvanceFrameOutcome, HeadlessHost};

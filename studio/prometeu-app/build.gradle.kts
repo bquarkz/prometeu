@@ -7,22 +7,25 @@ plugins {
     alias(libs.plugins.javafx)
 }
 
-// Qualification outputs are supplied explicitly; the canonical catalog contains
-// retained attestations only, while fresh records stay in ignored build output.
-sourceSets.main { resources.exclude("asset-capacity/**") }
-tasks.processResources {
-    val qualificationResources = providers.gradleProperty("studioQualificationResources")
-    if (qualificationResources.isPresent) {
-        val qualificationDirectory = file(qualificationResources.get())
-        doFirst { require(qualificationDirectory.resolve("asset-capacity/catalog.json").isFile) { "Missing qualification catalog: $qualificationDirectory" } }
-        from(qualificationDirectory) {
-            include("asset-capacity/catalog.json", "asset-capacity/evidence/*.json")
-            exclude("asset-capacity/evidence/*-manifest.json")
-        }
-    } else {
-        from("src/main/resources") { include("asset-capacity/catalog.json") }
+val productVersionResource = tasks.register("productVersionResource") {
+    val versionFile = rootProject.file("../product-version.txt")
+    val development = providers.gradleProperty("prometeuDevVersion").map { it.toBooleanStrict() }.orElse(false)
+    val output = layout.buildDirectory.file("generated/product-version/product-version.txt")
+    inputs.file(versionFile)
+    inputs.property("development", development)
+    outputs.file(output)
+    doLast {
+        val base = versionFile.readText().trim()
+        require(base.isNotEmpty() && base.none { it.isWhitespace() }) { "Invalid product version" }
+        val version = base + if (development.get()) "-dev" else ""
+        output.get().asFile.apply { parentFile.mkdirs(); writeText("$version\n") }
     }
 }
+tasks.processResources {
+    from(productVersionResource)
+}
+
+sourceSets.main { resources.exclude("asset-capacity/**") }
 
 // Configure the application-capable UI module before lazy classpath queries configure it.
 evaluationDependsOn(":prometeu-compiler:prometeu-irbackend-protobuf")
@@ -66,6 +69,11 @@ tasks.register<JavaExec>("legacyLabelMigration") {
 // `run` must not keep JARs or class directories open in Gradle's mutable build
 // outputs: another build can replace them while the desktop JVM is running.
 tasks.named<JavaExec>("run") {
+    providers.gradleProperty("prometeuDevHome").orNull?.let {
+        systemProperty("user.home", it)
+        systemProperty("java.util.prefs.PreferencesFactory", "p.infra.preferences.DevPreferencesFactory")
+        systemProperty("prometeu.dev.preferences", it)
+    }
     var launchClasspath: java.io.File? = null
     doFirst {
         val snapshot = Files.createTempDirectory("prometeu-studio-run-").toFile()
@@ -239,6 +247,7 @@ tasks.named<Test>("test") { exclude("**/StudioPlayProcessTest.class") }
 tasks.named<Test>("test") { exclude("**/StudioPlayDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/DebugRealWindowTest.class") }
 tasks.named<Test>("test") { exclude("**/StudioProjectsDesktopTest.class") }
+tasks.named<Test>("test") { exclude("**/StudioArenasDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/CodexAcpSmokeTest.class") }
 tasks.register<Test>("codexAcpSmoke") {
     group = "verification"
@@ -258,7 +267,10 @@ tasks.register<Test>("studioProjectsDesktopTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    include("**/StudioProjectsDesktopTest.class")
+    include("**/StudioProjectsDesktopTest.class", "**/StudioArenasDesktopTest.class")
+    // JavaFX cannot be restarted after Platform.exit(); keep each class in its own serial JVM.
+    forkEvery = 1
+    maxParallelForks = 1
     systemProperty("java.awt.headless", "false")
     systemProperty("studio.test.projectsCaptures", layout.buildDirectory.dir("projects-desktop-captures").get().asFile.absolutePath)
     outputs.upToDateWhen { false }
@@ -395,23 +407,6 @@ tasks.register<Test>("integratedAiLiveTest") {
     systemProperty("studio.test.distribution", layout.buildDirectory.dir("install/prometeu-app").get().asFile.absolutePath)
     systemProperty("studio.test.codexAcp", providers.gradleProperty("studioCodexAcp").getOrElse(""))
     outputs.upToDateWhen { false }
-}
-
-tasks.register("studioEditorBenchmarkLauncher") {
-    group = "verification"
-    description = "Prepares the opt-in desktop editor benchmark launcher without starting a measurement."
-    dependsOn(tasks.named("testClasses"))
-    val benchmarkClasspath = sourceSets["test"].runtimeClasspath
-    val launcher = layout.buildDirectory.file("editor-benchmark/java.args")
-    outputs.file(launcher)
-    outputs.upToDateWhen { false }
-    doLast {
-        val args = launcher.get().asFile
-        args.parentFile.mkdirs()
-        val classpath = benchmarkClasspath.asPath.replace("\\", "\\\\").replace("\"", "\\\"")
-        args.writeText("--enable-native-access=ALL-UNNAMED\n-cp\n\"$classpath\"\np.studio.app.StudioEditorBenchmark\n")
-        println("${studioJava.get().executablePath} @${args.absolutePath}")
-    }
 }
 
 tasks.named<Test>("test") { exclude("**/InstalledEditorQualificationTest.class") }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify an installed umbrella bundle before publishing its capacity profile.
+"""Record native capacity boundary evidence for an installed bundle.
 
 Consumes an installation produced by tooling. Never builds
 or modifies the native installation and never bypasses managed execution guards.
@@ -8,7 +8,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -56,10 +55,6 @@ def validate_report(report, expected):
 
 def prepare_resources(studio, location):
     resources = location.resolve() if location else studio / "prometeu-app/build/qualification-resources"
-    catalog = resources / "asset-capacity/catalog.json"
-    if not catalog.exists():
-        catalog.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(studio / "prometeu-app/src/main/resources/asset-capacity/catalog.json", catalog)
     (resources / "asset-capacity/evidence").mkdir(parents=True, exist_ok=True)
     return resources
 
@@ -76,9 +71,11 @@ def main():
     before = identities(installation)
     output = studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
     junit = studio / f"prometeu-app/build/test-results/assetCapacityProcessTest/TEST-{TEST}.xml"
+    evidence = resources / "asset-capacity/evidence/native-capacity-boundaries.json"
     # A failed invocation must never publish a stale successful report.
     output.unlink(missing_ok=True)
     junit.unlink(missing_ok=True)
+    evidence.unlink(missing_ok=True)
     subprocess.run([str(studio / "gradlew"), ":prometeu-app:assetCapacityProcessTest",
                     "--tests", TEST, f"-PstudioRuntimeInstall={installation}",
                     "--no-daemon", "--console=plain"], cwd=studio, check=True)
@@ -91,51 +88,8 @@ def main():
     if identities(installation) != before:
         raise ValueError("Installation changed during qualification; retry with a stable installation")
     validate_report(report, before)
-    catalog_path = resources / "asset-capacity/catalog.json"
-    original = catalog_path.read_bytes()
-    catalog = json.loads(original)
-    if catalog["schemaVersion"] not in (1, 2):
-        raise ValueError("Unsupported catalog schema")
-    existing = None
-    for bundle in catalog["profiles"]:
-        if bundle["executables"] == before:
-            if bundle.get("retainedAttestation"):
-                catalog["profiles"].remove(bundle)
-                break
-            for item in bundle["profile"]["evidence"]:
-                if sha((resources / item["evidencePath"]).read_bytes()) != item["evidenceSha256"]:
-                    raise ValueError("Existing qualification evidence has changed")
-            existing = bundle
-            if not set(BANK_TYPES).issubset(bundle["profile"]["limits"]):
-                break
-            print(f"Qualified bundle already registered: {bundle['profile']['profileId']}")
-            return
-    bundle_id = sha(json.dumps(before, sort_keys=True, separators=(",", ":")).encode())
-    evidence_path = f"asset-capacity/evidence/native-bundle-{bundle_id}-sound.json"
-    profile = {
-        "contractVersion": 1, "profileId": f"native-bundle-{bundle_id}",
-        "runtimeVersion": report["runtimeVersion"], "executableSha256": before["prometeu"],
-        "limits": {bank: 16 for bank in BANK_TYPES},
-        "evidence": [{"bankType": bank, "acceptedPreloads": 16, "rejectedPreloads": 17,
-                      "evidencePath": evidence_path, "evidenceSha256": sha(data)}
-                     for bank in BANK_TYPES],
-    }
-    if existing is None:
-        catalog["profiles"].append({"profile": profile, "executables": before})
-    else:
-        previous = existing["profile"]
-        for item in profile["evidence"]:
-            bank = item["bankType"]
-            if bank not in previous["limits"]:
-                previous["limits"][bank] = profile["limits"][bank]
-                previous["evidence"].append(item)
-    if catalog_path.read_bytes() != original:
-        raise ValueError("Catalog changed during qualification; retry before publishing")
-    (resources / evidence_path).write_bytes(data)
-    staged = catalog_path.with_suffix(".json.pending")
-    staged.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
-    staged.replace(catalog_path)
-    print(f"Published exact qualified bundle: {profile['profileId']}")
+    evidence.write_bytes(data)
+    print(f"Capacity boundary evidence: {evidence}")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ use runner::HostRunner;
 use winit::event_loop::EventLoop;
 
 #[derive(Parser, Debug)]
-#[command(author, version, about, long_about = None)]
+#[command(author, version = prometeu_hal::PRODUCT_VERSION, about, long_about = None)]
 struct Cli {
     /// Run an interactive Studio session without creating a desktop window.
     #[arg(long, requires = "run", conflicts_with = "debug")]

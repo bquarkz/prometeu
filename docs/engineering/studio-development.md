@@ -100,10 +100,9 @@ make -C ../tooling venv
 ```
 
 This command executes the native glyph, scene and sound 16/17 preload boundary tests afresh, verifies
-the evidence and executable identities, then publishes an exact capacity profile
-under `prometeu-app/src/main/resources/asset-capacity`. Review/include those
-resources when distributing Studio. It neither builds a replacement runtime nor
-relaxes the execution guard. A failed qualification publishes no catalog entry.
+the evidence and executable identities, then writes standalone evidence under
+`prometeu-app/build/qualification-resources`. It neither builds a replacement
+runtime nor changes the execution guard. A failed qualification publishes no evidence.
 The native build stays independent of the JVM; qualification is an explicit
 consumer verification step, separate from pressing Play.
 

@@ -1,6 +1,6 @@
 [package]
 name = "prometeu-cli"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license.workspace = true
 repository.workspace = true
@@ -27,6 +27,7 @@ include = [
 
 [features]
 studio-frame-profile = ["prometeu-host-desktop-winit/studio-frame-profile"]
+dev-version = ["prometeu-hal/dev-version"]
 
 [dependencies]
 prometeu-irbackend = { path = "../prometeu-irbackend" }

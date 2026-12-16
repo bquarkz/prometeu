@@ -11,7 +11,7 @@ public final class AssetBudgets {
         /** Studio keeps the scene category; packing publishes its tilemaps as a native TILEMAP bank. */
         public String runtimeTag(){return switch(this){case glyph->"GLYPH";case sound->"SOUNDS";case scene->"TILEMAP";};}
     }
-    public enum QualificationState { known, unknown }
+    public enum QualificationState { known, declared, unknown }
 
     public record BoundaryEvidence(BankType bankType, int acceptedPreloads, int rejectedPreloads,
             String evidencePath, String evidenceSha256) {
@@ -21,28 +21,30 @@ public final class AssetBudgets {
                 throw new IllegalArgumentException("Qualification must cover the accepted limit and next rejected count");
         }
     }
-    /** Distributed only after installed-process qualification; never inferred from a runtime family. */
+    /** A recorded qualification or an explicitly declared product contract. */
     public record Profile(int contractVersion, String profileId, String runtimeVersion, String executableSha256,
             Map<BankType, Integer> limits, List<BoundaryEvidence> evidence) {
         public Profile {
             if (contractVersion != CONTRACT_VERSION) throw new IllegalArgumentException("Unsupported capacity profile contract");
-            text(profileId); text(runtimeVersion); hash(executableSha256); limits = Map.copyOf(limits); evidence = List.copyOf(evidence);
+            text(profileId); text(runtimeVersion); if (executableSha256 != null) hash(executableSha256); limits = Map.copyOf(limits); evidence = List.copyOf(evidence);
             if (limits.isEmpty() || limits.values().stream().anyMatch(limit -> limit < 1))
-                throw new IllegalArgumentException("Profile requires positive limits for its explicitly qualified bank types");
+                throw new IllegalArgumentException("Profile requires positive limits for its bank types");
             var covered = new EnumMap<BankType, Integer>(BankType.class);
             for (var boundary : evidence) {
                 if (covered.put(boundary.bankType(), boundary.acceptedPreloads()) != null)
                     throw new IllegalArgumentException("Duplicate bank qualification");
             }
-            if (!covered.equals(limits)) throw new IllegalArgumentException("Every limit requires matching boundary evidence");
+            if (!evidence.isEmpty() && !covered.equals(limits)) throw new IllegalArgumentException("Every limit requires matching boundary evidence");
         }
     }
     public record ProfileSelection(QualificationState state, String selectedExecutableSha256, Profile profile, String reason) {
         public ProfileSelection {
             Objects.requireNonNull(state); Objects.requireNonNull(reason);
             if (selectedExecutableSha256 != null) hash(selectedExecutableSha256);
-            if (state == QualificationState.known && (profile == null || !profile.executableSha256().equals(selectedExecutableSha256)))
+            if (state == QualificationState.known && (profile == null || profile.executableSha256() == null || !profile.executableSha256().equals(selectedExecutableSha256)))
                 throw new IllegalArgumentException("Known profile requires the exact selected executable");
+            if (state == QualificationState.declared && (profile == null || selectedExecutableSha256 != null || profile.executableSha256() != null || !profile.evidence().isEmpty()))
+                throw new IllegalArgumentException("Declared product contract cannot claim qualification evidence");
             if (state == QualificationState.unknown && profile != null)
                 throw new IllegalArgumentException("Unknown qualification cannot expose a selected profile");
         }
@@ -98,11 +100,11 @@ public final class AssetBudgets {
             for (var pool : pools) {
                 Integer qualifiedLimit = qualification.profile() == null ? null : qualification.profile().limits().get(pool.bankType());
                 if (!Objects.equals(qualifiedLimit, pool.limit()))
-                    throw new IllegalArgumentException("Pool limit must come from the selected qualified profile");
+                    throw new IllegalArgumentException("Pool limit must come from the selected runtime contract");
             }
-            if (qualification.state() == QualificationState.known
+            if (qualification.state() != QualificationState.unknown
                     && !pools.stream().map(Pool::bankType).collect(java.util.stream.Collectors.toSet()).containsAll(qualification.profile().limits().keySet()))
-                throw new IllegalArgumentException("Known qualification requires every qualified pool");
+                throw new IllegalArgumentException("A selected runtime contract requires every pool");
         }
         public boolean buildAllowed() {
             return diagnostics.stream().noneMatch(AssetBatches.Diagnostic::blocking)
@@ -110,7 +112,7 @@ public final class AssetBudgets {
                     && pools.stream().noneMatch(Pool::exceedsKnownLimit);
         }
         public boolean managedExecutionAllowed() {
-            return qualification.state() == QualificationState.known && buildAllowed()
+            return qualification.state() != QualificationState.unknown && buildAllowed()
                     && pools.stream().allMatch(pool -> pool.requiredSlots()==0 || pool.limit() != null);
         }
     }

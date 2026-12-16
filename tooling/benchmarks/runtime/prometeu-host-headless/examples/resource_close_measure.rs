@@ -1,7 +1,7 @@
 //! Full-packet closure measurement and independent opaque resource oracle.
 //! Run in release. --baseline records the original defect without accepting it.
 #[allow(dead_code)]
-#[path = "../tests/support/camera.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-headless/tests/support/camera.rs"]
 mod camera;
 
 use prometeu_drivers::{ControlledWallClock, LocalFramebufferRenderBackend, hardware::Hardware};

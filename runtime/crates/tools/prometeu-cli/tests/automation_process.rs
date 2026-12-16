@@ -284,7 +284,7 @@ fn png_bytes(capture: &Value) -> Vec<u8> {
 #[test]
 fn handshake_versions_capabilities_and_limits_are_explicit() {
     let mut c = Client::new(&["--stdio"]);
-    assert_eq!(c.hello["runtimeVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(c.hello["runtimeVersion"], prometeu_hal::PRODUCT_VERSION);
     assert_eq!(c.hello["protocolVersion"], json!({"major":2,"minor":0}));
     assert_eq!(
         c.hello["limits"],
@@ -919,7 +919,7 @@ fn packaged_installation_smoke() {
     let dir = colored_cart();
     let mut c =
         Client::spawn(&installation.join("prometeu"), &["headless", "--stdio"], Some(&cwd.0));
-    assert_eq!(c.hello["runtimeVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(c.hello["runtimeVersion"], prometeu_hal::PRODUCT_VERSION);
     c.initialize();
     boot(&mut c, &dir);
     c.ok("advance", json!({"frames":3}));

@@ -1,5 +1,17 @@
 # Prometeu
 
+For a local development session, run `make -C tooling dev`. This incrementally
+builds the three release runtime executables with Studio frame profiling, copies
+them to `tooling/build/dev/runtime`, and builds and launches Studio via Gradle.
+It requires Rust, Cargo and Studio's JDK 25; it does not create an installer.
+Studio uses the isolated home `tooling/build/dev/home`; each launch sets
+its default runtime to these executables. Project-local settings remain in the
+project and a project runtime override takes precedence over that default.
+The home persists between launches and is removed by `make -C tooling clean`.
+Studio and the selected runtime executables must have the same product version.
+The shared base version is in `product-version.txt`; development builds append
+`-dev` while still building the Rust executables in release mode.
+
 Prometeu is an educational and experimental fantasy console and its development
 environment. Create games in PBS with Prometeu Studio, package code and assets
 into a cartridge, and run it on the Prometeu virtual machine.

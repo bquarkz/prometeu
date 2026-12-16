@@ -15,7 +15,7 @@ class InstalledKnowledgeTest {
     @Test void installedJarsProvideAllReferencesAndCompileTheExampleOutsideTheCheckout() throws Exception {
         String log = runProbe();
         assertTrue(log.contains("references; example compiled"), log);
-        assertTrue(log.contains("Installed shared asset authoring and capacity evidence verified"), log);
+        assertTrue(log.contains("Installed shared asset authoring and product version verified"), log);
         assertTrue(log.contains("Installed lifecycle and recovery guide verified"), log);
         assertTrue(log.contains("Installed isolated targets verified: life, life-fail and default production"), log);
         assertTrue(log.contains("Packaged external sources verified"), log);

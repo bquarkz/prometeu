@@ -13,3 +13,23 @@ raster-measure = ["composition-observer"]
 raster-diagnostics = []
 composition-observer = []
 resident-command-observer = []
+
+[[example]]
+name = "audio_measure"
+path = "../../../../tooling/benchmarks/runtime/prometeu-drivers/examples/audio_measure.rs"
+
+[[example]]
+name = "effects_layers_measure"
+path = "../../../../tooling/benchmarks/runtime/prometeu-drivers/examples/effects_layers_measure.rs"
+
+[[example]]
+name = "effects_measure"
+path = "../../../../tooling/benchmarks/runtime/prometeu-drivers/examples/effects_measure.rs"
+
+[[example]]
+name = "graphics_measure"
+path = "../../../../tooling/benchmarks/runtime/prometeu-drivers/examples/graphics_measure.rs"
+
+[[example]]
+name = "wrk0032_bench"
+path = "../../../../tooling/benchmarks/runtime/prometeu-drivers/examples/wrk0032_bench.rs"

@@ -58,8 +58,8 @@ class SceneAbiQualificationTest {
         var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
         store.save(project, setup);
         var profiles = new p.studio.app.assets.AssetCapacityProfiles(json);
-        assertEquals(p.studio.api.assets.AssetBudgets.QualificationState.known, profiles.select(setup).state(),
-                "the selected installation must already have qualified capacity");
+        assertEquals(p.studio.api.assets.AssetBudgets.QualificationState.declared, profiles.select(setup).state(),
+                "the selected installation must match the Studio product version");
         var captureDirectory = System.getenv("PROMETEU_SCENE_ABI_EVIDENCE");
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var layouts = new p.studio.app.assets.PackerGlyphBankLayouts(packer.workspaceService(), json);

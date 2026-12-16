@@ -57,16 +57,17 @@ class EvidenceTest(unittest.TestCase):
     def test_version_generation_preserves_timestamp_until_content_changes(self):
         script = runner.ROOT.parent / "runtime/scripts/gen-version.sh"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            cargo = root / "crates/tools/prometeu-cli/Cargo.toml"
-            cargo.parent.mkdir(parents=True)
-            cargo.write_text('version = "1.2.3"\n')
+            parent = Path(directory)
+            root = parent / "runtime"
+            root.mkdir()
+            product = parent / "product-version.txt"
+            product.write_text('1.2.3\n')
             subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
             version = root / "VERSION.txt"
             os.utime(version, ns=(1_000_000_000, 1_000_000_000))
             subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
             self.assertEqual(1_000_000_000, version.stat().st_mtime_ns)
-            cargo.write_text('version = "2.0.0"\n')
+            product.write_text('2.0.0\n')
             subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
             self.assertEqual("2.0.0\n", version.read_text())
             self.assertNotEqual(1_000_000_000, version.stat().st_mtime_ns)
@@ -195,8 +196,47 @@ class DispatchTest(unittest.TestCase):
         result = self.manifest(run)
         self.assertEqual("PLANNED", result["status"])
         args = [arg for step in result["steps"] for arg in step["argv"]]
-        self.assertIn(":prometeu-app:headlessProcessTest", args)
+        self.assertEqual(1, args.count(":prometeu-app:headlessProcessTest"))
+        early = next(step for step in result["steps"] if step["name"] == "installed-pbx-producers")
+        later = next(step for step in result["steps"] if step["name"] == "studio-headless")
+        self.assertIn(":prometeu-app:headlessProcessTest", early["argv"])
+        self.assertNotIn(":prometeu-app:headlessProcessTest", later["argv"])
+        for task in ("memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest"):
+            self.assertIn(":prometeu-app:" + task, later["argv"])
         self.assertFalse(any("zelda" in arg.lower() or "ports/nes" in arg for arg in args))
+
+    def test_installed_producers_require_each_suite_in_its_own_task_reports(self):
+        run = runner.Runner(self.config, "verify")
+        reports = run.run / "installed-pbx-producers/_prometeu-app"
+        headless = reports / "headlessProcessTest/xml"
+        knowledge = reports / "installedKnowledgeTest/xml"
+        headless.mkdir(parents=True)
+        knowledge.mkdir(parents=True)
+        def write_suite(directory, name):
+            (directory / ("TEST-" + name + ".xml")).write_text(
+                f'<testsuite name="{name}" tests="1" failures="0" errors="0" skipped="0"/>')
+        write_suite(knowledge, "p.studio.app.compiler.InstalledKnowledgeTest")
+        for name in runner.HEADLESS_PROCESS_SUITES:
+            write_suite(headless, name)
+        record = {}
+        with patch.object(run, "gradle_tests", return_value=record) as gradle:
+            run.installed_pbx_producers()
+        self.assertEqual(9, record["junitByTask"]["headlessProcessTest"]["tests"])
+        self.assertEqual(1, record["junitByTask"]["installedKnowledgeTest"]["tests"])
+        self.assertEqual(10, len(gradle.call_args.args[3]))
+        empty = runner.HEADLESS_PROCESS_SUITES[0]
+        (headless / ("TEST-" + empty + ".xml")).write_text(f'<testsuite name="{empty}" tests="0"/>')
+        with patch.object(run, "gradle_tests", return_value={}):
+            with self.assertRaisesRegex(runner.Failure, "missing suites"):
+                run.installed_pbx_producers()
+        write_suite(headless, empty)
+        # A same-named report in the wrong task cannot cover a missing suite.
+        name = runner.HEADLESS_PROCESS_SUITES[-1]
+        (headless / ("TEST-" + name + ".xml")).unlink()
+        write_suite(knowledge, name)
+        with patch.object(run, "gradle_tests", return_value={}):
+            with self.assertRaisesRegex(runner.Failure, "missing suites"):
+                run.installed_pbx_producers()
 
     def test_verify_orders_coverage_after_integration_and_suppresses_eager_jacoco(self):
         self.config.dry = True
@@ -445,6 +485,51 @@ class DispatchTest(unittest.TestCase):
                 probe.build_runtime()
             self.assertNotEqual(str(targets[0]), step.call_args.args[3]["CARGO_TARGET_DIR"])
 
+    def test_inspector_cache_reuse_preserves_run_local_executables(self):
+        self.config.target = "host"
+        targets = []
+        names = ("pbx_inspect", "pbx_catalog_fixtures", "pbx_registry_fixtures")
+        def fake_step(name, argv, cwd, extra=None):
+            self.assertEqual("build-pbx-inspector", name)
+            cache = Path(extra["CARGO_TARGET_DIR"])
+            targets.append(cache)
+            examples = cache / "debug/examples"
+            examples.mkdir(parents=True, exist_ok=True)
+            for executable in names:
+                path = examples / executable
+                path.write_text(str(len(targets)))
+                path.chmod(0o755)
+        first = runner.Runner(self.config, "verify")
+        with patch.object(first, "step", side_effect=fake_step):
+            first.build_pbx_inspector()
+        original = first.run / "inspector-target/debug/examples/pbx_inspect"
+        self.assertEqual("1", original.read_text())
+        second = runner.Runner(self.config, "verify")
+        with patch.object(second, "step", side_effect=fake_step):
+            second.build_pbx_inspector()
+        self.assertEqual(targets[0], targets[1])
+        self.assertEqual("1", original.read_text())
+        self.assertEqual("2", (second.run / "inspector-target/debug/examples/pbx_inspect").read_text())
+        self.assertEqual(runner.digest(original), first.manifest["artifacts"]["pbxInspector"]["executables"]["pbx_inspect"]["sha256"])
+        self.config.dry = True
+        for runtime, target in ((self.config.runtime, "other"), (self.root / "other-checkout", "host")):
+            self.config.runtime, self.config.target = runtime, target
+            probe = runner.Runner(self.config, "verify")
+            with patch.object(probe, "step") as step:
+                probe.build_pbx_inspector()
+            self.assertNotEqual(str(targets[0]), step.call_args.args[3]["CARGO_TARGET_DIR"])
+
+    def test_inspector_cache_rejects_symlinked_artifact(self):
+        self.config.target = "host"
+        run = runner.Runner(self.config, "verify")
+        def fake_step(name, argv, cwd, extra=None):
+            examples = Path(extra["CARGO_TARGET_DIR"]) / "debug/examples"
+            examples.mkdir(parents=True)
+            (examples / "pbx_inspect").symlink_to(self.root / "untrusted")
+        with patch.object(run, "step", side_effect=fake_step):
+            with self.assertRaisesRegex(runner.Failure, "unsafe PBX inspector"):
+                run.build_pbx_inspector()
+
     def test_promotion_is_content_addressed_and_failure_preserves_current(self):
         run = runner.Runner(self.config, "qualify-runtime")
         run.runtime_install.mkdir(parents=True)
@@ -499,7 +584,7 @@ class DispatchTest(unittest.TestCase):
             run.promote_runtime()
         self.assertEqual(pointer, os.readlink(current))
 
-    def test_qualify_runtime_produces_compact_catalog_after_admission(self):
+    def test_qualify_runtime_retains_evidence_after_admission(self):
         run = runner.Runner(self.config, "qualify-runtime")
         identities = {"prometeu": "a", "prometeu-headless": "b", "prometeu-runtime": "c"}
         run.manifest["artifacts"]["runtime"] = {"executables": identities}
@@ -509,28 +594,20 @@ class DispatchTest(unittest.TestCase):
         resources = run.run / "qualification-resources/asset-capacity"
         evidence = resources / "evidence"
         evidence.mkdir(parents=True)
-        capacity = evidence / "capacity.json"
+        capacity = evidence / "native-capacity-boundaries.json"
         capacity.write_text("capacity")
-        scene = evidence / "scene.json"
+        scene = evidence / "scene-arena.json"
         for suffix in (".pbx", ".xml", "-manifest.json"):
             Path(str(scene.with_suffix("")) + suffix).write_text(suffix)
-        record = {"executables": identities, "capacityProfileId": "test", "abi": "scene-arena-v1-generated-link"}
+        record = {"executables": identities, "capacityEvidenceSha256": runner.digest(capacity), "abi": "scene-arena-v1-generated-link"}
         for suffix, key in ((".pbx", "programSha256"), (".xml", "junitSha256"), ("-manifest.json", "manifestSha256")):
             record[key] = runner.digest(Path(str(scene.with_suffix("")) + suffix))
         scene.write_text(json.dumps(record))
-        bundle = {"executables": identities, "profile": {"profileId": "test", "evidence": [
-            {"evidencePath": "asset-capacity/evidence/capacity.json", "evidenceSha256": runner.digest(capacity)}]},
-            "nativeSceneAbi": {"version": record["abi"], "evidencePath": "asset-capacity/evidence/scene.json", "evidenceSha256": runner.digest(scene)}}
-        (resources / "catalog.json").write_text(json.dumps({"schemaVersion": 2, "profiles": [bundle]}))
-        catalog = run.run / "qualification-distribution/asset-capacity/catalog.json"
-        def step(name, *args, **kwargs):
-            if name == "admit-sceneplay":
-                self.assertFalse(catalog.exists())
-        with patch.object(run, "step", side_effect=step):
+        with patch.object(run, "step"):
             run.qualify()
-        self.assertTrue(json.loads(catalog.read_text())["profiles"][0]["retainedAttestation"])
-        self.assertEqual(str(catalog), run.manifest["artifacts"]["qualificationCatalog"]["path"])
-        self.assertEqual(runner.digest(catalog), run.manifest["artifacts"]["qualificationCatalog"]["sha256"])
+        retained = run.run / "scene-qualification/record.json"
+        self.assertEqual(record, json.loads(retained.read_text()))
+        self.assertEqual(str(retained.parent), run.manifest["artifacts"]["sceneQualification"]["path"])
 
     def test_failed_qualification_never_promotes(self):
         run = runner.Runner(self.config, "qualify-runtime")

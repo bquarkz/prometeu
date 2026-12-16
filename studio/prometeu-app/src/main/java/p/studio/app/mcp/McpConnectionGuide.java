@@ -67,7 +67,7 @@ public final class McpConnectionGuide implements AgentConnectionGuide {
             PNG inputs inside the project require their SHA-256; external PNGs need prior human source selection.
             Scene tiles use stable artifact identities. Generated ownership is descriptive and never runs a generator.
             Budgets separate content, existing/build banks, final preloads and potential dynamic loads.
-            Sound is deferred. Unknown capacity is explicit; managed start requires the exact qualified profile.
+            Sound is deferred. Managed start requires matching Studio and runtime product versions.
             For visual checkpoints, studio_evidence_persist takes the ORIGINAL terminated operationId or
             sourceClientRequestId plus a publication clientRequestId. It never advances or recaptures.
             Import a project PNG with studio_evidence_import; an external path requires prior explicit human

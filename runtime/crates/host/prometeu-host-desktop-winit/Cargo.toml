@@ -1,6 +1,6 @@
 [package]
 name = "prometeu-host-desktop-winit"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license.workspace = true
 repository.workspace = true
@@ -35,4 +35,9 @@ prometeu-test-support = { path = "../../dev/prometeu-test-support" }
 
 [[bench]]
 name = "wall_clock"
+path = "../../../../tooling/benchmarks/runtime/prometeu-host-desktop-winit/benches/wall_clock.rs"
 harness = false
+
+[[example]]
+name = "desktop_measure"
+path = "../../../../tooling/benchmarks/runtime/prometeu-host-desktop-winit/examples/desktop_measure.rs"

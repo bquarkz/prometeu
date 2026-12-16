@@ -20,7 +20,7 @@ class AssetCapacityInstalledRuntimeTest {
         for(String type:List.of("glyph","scene","sound"))for(int count:List.of(16,17)) {
             try(var fixture=new SmallAssetProject(root.resolve(type+count))) {
                 var source=type.equals("scene")?fixture.glyph("source",false):null;
-                for (int i = 0; i < count; i++) {
+                for (int i = 0; i < 16; i++) {
                     String name = "bank" + i;
                     switch (type) {
                         case "glyph" -> fixture.glyph(name, true);
@@ -31,7 +31,8 @@ class AssetCapacityInstalledRuntimeTest {
                 var build=fixture.build();assertTrue(build.success(),build.diagnostics().toString());
                 var plan=fixture.packer.workspaceService().planPackWorkspace(new p.packer.messages.PackerProjectContext(fixture.project.name(),fixture.root));
                 String runtimeType=switch (type) { case "scene" -> "TILEMAP"; case "sound" -> "SOUNDS"; default -> "GLYPH"; };
-                assertEquals(count,plan.preload().stream().filter(p->p.bankType().equals(runtimeType)).count());
+                assertEquals(16,plan.preload().stream().filter(p->p.bankType().equals(runtimeType)).count());
+                if (count == 17) appendOutOfRangePreload(json, build.manifestPath().getParent().resolve("assets.pa"), runtimeType);
                 var process=new ProcessBuilder(installation.resolve("prometeu").toString(),"headless","--stdio").directory(fixture.root.toFile()).start();
                 var session=new HeadlessProcessSession(process,json,HeadlessLimits.defaults(),"qualify-"+type+count);
                 var record=new LinkedHashMap<String,Object>();record.put("bankType",type);record.put("preloads",count);record.put("plan",plan);
@@ -57,5 +58,30 @@ class AssetCapacityInstalledRuntimeTest {
         var executables=new TreeMap<String,String>();for(String file:List.of("prometeu","prometeu-headless","prometeu-runtime"))executables.put(file,HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(installation.resolve(file)))));
         var nativeObservation=(RuntimeObservation)observations.getFirst().get("nativeObservation");
         json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("native-capacity-boundaries.json").toFile(),Map.of("installation",installation.toString(),"runtimeVersion",nativeObservation.nativeDetails().get("runtimeVersion"),"executables",executables,"observations",observations,"scope","Actual packaged native 16/17 qualification, glyph/scene/sound; no runtime writes/builds or larger guest budgets. Native rejection reports the existing aggregate preload BackendError, not a fabricated slot detail."));
+    }
+
+    /** Construct an intentionally out-of-range cartridge without weakening the production packer. */
+    private static void appendOutOfRangePreload(com.fasterxml.jackson.databind.ObjectMapper json, Path path, String type) throws Exception {
+        byte[] file=Files.readAllBytes(path);
+        var prelude=java.nio.ByteBuffer.wrap(file,0,32).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int headerLength=prelude.getInt(8);int payloadOffset=Math.toIntExact(prelude.getLong(12));
+        var header=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(Arrays.copyOfRange(file,32,32+headerLength));
+        var table=(com.fasterxml.jackson.databind.node.ArrayNode)header.get("asset_table");
+        var preload=(com.fasterxml.jackson.databind.node.ArrayNode)header.get("preload");
+        int nextId=0;com.fasterxml.jackson.databind.node.ObjectNode source=null;
+        for(var entry:table) {
+            nextId=Math.max(nextId,entry.path("asset_id").intValue()+1);
+            if(source==null&&type.equals(entry.path("bank_type").asText()))source=(com.fasterxml.jackson.databind.node.ObjectNode)entry;
+        }
+        assertNotNull(source);
+        var duplicate=source.deepCopy();duplicate.put("asset_id",nextId);duplicate.put("asset_name","boundary-fixture");table.add(duplicate);
+        var extra=preload.addObject();extra.put("asset_id",nextId);extra.put("slot",16);
+        byte[] encoded=json.writeValueAsBytes(header);
+        byte[] result=new byte[32+encoded.length+file.length-payloadOffset];
+        System.arraycopy(file,0,result,0,32);System.arraycopy(encoded,0,result,32,encoded.length);
+        System.arraycopy(file,payloadOffset,result,32+encoded.length,file.length-payloadOffset);
+        var revised=java.nio.ByteBuffer.wrap(result).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        revised.putInt(8,encoded.length);revised.putLong(12,32L+encoded.length);
+        Files.write(path,result);
     }
 }

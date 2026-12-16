@@ -84,7 +84,7 @@ public final class PackerAssetPacking implements AssetPacking {
     private AssetPackExecution packNow(ProjectReference project) {
         var budget=preflight==null?null:preflight.inspect(project);
         if(budget!=null&&!budget.buildAllowed())return new AssetPackExecution(AssetOperationStatus.FAILED,"Asset capacity validation rejected publication","assets.pa",0,0,java.util.List.of(),budget.diagnostics().stream().map(PackerAssetPacking::diagnostic).toList());
-        var contract=budget==null||budget.qualification().profile()==null?null:new PackCapacityContract(budget.qualification().profile().profileId(),budget.qualification().selectedExecutableSha256(),budget.qualification().profile().limits().entrySet().stream().collect(java.util.stream.Collectors.toMap(e->e.getKey().runtimeTag(),java.util.Map.Entry::getValue)));
+        PackCapacityContract contract=null; // Runtime packer enforces its own product contract.
         final var result = Objects.requireNonNull(execution, "Native pack execution is not configured").pack(new PackWorkspaceRequest(context(project),null,contract, SoundBanks.MAX_DECODED_BYTES), projectSetup.apply(project));
         return new AssetPackExecution(
                 status(result.status()), result.summary(), result.result().canonicalArtifactName(),

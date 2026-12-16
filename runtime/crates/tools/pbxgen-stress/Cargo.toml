@@ -14,3 +14,7 @@ serde_json = "1"
 prometeu-drivers = { path = "../../console/prometeu-drivers" }
 prometeu-host-headless = { path = "../../host/prometeu-host-headless" }
 prometeu-vm = { path = "../../console/prometeu-vm", features = ["resource-diagnostics"] }
+
+[[example]]
+name = "demo_measure"
+path = "../../../../tooling/benchmarks/runtime/pbxgen-stress/examples/demo_measure.rs"

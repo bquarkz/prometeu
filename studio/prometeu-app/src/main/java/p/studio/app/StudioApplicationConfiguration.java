@@ -90,8 +90,14 @@ public class StudioApplicationConfiguration {
     }
 
     @Bean
-    p.studio.app.assets.AssetBudgetInspection assetBudgetInspection(ObjectMapper mapper,PackerWorkspaceService packer,ProjectLocalStudioSetupStore setup) {
-        return new p.studio.app.assets.AssetBudgetInspection(mapper,packer,setup::load);
+    p.studio.app.assets.AssetBudgetInspection assetBudgetInspection(ObjectMapper mapper,PackerWorkspaceService packer,ProjectLocalStudioSetupStore setup,
+            p.studio.api.preferences.RuntimeSettingsStore runtimeSettings) {
+        return new p.studio.app.assets.AssetBudgetInspection(mapper,packer,project -> resolvedSetup(setup.load(project), runtimeSettings));
+    }
+    private static p.studio.api.project.ProjectLocalStudioSetup resolvedSetup(p.studio.api.project.ProjectLocalStudioSetup setup,
+            p.studio.api.preferences.RuntimeSettingsStore settings) {
+        return new p.studio.api.project.ProjectLocalStudioSetup(settings.resolve(setup.prometeuRuntimePath()),
+                setup.editorIndentation(), setup.agentIntegration(), setup.memcardPath());
     }
     @Bean
     p.studio.core.assets.AssetBatchWorkspace assetBatchWorkspace(ObjectMapper mapper,PackerWorkspaceService packer,p.studio.app.assets.AssetBudgetInspection budgets) {
@@ -161,8 +167,16 @@ public class StudioApplicationConfiguration {
 
     @Bean
     p.studio.api.preferences.RuntimeSettingsStore runtimeSettingsStore(ObjectMapper mapper) {
-        return new p.studio.core.project.preferences.JsonRuntimeSettingsStore(
+        var stored = new p.studio.core.project.preferences.JsonRuntimeSettingsStore(
                 Path.of(System.getProperty("user.home"), ".prometeu-studio", "runtime-settings.json"), mapper);
+        return new p.studio.api.preferences.RuntimeSettingsStore() {
+            @Override public String load() { return stored.load(); }
+            @Override public void save(String value) { if (value != null && !value.isBlank()) validate(value); stored.save(value); }
+            @Override public void validate(String value) {
+                stored.validate(value);
+                p.studio.app.runtime.ProductVersion.requireCompatible(value);
+            }
+        };
     }
     @Bean
     p.studio.core.assets.PackExecution packExecution(p.studio.api.preferences.RuntimeSettingsStore runtimeSettings, ObjectMapper mapper, PackerWorkspaceService packer) {
@@ -210,7 +224,7 @@ public class StudioApplicationConfiguration {
             ProjectLocalStudioSetupStore setupStore, p.studio.core.assets.PackExecution packExecution, p.studio.api.preferences.RuntimeSettingsStore runtimeSettings) {
         var runtimeProfiles = new p.studio.app.assets.AssetCapacityProfiles(mapper);
         return new StudioShipperService(compiler, packer, mapper, operations, access)
-                .withAssetPreflight(budgets).withNativeSceneTarget(runtimeProfiles::nativeSceneTarget).withProjectSetup(setupStore::load).withPackExecution(packExecution).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(runtimeSettings)).withRuntimeResolver(runtimeSettings::resolve);
+                .withAssetPreflight(budgets).withNativeSceneTarget(runtimeProfiles::nativeSceneTarget).withProjectSetup(project -> resolvedSetup(setupStore.load(project), runtimeSettings)).withPackExecution(packExecution).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(runtimeSettings)).withRuntimeResolver(runtimeSettings::resolve);
     }
 
     @Bean(destroyMethod = "shutdown")

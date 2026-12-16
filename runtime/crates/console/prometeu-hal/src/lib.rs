@@ -1,3 +1,5 @@
+pub const PRODUCT_VERSION: &str = env!("PROMETEU_PRODUCT_VERSION");
+
 pub mod app_mode;
 pub mod asset;
 pub mod asset_bridge;

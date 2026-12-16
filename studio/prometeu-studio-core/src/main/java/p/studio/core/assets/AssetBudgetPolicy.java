@@ -40,10 +40,10 @@ public final class AssetBudgetPolicy {
                 // The pack plan provides a count, not the dimensions needed for pixel capacity.
                 content.add(new Content(AssetReference.of(b.reference()),type,type==BankType.glyph?"glyphs":"declared_artifacts",b.contentCount(),null));
             }
-            if(pool.exceedsKnownLimit())diagnostics.add(diagnostic("PRELOAD_CAPACITY_EXCEEDED","ERROR",true,"Preload exceeds the qualified "+type+" pool",type,pool,profile));
+            if(pool.exceedsKnownLimit())diagnostics.add(diagnostic("PRELOAD_CAPACITY_EXCEEDED","ERROR",true,"Preload exceeds the runtime "+type+" pool",type,pool,profile));
             if(pool.potentialExceedsKnownLimit())diagnostics.add(diagnostic("POTENTIAL_RESIDENCY_EXCEEDED","WARNING",false,"Potential dynamic loads exceed the pool; simultaneous residency is not established",type,pool,profile));
-            if(profile.state()==QualificationState.known&&limit==null&&pool.requiredSlots()>0)
-                diagnostics.add(diagnostic("PRELOAD_CAPACITY_UNKNOWN","ERROR",true,"Preload of " + type.runtimeTag() + " requires a qualified slot limit for runtime profile " + profile.profile().profileId(),type,pool,profile));
+            if(profile.state()!=QualificationState.unknown&&limit==null&&pool.requiredSlots()>0)
+                diagnostics.add(diagnostic("PRELOAD_CAPACITY_UNKNOWN","ERROR",true,"Preload of " + type.runtimeTag() + " requires a runtime slot limit",type,pool,profile));
         }
         for(var bank:plan.banks())if(bank.included())for(int dependency:bank.coldDependencies()) {
             var target=byId.get(dependency);

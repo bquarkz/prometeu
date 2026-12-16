@@ -1,5 +1,5 @@
 //! Bounded, opt-in macOS qualification workload. See --help.
-#[path = "../tests/support/qualification.rs"]
+#[path = "../../../../../runtime/crates/console/prometeu-vm/tests/support/qualification.rs"]
 mod qualification;
 use prometeu_vm::resource_diagnostics::ResourceSnapshot;
 use qualification::Workload;

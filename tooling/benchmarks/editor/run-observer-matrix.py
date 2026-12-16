@@ -5,7 +5,7 @@ The JSON manifest supplies command (Java + flags + classpath + main class),
 sourceRoots, corpusDirectory, corpusIndex, candidateFiles and frozenFiles
 (absolute path -> SHA256), protocol, cohort, expectedRoi/expectedHost,
 batchBudgetMinutes and controls (six immutable directories). See
-README-editor-benchmark.md for inventory construction. Output must not exist. No resume.
+README.md for inventory construction. Output must not exist. No resume.
 The manifest and all referenced inputs must be frozen before collection.
 """
 import argparse

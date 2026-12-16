@@ -4,10 +4,11 @@ These tools operate on isolated fixture projects. Native collectors require an
 exclusive desktop. `prepare` and the Gradle launcher task do not type into the
 editor. The positive, delay, omission and focus controls send native keys.
 
-Build the launcher from the Studio root:
+Build the launcher from the workspace root:
 
 ```sh
-./gradlew :prometeu-app:studioEditorBenchmarkLauncher
+cd studio
+./gradlew --init-script ../tooling/scripts/editor-benchmark.init.gradle :prometeu-app:studioEditorBenchmarkLauncher
 ```
 
 The generated `prometeu-app/build/editor-benchmark/java.args` contains the exact
@@ -22,6 +23,11 @@ shown in its regression test. `inventory` hashes every classpath file, source
 file, corpus file and the corpus index. Source symlinks are hashed by their link
 target text and are not followed. Compiled output directories are excluded from
 source scans and included through the explicit classpath instead.
+
+For a new cohort, include both the Studio checkout and `tooling/` in
+`sourceRoots`. The tooling root covers the relocated benchmark sources and
+`tooling/scripts/editor-benchmark.init.gradle`. Keep historical frozen manifests
+unchanged.
 
 A manifest contains:
 

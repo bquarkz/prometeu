@@ -125,7 +125,7 @@ loops sample-for-sample with and without representative graphics checkpoints,
 including explicit pause/resume. Those checkpoints are not a sustained 60 FPS
 benchmark.
 
-The companion [measurement record](../../crates/tools/pbxgen-stress/examples/MEASUREMENTS.md)
+The companion [measurement record](../../../tooling/benchmarks/runtime/pbxgen-stress/examples/MEASUREMENTS.md)
 reports one executed host configuration and its limitations.
 
 ## Limits

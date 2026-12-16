@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real qualified build/preflight and process execution, independent of the provider boundary qualification. */
+/** Real runtime-contract build/preflight and process execution. */
 @org.junit.jupiter.api.Tag("integration")
 class AssetManagedBuildInstalledRuntimeTest {
     @TempDir Path root;
@@ -29,7 +29,7 @@ class AssetManagedBuildInstalledRuntimeTest {
             var source=type.equals("scene")?fixture.glyph("source",false):null;
             for(int i=0;i<16;i++)if(type.equals("glyph"))fixture.glyph("bank"+i,true);else fixture.scene("bank"+i,source,true);
             var budgets=new AssetBudgetInspection(fixture.json,fixture.packer.workspaceService(),p->setup);
-            var snapshot=budgets.inspect(fixture.project);assertEquals(QualificationState.known,snapshot.qualification().state(),snapshot.qualification().reason());assertTrue(snapshot.managedExecutionAllowed(),snapshot.toString());
+            var snapshot=budgets.inspect(fixture.project);assertEquals(QualificationState.declared,snapshot.qualification().state(),snapshot.qualification().reason());assertTrue(snapshot.managedExecutionAllowed(),snapshot.toString());
             var shipper=new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),fixture.packer.workspaceService(),fixture.json,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(fixture.packer.workspaceService(), fixture.json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(budgets);
             var first=shipper.prepare(fixture.project,event->{}).completion().toCompletableFuture().get(45,TimeUnit.SECONDS);assertTrue(first.success(),first.diagnostics().toString());
             var before=files(fixture.root.resolve("build"));var extra=type.equals("glyph")?fixture.glyph("extra",true):fixture.scene("extra",source,true);
@@ -53,16 +53,21 @@ class AssetManagedBuildInstalledRuntimeTest {
         Path output=Path.of("build/asset-authoring-qualification");Files.createDirectories(output);
         new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.resolve("managed-boundaries.json").toFile(),evidence);
     }
-    @Test void unqualifiedBuildAndChangedRuntimeComponentCannotStartManagedExecution()throws Exception {
+    @Test void unrecordedBuildAndIncompatibleRuntimeVersionCannotStartManagedExecution()throws Exception {
         Path install=Path.of(System.getProperty("studio.test.runtimeInstall","")).toRealPath();var setup=new ProjectLocalStudioSetup(install.toString(),null);
         try(var fixture=new SmallAssetProject(root.resolve("unknown"))) {
             fixture.glyph("bank",true);var unqualified=fixture.build();assertTrue(unqualified.success());
             var failure=assertThrows(AutomationException.class,()->new ManagedAssetGuard(fixture.json).require(fixture.root,unqualified.manifestPath().getParent(),setup));
             assertEquals(AutomationFailure.Code.RUNTIME_INCOMPATIBLE,failure.failure().code());
             Path changed=Files.createDirectories(root.resolve("changed-installation"));
-            for(String name:List.of("prometeu","prometeu-headless","prometeu-runtime"))Files.copy(install.resolve(name),changed.resolve(name));
-            Files.writeString(changed.resolve("prometeu-headless"),"changed",StandardOpenOption.APPEND);
-            var selected=new AssetCapacityProfiles(fixture.json).select(new ProjectLocalStudioSetup(changed.toString(),null));assertEquals(QualificationState.unknown,selected.state());assertTrue(selected.reason().contains("component changed"));
+            for(String name:List.of("prometeu","prometeu-headless","prometeu-runtime"))Files.copy(install.resolve(name),changed.resolve(name),StandardCopyOption.COPY_ATTRIBUTES);
+            Path headless=changed.resolve("prometeu-headless");
+            Files.writeString(headless,"#!/bin/sh\nprintf '%s\\n' 'prometeu-headless incompatible-test-version'\n");
+            assertTrue(headless.toFile().setExecutable(true));
+            var incompatible=new ProjectLocalStudioSetup(changed.toString(),null);
+            var selected=new AssetCapacityProfiles(fixture.json).select(incompatible);assertEquals(QualificationState.unknown,selected.state());assertTrue(selected.reason().contains("version"),selected.reason());
+            assertEquals(AutomationFailure.Code.RUNTIME_INCOMPATIBLE,assertThrows(AutomationException.class,
+                    ()->new ManagedAssetGuard(fixture.json).require(fixture.root,unqualified.manifestPath().getParent(),incompatible)).failure().code());
             assertEquals(QualificationState.unknown,new AssetCapacityProfiles(fixture.json).select(ProjectLocalStudioSetup.defaults()).state());
         }
     }

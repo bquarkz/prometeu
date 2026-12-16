@@ -9,10 +9,7 @@ import java.util.*;
 /** Capacity provenance records the actual packed bytes; managed launch verifies it again. */
 final class AssetBuildQualification {
     static PackCapacityContract contract(AssetBudgets.Snapshot snapshot) {
-        if(snapshot==null||snapshot.qualification().profile()==null)return null;
-        var profile=snapshot.qualification().profile();var limits=new TreeMap<String,Integer>();
-        profile.limits().forEach((type,count)->limits.put(type.runtimeTag(),count));
-        return new PackCapacityContract(profile.profileId(),profile.executableSha256(),limits);
+        return null; // Runtime packer enforces its own product contract.
     }
     static Path write(ObjectMapper json,Path output,AssetBudgets.Snapshot snapshot)throws java.io.IOException {
         return write(json, output, snapshot, Optional.empty());

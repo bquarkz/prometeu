@@ -447,7 +447,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     }
                     p.extend_from_slice(&digest);
                     p.push(1);
-                    p.extend_from_slice(env!("CARGO_PKG_VERSION").as_bytes());
+                    p.extend_from_slice(prometeu_hal::PRODUCT_VERSION.as_bytes());
                     p.extend_from_slice(b"+studio-debug-write-v1+studio-debug-wire-v1");
                     transport.send(READY, 0, p)?;
                 }

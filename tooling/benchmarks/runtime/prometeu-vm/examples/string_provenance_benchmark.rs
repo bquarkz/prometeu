@@ -1,6 +1,6 @@
 //! Run in release with --features resource-diagnostics; query setup is excluded.
 #[allow(dead_code)]
-#[path = "../tests/support/callables.rs"]
+#[path = "../../../../../runtime/crates/console/prometeu-vm/tests/support/callables.rs"]
 mod callables;
 use prometeu_bytecode::model::ConstantPoolEntry;
 use prometeu_vm::string_provenance_qualification::Fixture;

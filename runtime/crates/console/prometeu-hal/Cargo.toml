@@ -5,6 +5,7 @@ edition = "2024"
 license.workspace = true
 
 [features]
+dev-version = []
 
 [dependencies]
 prometeu-bytecode = { path = "../prometeu-bytecode" }

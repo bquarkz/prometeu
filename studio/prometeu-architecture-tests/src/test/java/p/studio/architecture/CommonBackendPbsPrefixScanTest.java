@@ -12,26 +12,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class CommonBackendPbsPrefixScanTest {
-    private static final String COMPILER_SOURCE_ROOT =
-            "prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler";
     private static final List<String> GUARDED_RELATIVE_ROOTS = List.of(
-            "backend",
-            "lifecycle",
-            "workspaces/stages");
+            "prometeu-compiler/prometeu-irbackend-protobuf/src/main/java/p/studio/compiler/irbackend",
+            "../runtime/crates/tools/prometeu-irbackend/src",
+            "prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler/lifecycle",
+            "prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler/workspaces/stages",
+            "prometeu-compiler/prometeu-deps/src/main/java/p/studio/compiler/workspaces/stages");
     private static final String FORBIDDEN_PBS_PREFIX = "__pbs.";
 
     @Test
     void commonLifecycleAndBackendMustNotDiscoverRolesFromPbsNamePrefixes() throws IOException {
         final var violations = new ArrayList<String>();
         final var repoRoot = locateRepoRoot();
-        final var compilerRoot = repoRoot.resolve(COMPILER_SOURCE_ROOT);
         for (final var relativeRoot : GUARDED_RELATIVE_ROOTS) {
-            final var root = compilerRoot.resolve(relativeRoot);
+            final var root = repoRoot.resolve(relativeRoot).normalize();
             if (!Files.exists(root)) {
                 fail("guarded source root is missing: " + root);
             }
             try (final var paths = Files.walk(root)) {
-                paths.filter(path -> path.toString().endsWith(".java")).forEach(path -> {
+                paths.filter(path -> path.toString().endsWith(".java") || path.toString().endsWith(".rs")).forEach(path -> {
                     try {
                         if (Files.readString(path).contains(FORBIDDEN_PBS_PREFIX)) {
                             violations.add(repoRoot.relativize(path).toString());

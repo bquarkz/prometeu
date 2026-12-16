@@ -1,7 +1,7 @@
 PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
 
-.PHONY: help venv doctor build build-runtime build-studio qualify-runtime integration integration-headless integration-desktop verify test clean
+.PHONY: help venv dev doctor build build-runtime build-studio qualify-runtime integration integration-headless integration-desktop verify test clean
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 
@@ -12,6 +12,9 @@ $(VENV_PYTHON):
 
 help: venv
 	@"$(VENV_PYTHON)" scripts/run.py --help
+
+dev:
+	@"$(PYTHON)" scripts/dev.py
 
 doctor build build-runtime build-studio qualify-runtime integration-headless integration-desktop verify: venv
 	@"$(VENV_PYTHON)" scripts/run.py $@

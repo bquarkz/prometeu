@@ -4,7 +4,7 @@ use prometeu_cli::{HeadlessArgs, run_headless};
 #[derive(Parser)]
 #[command(
     name = "prometeu-headless",
-    version,
+    version = prometeu_hal::PRODUCT_VERSION,
     about = "Deterministic headless JSONL automation host"
 )]
 struct Cli {

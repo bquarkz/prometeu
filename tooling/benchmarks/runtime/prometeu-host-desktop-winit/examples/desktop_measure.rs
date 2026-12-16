@@ -1,26 +1,26 @@
 //! Bounded run of the production desktop host, with normal teardown for metrics.
 //! No machine timing or rendering loop is replaced by this measurement harness.
 #[allow(dead_code)]
-#[path = "../src/audio.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/audio.rs"]
 mod audio;
 use prometeu_host_desktop_winit::{fs_backend, log_sink, stats, utilities, wall_clock};
 #[allow(dead_code)]
-#[path = "../src/debugger.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/debugger.rs"]
 mod debugger;
-#[path = "../src/input.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/input.rs"]
 mod input;
-#[path = "../src/presentation_blit.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/presentation_blit.rs"]
 mod presentation_blit;
 #[allow(dead_code)]
-#[path = "../src/studio/mod.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/studio/mod.rs"]
 mod studio;
-#[path = "../src/viewport.rs"]
+#[path = "../../../../../runtime/crates/host/prometeu-host-desktop-winit/src/viewport.rs"]
 mod viewport;
 // Compile the actual host implementation; its non-desktop entry points are unused
 // by this executable. Keep measurement access out of the product's public API.
 #[allow(dead_code)]
 mod runner {
-    include!("../src/runner.rs");
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runner.rs"));
     impl HostRunner {
         pub(super) fn start_sample_protocol(&mut self) {
             self.hardware.gfx.set_publication_identity_capture(true);

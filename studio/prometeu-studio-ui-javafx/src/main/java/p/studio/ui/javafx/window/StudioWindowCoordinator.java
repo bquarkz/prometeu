@@ -303,7 +303,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         loadingContext=resources.child(context);loadingStage=new Stage(StageStyle.UNDECORATED);
         loadingStatus=new Label();loadingStatus.setWrapText(true);loadingStatus.setId("loading-phase");
         loadingFeedback=new StudioFeedback(loadingContext);loadingFeedback.setProgress(-1);
-        String versionText=System.getProperty("prometeu.studio.version",Optional.ofNullable(getClass().getPackage().getImplementationVersion()).orElse("dev"));
+        String versionText=System.getProperty("prometeu.studio.version",productVersion());
         Label version=new Label();loadingContext.observe(()->version.setText(context.text("projects.version",versionText)));
         loadingProject=new Label(path.getFileName()==null?path.toString():path.getFileName().toString());loadingProject.setWrapText(true);
         var identity=new HBox(12,new StudioIcon(),new StudioText(loadingContext,"brand").title());identity.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
@@ -316,6 +316,12 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         loadingStage.setScene(new Scene(page,Math.min(bounds.getWidth()*.9,560*scale),Math.min(bounds.getHeight()*.85,340*scale)));loadingStage.setResizable(false);
         loadingStage.setOnCloseRequest(e->{e.consume();requestExit();});
         loadingContext.observe(this::updateLoadingText);loadingStage.show();loadingStage.centerOnScreen();loadingStage.toFront();launcherStage.hide();
+    }
+    private String productVersion() {
+        try (var input=getClass().getResourceAsStream("/product-version.txt")) {
+            if(input!=null)return new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch(java.io.IOException ignored) { }
+        return Optional.ofNullable(getClass().getPackage().getImplementationVersion()).orElse("dev");
     }
     private void updateLoadingText(){if(loadingStatus!=null&&loadingPhase!=null){loadingStatus.setText(context.text("loading."+loadingPhase.name()));
         loadingFeedback.setProgress(loadingPhase==ProjectOpening.Phase.READY?1:-1);}}

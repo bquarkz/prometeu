@@ -1,39 +1,37 @@
-"""Compact distribution metadata must follow verification of the original evidence."""
+"""Standalone qualification evidence must retain identity and artifact integrity."""
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location('runner_promotion', Path(__file__).resolve().parents[1] / 'scripts/run.py')
 runner = importlib.util.module_from_spec(spec)
-import sys
 sys.modules[spec.name] = runner
 spec.loader.exec_module(runner)
 
 
-class QualificationPromotionTest(unittest.TestCase):
-    def test_promotes_only_checked_evidence_and_does_not_ship_reports(self):
+class QualificationEvidenceTest(unittest.TestCase):
+    def test_detects_changed_capacity_and_scene_artifacts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            resources, destination = root / 'resources', root / 'distribution'
-            evidence = resources / 'asset-capacity/evidence/capacity.json'
-            evidence.parent.mkdir(parents=True)
-            evidence.write_bytes(b'validated record')
-            bundle = {'executables': {}, 'profile': {'evidence': [{'evidencePath': 'asset-capacity/evidence/capacity.json', 'evidenceSha256': runner.digest(evidence)}]}}
-            catalog = resources / 'asset-capacity/catalog.json'
-            catalog.write_text(json.dumps({'schemaVersion': 2, 'profiles': [bundle]}))
-            evidence.write_bytes(b'tampered')
+            capacity = root / 'capacity.json'
+            capacity.write_bytes(b'capacity')
+            scene = root / 'scene.json'
+            identities = {'prometeu': 'a', 'prometeu-runtime': 'b', 'prometeu-headless': 'c'}
+            record = {'abi': 'scene-arena-v1-generated-link', 'executables': identities,
+                      'capacityEvidenceSha256': runner.digest(capacity)}
+            for suffix, key in (('.pbx', 'programSha256'), ('.xml', 'junitSha256'), ('-manifest.json', 'manifestSha256')):
+                path = Path(str(scene.with_suffix('')) + suffix)
+                path.write_text(suffix)
+                record[key] = runner.digest(path)
+            scene.write_text(json.dumps(record))
+            self.assertEqual(record, runner.validate_scene_evidence(scene, capacity, identities))
+            capacity.write_bytes(b'changed')
             with self.assertRaises(runner.Failure):
-                runner.promote_qualification_resources(resources, destination)
-            self.assertFalse(destination.exists())
-            evidence.write_bytes(b'validated record')
-            runner.promote_qualification_resources(resources, destination)
-            result = json.loads((destination / 'asset-capacity/catalog.json').read_text())
-            self.assertTrue(result['profiles'][0]['retainedAttestation'])
-            self.assertEqual([destination / 'asset-capacity/catalog.json'], list(destination.rglob('*.json')))
-            self.assertFalse(json.loads(catalog.read_text())['profiles'][0].get('retainedAttestation', False))
-
-
-if __name__ == '__main__':
-    unittest.main()
+                runner.validate_scene_evidence(scene, capacity, identities)
+            capacity.write_bytes(b'capacity')
+            scene.with_suffix('.pbx').write_bytes(b'changed')
+            with self.assertRaises(runner.Failure):
+                runner.validate_scene_evidence(scene, capacity, identities)

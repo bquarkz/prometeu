@@ -79,6 +79,6 @@ pub fn run_headless(args: HeadlessArgs) -> std::io::Result<()> {
         std::io::BufReader::new(std::io::stdin()),
         std::io::stdout(),
         args.limits(),
-        env!("CARGO_PKG_VERSION"),
+        prometeu_hal::PRODUCT_VERSION,
     )
 }

@@ -85,7 +85,7 @@ class StudioPlayDesktopTest {
             try {
                 fx(() -> { window.showLauncher(); window.openProject(root); return null; });
                 StudioProjectsDesktopTest.await(() -> fx(() -> window.projectSession() != null));
-                var inspector = StudioProjectsDesktopTest.selectWorkshopRobot(stage);
+                var inspector = StudioArenasDesktopTest.selectWorkshopRobot(stage);
                 String selector = "#behaviour-RobotActor-inputBufferTicks";
                 StudioProjectsDesktopTest.await(() -> fx(() -> inspector.lookup(selector) != null));
                 fx(() -> {
