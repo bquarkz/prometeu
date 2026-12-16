@@ -1,0 +1,12 @@
+[package]
+name = "prometeu-host-raster"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+
+[features]
+raster-diagnostics = []
+
+[dependencies]
+prometeu-drivers = { path = "../../console/prometeu-drivers" }

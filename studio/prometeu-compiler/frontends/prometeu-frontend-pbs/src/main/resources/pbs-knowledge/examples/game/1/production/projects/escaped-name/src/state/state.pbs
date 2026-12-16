@@ -1,0 +1,2 @@
+declare global count: int = 0;
+fn read() -> int { return count; }

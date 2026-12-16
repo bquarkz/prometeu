@@ -1,0 +1,19 @@
+import { Color } from @core:color;
+import { Gfx } from @sdk:gfx;
+
+declare global x: int = 0;
+
+[Init]
+fn init() -> void {
+    x = 0;
+}
+
+[Frame]
+fn frame() -> void {
+    Gfx.clear(Color.rgb(16, 20, 28));
+    Gfx.fill_rect(x, 32, 16, 16, Color.rgb(240, 160, 48));
+    x = x + 1;
+    if (x > 120) {
+        x = 0;
+    }
+}

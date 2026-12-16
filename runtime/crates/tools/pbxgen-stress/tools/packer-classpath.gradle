@@ -1,0 +1,11 @@
+// A fixture task injected through -I; no Studio build/source changes.
+gradle.projectsEvaluated {
+    def packer = gradle.rootProject.findProject(':prometeu-packer:prometeu-packer-v1')
+    if (packer == null) return // The init script also observes buildSrc.
+    packer.tasks.register('stressAudioClasspath') {
+        dependsOn packer.tasks.named('classes')
+        doLast {
+            println 'STRESS_CLASSPATH=' + packer.sourceSets.main.runtimeClasspath.asPath
+        }
+    }
+}

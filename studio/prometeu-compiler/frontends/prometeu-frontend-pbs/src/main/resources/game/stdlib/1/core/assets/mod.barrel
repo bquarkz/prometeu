@@ -1,0 +1,3 @@
+pub rom SfxDef;
+pub rom TileRef;
+pub rom PaletteRef;

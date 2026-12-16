@@ -1,0 +1,3 @@
+pub service hash;
+pub fn referenceHash<T>(value: T) -> long;
+pub fn referenceEquals<T>(left: T, right: T) -> bool;

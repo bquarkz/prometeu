@@ -1,0 +1,3 @@
+pub fn damage(amount: int) -> void;
+pub fn heal(amount: int) -> void;
+pub fn current() -> int;

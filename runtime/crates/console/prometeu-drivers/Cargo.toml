@@ -1,0 +1,15 @@
+[package]
+name = "prometeu-drivers"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+serde_json = "1.0.149"
+prometeu-hal = { path = "../prometeu-hal" }
+
+[features]
+raster-measure = ["composition-observer"]
+raster-diagnostics = []
+composition-observer = []
+resident-command-observer = []

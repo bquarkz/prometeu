@@ -1,0 +1,2 @@
+{"type":"setBreakpoint","pc":120}
+{"event":"breakpointHit","pc":120,"frame_index":10}

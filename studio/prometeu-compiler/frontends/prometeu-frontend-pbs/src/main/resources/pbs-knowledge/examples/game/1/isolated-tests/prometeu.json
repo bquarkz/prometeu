@@ -1,0 +1,54 @@
+{
+  "name": "isolatedtests",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "app_id": "9a2d8528-cde2-49cc-ba48-c767a2dd5421",
+  "dependencies": [],
+  "testTargets": {
+    "schemaVersion": 1,
+    "targets": [
+      {
+        "id": "life",
+        "entrypoint": "tests/life/main.pbs",
+        "sourceRoots": [
+          "src",
+          "tests/life"
+        ],
+        "supportRoots": [
+          "tests/support"
+        ],
+        "exclusions": [
+          "src/main.pbs"
+        ],
+        "cases": [
+          "damage",
+          "heal"
+        ],
+        "logTag": 41000
+      },
+      {
+        "id": "life-fail",
+        "entrypoint": "tests/life-fail/main.pbs",
+        "sourceRoots": [
+          "src",
+          "tests/life-fail"
+        ],
+        "supportRoots": [
+          "tests/support"
+        ],
+        "exclusions": [
+          "src/main.pbs"
+        ],
+        "cases": [
+          "damage",
+          "heal"
+        ],
+        "logTag": 41000
+      }
+    ]
+  },
+  "manifest_version": 2,
+  "identity_sha256": "7cc540d39769f0c88f259017339390eaa90bfbb2cf4e7de5404add0e5f48fca1"
+}

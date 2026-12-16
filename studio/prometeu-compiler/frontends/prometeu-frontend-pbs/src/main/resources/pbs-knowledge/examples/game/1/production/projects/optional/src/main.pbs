@@ -1,0 +1,10 @@
+declare global calls: int = 0;
+fn fallback() -> int { calls += 1; return 7; }
+[Frame] fn frame() -> void {
+    calls = 0;
+    let values = new array<int>(2);
+    let vacant = values[0] else fallback();
+    values[1] = 42;
+    let filled = values[1] else fallback();
+    if vacant != 7 || filled != 42 || calls != 1 { let failure = 1 / 0; }
+}

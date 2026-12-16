@@ -1,0 +1,18 @@
+// These functions are selected by attributes, independently of their names.
+// Globals belong to the game state; they are not function captures.
+declare global pauseCount: int = 0;
+declare global resumeCount: int = 0;
+
+[BeforePause]
+fn preparePause() -> void {
+    pauseCount += 1;
+}
+
+[BeforeResume]
+fn prepareResume() -> void {
+    resumeCount += 1;
+}
+
+fn lifecycleExample() -> int {
+    return pauseCount + resumeCount;
+}

@@ -1,0 +1,30 @@
+[workspace]
+members = [
+  "crates/console/prometeu-bytecode",
+  "crates/console/prometeu-drivers",
+  "crates/console/prometeu-firmware",
+  "crates/console/prometeu-hal",
+  "crates/console/prometeu-system",
+  "crates/console/prometeu-vm",
+  "crates/host/prometeu-host-desktop-winit",
+  "crates/host/prometeu-host-headless",
+  "crates/host/prometeu-host-raster",
+  "crates/tools/prometeu-cli",
+  "crates/tools/pbxgen-dummy-boy",
+  "crates/tools/pbxgen-stress",
+  "crates/dev/prometeu-test-support",
+  "crates/dev/prometeu-layer-tests",
+  "crates/dev/prometeu-quality-checks",
+]
+resolver = "2"
+
+[workspace.package]
+license = "MPL-2.0"
+repository = "https://github.com/prometeu/runtime"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = true
+codegen-units = 1
+strip = "symbols"

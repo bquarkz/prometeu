@@ -1,0 +1,20 @@
+// A closure keeps its object alive; each invocation completes in its own frame.
+declare struct ClosureExampleCounter(pub mut value: int);
+
+fn createExampleCounter(start: int) -> Fn() -> int {
+    let counter = new ClosureExampleCounter(start);
+    return fn [counter]() -> int {
+        counter.value += 1;
+        return counter.value;
+    };
+}
+
+fn closureExample() -> int {
+    let next = createExampleCounter(40);
+    let functions: array<(Fn() -> int)> = [next];
+    if let action = functions[0] {
+        let first = action();
+        return action();
+    }
+    return 0;
+}

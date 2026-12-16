@@ -1,0 +1,61 @@
+[SdkSceneRef]
+[StdlibFactoryOnly]
+declare struct SceneRef() {}
+declare host Scene {
+  [Host(module="scene_arena", name="open", version=1)] [Capability(name="scene")]
+  fn open() -> (status: int, arena: SceneRef);
+  [Host(module="scene_arena", name="entity_create_root", version=1)] [Capability(name="scene")]
+  fn create(arena: SceneRef, ordinal: int, x: float, y: float) -> (status: int, entity: SceneRef);
+  [Host(module="scene_arena", name="position_set", version=1)] [Capability(name="scene")]
+  fn position(entity: SceneRef, x: float, y: float) -> int;
+  [Host(module="scene_arena", name="renderer_create", version=1)] [Capability(name="scene")]
+  fn renderer(entity: SceneRef, px: float, py: float, ox: float, oy: float, layer: int, priority: int, glyph: int, palette: int, bank: int) -> (status: int, renderer: SceneRef);
+  [Host(module="scene_arena", name="sprite_set", version=1)] [Capability(name="scene")]
+  fn sprite(renderer: SceneRef, present: bool, glyph: int, palette: int, bank: int, layer: int, priority: int, px: float, py: float, ox: float, oy: float, flipx: bool, flipy: bool) -> int;
+  [Host(module="scene_arena", name="close", version=1)] [Capability(name="scene")]
+  fn close(arena: SceneRef) -> int;
+}
+declare host Resident {
+  [Host(module="scene_arena", name="entity_set_active", version=1)] [Capability(name="scene")]
+  fn entity_active(entity: SceneRef, active: bool) -> int;
+  [Host(module="scene_arena", name="renderer_active_write", version=1)] [Capability(name="scene")]
+  fn active(renderer: SceneRef, active: bool) -> int;
+  [Host(module="scene_arena", name="paint", version=1)] [Capability(name="scene")] [Capability(name="composer")]
+  fn paint(arena: SceneRef) -> int;
+}
+declare host Camera {
+  [Host(module="composer", name="set_background", version=1)] [Capability(name="composer")]
+  fn background(color: long) -> void;
+  [Host(module="composer", name="set_camera", version=1)] [Capability(name="composer")]
+  fn set(x: int, y: int) -> void;
+}
+fn main() -> int {
+  let opened = Scene.open();
+  let first = Scene.create(opened.arena, 0, 16.0, 16.0);
+  let second = Scene.create(opened.arena, 1, 80.0, 16.0);
+  if opened.status != 0 || first.status != 0 || second.status != 0 { return 100; }
+  let firstRenderer = Scene.renderer(first.entity, 0.0, 0.0, 0.0, 0.0, 1, 2, 0, 0, 0);
+  let secondRenderer = Scene.renderer(second.entity, 0.0, 0.0, 0.0, 0.0, 1, 2, 0, 0, 0);
+  if firstRenderer.status != 0 || secondRenderer.status != 0 { return 113; }
+  if Scene.sprite(firstRenderer.renderer,true,0,0,0,1,2,0.0,0.0,0.0,0.0,false,false) != 0 { return 101; }
+  if Scene.sprite(secondRenderer.renderer,true,0,0,0,1,2,0.0,0.0,0.0,0.0,false,false) != 0 { return 102; }
+  if Resident.entity_active(first.entity, true) != 0 || Resident.entity_active(second.entity, true) != 0 { return 103; }
+  for frame: int from 0 until 8 {
+    Camera.background(255 as long);
+    if frame == 0 { Camera.set(0,0); }
+    if frame == 1 { if Resident.active(firstRenderer.renderer,false) != 0 { return 104; } }
+    if frame == 4 {
+      if Scene.position(second.entity,100.0,50.0) != 0 { return 106; }
+      if Scene.sprite(secondRenderer.renderer,true,1,0,0,2,7,0.0,0.0,2.0,1.0,true,false) != 0 { return 107; }
+    }
+    if frame == 5 { if Resident.active(secondRenderer.renderer, false) != 0 { return 108; } }
+    if frame == 6 { if Resident.active(secondRenderer.renderer, true) != 0 { return 109; } }
+    if frame == 7 { if Scene.close(opened.arena) != 0 { return 110; } }
+    let status = Resident.paint(opened.arena);
+    if frame == 7 { if status != 1 { return 111; } }
+    else { if status != 0 { return 112; } }
+    if frame == 2 { Camera.set(0,0); } else { Camera.set(3,5); }
+    let marker = 314159;
+  }
+  return 0;
+}

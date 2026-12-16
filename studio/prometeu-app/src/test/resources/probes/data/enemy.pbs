@@ -1,0 +1,9 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Updatable } from @core:scene;
+[Data] rom EnemyDef { hp: int = 8; name: str; }
+[Behaviour(name="EnemyBehaviour")] rom EnemyBehaviourDef { enemy: EnemyDef; }
+declare struct EnemyBehaviour with Behaviour(settings: EnemyBehaviourDef) {
+    ctor attach(owner: GameObject, settings: EnemyBehaviourDef) { this.settings = settings; }
+    fn tick() { let hp = this.settings.enemy.hp; }
+}
+implements Updatable for EnemyBehaviour using enemy { fn update() { enemy.tick(); } }

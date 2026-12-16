@@ -1,0 +1,116 @@
+import { Assets } from @sdk:asset;
+
+[Doc(markdown = """
+    Defines the gameplay hooks used by a manually driven scene.
+
+    - `prepare()` prepares gameplay after the bank is committed.
+    - `play_frame()` runs a frame and reports whether gameplay can continue.
+""")]
+declare contract ArenaGameplay {
+    [Doc(markdown = """Prepare gameplay after the scene’s bank is committed. Return whether preparation succeeded.""")]
+    fn prepare() -> bool;
+    [Doc(markdown = """Run one gameplay frame. Return whether gameplay can continue.""")]
+    fn play_frame() -> bool;
+}
+
+declare const BANK_PENDING: int = 0;
+declare const BANK_LOADING: int = 1;
+declare const BANK_READY: int = 2;
+declare const BANK_COMMITTED: int = 3;
+declare const BANK_QUEUED: int = 7;
+declare const BANK_ACTIVE: int = 8;
+
+[Doc(markdown = """
+    Drives a scene and its bank explicitly, one platform frame at a time.
+
+    Call `load()` to request the bank, then call `advance()` each frame. Inspect `state()`, `bank_progress()`, and the failure accessors to follow the transition.
+""")]
+declare struct ManualScene(phase: ScenePhase, loading_handle: int, progress: int,
+    commit_requested: bool, error_code: int, error_stage: str) {
+    ctor make() {
+        this.phase = ScenePhase.Idle;
+        this.loading_handle = 0;
+        this.progress = 0;
+        this.commit_requested = false;
+        this.error_code = 0;
+        this.error_stage = "";
+    }
+
+    [Doc(markdown = """
+        Returns the current scene phase.
+    """)]
+    fn state() -> ScenePhase { return this.phase; }
+    [Doc(markdown = """
+        Returns the latest observed bank loading progress.
+    """)]
+    fn bank_progress() -> int { return this.progress; }
+    [Doc(markdown = """
+        Returns the stage recorded for the most recent failure.
+    """)]
+    fn failure_stage() -> str { return this.error_stage; }
+    [Doc(markdown = """
+        Returns the recorded failure code.
+    """)]
+    fn failure_code() -> int { return this.error_code; }
+
+    [Doc(markdown = """
+        Starts loading `bank` into `slot` when the scene is idle.
+    """)]
+    fn load(bank: Addressable, slot: int) -> void {
+        if this.phase == ScenePhase.Idle {
+            let request = Assets.load(bank, slot);
+            if request.status == 0 {
+                this.loading_handle = request.loading_handle;
+                this.phase = ScenePhase.Loading;
+            } else {
+                this.error_stage = "load";
+                this.error_code = request.status;
+                this.phase = ScenePhase.LoadFailed;
+            }
+        }
+    }
+
+    // Call once per platform frame. Release is sampled only in Ready; a
+    // request made on that tick is dispatched by the next tick.
+    [Doc(markdown = """
+        Advances the scene by one platform frame. `release` is sampled when the scene is ready.
+    """)]
+    fn advance(game: ArenaGameplay, release: bool) -> void {
+        if this.phase == ScenePhase.Loading {
+            let observed = Assets.backlog_position(this.loading_handle);
+            this.progress = observed.progress;
+            if observed.status != 0 {
+                this.error_stage = "poll";
+                this.error_code = observed.status;
+                this.phase = ScenePhase.LoadFailed;
+            } else if observed.state == BANK_COMMITTED {
+                if game.prepare() { this.phase = ScenePhase.Ready; }
+                else { this.phase = ScenePhase.PrepareFailed; }
+            } else if observed.state == BANK_READY {
+                if !this.commit_requested {
+                    let code = Assets.commit(this.loading_handle);
+                    if code == 0 { this.commit_requested = true; }
+                    else {
+                        this.error_stage = "commit";
+                        this.error_code = code;
+                        this.phase = ScenePhase.LoadFailed;
+                    }
+                }
+            } else if observed.state != BANK_PENDING && observed.state != BANK_LOADING
+            && observed.state != BANK_QUEUED && observed.state != BANK_ACTIVE {
+                this.error_stage = "state";
+                this.error_code = observed.state;
+                this.phase = ScenePhase.LoadFailed;
+            }
+            return;
+        }
+        if this.phase == ScenePhase.Ready {
+            if release { this.phase = ScenePhase.Entering; }
+            return;
+        }
+        if this.phase == ScenePhase.Entering { this.phase = ScenePhase.Active; }
+        if this.phase == ScenePhase.Active {
+            if !game.play_frame() { this.phase = ScenePhase.GameplayFailed; }
+        }
+    }
+}

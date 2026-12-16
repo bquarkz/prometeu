@@ -1,0 +1,33 @@
+# Ignore Gradle project-specific cache directory
+.envrc
+.gradle
+.idea
+.output.txt
+
+# Ignore Gradle build output directory
+build
+
+# Ignore Kotlin plugin data
+.kotlin
+
+.python-version
+.venv
+
+# IA
+.junie
+/debug/
+!prometeu-studio/src/main/java/p/studio/workspaces/debug/
+!prometeu-studio/src/main/java/p/studio/workspaces/debug/**
+!prometeu-studio/src/test/java/p/studio/workspaces/debug/
+!prometeu-studio/src/test/java/p/studio/workspaces/debug/**
+
+**/.studio/**
+
+.DS_Store
+
+temp/
+temp/**
+
+# Local artifacts from the retired extension
+/tools/vscode-extension/*
+!/tools/vscode-extension/README.md

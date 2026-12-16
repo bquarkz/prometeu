@@ -1,0 +1,1 @@
+[Frame] fn frame() -> void { let values = new array<int>(0); let observed = values[0] else 7; }

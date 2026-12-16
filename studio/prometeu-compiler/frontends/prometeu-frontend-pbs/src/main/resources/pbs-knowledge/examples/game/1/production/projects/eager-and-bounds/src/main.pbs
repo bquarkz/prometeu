@@ -1,0 +1,1 @@
+[Frame] fn frame() -> void { let values: array<int> = [42]; let observed = false && ((values[1] else 7) == 42); }

@@ -1,0 +1,25 @@
+import { Sprite, SpriteError, make_sprite } from @core:sprite;
+import { Animator, AnimatorBuilder, AnimationError, PlaybackMode, animator_builder } from @core:animation;
+import { Composer } from @sdk:composer;
+
+// Palette, position and bank lifetime belong to the caller.
+fn staticSprite(bank: int, palette: int, x: int, y: int) -> result<SpriteError> int {
+    let value = make_sprite(bank, 7)!;
+    let image = value.sprite();
+    return ok(Composer.emit_screen_sprite(image.glyph_id, palette, x, y, 0, image.bank_id, false, false, 0));
+}
+fn animationExample() -> result<AnimationError> int {
+    let builder = animator_builder(3, "idle")!;
+    builder.begin_clip("idle", PlaybackMode.Loop)!;
+    builder.add_frame(7, 2)!; builder.add_frame(11, 3)!; builder.add_frame(4, 1)!;
+    builder.end_clip()!;
+    builder.begin_clip("jump", PlaybackMode.Once)!;
+    builder.add_frame(11, 2)!; builder.add_frame(4, 3)!; builder.end_clip()!;
+    let first = builder.build()!; let second = builder.build()!;
+    first.play("idle")!; first.advance(2)!;
+    // Independent playback: advancing first leaves second stopped on glyph 7.
+    if first.sprite().glyph_id != 11 || second.sprite().glyph_id != 7 { let failure=1/0; }
+    first.play("jump")!; first.advance(5)!;
+    if first.sprite().glyph_id != 4 { let failure=1/0; }
+    return ok(42);
+}

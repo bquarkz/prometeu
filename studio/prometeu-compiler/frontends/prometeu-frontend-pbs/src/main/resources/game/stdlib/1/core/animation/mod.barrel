@@ -1,0 +1,6 @@
+pub struct Animator;
+pub struct AnimatorBuilder;
+pub enum PlaybackMode;
+pub enum PlaybackState;
+pub error AnimationError;
+pub fn animator_builder(bank_id: int, initial_clip: str) -> result<AnimationError> AnimatorBuilder;

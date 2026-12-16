@@ -1,0 +1,24 @@
+[package]
+name = "prometeu-vm"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[features]
+resource-diagnostics = []
+
+[[example]]
+name = "resource_qualification"
+required-features = ["resource-diagnostics"]
+
+[dependencies]
+prometeu-bytecode = { path = "../prometeu-bytecode" }
+prometeu-hal = { path = "../prometeu-hal" }
+fpmath = { version = "=0.1.1", features = ["soft-float"] }
+
+[dev-dependencies]
+prometeu-test-support = { path = "../../dev/prometeu-test-support" }
+
+[[example]]
+name = "string_provenance_benchmark"
+required-features = ["resource-diagnostics"]

@@ -1,0 +1,449 @@
+package p.studio.app.runtime.studio;
+
+import org.junit.jupiter.api.Test;
+import p.studio.api.execution.LogHealth;
+import p.studio.api.runtime.RuntimeLogEntry;
+import p.studio.core.runtime.RuntimeLogSink;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.app.runtime.studio.StudioWire.*;
+
+class StudioRuntimeLogDrainTest {
+    @Test void breakpointStopCarriesTheNewEpochAndInstructionAddress() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+            var observed = new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();
+            peer.connection.onDebugStop(observed::complete);
+            var start = peer.connection.startExecution();
+            var request = peer.nextDebugControl(START);
+            peer.writer.send(RESULT, request.header().request(), little(20)
+                    .putShort((short) START).putShort((short) 0).putLong(1).putLong(0).array());
+            start.get(2, TimeUnit.SECONDS);
+            peer.writer.send(DEBUG_STOPPED, 0, little(16).putLong(2).putLong(42).array());
+            assertEquals(new p.studio.core.runtime.RuntimeConnection.DebugStop(2, 42),
+                    observed.get(2, TimeUnit.SECONDS));
+        }
+    }
+    @Test void debugBreakpointAcknowledgementIsReturnedToItsRequester() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+            var install = peer.connection.debugBreakpoint(42, true);
+            var request = peer.nextDebugControl(DEBUG_REQUEST);
+            assertArrayEquals(StudioDebugWire.breakpoint(1, 42, true), request.payload());
+            byte[] result = "{\"epoch\":1,\"pc\":42,\"enabled\":true}".getBytes(StandardCharsets.UTF_8);
+            peer.writer.send(DEBUG_RESPONSE, request.header().request(), result);
+            assertArrayEquals(result, install.get(2, TimeUnit.SECONDS));
+        }
+    }
+    @Test void debugRepliesAreCorrelatedAndInvalidatedByANewerPauseEpoch() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+            var read = peer.connection.debugFrames(0, 1);
+            var request = peer.nextDebugControl(DEBUG_REQUEST);
+            assertArrayEquals(StudioDebugWire.frames(1, 0, 1), request.payload());
+            var pause = peer.connection.pause();
+            var pauseRequest = peer.nextDebugControl(PAUSE);
+            peer.writer.send(RESULT, pauseRequest.header().request(), little(20)
+                    .putShort((short) PAUSE).putShort((short) 0).putLong(2).putLong(0).array());
+            pause.get(2, TimeUnit.SECONDS);
+            peer.writer.send(DEBUG_RESPONSE, request.header().request(),
+                    "{\"epoch\":1,\"frames\":[]}".getBytes(StandardCharsets.UTF_8));
+            assertThrows(ExecutionException.class, () -> read.get(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void oldPlayHostRejectsDebugLocallyWithoutSendingAnUnknownMessage() throws Exception {
+        try (var peer = new Peer(entry -> {})) {
+            var failure = assertThrows(ExecutionException.class,
+                    () -> peer.connection.debugFrames(0, 1).get(2, TimeUnit.SECONDS));
+            assertInstanceOf(UnsupportedOperationException.class, failure.getCause());
+        }
+    }
+    @Test void cursorEqualityRequiresAnObservedSealedHealthSnapshot() throws Exception {
+        var terminal = new CompletableFuture<LogHealth>();
+        try (var peer = new Peer(sink(terminal))) {
+            var pendingRead = peer.next(LOG_READ);
+            var stop = peer.connection.stopAsync();
+            peer.seal(peer.next(STOP), 0);
+            // This reply represents a read captured before STOPPED. Its cursor
+            // catches up, but newer unsequenced rejections must still be read.
+            peer.page(pendingRead, true, 0);
+            var sealedRead = peer.next(LOG_READ);
+            assertCursor(sealedRead, 0, -1);
+            peer.page(sealedRead, false, 7);
+            assertCursor(peer.next(LOG_DRAINED), 0, 0);
+            peer.process.exit(0);
+            stop.get(2, TimeUnit.SECONDS);
+            var health = terminal.get(1, TimeUnit.SECONDS);
+            assertEquals(LogHealth.Tail.COMPLETE, health.tail());
+            assertEquals(BigInteger.ZERO, health.admittedCursor());
+            assertEquals(BigInteger.valueOf(7), health.rejectedPayload());
+        }
+    }
+
+    @Test void overdueDrainOrdersFinalHealthAfterTheInProgressBatchCommit() throws Exception {
+        var admitted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var terminal = new CompletableFuture<LogHealth>();
+        try (var peer = new Peer(stallingSink(admitted, release, terminal))) {
+            try {
+                peer.page(peer.next(LOG_READ), true, 0);
+                assertTrue(admitted.await(2, TimeUnit.SECONDS));
+                var stop = peer.connection.stopAsync();
+                peer.seal(peer.next(STOP), 1);
+                // The callback has accepted a record but has not returned the
+                // batch acknowledgement. An old cursor may not be published.
+                peer.control.setSoTimeout(650);
+                assertThrows(SocketTimeoutException.class, () -> peer.next(LOG_DRAINED));
+                assertFalse(terminal.isDone());
+                release.countDown();
+                peer.control.setSoTimeout(2000);
+                assertCursor(peer.next(LOG_DRAINED), 0, 2);
+                peer.process.exit(0);
+                stop.get(2, TimeUnit.SECONDS);
+                var health = terminal.get(1, TimeUnit.SECONDS);
+                assertEquals(LogHealth.Tail.UNKNOWN_TAIL, health.tail());
+                assertEquals(BigInteger.ZERO, health.admittedCursor());
+                assertEquals(BigInteger.ONE, health.finalWatermark());
+            } finally { release.countDown(); }
+        }
+    }
+
+    @Test void aTimelySealedPageDoesNotAttestTheFinalPageAcknowledgedAfterExpiry() throws Exception {
+        var admitted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var terminal = new CompletableFuture<LogHealth>();
+        var report = sink(terminal);
+        RuntimeLogSink sink = entry -> {
+            boolean finalPage = entry.entries().stream().anyMatch(row -> BigInteger.TWO.equals(row.event().nativeContext().sequence()));
+            if (finalPage) {
+                admitted.countDown();
+                try { assertTrue(release.await(3, TimeUnit.SECONDS)); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IllegalStateException(stopped); }
+            }
+            report.accept(entry);
+        };
+        try (var peer = new Peer(sink)) {
+            try {
+                var inFlight = peer.next(LOG_READ);
+                var stop = peer.connection.stopAsync();
+                peer.seal(peer.next(STOP), 2);
+                peer.page(inFlight, 0, 1, 0, 0);
+                var firstSealedRead = peer.next(LOG_READ);
+                assertCursor(firstSealedRead, 0, -1);
+                peer.page(firstSealedRead, 1, 1, 2, 1);
+                var lastSealedRead = peer.next(LOG_READ);
+                assertCursor(lastSealedRead, 1, -1);
+                peer.page(lastSealedRead, 2, 1, 2, 5);
+                assertTrue(admitted.await(2, TimeUnit.SECONDS));
+                peer.control.setSoTimeout(550);
+                assertThrows(SocketTimeoutException.class, () -> peer.next(LOG_DRAINED));
+                assertFalse(terminal.isDone());
+                release.countDown();
+                peer.control.setSoTimeout(2000);
+                assertCursor(peer.next(LOG_DRAINED), 2, 2);
+                peer.process.exit(0);
+                stop.get(2, TimeUnit.SECONDS);
+                var health = terminal.get(1, TimeUnit.SECONDS);
+                assertEquals(LogHealth.Tail.UNKNOWN_TAIL, health.tail());
+                assertEquals(BigInteger.TWO, health.admittedCursor());
+                assertEquals(BigInteger.valueOf(5), health.rejectedPayload());
+            } finally { release.countDown(); }
+        }
+    }
+
+    @Test void stopFailureKeepsCompletionPendingUntilBothPipeWorkersReturn() throws Exception {
+        for (boolean stdoutFirst : new boolean[]{true, false}) {
+            var stdout = new CountDownLatch(1);
+            var stderr = new CountDownLatch(1);
+            var started = new CountDownLatch(2);
+            var terminal = new CompletableFuture<LogHealth>();
+            try (var peer = new Peer(sink(terminal))) {
+                StudioRuntimeGateway.drain(gatedPipe(started, stdout), false, ignored -> { }, peer.io);
+                StudioRuntimeGateway.drain(gatedPipe(started, stderr), true, ignored -> { }, peer.io);
+                try {
+                    assertTrue(started.await(1, TimeUnit.SECONDS));
+                    var inFlight = peer.next(LOG_READ);
+                    var stop = peer.connection.stopAsync();
+                    peer.seal(peer.next(STOP), 0);
+                    peer.page(inFlight, true, 0);
+                    peer.page(peer.next(LOG_READ), false, 0);
+                    assertCursor(peer.next(LOG_DRAINED), 0, 0);
+                    peer.process.exit(0);
+                    var failure = assertThrows(ExecutionException.class, () -> stop.get(2250, TimeUnit.MILLISECONDS));
+                    assertEquals("Runtime worker cleanup is not confirmed", failure.getCause().getMessage());
+                    assertEquals(LogHealth.Tail.COMPLETE, terminal.get(1, TimeUnit.SECONDS).tail());
+                    assertFalse(peer.connection.completion().isDone());
+                    (stdoutFirst ? stdout : stderr).countDown();
+                    assertThrows(TimeoutException.class, () -> peer.connection.completion().get(50, TimeUnit.MILLISECONDS));
+                    (stdoutFirst ? stderr : stdout).countDown();
+                    assertThrows(ExecutionException.class, () -> peer.connection.completion().get(1, TimeUnit.SECONDS));
+                } finally {
+                    stdout.countDown();
+                    stderr.countDown();
+                }
+            }
+        }
+    }
+
+    private static InputStream gatedPipe(CountDownLatch started, CountDownLatch release) {
+        return new InputStream() {
+            @Override public int read() {
+                started.countDown();
+                try { release.await(); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                return -1;
+            }
+        };
+    }
+
+    @Test void disconnectKeepsTheCursorOfTheBatchCompletingAdmission() throws Exception {
+        var admitted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var terminal = new CompletableFuture<LogHealth>();
+        try (var peer = new Peer(stallingSink(admitted, release, terminal))) {
+            try {
+                peer.page(peer.next(LOG_READ), true, 0);
+                assertTrue(admitted.await(2, TimeUnit.SECONDS));
+                peer.control.close();
+                assertTrue(peer.process.exited.await(2, TimeUnit.SECONDS));
+                assertFalse(terminal.isDone());
+                release.countDown();
+                var health = terminal.get(1, TimeUnit.SECONDS);
+                assertEquals(LogHealth.Tail.UNKNOWN_TAIL, health.tail());
+                assertEquals(BigInteger.ZERO, health.admittedCursor());
+                assertThrows(ExecutionException.class, () -> peer.connection.completion().get(2, TimeUnit.SECONDS));
+            } finally { release.countDown(); }
+        }
+    }
+
+    @Test void perRowConsumerFailureKeepsTheLastAcknowledgedPrefixAndAnUnknownTail() throws Exception {
+        var terminal = new CompletableFuture<LogHealth>();
+        var downstream = sink(terminal);
+        try (var peer = new Peer(entry -> {
+            if (entry.event() != null && entry.event().nativeContext() != null
+                    && BigInteger.ONE.equals(entry.event().nativeContext().sequence()))
+                throw new IllegalStateException("Fixture consumer rejected second event");
+            downstream.accept(entry);
+        })) {
+            peer.page(peer.next(LOG_READ), 2, 0);
+            var health = terminal.get(2, TimeUnit.SECONDS);
+            assertEquals(LogHealth.Tail.UNKNOWN_TAIL, health.tail());
+            assertEquals(BigInteger.ZERO, health.admittedCursor());
+            assertThrows(ExecutionException.class, () -> peer.connection.completion().get(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void terminationTimeoutReportsUnknownExitAndKeepsProcessCompletionPending() throws Exception {
+        var reported = new CompletableFuture<RuntimeLogEntry>();
+        try (var peer = new Peer(entry -> {
+            if (entry.event() != null && entry.event().name().equals("runtime.termination_unconfirmed"))
+                reported.complete(entry);
+        })) {
+            peer.process.ignoreDestroy = true;
+            peer.process.observer.get(1, TimeUnit.SECONDS).interrupt();
+            peer.control.close();
+            assertEquals("Runtime termination is not confirmed", reported.get(2250, TimeUnit.MILLISECONDS).message());
+            assertThrows(ExecutionException.class, () -> peer.connection.stopAsync().get(1, TimeUnit.SECONDS));
+            assertTrue(peer.process.isAlive());
+            assertFalse(peer.connection.completion().isDone());
+            peer.process.exit(1);
+            var failure = assertThrows(ExecutionException.class, () -> peer.connection.completion().get(1, TimeUnit.SECONDS));
+            assertEquals("Runtime termination is not confirmed", failure.getCause().getMessage());
+        }
+    }
+
+    @Test void queuedExitPublicationSettlesAbandonedCommandsAfterTheDeadline() throws Exception {
+        var terminal = new CompletableFuture<LogHealth>();
+        try (var peer = new Peer(sink(terminal))) {
+            var inFlight = peer.next(LOG_READ);
+            var abandoned = peer.connection.pause();
+            peer.next(PAUSE);
+            var stop = peer.connection.stopAsync();
+            peer.seal(peer.next(STOP), 0);
+            peer.page(inFlight, true, 0);
+            peer.page(peer.next(LOG_READ), false, 0);
+            assertCursor(peer.next(LOG_DRAINED), 0, 0);
+            terminal.get(1, TimeUnit.SECONDS);
+            var queued = new CompletableFuture<Runnable>();
+            peer.holdNext.set(queued);
+            peer.process.exit(0);
+            var publish = queued.get(1, TimeUnit.SECONDS);
+            assertThrows(ExecutionException.class, () -> stop.get(2250, TimeUnit.MILLISECONDS));
+            assertFalse(peer.connection.completion().isDone());
+            publish.run();
+            var failure = assertThrows(ExecutionException.class, () -> abandoned.get(500, TimeUnit.MILLISECONDS));
+            assertEquals("Runtime exited", failure.getCause().getMessage());
+        }
+    }
+
+    private static RuntimeLogSink sink(CompletableFuture<LogHealth> terminal) {
+        return entry -> {
+            if (entry.health() != null && entry.health().tail() != LogHealth.Tail.OPEN) terminal.complete(entry.health());
+        };
+    }
+
+    private static RuntimeLogSink stallingSink(CountDownLatch admitted, CountDownLatch release, CompletableFuture<LogHealth> terminal) {
+        var downstream = sink(terminal);
+        return entry -> {
+            if (!entry.entries().isEmpty()) {
+                assertEquals("test.one", entry.entries().getFirst().event().name());
+                admitted.countDown();
+                try { assertTrue(release.await(3, TimeUnit.SECONDS)); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IllegalStateException(stopped); }
+            }
+            downstream.accept(entry);
+        };
+    }
+
+    private static void assertCursor(Message message, long cursor, int outcome) {
+        var body = ByteBuffer.wrap(message.payload()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1, body.get());
+        assertEquals(cursor, body.getLong());
+        if (outcome != -1) assertEquals(outcome, body.get());
+        assertFalse(body.hasRemaining());
+    }
+
+    private static final class Peer implements AutoCloseable {
+        private final TestProcess process = new TestProcess();
+        private final java.util.concurrent.atomic.AtomicReference<CompletableFuture<Runnable>> holdNext =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        private final ExecutorService io = Executors.newThreadPerTaskExecutor(task -> Thread.ofVirtual().unstarted(() -> {
+            var held = holdNext.getAndSet(null);
+            if (held != null) {
+                var release = new CountDownLatch(1);
+                held.complete(release::countDown);
+                try { release.await(); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }
+            task.run();
+        }));
+        private final Socket control, video, clientControl, clientVideo;
+        private final Reader reader;
+        private final Writer writer;
+        private final StudioRuntimeConnection connection;
+
+        Peer(java.util.function.Consumer<RuntimeLogEntry> sink) throws Exception {
+            this(sink, "fixture");
+        }
+
+        Peer(java.util.function.Consumer<RuntimeLogEntry> sink, String version) throws Exception {
+            try (var listener = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
+                clientControl = new Socket(InetAddress.getLoopbackAddress(), listener.getLocalPort());
+                control = listener.accept();
+                clientVideo = new Socket(InetAddress.getLoopbackAddress(), listener.getLocalPort());
+                video = listener.accept();
+            }
+            control.setSoTimeout(2000);
+            reader = new Reader(control.getInputStream());
+            writer = new Writer(control.getOutputStream());
+            connection = new StudioRuntimeConnection(process, clientControl, clientVideo,
+                    new Reader(clientControl.getInputStream()), new Reader(clientVideo.getInputStream()),
+                    new byte[16], 1, 1, "ab".repeat(32), version, diagnostic -> { }, sink, io);
+        }
+
+        Message nextDebugControl(int expected) throws Exception {
+            for (;;) {
+                var message = reader.receive();
+                if (message.header().kind() == LOG_READ) { page(message, false, 0); continue; }
+                if (message.header().kind() == PING) {
+                    writer.send(PONG, 0, little(20).putLong(1).putLong(0).putInt(2).array());
+                    continue;
+                }
+                assertEquals(expected, message.header().kind());
+                return message;
+            }
+        }
+
+        Message next(int expected) throws Exception {
+            for (;;) {
+                var message = reader.receive();
+                if (message.header().kind() == PING) {
+                    writer.send(PONG, 0, little(20).putLong(1).putLong(0).putInt(2).array());
+                    continue;
+                }
+                assertEquals(expected, message.header().kind());
+                return message;
+            }
+        }
+
+        void seal(Message stop, long watermark) throws Exception {
+            long request = stop.header().request();
+            writer.send(RESULT, request, little(20).putShort((short) STOP).putShort((short) 0).putLong(1).putLong(0).array());
+            writer.send(STOPPED, request, little(9).put((byte) 1).putLong(watermark).array());
+        }
+
+        void page(Message request, boolean record, long rejected) throws Exception {
+            page(request, record ? 1 : 0, rejected);
+        }
+
+        void page(Message request, int count, long rejected) throws Exception {
+            page(request, 0, count, Math.max(0, count - 1), rejected);
+        }
+
+        void page(Message request, int first, int count, int newest, long rejected) throws Exception {
+            String event = """
+                    {"sequence":%d,"timestampMs":0,"frame":0,"level":"info","source":"vm","appId":null,"tag":0,
+                    "name":"test.one","category":"test","template":"event","properties":{},"message":"event"}
+                    """;
+            var events = new java.util.StringJoiner(",", "[", "]");
+            for (int i = 0; i < count; i++) events.add(event.formatted(first + i));
+            int cursor = Math.max(0, first + count - 1);
+            String page = """
+                    {"sessionId":"00000000000000000000000000000000","logEpoch":0,"events":%s,
+                    "oldestSequence":0,"newestSequence":%d,"nextAfterSequence":%d,"gap":false,"overflow":false,
+                    "health":{"filtered":0,"rejectedPayload":%d,"quota":0,"eviction":0,"transport":0}}
+                    """.formatted(events, newest, cursor, rejected);
+            writer.send(LOG_PAGE, request.header().request(), page.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override public void close() {
+            process.exit(1);
+            StudioRuntimeGateway.close(control);
+            StudioRuntimeGateway.close(video);
+            StudioRuntimeGateway.close(clientControl);
+            StudioRuntimeGateway.close(clientVideo);
+            try { connection.completion().get(3, TimeUnit.SECONDS); }
+            catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            catch (ExecutionException | TimeoutException ignored) { }
+            io.shutdownNow();
+        }
+    }
+
+    private static final class TestProcess extends Process {
+        private final CountDownLatch exited = new CountDownLatch(1);
+        private final CompletableFuture<Thread> observer = new CompletableFuture<>();
+        private volatile int code;
+        private volatile boolean ignoreDestroy;
+
+        synchronized void exit(int status) {
+            if (exited.getCount() == 0) return;
+            code = status;
+            exited.countDown();
+        }
+
+        @Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
+        @Override public InputStream getInputStream() { return InputStream.nullInputStream(); }
+        @Override public InputStream getErrorStream() { return InputStream.nullInputStream(); }
+        @Override public int waitFor() throws InterruptedException {
+            observer.complete(Thread.currentThread());
+            exited.await();
+            return code;
+        }
+        @Override public boolean waitFor(long timeout, TimeUnit timeUnit) throws InterruptedException { return exited.await(timeout, timeUnit); }
+        @Override public int exitValue() {
+            if (exited.getCount() != 0) throw new IllegalThreadStateException();
+            return code;
+        }
+        @Override public void destroy() { if (!ignoreDestroy) exit(1); }
+    }
+}

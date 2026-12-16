@@ -1,0 +1,2 @@
+import { value } from @"sdk":counterfeit;
+[Frame] fn frame() -> void {}

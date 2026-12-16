@@ -1,0 +1,186 @@
+[Doc(markdown = """
+    Fixed-capacity zero-initialized bytes for memcard transfers and icons. Copies alias
+    one buffer. Capacity is 0..4096; values are 0..255; invalid access traps before mutation.
+    The compiler emits concrete Array<Int32> storage, distinct from ordinary PBS arrays.
+""")]
+[SdkMemcardBuffer]
+declare struct MemcardBuffer() {
+    ctor make(capacity: int) {}
+    [Doc(markdown = """
+        Returns the number of bytes the buffer can hold.
+    """)]
+    [StoragePrimitive(name = "memcard_buffer_capacity")]
+    fn capacity() -> int { return 0; }
+    [Doc(markdown = """
+        Reads the byte at `index` from the buffer.
+    """)]
+    [StoragePrimitive(name = "memcard_buffer_read")]
+    fn read(index: int) -> int { return 0; }
+    [Doc(markdown = """
+        Writes `value` at `index` in the buffer.
+    """)]
+    [StoragePrimitive(name = "memcard_buffer_write")]
+    fn write(index: int, value: int) -> void {}
+}
+
+[Doc(markdown = """Memcard v1 exact host ABI. Check leading status before reading payloads; errors leave unused payload positions Null.""")]
+declare host LowMem {
+    [Doc(markdown = """Compiler-owned once-per-boot gate. Game source must use [MemcardBoot], not invoke this gate.""")]
+    [Host(module = "mem", name = "bootstrap", version = 1)]
+    [Capability(name = "memcard")]
+    fn bootstrap() -> int;
+
+    [Doc(markdown = """Returns the admitted local slot count. Check status before inspecting payloads.""")]
+    [Host(module = "mem", name = "slot_count", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_count(context: long) -> (status: long, count: long);
+
+    [Doc(markdown = """Reports durable descriptor and RAM length/dirty state. has_payload is numeric 0/1; CRC is not a checksum of unsaved RAM.""")]
+    [Host(module = "mem", name = "slot_stat", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_stat(context: long, slot: int) -> (status: long, has_payload: long, used_bytes: long, durable: (generation: long, update_at: long, crc32c: long), dirty: bool);
+
+    [Doc(markdown = """Copies at most 4096 bytes to MemcardBuffer (native Array<Int32>). Check status first; invalid carrier/range may trap.""")]
+    [Host(module = "mem", name = "slot_read", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_read(context: long, slot: int, offset: int, bytes: MemcardBuffer, array_offset: int, count: int) -> (status: long, bytes_read: long);
+
+    [Doc(markdown = """Writes RAM only; bytes must be 0..255, transfer at most 4096. Gaps are zero-filled; commit is explicit.""")]
+    [Host(module = "mem", name = "slot_write", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_write(context: long, slot: int, offset: int, bytes: MemcardBuffer, array_offset: int, count: int) -> (status: long, bytes_written: long);
+
+    [Doc(markdown = """Submits a frozen-slot commit. Status OK accepts the request; query determines durability. The source rejects writes/clear with BUSY until safe completion.""")]
+    [Host(module = "mem", name = "slot_commit", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_commit(context: long, slot: int) -> (status: long, request: long);
+
+    [Doc(markdown = """Clears RAM while retaining ownership. Call commit explicitly to persist the clear.""")]
+    [Host(module = "mem", name = "slot_clear", version = 1)]
+    [Capability(name = "memcard")]
+    fn slot_clear(context: long, slot: int) -> long;
+
+    [Doc(markdown = """States: 0 PENDING, 1 SUCCESS, 2 FAILURE, 3 INDETERMINATE, 4 MEMORY_ONLY. Reason 15 is deadline/restart, independent of state. No busy-wait in lifecycle hooks.""")]
+    [Host(module = "mem", name = "query", version = 1)]
+    [Capability(name = "memcard")]
+    fn query(context: long, request: long) -> (status: long, state: long, reason: long);
+
+    [Doc(markdown = """Releases the single retained terminal result. It never frees resources still used by in-flight IO.""")]
+    [Host(module = "mem", name = "release", version = 1)]
+    [Capability(name = "memcard")]
+    fn release(context: long, request: long) -> long;
+
+    [Doc(markdown = """Mode 0 PERSISTENT or 1 MEMORY_ONLY. RAM-only commits make no persistence claim and perform no IO.""")]
+    [Host(module = "mem", name = "info", version = 1)]
+    [Capability(name = "memcard")]
+    fn info(context: long) -> (status: long, mode: long, is_new: bool, recovered: bool, degraded: bool, write_blocked: bool);
+
+    [Doc(markdown = """Returns public game metadata. Timestamp/generation long values preserve unsigned 64-bit bit patterns.""")]
+    [Host(module = "mem", name = "metadata", version = 1)]
+    [Capability(name = "memcard")]
+    fn metadata(context: long) -> (status: long, title: str, data_format_version: long, created_at: long);
+
+    [Doc(markdown = """Sets title/format and icon (48-byte RGB palette plus 512 bytes per 32x32 frame, 1..4 frames). Initial publication follows READY; updates require publish_presentation.""")]
+    [Host(module = "mem", name = "presentation", version = 1)]
+    [Capability(name = "memcard")]
+    fn presentation(context: long, title: str, data_format_version: long, frames: int, duration: int, bytes: MemcardBuffer, offset: int, count: int) -> long;
+
+    [Doc(markdown = """Sets a bounded diagnostic of at most 1024 UTF-8 bytes for bootstrap admission.""")]
+    [Host(module = "mem", name = "diagnostic", version = 1)]
+    [Capability(name = "memcard")]
+    fn diagnostic(context: long, message: str) -> long;
+
+    [Doc(markdown = """Explicitly publishes a presentation update using the same single request/result entry.""")]
+    [Host(module = "mem", name = "publish_presentation", version = 1)]
+    [Capability(name = "memcard")]
+    fn publish_presentation(context: long) -> (status: long, request: long);
+
+}
+
+[Doc(markdown = """Explicit RAM access and asynchronous save publication. Check status, poll query across normal frames, release the terminal result. No autosave, retry, disk wait or codec is hidden by this facade.""")]
+declare service Mem {
+    [Doc(markdown = """Compiler-owned once-per-boot gate. Game source must use [MemcardBoot], not invoke this gate.""")]
+    [HostForward]
+    fn bootstrap() -> int {
+        return LowMem.bootstrap();
+    }
+
+    [Doc(markdown = """Returns the admitted local slot count. Check status before inspecting payloads.""")]
+    [HostForward]
+    fn slot_count(context: long) -> (status: long, count: long) {
+        return LowMem.slot_count(context);
+    }
+
+    [Doc(markdown = """Reports durable descriptor and RAM length/dirty state. has_payload is numeric 0/1; CRC is not a checksum of unsaved RAM.""")]
+    [HostForward]
+    fn slot_stat(context: long, slot: int) -> (status: long, has_payload: long, used_bytes: long, durable: (generation: long, update_at: long, crc32c: long), dirty: bool) {
+        return LowMem.slot_stat(context, slot);
+    }
+
+    [Doc(markdown = """Copies at most 4096 bytes to MemcardBuffer (native Array<Int32>). Check status first; invalid carrier/range may trap.""")]
+    [HostForward]
+    fn slot_read(context: long, slot: int, offset: int, bytes: MemcardBuffer, array_offset: int, count: int) -> (status: long, bytes_read: long) {
+        return LowMem.slot_read(context, slot, offset, bytes, array_offset, count);
+    }
+
+    [Doc(markdown = """Writes RAM only; bytes must be 0..255, transfer at most 4096. Gaps are zero-filled; commit is explicit.""")]
+    [HostForward]
+    fn slot_write(context: long, slot: int, offset: int, bytes: MemcardBuffer, array_offset: int, count: int) -> (status: long, bytes_written: long) {
+        return LowMem.slot_write(context, slot, offset, bytes, array_offset, count);
+    }
+
+    [Doc(markdown = """Submits a frozen-slot commit. Status OK accepts the request; query determines durability. The source rejects writes/clear with BUSY until safe completion.""")]
+    [HostForward]
+    fn slot_commit(context: long, slot: int) -> (status: long, request: long) {
+        return LowMem.slot_commit(context, slot);
+    }
+
+    [Doc(markdown = """Clears RAM while retaining ownership. Call commit explicitly to persist the clear.""")]
+    [HostForward]
+    fn slot_clear(context: long, slot: int) -> long {
+        return LowMem.slot_clear(context, slot);
+    }
+
+    [Doc(markdown = """States: 0 PENDING, 1 SUCCESS, 2 FAILURE, 3 INDETERMINATE, 4 MEMORY_ONLY. Reason 15 is deadline/restart, independent of state. No busy-wait in lifecycle hooks.""")]
+    [HostForward]
+    fn query(context: long, request: long) -> (status: long, state: long, reason: long) {
+        return LowMem.query(context, request);
+    }
+
+    [Doc(markdown = """Releases the single retained terminal result. It never frees resources still used by in-flight IO.""")]
+    [HostForward]
+    fn release(context: long, request: long) -> long {
+        return LowMem.release(context, request);
+    }
+
+    [Doc(markdown = """Mode 0 PERSISTENT or 1 MEMORY_ONLY. RAM-only commits make no persistence claim and perform no IO.""")]
+    [HostForward]
+    fn info(context: long) -> (status: long, mode: long, is_new: bool, recovered: bool, degraded: bool, write_blocked: bool) {
+        return LowMem.info(context);
+    }
+
+    [Doc(markdown = """Returns public game metadata. Timestamp/generation long values preserve unsigned 64-bit bit patterns.""")]
+    [HostForward]
+    fn metadata(context: long) -> (status: long, title: str, data_format_version: long, created_at: long) {
+        return LowMem.metadata(context);
+    }
+
+    [Doc(markdown = """Sets title/format and icon (48-byte RGB palette plus 512 bytes per 32x32 frame, 1..4 frames). Initial publication follows READY; updates require publish_presentation.""")]
+    [HostForward]
+    fn presentation(context: long, title: str, data_format_version: long, frames: int, duration: int, bytes: MemcardBuffer, offset: int, count: int) -> long {
+        return LowMem.presentation(context, title, data_format_version, frames, duration, bytes, offset, count);
+    }
+
+    [Doc(markdown = """Sets a bounded diagnostic of at most 1024 UTF-8 bytes for bootstrap admission.""")]
+    [HostForward]
+    fn diagnostic(context: long, message: str) -> long {
+        return LowMem.diagnostic(context, message);
+    }
+
+    [Doc(markdown = """Explicitly publishes a presentation update using the same single request/result entry.""")]
+    [HostForward]
+    fn publish_presentation(context: long) -> (status: long, request: long) {
+        return LowMem.publish_presentation(context);
+    }
+
+}

@@ -1,0 +1,11 @@
+{
+  "name": "gfx",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "49c94a12-98c8-414d-ad52-b0b501ab3227",
+  "identity_sha256": "e68d3f2a18492c666f17d63303e71590f1f893074f2026b206669f7b8b8b4f75"
+}

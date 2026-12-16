@@ -1,0 +1,46 @@
+[Doc(markdown = """
+    A pure visual query. Bank slots are already loaded by the caller; position and
+    palette belong to the emission. Querying never advances time or allocates a Sprite.
+""")]
+declare contract SpriteView {
+    [Doc(markdown = """Return the bank and glyph identifiers of the current visual frame.""")]
+    fn sprite() -> (bank_id: int, glyph_id: int);
+}
+
+declare error SpriteError { invalid_bank; invalid_glyph; }
+
+[Doc(markdown = """
+    A fixed bank and glyph pair that can be used as a `SpriteView`.
+
+    Create one with `make_sprite()` and handle the returned result.
+""")]
+[StdlibFactoryOnly]
+declare struct Sprite(bank_id: int, glyph_id: int) {
+    [Doc(markdown = """Return the sprite’s bank and glyph identifiers.""")]
+    fn sprite() -> (bank_id: int, glyph_id: int) {
+        return (bank_id: this.bank_id, glyph_id: this.glyph_id);
+    }
+}
+
+implements SpriteView for Sprite using value {
+    fn sprite() -> (bank_id: int, glyph_id: int) { return value.sprite(); }
+}
+
+[Doc(markdown = """
+    Creates a sprite after checking the bank and glyph identifiers.
+
+    - `bank_id` must be between `0` and `255`.
+    - `glyph_id` must be between `0` and `65535`.
+    - Returns `SpriteError` when an identifier is outside its range.
+""")]
+fn make_sprite(bank_id: int, glyph_id: int) -> result<SpriteError> Sprite {
+    if bank_id < 0 || bank_id > 255 { return err(SpriteError.invalid_bank); }
+    if glyph_id < 0 || glyph_id > 65535 { return err(SpriteError.invalid_glyph); }
+    return ok(new Sprite(bank_id, glyph_id));
+}
+
+[Doc(markdown = """Creates a sprite from a resolved tile reference, or none if its slot or index is outside the sprite range.""")]
+fn sprite_from_tile(bank_id: int, glyph_id: int) -> optional Sprite {
+    if bank_id < 0 || bank_id > 255 || glyph_id < 0 || glyph_id > 65535 { return none; }
+    return some(new Sprite(bank_id, glyph_id));
+}

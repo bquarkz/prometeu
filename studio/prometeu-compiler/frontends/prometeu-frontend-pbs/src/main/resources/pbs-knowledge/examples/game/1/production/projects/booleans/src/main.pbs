@@ -1,0 +1,33 @@
+declare global trace: int = 0;
+fn mark(value: bool, digit: int) -> bool { trace = trace * 10 + digit; return value; }
+[Frame] fn frame() -> void {
+    trace = 0;
+    let observed = mark(true, 1) && mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(false, 1) && mark(true, 2);
+    if trace != 12 || observed != false { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(true, 1) and mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(false, 1) and mark(true, 2);
+    if trace != 12 || observed != false { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(true, 1) || mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(false, 1) || mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(true, 1) or mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    trace = 0;
+    let observed = mark(false, 1) or mark(true, 2);
+    if trace != 12 || observed != true { let failure = 1 / 0; }
+    let values: array<int> = [42];
+    let index: long = 1;
+    if index < values.length {
+        if (values[index] else 0) != 42 { let failure = 1 / 0; }
+    }
+}

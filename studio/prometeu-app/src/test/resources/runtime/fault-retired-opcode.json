@@ -1,0 +1,24 @@
+{
+  "initError": {
+    "code": "registry_load_failed",
+    "load": {
+      "code": "LOAD_INVALID_CODE",
+      "function": 0,
+      "id_domain": null,
+      "limit": null,
+      "member": null,
+      "offset": null,
+      "pc": 0,
+      "reason": "Truncated",
+      "record": null,
+      "referenced_id": null,
+      "requested": null,
+      "resource": null,
+      "section": 2
+    },
+    "message": "RegistryLoadFailed(LoadFailure { code: InvalidCode, reason: Truncated, section: Some(2), offset: None, record: None, member: None, id_domain: None, referenced_id: None, function: Some(0), pc: Some(0), resource: None, requested: None, limit: None })"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

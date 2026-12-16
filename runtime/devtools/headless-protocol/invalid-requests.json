@@ -1,0 +1,182 @@
+[
+  {
+    "requestId": "negative",
+    "command": "advance",
+    "params": {
+      "frames": -1
+    }
+  },
+  {
+    "requestId": "wrong-input",
+    "command": "set_input",
+    "params": {
+      "rigth": true
+    }
+  },
+  {
+    "requestId": "extra",
+    "command": "get_state",
+    "params": {
+      "extra": true
+    }
+  },
+  {
+    "requestId": "unknown",
+    "command": "missing",
+    "params": {}
+  },
+  {
+    "requestId": "blank-path",
+    "command": "boot",
+    "params": {
+      "path": ""
+    }
+  },
+  {
+    "requestId": "",
+    "command": "reset",
+    "params": {}
+  },
+  {
+    "requestId": "no-params",
+    "command": "get_state"
+  },
+  {
+    "requestId": "null-params",
+    "command": "get_state",
+    "params": null
+  },
+  {
+    "requestId": "bad-mem-8",
+    "command": "memcard_mount",
+    "params": {
+      "path": "x",
+      "action": "create",
+      "access": "read_only"
+    }
+  },
+  {
+    "requestId": "bad-mem-9",
+    "command": "memcard_mount",
+    "params": {
+      "path": "x",
+      "action": "open"
+    }
+  },
+  {
+    "requestId": "bad-mem-10",
+    "command": "boot",
+    "params": {
+      "path": "x",
+      "memcardChoice": null
+    }
+  },
+  {
+    "requestId": "bad-mem-11",
+    "command": "boot",
+    "params": {
+      "path": "x",
+      "memcardChoice": "auto"
+    }
+  },
+  {
+    "requestId": "bad-mem-12",
+    "command": "shutdown",
+    "params": {
+      "discardUnsaved": null
+    }
+  },
+  {
+    "requestId": "bad-mem-13",
+    "command": "reset",
+    "params": {
+      "pendingWrites": "save"
+    }
+  },
+  {
+    "requestId": "bad-mem-14",
+    "command": "get_memcard_state",
+    "params": {
+      "anything": true
+    }
+  },
+  {
+    "requestId": "bad-logs-0",
+    "command": "get_logs",
+    "params": {
+      "limit": 1
+    }
+  },
+  {
+    "requestId": "bad-logs-1",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": null
+    }
+  },
+  {
+    "requestId": "bad-logs-2",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": null,
+      "limit": 0
+    }
+  },
+  {
+    "requestId": "bad-logs-3",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": null,
+      "limit": 1025
+    }
+  },
+  {
+    "requestId": "bad-logs-4",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": null,
+      "limit": 1.5
+    }
+  },
+  {
+    "requestId": "bad-logs-5",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": -1,
+      "limit": 1
+    }
+  },
+  {
+    "requestId": "bad-logs-6",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": 18446744073709551616,
+      "limit": 1
+    }
+  },
+  {
+    "requestId": "bad-logs-7",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": "0",
+      "limit": 1
+    }
+  },
+  {
+    "requestId": "bad-logs-8",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": 0.5,
+      "limit": 1
+    }
+  },
+  {
+    "requestId": "bad-logs-9",
+    "command": "get_logs",
+    "params": {
+      "afterSequence": null,
+      "limit": 1,
+      "filter": "app"
+    }
+  }
+]

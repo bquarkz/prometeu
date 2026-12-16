@@ -1,0 +1,8 @@
+import { math } from @sdk:math;
+import { mathf as numbers } from @sdk:mathf;
+
+fn mathExample() -> float {
+    let counter: long = 42;
+    let bounded = math.clamp(counter, 0 as long, 100 as long);
+    return math.to_float(bounded) + numbers.sin(0.0) + numbers.pi;
+}

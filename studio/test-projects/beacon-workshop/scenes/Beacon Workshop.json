@@ -1,0 +1,248 @@
+{
+  "autoEnter" : true,
+  "banks" : [ {
+    "bank_uuid" : "baec0001-2026-4000-8000-000000000001",
+    "slot" : 0
+  }, {
+    "bank_uuid" : "baec0001-2026-4000-8000-000000000004",
+    "slot" : 1
+  }, {
+    "tilemap_uuid" : "baec0001-2026-4000-8000-000000000002",
+    "slot" : 0
+  } ],
+  "ui" : [ {
+    "id" : "beacon_indicators",
+    "name" : "Beacon indicators",
+    "x" : 488,
+    "y" : 40,
+    "width" : 128,
+    "height" : 32,
+    "anchor" : "TOP_LEFT",
+    "pivot" : "TOP_LEFT",
+    "behaviours" : [ ],
+    "children" : [ {
+      "id" : "beacon_status_1",
+      "name" : "Beacon 1 status",
+      "x" : 0,
+      "y" : 0,
+      "width" : 32,
+      "height" : 32,
+      "anchor" : "TOP_LEFT",
+      "pivot" : "TOP_LEFT",
+      "behaviours" : [ {
+        "id" : "f03f7d83-e66f-4ce7-beb9-a634ccf8f45e",
+        "type" : "BeaconIndicatorUI",
+        "glyph" : null,
+        "properties" : { },
+        "references" : {
+          "glyph" : {
+            "objectId" : "beacon_status_1",
+            "bankId" : null,
+            "memberId" : null
+          },
+          "terminal" : {
+            "objectId" : "beacon1",
+            "bankId" : null,
+            "memberId" : null
+          }
+        }
+      }, {
+        "id" : "2cfb2ae5-af3c-3f56-8f21-9c2ea953474d",
+        "type" : "GlyphUI",
+        "glyph" : {
+          "bank" : "baec0001-2026-4000-8000-000000000001",
+          "tile" : "beacon_off",
+          "palette" : "original:workshop"
+        },
+        "properties" : { },
+        "references" : { }
+      } ],
+      "children" : [ ]
+    }, {
+      "id" : "beacon_status_2",
+      "name" : "Beacon 2 status",
+      "x" : 48,
+      "y" : 0,
+      "width" : 32,
+      "height" : 32,
+      "anchor" : "TOP_LEFT",
+      "pivot" : "TOP_LEFT",
+      "behaviours" : [ {
+        "id" : "beacon-indicator-2",
+        "type" : "BeaconIndicatorUI",
+        "glyph" : null,
+        "properties" : { },
+        "references" : {
+          "glyph" : {
+            "objectId" : "beacon_status_2",
+            "bankId" : null,
+            "memberId" : null
+          },
+          "terminal" : {
+            "objectId" : "beacon2",
+            "bankId" : null,
+            "memberId" : null
+          }
+        }
+      }, {
+        "id" : "14700c10-7334-4caf-94b2-4829c89dc6ad",
+        "type" : "GlyphUI",
+        "glyph" : {
+          "bank" : "baec0001-2026-4000-8000-000000000001",
+          "tile" : "beacon_off",
+          "palette" : "original:workshop"
+        },
+        "properties" : { },
+        "references" : { }
+      } ],
+      "children" : [ ]
+    }, {
+      "id" : "beacon_status_3",
+      "name" : "Beacon 3 status",
+      "x" : 96,
+      "y" : 0,
+      "width" : 32,
+      "height" : 32,
+      "anchor" : "TOP_LEFT",
+      "pivot" : "TOP_LEFT",
+      "behaviours" : [ {
+        "id" : "beacon-indicator-3",
+        "type" : "BeaconIndicatorUI",
+        "glyph" : null,
+        "properties" : { },
+        "references" : {
+          "glyph" : {
+            "objectId" : "beacon_status_3",
+            "bankId" : null,
+            "memberId" : null
+          },
+          "terminal" : {
+            "objectId" : "beacon3",
+            "bankId" : null,
+            "memberId" : null
+          }
+        }
+      }, {
+        "id" : "494abd3a-f393-3cd2-8860-f9627a1e9b78",
+        "type" : "GlyphUI",
+        "glyph" : {
+          "bank" : "baec0001-2026-4000-8000-000000000001",
+          "tile" : "beacon_off",
+          "palette" : "original:workshop"
+        },
+        "properties" : { },
+        "references" : { }
+      } ],
+      "children" : [ ]
+    } ]
+  } ],
+  "gameObjects" : [ {
+    "id" : "robot",
+    "name" : "Robot",
+    "transform" : {
+      "x" : 64,
+      "y" : 672
+    },
+    "behaviours" : [ "RobotActor" ]
+  }, {
+    "id" : "drone1",
+    "name" : "Drone 1",
+    "transform" : {
+      "x" : 144,
+      "y" : 128
+    },
+    "behaviours" : [ "DroneActor" ]
+  }, {
+    "id" : "drone2",
+    "name" : "Drone 2",
+    "transform" : {
+      "x" : 1056,
+      "y" : 560
+    },
+    "behaviours" : [ "DroneActor" ]
+  }, {
+    "id" : "beacon1",
+    "name" : "Beacon 1",
+    "transform" : {
+      "x" : 192,
+      "y" : 128
+    },
+    "prefab" : "c2c2e891-47d7-4926-b46f-7ae5d467d1d1"
+  }, {
+    "id" : "beacon2",
+    "name" : "Beacon 2",
+    "transform" : {
+      "x" : 864,
+      "y" : 128
+    },
+    "prefab" : "c2c2e891-47d7-4926-b46f-7ae5d467d1d1"
+  }, {
+    "id" : "beacon3",
+    "name" : "Beacon 3",
+    "transform" : {
+      "x" : 352,
+      "y" : 544
+    },
+    "prefab" : "c2c2e891-47d7-4926-b46f-7ae5d467d1d1"
+  }, {
+    "id" : "exit",
+    "name" : "Exit",
+    "transform" : {
+      "x" : 1216,
+      "y" : 672
+    },
+    "behaviours" : [ "ExitActor" ]
+  }, {
+    "id" : "map",
+    "name" : "Workshop map",
+    "behaviours" : [ "MapActor" ]
+  }, {
+    "id" : "camera",
+    "name" : "Follow camera",
+    "behaviours" : [ "CameraActor" ]
+  }, {
+    "id" : "equipment_rack",
+    "name" : "Equipment rack",
+    "transform" : {
+      "x" : 416,
+      "y" : 320
+    },
+    "behaviours" : [ "EquipmentRackActor", "SpriteRenderer" ],
+    "behaviourProperties" : {
+      "EquipmentRackActor" : {
+        "renderer" : "equipment_rack"
+      },
+      "SpriteRenderer" : {
+        "layer" : 1,
+        "priority" : 1,
+        "tile" : {
+          "bank" : "baec0001-2026-4000-8000-000000000001",
+          "member" : "equipment_rack"
+        },
+        "palette" : {
+          "bank" : "baec0001-2026-4000-8000-000000000001",
+          "member" : "original:workshop"
+        }
+      }
+    },
+    "children" : [ ]
+  }, {
+    "id" : "director",
+    "name" : "Workshop",
+    "behaviours" : [ "WorkshopDirector" ],
+    "behaviourProperties" : {
+      "WorkshopDirector" : {
+        "robot" : "robot",
+        "drone1" : "drone1",
+        "drone2" : "drone2",
+        "beacon1" : "beacon1",
+        "beacon2" : "beacon2",
+        "beacon3" : "beacon3",
+        "exit" : "exit",
+        "map" : "map",
+        "camera" : "camera",
+        "rack" : "equipment_rack"
+      }
+    }
+  } ]
+}

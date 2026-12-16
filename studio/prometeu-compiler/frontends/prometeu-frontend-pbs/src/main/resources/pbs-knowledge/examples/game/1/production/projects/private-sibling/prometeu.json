@@ -1,0 +1,11 @@
+{
+  "name": "private-sibling",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "56ffb66c-14b0-410b-8ba7-3c350a0be9ec",
+  "identity_sha256": "42d22750cfc0f9bf3e06af87a6ea4324701ba8c06ea72d515d7b833d2cbfa3d8"
+}

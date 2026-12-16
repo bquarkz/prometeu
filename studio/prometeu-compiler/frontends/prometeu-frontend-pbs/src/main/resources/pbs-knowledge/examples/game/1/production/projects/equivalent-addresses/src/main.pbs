@@ -1,0 +1,5 @@
+import { count } from @game:state;
+import { count, read } from @"game":state;
+import @game:state;
+import @"game":state;
+[Frame] fn frame() -> void { count += 1; if read() != count { let failure = 1 / 0; } }

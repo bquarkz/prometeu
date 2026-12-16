@@ -1,0 +1,9 @@
+import { Random, random } from @sdk:random;
+
+// Copies share the same sequence. Call random.new again for an independent stream.
+fn randomExample() -> long {
+    let generator: Random = random.new(42 as long);
+    let alias = generator;
+    random.next(generator);
+    return random.range(alias, 0 as long, 100 as long);
+}

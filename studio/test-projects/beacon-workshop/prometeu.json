@@ -1,0 +1,11 @@
+{
+  "name": "workshop",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "app_id": "78251b24-1466-43e7-9ca4-4f79e2dbc161",
+  "dependencies": [],
+  "manifest_version": 2,
+  "identity_sha256": "47d6c111a75cf75ffb6dcfa04d83b1efe61fc817605e068d04bdc1bef5160069"
+}

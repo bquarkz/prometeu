@@ -1,0 +1,11 @@
+{
+  "name": "unquoted-hyphen",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "d61d9146-2df2-42e5-835b-5b8abf9138f0",
+  "identity_sha256": "ea5d8c41d97cd6c553dee4159c37b533ad3cf8a18ffa7abea81550f00226e086"
+}

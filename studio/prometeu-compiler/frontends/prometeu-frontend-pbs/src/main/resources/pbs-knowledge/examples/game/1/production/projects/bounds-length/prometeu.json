@@ -1,0 +1,11 @@
+{
+  "name": "bounds-length",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "10b66c41-4e2c-45de-9fef-2118d4bff8fc",
+  "identity_sha256": "ca031915108e1948ba1be8abc615de1b5929f480113e6aafb4bae58b994e0fc4"
+}

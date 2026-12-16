@@ -1,0 +1,11 @@
+{
+  "name": "malformed-escape",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "5f52980d-609c-43ed-a0a3-0fd546b2d31f",
+  "identity_sha256": "f11346c5b15ff2ebe363c0b6632016cef4ebbe75e647fb9885cada06dec0c3b4"
+}

@@ -1,0 +1,94 @@
+import { create_robot, create_drone, create_pulse } from @workshop:generated/animations/b_baec0001202640008000000000000001;
+import { AnimationError } from @core:animation;
+import { Sprite, make_sprite } from @core:sprite;
+import { Random, random } from @sdk:random;
+import { GameObject } from @core:scene/arena;
+import { math } from @sdk:math;
+
+declare struct Workshop(pub robot: Robot, pub first: Drone, pub second: Drone,
+    pub first_beacon: Beacon, pub second_beacon: Beacon, pub third_beacon: Beacon,
+    pub player: PlayerController, pub exit_closed: Sprite,
+    pub exit_open: Sprite, pub layout: BeaconLayout, pub camera: WorkshopCamera, pub map_bank: int,
+    pub exit_x: int, pub exit_y: int, pub home_x: int, pub home_y: int,
+    pub mut won: bool, pub mut contacts: int) {
+    fn update(pressed: bool) -> result<AnimationError> {
+        if this.won { return ok(()); }
+        if touches(this.robot.spatial, this.first.spatial) || touches(this.robot.spatial, this.second.spatial) {
+            this.robot.spatial.reset(this.home_x, this.home_y); this.robot.motor.moving = false;
+            this.robot.tool.cancel(); this.contacts = (this.contacts + 1) % 1000000;
+        } else {
+            let pulse = this.robot.tool.request(pressed, this.robot.spatial)!;
+            if pulse {
+                this.first_beacon.receive(this.robot); this.second_beacon.receive(this.robot); this.third_beacon.receive(this.robot);
+            }
+            if this.all_lit() && math.abs(this.robot.spatial.pixel_x() - this.exit_x) < 24 && math.abs(this.robot.spatial.pixel_y() - this.exit_y) < 24 {
+                this.won = true; this.robot.tool.cancel();
+            }
+        }
+        this.robot.visual.advance(this.robot.spatial, this.robot.motor.moving)!;
+        this.robot.tool.advance()!;
+        this.first.animator.advance(1)!; this.second.animator.advance(1)!;
+        return ok(());
+    }
+    fn all_lit() -> bool { return this.first_beacon.lit && this.second_beacon.lit && this.third_beacon.lit; }
+    fn reset() -> result<AnimationError> {
+        this.robot.reset()!;
+        this.robot.spatial.reset(this.home_x, this.home_y);
+        this.first.spatial.reset(this.first.origin_x, this.first.origin_y);
+        this.second.spatial.reset(this.second.origin_x, this.second.origin_y);
+        this.first.controller.reset(0, 1); this.second.controller.reset(4, -1);
+        this.first.motor.moving = false; this.second.motor.moving = false;
+        this.first.animator.play("fly")!; this.second.animator.play("fly")!;
+        this.second.animator.advance(5)!;
+        this.first_beacon.lit = false; this.second_beacon.lit = false; this.third_beacon.lit = false;
+        this.layout.next(); this.place_beacons();
+        this.won = false; this.contacts = 0;
+        return ok(());
+    }
+    fn place_beacons() -> void {
+        this.first_beacon.spatial.reset(this.first_beacon.origin_x + this.layout.x(0) - beacon_x(0, 0), this.first_beacon.origin_y + this.layout.y(0) - beacon_y(0, 0));
+        this.second_beacon.spatial.reset(this.second_beacon.origin_x + this.layout.x(1) - beacon_x(1, 0), this.second_beacon.origin_y + this.layout.y(1) - beacon_y(1, 0));
+        this.third_beacon.spatial.reset(this.third_beacon.origin_x + this.layout.x(2) - beacon_x(2, 0), this.third_beacon.origin_y + this.layout.y(2) - beacon_y(2, 0));
+    }
+}
+
+fn make_drone(seed: long, node: int, heading: int, rack: RackBounds) -> result<AnimationError> Drone {
+    let x = route_x(node); let y = route_y(node);
+    let spatial = new Spatial2D(x * SCALE, y * SCALE, 1, 0);
+    let animator = create_drone(0)!; animator.play("fly")!;
+    let controller = new PatrolController(random.new(seed), node, (node + heading + 9) % 9, heading, 0, false, x, y);
+    return ok(new Drone(spatial, new Motor2D(spatial, rack, false), animator, controller, x, y));
+}
+
+fn make_beacon(x: int, y: int) -> result<AnimationError> Beacon {
+    let off = handle make_sprite(0, glyph_beacon_off()) { _ -> AnimationError.invalid_glyph };
+    let on = handle make_sprite(0, glyph_beacon_on()) { _ -> AnimationError.invalid_glyph };
+    return ok(new Beacon(new Spatial2D(x * SCALE, y * SCALE, 0, 1), off, on, x, y, false));
+}
+
+fn make_workshop_seed(seed: long, owner: GameObject, tool_def: RobotActorDef,
+    home_x: int, home_y: int, exit_x: int, exit_y: int, map_bank: int, camera_x: int, camera_y: int, rack: RackBounds) -> result<AnimationError> Workshop {
+    let seeds = random.new(seed);
+    let layout_seed = random.next(seeds); let first_seed = random.next(seeds); let second_seed = random.next(seeds);
+    let layout = new BeaconLayout(random.new(layout_seed), -1, -1, -1);
+    layout.next();
+    let spatial = new Spatial2D(home_x * SCALE, home_y * SCALE, 0, 1);
+    let body = create_robot(0)!; body.play("idle_s")!;
+    let effect = create_pulse(0)!;
+    let duration: long = 0;
+    let count = effect.frame_count("pulse")!;
+    for index: long from (0 as long) until count {
+        let definition = effect.frame_at("pulse", index)!;
+        duration += definition.duration_ticks;
+    }
+    let tool = new PulseTool(owner, effect, duration as int, tool_def.inputBufferTicks, false, 0, false, 0, 1, 0);
+    let robot = new Robot(owner, spatial, new Motor2D(spatial, rack, false), new LocomotionVisual(body), tool);
+    let closed = handle make_sprite(0, glyph_exit_closed()) { _ -> AnimationError.invalid_glyph };
+    let opened = handle make_sprite(0, glyph_exit_open()) { _ -> AnimationError.invalid_glyph };
+    let camera = new WorkshopCamera(spatial, 640, 360, camera_x, camera_y);
+    let value = new Workshop(robot, make_drone(first_seed, 0, 1, rack)!, make_drone(second_seed, 4, -1, rack)!,
+        make_beacon(layout.x(0), layout.y(0))!, make_beacon(layout.x(1), layout.y(1))!, make_beacon(layout.x(2), layout.y(2))!,
+        new PlayerController(), closed, opened, layout, camera, map_bank, exit_x, exit_y, home_x, home_y, false, 0);
+    value.second.animator.advance(5)!;
+    return ok(value);
+}

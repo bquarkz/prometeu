@@ -1,0 +1,9 @@
+[package]
+name = "prometeu-test-support"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+rand = { version = "0.8", features = ["std", "std_rng"] }
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }

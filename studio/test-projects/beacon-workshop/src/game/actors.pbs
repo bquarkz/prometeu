@@ -1,0 +1,144 @@
+import { Animator, AnimationError, PlaybackState } from @core:animation;
+import { Sprite } from @core:sprite;
+import { math } from @sdk:math;
+import { GameObject } from @core:scene/arena;
+import { Behaviour, BehaviourRef } from @core:scene/arena; import { Updatable } from @core:scene;
+
+[Behaviour(name="Motor2D")]
+rom Motor2DDef {}
+
+[Behaviour(name="LocomotionVisual")]
+rom LocomotionVisualDef {}
+
+[Behaviour(name="PulseTool")]
+rom PulseToolDef {
+    [Field(initial=4, min=0, label_en="Input buffer (ticks)", label_pt_BR="Janela de entrada (ticks)")]
+    inputBufferTicks: int
+}
+
+[Behaviour(name="RobotActor")]
+rom RobotActorDef {
+    [Field(initial=4, min=0, label_en="Input buffer (ticks)", label_pt_BR="Janela de entrada (ticks)")]
+    inputBufferTicks: int
+}
+[Behaviour(name="DroneActor")]
+rom DroneActorDef {}
+[Behaviour(name="BeaconActor")]
+rom BeaconActorDef {}
+[Behaviour(name="ExitActor")]
+rom ExitActorDef {}
+
+declare struct RobotActor with Behaviour(pub owner: GameObject, pub settings: RobotActorDef, pub mut value: optional Robot,
+    pub player: PlayerController, pub mut active: bool, pub mut pressed: bool) {
+    ctor attach(owner: GameObject, settings: RobotActorDef) {
+        this.owner = owner; this.settings = settings; this.value = none; this.player = new PlayerController();
+        this.active = true; this.pressed = false;
+    }
+}
+implements Updatable for RobotActor using actor {
+    fn update() {
+        actor.pressed = false;
+        if actor.active { if let robot = actor.value { actor.pressed = robot.move(actor.player); } }
+    }
+}
+declare struct DroneActor with Behaviour(pub owner: GameObject, pub mut value: optional Drone, pub mut active: bool) {
+    ctor attach(owner: GameObject, settings: DroneActorDef) { this.owner = owner; this.value = none; this.active = true; }
+}
+implements Updatable for DroneActor using actor {
+    fn update() { if actor.active { if let drone = actor.value { drone.move(drone.controller); } } }
+}
+declare struct BeaconActor with Behaviour(pub owner: GameObject, pub mut value: optional Beacon) {
+    ctor attach(owner: GameObject, settings: BeaconActorDef) { this.owner = owner; this.value = none; }
+    fn is_lit() -> bool {
+        if let beacon = this.value { return beacon.lit; }
+        return false;
+    }
+}
+declare struct ExitActor with Behaviour(pub owner: GameObject) {
+    ctor attach(owner: GameObject, settings: ExitActorDef) { this.owner = owner; }
+}
+
+[Doc(markdown = """
+Escolhe e avança a animação do robô conforme sua direção e seu movimento.
+""")]
+declare struct LocomotionVisual(
+
+
+    pub animator: Animator) {
+    fn advance(spatial: Spatial2D, moving: bool) -> result<AnimationError> {
+        let clip = body_clip(spatial.facing_x, spatial.facing_y, moving);
+        if clip != this.animator.active_clip() { this.animator.play(clip)!; }
+        this.animator.advance(1)!;
+        return ok(());
+    }
+}
+
+[Doc(markdown = """
+Dispara um pulso na direção do robô e aceita o próximo comando perto do fim da animação.
+""")]
+declare struct PulseTool(pub owner: GameObject, pub animator: Animator, duration: int, input_buffer_ticks: int,
+    pub mut active: bool, pub mut remaining: int, pub mut pending: bool,
+    pub mut direction_x: int, pub mut direction_y: int, pub mut starts: int) {
+    fn cancel() -> void {
+        this.active = false; this.remaining = 0; this.pending = false;
+        this.animator.stop();
+    }
+    fn request(pressed: bool, spatial: Spatial2D) -> result<AnimationError> bool {
+        // Animator is authoritative for completion. remaining is only the input
+        // window, derived from the authored clip duration and decremented with advance.
+        if this.active && this.animator.state() == PlaybackState.Finished { this.active = false; }
+        if this.active {
+            if pressed && this.remaining <= this.input_buffer_ticks { this.pending = true; }
+            return ok(false);
+        }
+        if !pressed && !this.pending { return ok(false); }
+        this.pending = false; this.direction_x = spatial.facing_x; this.direction_y = spatial.facing_y;
+        this.animator.play("pulse")!;
+        this.active = true; this.remaining = this.duration;
+        // Bounded diagnostic count: it never controls gameplay or grows without limit.
+        this.starts = (this.starts + 1) % 1000000;
+        return ok(true);
+    }
+    fn advance() -> result<AnimationError> {
+        if this.active {
+            this.animator.advance(1)!;
+            if this.remaining > 0 { this.remaining -= 1; }
+        }
+        return ok(());
+    }
+}
+
+declare struct Robot(pub object: GameObject, pub spatial: Spatial2D, pub motor: Motor2D,
+    pub visual: LocomotionVisual, pub tool: PulseTool) {
+    fn move(source: Controller) -> bool {
+        let command = source.intent(this.spatial.pixel_x(), this.spatial.pixel_y());
+        this.motor.move(command.move_x, command.move_y);
+        return command.pulse;
+    }
+    fn reset() -> result<AnimationError> {
+        this.spatial.reset(HOME_X, HOME_Y); this.motor.moving = false;
+        this.tool.cancel(); this.tool.starts = 0;
+        this.visual.animator.play("idle_s")!;
+        return ok(());
+    }
+}
+
+declare struct Drone(pub spatial: Spatial2D, pub motor: Motor2D,
+    pub animator: Animator, pub controller: PatrolController, pub mut origin_x: int, pub mut origin_y: int) {
+    fn move(source: Controller) -> void {
+        let command = source.intent(this.spatial.pixel_x(), this.spatial.pixel_y());
+        this.motor.move(command.move_x, command.move_y);
+    }
+}
+
+declare struct Beacon(pub spatial: Spatial2D, pub off: Sprite, pub on: Sprite,
+    pub mut origin_x: int, pub mut origin_y: int, pub mut lit: bool) {
+    fn receive(robot: Robot) -> void {
+        if this.lit { return; }
+        let dx = this.spatial.pixel_x() - robot.spatial.pixel_x();
+        let dy = this.spatial.pixel_y() - robot.spatial.pixel_y();
+        let forward = dx * robot.tool.direction_x + dy * robot.tool.direction_y;
+        let across = math.abs(dx * robot.tool.direction_y - dy * robot.tool.direction_x);
+        if forward > 0 && dx * dx + dy * dy <= 56 * 56 && across <= 24 { this.lit = true; }
+    }
+}

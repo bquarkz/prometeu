@@ -1,0 +1,24 @@
+{
+  "initError": {
+    "code": "registry_load_failed",
+    "load": {
+      "code": "LOAD_RESOURCE_LIMIT",
+      "function": null,
+      "id_domain": null,
+      "limit": 0,
+      "member": null,
+      "offset": null,
+      "pc": null,
+      "reason": "Limit",
+      "record": null,
+      "referenced_id": null,
+      "requested": 32,
+      "resource": "Work",
+      "section": null
+    },
+    "message": "RegistryLoadFailed(LoadFailure { code: ResourceLimit, reason: Limit, section: None, offset: None, record: None, member: None, id_domain: None, referenced_id: None, function: None, pc: None, resource: Some(Work), requested: Some(32), limit: Some(0) })"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

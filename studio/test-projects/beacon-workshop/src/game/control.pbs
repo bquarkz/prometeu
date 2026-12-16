@@ -1,0 +1,80 @@
+import { Pad, Button } from @sdk:input;
+import { Random, random } from @sdk:random;
+import { math } from @sdk:math;
+
+// A value payload, not a new command object per tick. Controllers decide;
+// concrete actors validate and execute. Coordinates are observations, not ownership.
+declare contract Controller {
+    fn intent(x: int, y: int) -> (move_x: int, move_y: int, pulse: bool);
+}
+
+declare struct PlayerController() {
+    fn intent(x: int, y: int) -> (move_x: int, move_y: int, pulse: bool) {
+        let dx = 0; let dy = 0;
+        if Pad.down(Button.Right) { dx += 1; }
+        if Pad.down(Button.Left) { dx -= 1; }
+        if Pad.down(Button.Down) { dy += 1; }
+        if Pad.down(Button.Up) { dy -= 1; }
+        return (move_x: dx, move_y: dy, pulse: Pad.pressed(Button.A));
+    }
+}
+
+implements Controller for PlayerController using value {
+    fn intent(x: int, y: int) -> (move_x: int, move_y: int, pulse: bool) {
+        return value.intent(x, y);
+    }
+}
+
+// The ring's adjacent segments stay entirely outside the central obstacle and
+// the robot's return area. Direction changes happen at waypoints, not per frame.
+fn route_x(node: int) -> int {
+    if node == 0 || node == 8 { return 144; }
+    if node == 1 { return 512; }
+    if node == 2 { return 768; }
+    if node == 3 || node == 4 { return 1056; }
+    if node == 5 { return 896; }
+    if node == 6 { return 640; }
+    return 320;
+}
+
+fn route_y(node: int) -> int {
+    if node < 4 { return 128; }
+    if node == 4 || node == 8 { return 560; }
+    return 608;
+}
+
+declare struct PatrolController(rng: Random, pub mut node: int, pub mut target: int,
+    pub mut heading: int, pub mut stalled: int, pub mut recovering: bool, last_x: int, last_y: int) {
+    fn reset(node: int, heading: int) -> void {
+        this.node = node; this.target = (node + heading + 9) % 9; this.heading = heading;
+        this.last_x = route_x(node); this.last_y = route_y(node); this.stalled = 0; this.recovering = false;
+    }
+    fn intent(x: int, y: int) -> (move_x: int, move_y: int, pulse: bool) {
+        if math.abs(x - route_x(this.target)) <= 2 && math.abs(y - route_y(this.target)) <= 2 {
+            this.node = this.target;
+            if !this.recovering && random.range(this.rng, 0 as long, 4 as long) == (0 as long) { this.heading = -this.heading; }
+            this.recovering = false;
+            this.target = (this.node + this.heading + 9) % 9;
+            this.stalled = 0;
+        } else {
+            if x == this.last_x && y == this.last_y { this.stalled += 1; }
+            else { this.stalled = 0; }
+            if this.stalled >= 24 {
+                // Return along the known leg before choosing the opposite connection.
+                this.heading = -this.heading; this.target = this.node; this.stalled = 0; this.recovering = true;
+            }
+        }
+        this.last_x = x; this.last_y = y;
+        let dx = route_x(this.target) - x; let dy = route_y(this.target) - y;
+        let ix = 0; let iy = 0;
+        if dx > 2 { ix = 1; } else if dx < -2 { ix = -1; }
+        if dy > 2 { iy = 1; } else if dy < -2 { iy = -1; }
+        return (move_x: ix, move_y: iy, pulse: false);
+    }
+}
+
+implements Controller for PatrolController using value {
+    fn intent(x: int, y: int) -> (move_x: int, move_y: int, pulse: bool) {
+        return value.intent(x, y);
+    }
+}

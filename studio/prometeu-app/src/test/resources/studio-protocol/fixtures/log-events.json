@@ -1,0 +1,71 @@
+[
+  {
+    "packet": {
+      "name": "beacon.room.bank_load_failed",
+      "category": "arena",
+      "template": "Bank load failed at {stage}: {code}",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "value": "commit"
+        },
+        "code": {
+          "type": "int32",
+          "value": -1
+        }
+      },
+      "tag": 0
+    },
+    "message": "Bank load failed at commit: -1"
+  },
+  {
+    "packet": {
+      "name": "test.report",
+      "category": "test",
+      "template": "Guest test report",
+      "properties": {
+        "report": {
+          "type": "string",
+          "value": "{\"schemaVersion\":1,\"suiteId\":\"shop-save\",\"eventId\":\"e2\",\"kind\":\"assertion\",\"payload\":{\"ordinal\":2,\"name\":\"public purchase\",\"message\":\"Zelda public API\",\"expected\":true,\"actual\":true,\"passed\":true},\"caseId\":\"purchase\"}"
+        }
+      },
+      "tag": 41003
+    },
+    "message": "Guest test report"
+  },
+  {
+    "packet": {
+      "name": "test.values",
+      "category": "test",
+      "template": "{{λ}} {text}\n{signed} {unsigned} {ratio} {ready} {empty}",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "é \"quoted\" \\ slash\t𐐷"
+        },
+        "signed": {
+          "type": "int64",
+          "value": "-9223372036854775808"
+        },
+        "unsigned": {
+          "type": "uint64",
+          "value": "18446744073709551615"
+        },
+        "ratio": {
+          "type": "float64",
+          "value": 0.125
+        },
+        "ready": {
+          "type": "boolean",
+          "value": false
+        },
+        "empty": {
+          "type": "null",
+          "value": null
+        }
+      },
+      "tag": 65535
+    },
+    "message": "{λ} é \"quoted\" \\ slash\t𐐷\n-9223372036854775808 18446744073709551615 0.125 false null"
+  }
+]

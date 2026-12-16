@@ -1,0 +1,70 @@
+[Doc(markdown = """
+    Experimental opaque reference issued by Scene. Copies alias the same arena,
+    entity or selection; a reference is valid only in its owning session.
+    Closing an arena or resetting/unloading the cartridge invalidates its references.
+    The runtime checks the expected kind and rejects stale or foreign references.
+""")]
+[SdkSceneRef]
+[StdlibFactoryOnly]
+declare struct SceneRef() {}
+
+declare host LowScene {
+    [Host(module = "scene_arena", name = "open", version = 1)] [Capability(name = "scene")]
+    fn open() -> (status: int, arena: SceneRef);
+    [Host(module = "scene_arena", name = "entity_create_root", version = 1)] [Capability(name = "scene")]
+    fn entity_create_root(arena: SceneRef, ordinal: int, x: float, y: float) -> (status: int, entity: SceneRef);
+    [Host(module = "scene_arena", name = "entity_create", version = 1)] [Capability(name = "scene")]
+    fn entity_create(arena: SceneRef, ordinal: int, parent: SceneRef, x: float, y: float) -> (status: int, entity: SceneRef);
+    [Host(module = "scene_arena", name = "entity_release", version = 1)] [Capability(name = "scene")]
+    fn entity_release(entity: SceneRef) -> int;
+    [Host(module = "scene_arena", name = "position_set", version = 1)] [Capability(name = "scene")]
+    fn position_set(entity: SceneRef, x: float, y: float) -> int;
+    [Host(module = "scene_arena", name = "position_read", version = 1)] [Capability(name = "scene")]
+    fn position_read(entity: SceneRef) -> (status: int, x: float, y: float);
+    [Host(module = "scene_arena", name = "renderer_create", version = 1)] [Capability(name = "scene")]
+    fn renderer_create(entity: SceneRef, pivot_x: float, pivot_y: float, offset_x: float, offset_y: float, layer: int, priority: int, glyph: int, palette: int, bank: int) -> (status: int, renderer: SceneRef);
+    [Host(module = "scene_arena", name = "sprite_set", version = 1)] [Capability(name = "scene")]
+    fn sprite_set(renderer: SceneRef, present: bool, glyph: int, palette: int, bank: int, layer: int, priority: int, pivot_x: float, pivot_y: float, offset_x: float, offset_y: float, flip_x: bool, flip_y: bool) -> int;
+    [Host(module = "scene_arena", name = "sprite_read", version = 1)] [Capability(name = "scene")]
+    fn sprite_read(renderer: SceneRef) -> (status: int, present: bool, ids: (glyph: int, palette: int, bank: int, layer: int, priority: int), geometry: (pivot_x: float, pivot_y: float, offset_x: float, offset_y: float), flips: (flip_x: bool, flip_y: bool));
+    [Host(module = "scene_arena", name = "close", version = 1)] [Capability(name = "scene")]
+    fn close(arena: SceneRef) -> int;
+    [Host(module = "scene_arena", name = "query_sprites", version = 1)] [Capability(name = "scene")]
+    fn query_sprites(arena: SceneRef) -> (status: int, selection: SceneRef);
+    [Host(module = "scene_arena", name = "count_sprites", version = 1)] [Capability(name = "scene")]
+    fn count_sprites(selection: SceneRef, bank: int) -> (status: int, count: int);
+    [Host(module = "scene_arena", name = "result_release", version = 1)] [Capability(name = "scene")]
+    fn result_release(selection: SceneRef) -> int;
+}
+
+[Doc(markdown = """
+    Experimental resident scene storage for the Game profile and `scene` capability.
+    Check status before using any returned payload: 0 is success; 1 is an invalid,
+    stale or wrong-kind reference; 2 is a conflict or negative ordinal; 3 is
+    capacity; 4 is a resource failure; 6 is an invalidated selection. Other codes
+    are reserved. On error, returned references are null and scalar fields have
+    zero/false defaults. Ordinals must be non-negative and unique within an arena.
+
+    Positions are local to the entity. Create a renderer for an entity before
+    using `sprite_set` or `sprite_read`; both take the renderer reference.
+    `sprite_set` with `present=false` clears its sprite attributes.
+    `query_sprites` returns a resident selection, not an array. Any arena mutation
+    invalidates that selection; it may still be released. `count_sprites` counts
+    selected sprites in the requested bank. Release selections and close arenas
+    when done. This API and its limits are subject to change.
+""")]
+declare service Scene {
+    [HostForward] fn open() -> (status: int, arena: SceneRef) { return LowScene.open(); }
+    [HostForward] fn entity_create_root(arena: SceneRef, ordinal: int, x: float, y: float) -> (status: int, entity: SceneRef) { return LowScene.entity_create_root(arena, ordinal, x, y); }
+    [HostForward] fn entity_create(arena: SceneRef, ordinal: int, parent: SceneRef, x: float, y: float) -> (status: int, entity: SceneRef) { return LowScene.entity_create(arena, ordinal, parent, x, y); }
+    [HostForward] fn entity_release(entity: SceneRef) -> int { return LowScene.entity_release(entity); }
+    [HostForward] fn position_set(entity: SceneRef, x: float, y: float) -> int { return LowScene.position_set(entity, x, y); }
+    [HostForward] fn position_read(entity: SceneRef) -> (status: int, x: float, y: float) { return LowScene.position_read(entity); }
+    [HostForward] fn renderer_create(entity: SceneRef, pivot_x: float, pivot_y: float, offset_x: float, offset_y: float, layer: int, priority: int, glyph: int, palette: int, bank: int) -> (status: int, renderer: SceneRef) { return LowScene.renderer_create(entity, pivot_x, pivot_y, offset_x, offset_y, layer, priority, glyph, palette, bank); }
+    [HostForward] fn sprite_set(renderer: SceneRef, present: bool, glyph: int, palette: int, bank: int, layer: int, priority: int, pivot_x: float, pivot_y: float, offset_x: float, offset_y: float, flip_x: bool, flip_y: bool) -> int { return LowScene.sprite_set(renderer, present, glyph, palette, bank, layer, priority, pivot_x, pivot_y, offset_x, offset_y, flip_x, flip_y); }
+    [HostForward] fn sprite_read(renderer: SceneRef) -> (status: int, present: bool, ids: (glyph: int, palette: int, bank: int, layer: int, priority: int), geometry: (pivot_x: float, pivot_y: float, offset_x: float, offset_y: float), flips: (flip_x: bool, flip_y: bool)) { return LowScene.sprite_read(renderer); }
+    [HostForward] fn close(arena: SceneRef) -> int { return LowScene.close(arena); }
+    [HostForward] fn query_sprites(arena: SceneRef) -> (status: int, selection: SceneRef) { return LowScene.query_sprites(arena); }
+    [HostForward] fn count_sprites(selection: SceneRef, bank: int) -> (status: int, count: int) { return LowScene.count_sprites(selection, bank); }
+    [HostForward] fn result_release(selection: SceneRef) -> int { return LowScene.result_release(selection); }
+}

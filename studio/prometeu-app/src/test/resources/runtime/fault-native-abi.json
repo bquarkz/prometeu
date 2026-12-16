@@ -1,0 +1,19 @@
+{
+  "initError": {
+    "binding": {
+      "declared_arg_slots": 1,
+      "declared_ret_slots": 1,
+      "expected_arg_slots": 0,
+      "expected_ret_slots": 1,
+      "module": "system",
+      "name": "play_register",
+      "reason": "abi_mismatch",
+      "version": 1
+    },
+    "code": "loader_patch_failed",
+    "message": "LoaderPatchFailed(ResolveFailed(AbiMismatch { module: \"system\", name: \"play_register\", version: 1, declared_arg_slots: 1, declared_ret_slots: 1, expected_arg_slots: 0, expected_ret_slots: 1 }))"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

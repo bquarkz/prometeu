@@ -1,0 +1,5 @@
+rom SfxDef { slot: int; index: int }
+
+rom TileRef { slot: int; index: int }
+
+rom PaletteRef { slot: int; index: int }

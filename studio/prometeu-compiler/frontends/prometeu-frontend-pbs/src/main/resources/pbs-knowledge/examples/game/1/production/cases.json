@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "owner": "compiler/pbs",
+  "frames": 3,
+  "cases": [
+    {
+      "id": "authoring",
+      "project": "projects/authoring",
+      "scenarios": [
+        "visibility",
+        "private-helper",
+        "shared-state",
+        "initialization"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ]
+    },
+    {
+      "id": "private-helper",
+      "project": "projects/private-helper",
+      "scenarios": [
+        "visibility",
+        "private-helper"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_LINK_IMPORT_SYMBOL_NOT_PUBLIC",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "diagnosticPhase": "linking"
+    },
+    {
+      "id": "private-sibling",
+      "project": "projects/private-sibling",
+      "scenarios": [
+        "visibility"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_SEM_APPLY_NON_CALLABLE_TARGET",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "diagnosticPhase": "static-semantics"
+    },
+    {
+      "id": "private-overload",
+      "project": "projects/private-overload",
+      "scenarios": [
+        "visibility"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_SEM_APPLY_UNRESOLVED_OVERLOAD",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "diagnosticPhase": "static-semantics"
+    },
+    {
+      "id": "global-factory",
+      "project": "projects/global-factory",
+      "scenarios": [
+        "initialization"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_SEM_GLOBAL_UNSUPPORTED_INITIALIZER",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "diagnosticPhase": "static-semantics"
+    },
+    {
+      "id": "booleans",
+      "project": "projects/booleans",
+      "scenarios": [
+        "booleans"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ]
+    },
+    {
+      "id": "optional",
+      "project": "projects/optional",
+      "scenarios": [
+        "optional-bounds"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ]
+    },
+    {
+      "id": "bounds-negative",
+      "project": "projects/bounds-negative",
+      "scenarios": [
+        "optional-bounds"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "fault",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "faultCode": 3
+    },
+    {
+      "id": "bounds-length",
+      "project": "projects/bounds-length",
+      "scenarios": [
+        "optional-bounds"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "fault",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "faultCode": 3
+    },
+    {
+      "id": "bounds-empty",
+      "project": "projects/bounds-empty",
+      "scenarios": [
+        "optional-bounds"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "fault",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "faultCode": 3
+    },
+    {
+      "id": "eager-and-bounds",
+      "project": "projects/eager-and-bounds",
+      "scenarios": [
+        "optional-bounds",
+        "booleans"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "fault",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "faultCode": 3
+    },
+    {
+      "id": "eager-or-bounds",
+      "project": "projects/eager-or-bounds",
+      "scenarios": [
+        "optional-bounds",
+        "booleans"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "fault",
+      "references": [
+        "pbs:spec:4",
+        "pbs:spec:9",
+        "pbs:spec:14"
+      ],
+      "faultCode": 3
+    },
+    {
+      "id": "equivalent-addresses",
+      "project": "projects/equivalent-addresses",
+      "scenarios": [
+        "addressing",
+        "shared-state"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ]
+    },
+    {
+      "id": "escaped-name",
+      "project": "projects/escaped-name",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ]
+    },
+    {
+      "id": "dependency",
+      "project": "projects/dependency",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ]
+    },
+    {
+      "id": "gfx",
+      "project": "projects/gfx",
+      "scenarios": [
+        "gfx",
+        "addressing"
+      ],
+      "expectedCompile": "compiled",
+      "expectedRuntime": "not-run",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ]
+    },
+    {
+      "id": "unknown-name",
+      "project": "projects/unknown-name",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_LINK_IMPORT_MODULE_NOT_FOUND",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ],
+      "diagnosticPhase": "linking"
+    },
+    {
+      "id": "reserved-missing",
+      "project": "projects/reserved-missing",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_LINK_IMPORT_MODULE_NOT_FOUND",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ],
+      "diagnosticPhase": "linking"
+    },
+    {
+      "id": "blank-name",
+      "project": "projects/blank-name",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_PARSE_EXPECTED_TOKEN",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ],
+      "diagnosticPhase": "syntax"
+    },
+    {
+      "id": "unquoted-hyphen",
+      "project": "projects/unquoted-hyphen",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_PARSE_EXPECTED_TOKEN",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ],
+      "diagnosticPhase": "syntax"
+    },
+    {
+      "id": "malformed-escape",
+      "project": "projects/malformed-escape",
+      "scenarios": [
+        "addressing"
+      ],
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not-run",
+      "diagnosticCode": "E_LEX_INVALID_STRING_ESCAPE",
+      "references": [
+        "pbs:spec:3",
+        "pbs:spec:5"
+      ],
+      "diagnosticPhase": "syntax"
+    }
+  ]
+}

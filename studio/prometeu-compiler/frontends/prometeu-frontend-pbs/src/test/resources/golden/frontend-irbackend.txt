@@ -1,0 +1,11 @@
+callables=2
+0:-::b/1|(simple:int)->simple:int
+1:-::a/0|()->simple:int
+intrinsics=0
+fn#0:-::b id=0
+  GET_LOCAL calleeId=- intrinsicId=-
+  RET calleeId=- intrinsicId=-
+fn#1:-::a id=1
+  PUSH_I32 calleeId=- intrinsicId=-
+  CALL_FUNC calleeId=0 intrinsicId=-
+  RET calleeId=- intrinsicId=-

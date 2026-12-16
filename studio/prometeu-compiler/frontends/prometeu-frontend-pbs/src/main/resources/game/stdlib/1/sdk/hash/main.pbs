@@ -1,0 +1,35 @@
+[Doc(markdown = """
+    Runtime Hash-v1 operations. Results preserve all signed long digest bits.
+    Reference queries validate complete values and observe instance identity.
+""")]
+declare service hash {
+    [Doc(markdown = """
+        Computes the Hash-v1 digest of a `long` value.
+    """)]
+    [IntrinsicCall(name = "hash.i64", version = 1)]
+    fn i64(value: long) -> long;
+    [Doc(markdown = """
+        Computes the Hash-v1 digest of a `float` value.
+    """)]
+    [IntrinsicCall(name = "hash.float", version = 1)]
+    fn f64(value: float) -> long;
+    [Doc(markdown = """
+        Computes the Hash-v1 digest of a string.
+    """)]
+    [IntrinsicCall(name = "hash.string", version = 1)]
+    fn text(value: str) -> long;
+}
+
+[Doc(markdown = """
+    Hashes a Struct, Array, Fn, contract receiver or Random by instance.
+    The hash stays stable while the object lives and does not retain that object.
+""")]
+[IdentityPrimitive(name = "referenceHash")]
+fn referenceHash<T>(value: T) -> long { return 0; }
+
+[Doc(markdown = """
+    Compares fully validated references of the same logical type by instance.
+    Contract views compare receivers, after validating the complete view groups.
+""")]
+[IdentityPrimitive(name = "referenceEquals")]
+fn referenceEquals<T>(left: T, right: T) -> bool { return false; }

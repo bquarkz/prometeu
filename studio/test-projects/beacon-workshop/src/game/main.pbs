@@ -1,0 +1,172 @@
+import { Behaviour, BehaviourRef, GameObject, SpriteRenderer } from @core:scene/arena;
+import { Updatable, Blitable, Preparable, Cleanable } from @core:scene;
+import { BehaviourUI, GameObjectUI, GlyphUI } from @core:scene/ui;
+import { Composer } from @sdk:composer;
+import { AnimationError } from @core:animation;
+import { Pad, Button } from @sdk:input;
+import { mathf } from @sdk:mathf;
+import { Log } from @sdk:log;
+
+[Behaviour(name="MapActor")]
+rom MapActorDef {}
+[Behaviour(name="CameraActor")]
+rom CameraActorDef {}
+[BehaviourUI(name="BeaconIndicatorUI")]
+rom BeaconIndicatorUIDef {
+    [BehaviourRef(target="BeaconActor")] terminal: int;
+    [BehaviourRef(target="GlyphUI")] glyph: int;
+}
+[Behaviour(name="EquipmentRackActor")]
+rom EquipmentRackActorDef { [BehaviourRef(target="SpriteRenderer")] renderer: int; }
+[Behaviour(name="WorkshopDirector")]
+rom WorkshopDirectorDef {
+    [BehaviourRef(target="RobotActor")] robot: int;
+    [BehaviourRef(target="DroneActor")] drone1: int;
+    [BehaviourRef(target="DroneActor")] drone2: int;
+    [BehaviourRef(target="BeaconActor")] beacon1: int;
+    [BehaviourRef(target="BeaconActor")] beacon2: int;
+    [BehaviourRef(target="BeaconActor")] beacon3: int;
+    [BehaviourRef(target="ExitActor")] exit: int;
+    [BehaviourRef(target="MapActor")] map: int;
+    [BehaviourRef(target="CameraActor")] camera: int;
+    [BehaviourRef(target="EquipmentRackActor")] rack: int;
+}
+
+declare struct MapActor with Behaviour(pub mut value: optional Workshop) {
+    ctor attach(owner: GameObject, settings: MapActorDef) { this.value = none; }
+}
+implements Blitable for MapActor using actor {
+    fn blit() { if let value = actor.value { if !render_map(value) { let _logged = Log.event(4, "beacon.map.failed", "beacon", "Tilemap binding failed"); } } }
+}
+
+declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut value: optional Workshop) {
+    ctor attach(owner: GameObject, settings: CameraActorDef) { this.owner = owner; this.value = none; }
+}
+implements Blitable for CameraActor using actor {
+    fn blit() { if let value = actor.value { render_camera(value); } }
+}
+declare struct EquipmentRackActor with Behaviour(pub owner: GameObject, pub mut value: optional Workshop, pub mut renderer: optional SpriteRenderer) {
+    ctor attach(owner: GameObject, settings: EquipmentRackActorDef) { this.owner = owner; this.value = none; this.renderer = none; }
+}
+declare struct WorkshopDirector with Behaviour pub mut (
+    robot: optional RobotActor = none,
+    drone1: optional DroneActor = none,
+    drone2: optional DroneActor = none,
+    beacon1: optional BeaconActor = none,
+    beacon2: optional BeaconActor = none,
+    beacon3: optional BeaconActor = none,
+    exit: optional ExitActor = none,
+    map: optional MapActor = none,
+    camera: optional CameraActor = none,
+    rack: optional EquipmentRackActor = none,
+    value: optional Workshop = none,
+    prepared: bool = false) {
+    ctor attach(
+        owner: GameObject,
+        settings: WorkshopDirectorDef) {
+    }
+}
+
+declare struct BeaconIndicatorUI with BehaviourUI pub mut (
+    terminal: optional BeaconActor = none,
+    glyph: optional GlyphUI = none) {
+    ctor attach(
+        owner: GameObjectUI,
+        settings: BeaconIndicatorUIDef) {
+    }
+}
+
+implements Updatable for BeaconIndicatorUI using indicator {
+    fn update() {
+        if let terminal = indicator.terminal {
+            if let glyph = indicator.glyph {
+                let lit = terminal.is_lit();
+                let tile = if lit { glyph_beacon_on() } else { glyph_beacon_off() };
+                let changed = glyph.set_glyph(tile);
+                if !changed { let _logged = Log.event(4, "beacon.ui.failed", "beacon", "Beacon status UI unavailable"); }
+            }
+        }
+    }
+}
+
+fn position_x(owner: GameObject) -> int { return mathf.to_i32(mathf.round(owner.transform.world_position().x)); }
+fn position_y(owner: GameObject) -> int { return mathf.to_i32(mathf.round(owner.transform.world_position().y)); }
+
+fn construct_workshop(d: WorkshopDirector) -> result<AnimationError> bool {
+    if let robot = d.robot { if let first = d.drone1 { if let second = d.drone2 {
+                if let b1 = d.beacon1 { if let b2 = d.beacon2 { if let b3 = d.beacon3 {
+                            if let exit = d.exit { if let map = d.map { if let camera = d.camera { if let rack = d.rack {
+                                        let value = make_workshop_seed(DEFAULT_SEED, robot.owner, robot.settings,
+                                            position_x(robot.owner), position_y(robot.owner), position_x(exit.owner), position_y(exit.owner),
+                                            0, position_x(camera.owner), position_y(camera.owner), new RackBounds(position_x(rack.owner), position_y(rack.owner)))!;
+                                        rack.value = some(value);
+                                        value.first.spatial.reset(position_x(first.owner), position_y(first.owner));
+                                        value.second.spatial.reset(position_x(second.owner), position_y(second.owner));
+                                        value.first.origin_x = position_x(first.owner); value.first.origin_y = position_y(first.owner);
+                                        value.second.origin_x = position_x(second.owner); value.second.origin_y = position_y(second.owner);
+                                        value.first_beacon.spatial.reset(position_x(b1.owner), position_y(b1.owner));
+                                        value.second_beacon.spatial.reset(position_x(b2.owner), position_y(b2.owner));
+                                        value.third_beacon.spatial.reset(position_x(b3.owner), position_y(b3.owner));
+                                        value.first_beacon.origin_x = position_x(b1.owner); value.first_beacon.origin_y = position_y(b1.owner);
+                                        value.second_beacon.origin_x = position_x(b2.owner); value.second_beacon.origin_y = position_y(b2.owner);
+                                        value.third_beacon.origin_x = position_x(b3.owner); value.third_beacon.origin_y = position_y(b3.owner);
+                                        robot.value = some(value.robot); first.value = some(value.first); second.value = some(value.second);
+                                        b1.value = some(value.first_beacon); b2.value = some(value.second_beacon); b3.value = some(value.third_beacon);
+                                        map.value = some(value); camera.value = some(value); d.value = some(value);
+                                        return ok(true);
+                            } } } }
+                } } }
+    } } }
+    return ok(false);
+}
+
+fn prepare_director(d: WorkshopDirector) -> result<AnimationError> {
+    let prepared = handle construct_workshop(d) { _ -> { ok(false) } };
+    d.prepared = prepared;
+    return ok(());
+}
+fn advance_director(d: WorkshopDirector, value: Workshop, pressed: bool) -> result<AnimationError> {
+    if Pad.pressed(Button.Start) { value.reset()!; }
+    else { value.update(pressed)!; }
+    if let robot = d.robot { robot.active = !value.won; }
+    if let first = d.drone1 { first.active = !value.won; }
+    if let second = d.drone2 { second.active = !value.won; }
+    return ok(());
+}
+fn advance_safely(d: WorkshopDirector, value: Workshop, pressed: bool) -> result<AnimationError> {
+    handle advance_director(d, value, pressed) { _ -> { ok(()) } };
+    return ok(());
+}
+implements Preparable for WorkshopDirector using d {
+    fn prepare() -> int {
+        prepare_director(d);
+        return if d.prepared { 0 } else { 2 };
+    }
+}
+implements Updatable for WorkshopDirector using d {
+    fn update() {
+        if let value = d.value {
+            if let robot = d.robot {
+                advance_safely(d, value, robot.pressed);
+            }
+        }
+    }
+}
+implements Blitable for WorkshopDirector using d {
+    fn blit() { if let value = d.value { if !render_actors(value) { let _logged = Log.event(4, "beacon.draw.failed", "beacon", "Sprite rendering failed"); } } }
+}
+implements Cleanable for WorkshopDirector using d {
+    fn cleanup(reached: int) -> int {
+        if let actor = d.robot { actor.value = none; }
+        if let actor = d.drone1 { actor.value = none; }
+        if let actor = d.drone2 { actor.value = none; }
+        if let actor = d.beacon1 { actor.value = none; }
+        if let actor = d.beacon2 { actor.value = none; }
+        if let actor = d.beacon3 { actor.value = none; }
+        if let actor = d.map { actor.value = none; }
+        if let actor = d.camera { actor.value = none; }
+        if let actor = d.rack { actor.value = none; }
+        d.value = none;
+        return 0;
+    }
+}

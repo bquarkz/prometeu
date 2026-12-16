@@ -1,0 +1,148 @@
+[Doc(markdown = """
+    Low-level asset loading host bindings.
+""")]
+declare host LowAssets {
+    [Doc(markdown = """
+        Starts loading an addressable asset into a slot.
+
+        - `addressable`: asset reference.
+        - `slot`: destination slot.
+    """)]
+    [Host(module = "asset", name = "load", version = 1)]
+    [Capability(name = "asset")]
+    [AssetLowering(param = 0)]
+    fn load(addressable: Addressable, slot: int) -> (status: long, loading_handle: long);
+
+    [Doc(markdown = """
+        Reads the status of an asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    [Host(module = "asset", name = "status", version = 1)]
+    [Capability(name = "asset")]
+    fn status(loading_handle: int) -> long;
+
+    [Doc(markdown = """Reads the request state, queue position and progress (0..10000) for a loading handle.""")]
+    [Host(module = "asset", name = "backlog_position", version = 1)]
+    [Capability(name = "asset")]
+    fn backlog_position(loading_handle: int) -> (status: long, state: long, position: long, progress: long);
+
+    [Doc(markdown = """
+        Commits a completed asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    [Host(module = "asset", name = "commit", version = 1)]
+    [Capability(name = "asset")]
+    fn commit(loading_handle: int) -> long;
+
+    [Doc(markdown = """
+        Cancels an asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    [Host(module = "asset", name = "cancel", version = 1)]
+    [Capability(name = "asset")]
+    fn cancel(loading_handle: int) -> long;
+    [Doc(markdown = """Acquires one managed reservation. Each successful acquisition has its own lease identity.""")]
+    [Host(module = "asset", name = "acquire", version = 1)]
+    [Capability(name = "asset")]
+    [AssetLowering(param = 0)]
+    fn acquire(addressable: Addressable, slot: int) -> (status: long, lease: long);
+
+    [Doc(markdown = """
+        Observes the state, queue position, and progress for `lease`. Check the status before using the other returned fields.
+    """)]
+    [Host(module = "asset", name = "lease_status", version = 1)]
+    [Capability(name = "asset")]
+    fn lease_status(lease: int) -> (status: long, state: long, position: long, progress: long);
+
+    [Doc(markdown = """
+        Requests commit of the bank associated with `lease` and returns the status.
+    """)]
+    [Host(module = "asset", name = "lease_commit", version = 1)]
+    [Capability(name = "asset")]
+    fn lease_commit(lease: int) -> long;
+
+    [Doc(markdown = """Releases this user's reservation once. Other users retain their reservation.""")]
+    [Host(module = "asset", name = "release", version = 1)]
+    [Capability(name = "asset")]
+    fn release(lease: int) -> long;
+
+}
+
+[Doc(markdown = """
+    Request and manage asset loading.
+
+    Check the returned status before reading a handle or other result fields. Poll the request for progress, commit it when ready, and release a reservation when it is no longer needed.
+""")]
+declare service Assets {
+    [Doc(markdown = """
+        Starts loading an addressable asset into a slot.
+
+        - `addressable`: asset reference.
+        - `slot`: destination slot.
+    """)]
+    fn load(addressable: Addressable, slot: int) -> (status: int, loading_handle: int) {
+        let request = LowAssets.load(addressable, slot);
+        return (status: request.status as int, loading_handle: request.loading_handle as int);
+    }
+
+    [Doc(markdown = """
+        Reads the status of an asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    fn status(loading_handle: int) -> int {
+        return LowAssets.status(loading_handle) as int;
+    }
+
+    [Doc(markdown = """Observes the load request. Progress ranges from 0 through 10000. Check status before reading the other fields.""")]
+    fn backlog_position(loading_handle: int) -> (status: int, state: int, position: int, progress: int) {
+        let observed = LowAssets.backlog_position(loading_handle);
+        return (status: observed.status as int, state: observed.state as int,
+            position: observed.position as int, progress: observed.progress as int);
+    }
+
+    [Doc(markdown = """
+        Commits a completed asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    fn commit(loading_handle: int) -> int {
+        return LowAssets.commit(loading_handle) as int;
+    }
+
+    [Doc(markdown = """
+        Cancels an asset loading operation.
+
+        - `loading_handle`: handle returned by `load`.
+    """)]
+    fn cancel(loading_handle: int) -> int {
+        return LowAssets.cancel(loading_handle) as int;
+    }
+    [Doc(markdown = """Acquires a generation-safe reservation for a bank. Check status before using lease.""")]
+    fn acquire(addressable: Addressable, slot: int) -> (status: int, lease: int) {
+        let acquired = LowAssets.acquire(addressable, slot);
+        return (status: acquired.status as int, lease: acquired.lease as int);
+    }
+
+    [Doc(markdown = """
+        Observes the state, queue position, and progress for `lease`. Check the status before using the other returned fields.
+    """)]
+    fn lease_status(lease: int) -> (status: int, state: int, position: int, progress: int) {
+        let observed = LowAssets.lease_status(lease);
+        return (status: observed.status as int, state: observed.state as int,
+            position: observed.position as int, progress: observed.progress as int);
+    }
+
+    [Doc(markdown = """
+        Requests commit of the bank associated with `lease` and returns the status.
+    """)]
+    fn lease_commit(lease: int) -> int { return LowAssets.lease_commit(lease) as int; }
+    [Doc(markdown = """
+        Releases this reservation and returns its status; other reservations remain independent.
+    """)]
+    fn release(lease: int) -> int { return LowAssets.release(lease) as int; }
+
+}

@@ -1,0 +1,1323 @@
+{
+  "source_bank": "MegaManX-SF-3.0",
+  "source_sf2_sha256": "20e26383c1a111418fab7033356e30011dc1d0fc52dd1f73074ab36d56aff9da",
+  "source_catalog_sha256": "35392f93afe7330493867d9613fef5a4152370d7e8c93d6a8cdacaf87149cdf0",
+  "samples": [
+    {
+      "sample_id": 0,
+      "name": "OverdriveGuitar",
+      "file": "samples/00-overdriveguitar.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 12817,
+      "decoded_frames": 1136,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        1087,
+        1136
+      ],
+      "validated_loop_frames": [
+        1087,
+        1136
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "0342d6fa82bc662b0d5444952737f63b57f417160e3fb08a1c03ae4a65744ee9",
+      "wav_sha256": "45a27f4f4b4a2c7cca660b191936bd098458d7f688b63b43423141c04fd773f1"
+    },
+    {
+      "sample_id": 15,
+      "name": "DistortionGuitar",
+      "file": "samples/15-distortionguitar.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 18925,
+      "decoded_frames": 8272,
+      "root_note_midi": 48,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        1312,
+        8272
+      ],
+      "validated_loop_frames": [
+        1312,
+        8272
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "fc73578c23275886b1fe85d5ce7b6217c3aa0cd5afe91cbe4b76caf0210b4242",
+      "wav_sha256": "28a4a4c81af2dc8c5a237ccf41b7a5d7ceae331cae2db2fc9975ae4872f5cfe8"
+    },
+    {
+      "sample_id": 10,
+      "name": "SynthBass",
+      "file": "samples/10-synthbass.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 9380,
+      "decoded_frames": 1392,
+      "root_note_midi": 48,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        1248,
+        1392
+      ],
+      "validated_loop_frames": [
+        1248,
+        1392
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "94ddef2638f4d6f4365cdf15e4a0a6ba5dc7a9cc1aa675dbc554e18809241e35",
+      "wav_sha256": "b8af01b8709d9ba53fbd3a23de5c48a1d2c9e7c6c811380352ed2ebc9c4e6b99"
+    },
+    {
+      "sample_id": 22,
+      "name": "Kick",
+      "file": "samples/22-kick.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 32000,
+      "decoded_frames": 4000,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        0,
+        3999
+      ],
+      "validated_loop_frames": [
+        0,
+        3999
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "436b63887a4c80fad825f63f75499f402b775a03cf6c2134020d5166a111899a",
+      "wav_sha256": "bf567eb69a42b8c02bf040120231e341b7d09e73248a5961c03e6f21dc24bcb7"
+    },
+    {
+      "sample_id": 21,
+      "name": "HeavySnare",
+      "file": "samples/21-heavysnare.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 32000,
+      "decoded_frames": 5088,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        0,
+        5087
+      ],
+      "validated_loop_frames": [
+        0,
+        5087
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "636375ebf7de2f3a85d296feb0fa7906411201c38cef89f4b51782e1f84a8fd1",
+      "wav_sha256": "60116aa2c00c61cd4409431f020c15e16f8d265ac3d98f39677035180766b302"
+    },
+    {
+      "sample_id": 25,
+      "name": "HiHat",
+      "file": "samples/25-hihat.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 24064,
+      "decoded_frames": 2619,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        48,
+        2618
+      ],
+      "validated_loop_frames": [
+        48,
+        2618
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "5e13d3b2ec1842c14cd803ee00d15c87aa867a8ce219aa0e69e0d57c7dcb5d38",
+      "wav_sha256": "1f11a9638d5a68122c67e51aac99cd694cae0cadd91a41a10674ca5a291b3c6a"
+    },
+    {
+      "sample_id": 24,
+      "name": "Crash",
+      "file": "samples/24-crash.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 22050,
+      "decoded_frames": 4576,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        2096,
+        4576
+      ],
+      "validated_loop_frames": [
+        2096,
+        4576
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "1ddc7adc791c1d72472308a5435fb1a536dc8d84e85f81f8244e869b2553c143",
+      "wav_sha256": "4cc8a819849a39f87c1bf5efa3470508da5038522f48d8530fa3316116a44cd5"
+    },
+    {
+      "sample_id": 23,
+      "name": "Tom",
+      "file": "samples/23-tom.wav",
+      "codec": "PCM16_LE",
+      "channels": 1,
+      "sample_rate": 14464,
+      "decoded_frames": 3096,
+      "root_note_midi": 60,
+      "pitch_correction_cents": 0,
+      "raw_sf2_loop_frames": [
+        0,
+        3095
+      ],
+      "validated_loop_frames": [
+        0,
+        3095
+      ],
+      "loop_note": null,
+      "loop_enable_policy": "Use instrument sampleModes generator; loop bounds alone never enable a loop.",
+      "pcm_sha256": "24ab5867bca2369fd2fecc6562219132e5d7e85a2155c7bbe77f2a2da1b565e6",
+      "wav_sha256": "9993615c246e0ebdf63adee4b1fb326d2739e773d58eac7cd9fec1c19da37d0e"
+    }
+  ],
+  "instruments": [
+    {
+      "name": "Overdrive Guitar",
+      "zones": [
+        {
+          "bag_index": 0,
+          "generators": [
+            {
+              "operator": 5,
+              "name": "modLfoToPitch",
+              "amount_u16": 15,
+              "amount_i16": 15
+            },
+            {
+              "operator": 21,
+              "name": "delayModLFO",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 22,
+              "name": "freqModLFO",
+              "amount_u16": 64685,
+              "amount_i16": -851
+            },
+            {
+              "operator": 24,
+              "name": "delayVibLFO",
+              "amount_u16": 64685,
+              "amount_i16": -851
+            },
+            {
+              "operator": 27,
+              "name": "attackModEnv",
+              "amount_u16": 53577,
+              "amount_i16": -11959
+            },
+            {
+              "operator": 28,
+              "name": "holdModEnv",
+              "amount_u16": 1901,
+              "amount_i16": 1901
+            },
+            {
+              "operator": 29,
+              "name": "decayModEnv",
+              "amount_u16": 1000,
+              "amount_i16": 1000
+            },
+            {
+              "operator": 30,
+              "name": "sustainModEnv",
+              "amount_u16": 1901,
+              "amount_i16": 1901
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 64708,
+              "amount_i16": -828
+            },
+            {
+              "operator": 48,
+              "name": "initialAttenuation",
+              "amount_u16": 88,
+              "amount_i16": 88
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            }
+          ]
+        },
+        {
+          "bag_index": 1,
+          "generators": [
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 0,
+              "amount_i16": 0
+            }
+          ]
+        }
+      ],
+      "instrument_id": 0
+    },
+    {
+      "name": "Distortion Guitar",
+      "zones": [
+        {
+          "bag_index": 30,
+          "generators": [
+            {
+              "operator": 5,
+              "name": "modLfoToPitch",
+              "amount_u16": 15,
+              "amount_i16": 15
+            },
+            {
+              "operator": 21,
+              "name": "delayModLFO",
+              "amount_u16": 64336,
+              "amount_i16": -1200
+            },
+            {
+              "operator": 22,
+              "name": "freqModLFO",
+              "amount_u16": 64685,
+              "amount_i16": -851
+            },
+            {
+              "operator": 24,
+              "name": "delayVibLFO",
+              "amount_u16": 64685,
+              "amount_i16": -851
+            },
+            {
+              "operator": 28,
+              "name": "holdModEnv",
+              "amount_u16": 1901,
+              "amount_i16": 1901
+            },
+            {
+              "operator": 29,
+              "name": "decayModEnv",
+              "amount_u16": 1000,
+              "amount_i16": 1000
+            },
+            {
+              "operator": 30,
+              "name": "sustainModEnv",
+              "amount_u16": 1901,
+              "amount_i16": 1901
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 64708,
+              "amount_i16": -828
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            }
+          ]
+        },
+        {
+          "bag_index": 31,
+          "generators": [
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 48,
+              "name": "initialAttenuation",
+              "amount_u16": 150,
+              "amount_i16": 150
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 15,
+              "amount_i16": 15
+            }
+          ]
+        }
+      ],
+      "instrument_id": 14
+    },
+    {
+      "name": "Synth Bass",
+      "zones": [
+        {
+          "bag_index": 19,
+          "generators": [
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2786,
+              "amount_i16": 2786
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1000,
+              "amount_i16": 1000
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 64708,
+              "amount_i16": -828
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            }
+          ]
+        },
+        {
+          "bag_index": 20,
+          "generators": [
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 10,
+              "amount_i16": 10
+            }
+          ]
+        }
+      ],
+      "instrument_id": 9
+    },
+    {
+      "name": "Drum Kit",
+      "zones": [
+        {
+          "bag_index": 42,
+          "generators": []
+        },
+        {
+          "bag_index": 43,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 9251,
+              "amount_i16": 9251,
+              "range": [
+                35,
+                36
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 36,
+              "amount_i16": 36
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 22,
+              "amount_i16": 22
+            }
+          ]
+        },
+        {
+          "bag_index": 44,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 10280,
+              "amount_i16": 10280,
+              "range": [
+                40,
+                40
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 40,
+              "amount_i16": 40
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 20,
+              "amount_i16": 20
+            }
+          ]
+        },
+        {
+          "bag_index": 45,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 9766,
+              "amount_i16": 9766,
+              "range": [
+                38,
+                38
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 38,
+              "amount_i16": 38
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 21,
+              "amount_i16": 21
+            }
+          ]
+        },
+        {
+          "bag_index": 46,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 14649,
+              "amount_i16": 14649,
+              "range": [
+                57,
+                57
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 57,
+              "amount_i16": 57
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 24,
+              "amount_i16": 24
+            }
+          ]
+        },
+        {
+          "bag_index": 47,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 12593,
+              "amount_i16": 12593,
+              "range": [
+                49,
+                49
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 49,
+              "amount_i16": 49
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 24,
+              "amount_i16": 24
+            }
+          ]
+        },
+        {
+          "bag_index": 48,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 13364,
+              "amount_i16": 13364,
+              "range": [
+                52,
+                52
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 51,
+              "amount_i16": 51
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 24,
+              "amount_i16": 24
+            }
+          ]
+        },
+        {
+          "bag_index": 49,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 10537,
+              "amount_i16": 10537,
+              "range": [
+                41,
+                41
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 41,
+              "amount_i16": 41
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 50,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 12850,
+              "amount_i16": 12850,
+              "range": [
+                50,
+                50
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 38,
+              "amount_i16": 38
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 51,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 11051,
+              "amount_i16": 11051,
+              "range": [
+                43,
+                43
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 42,
+              "amount_i16": 42
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 52,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 11565,
+              "amount_i16": 11565,
+              "range": [
+                45,
+                45
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 41,
+              "amount_i16": 41
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 53,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 12079,
+              "amount_i16": 12079,
+              "range": [
+                47,
+                47
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 40,
+              "amount_i16": 40
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 54,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 12336,
+              "amount_i16": 12336,
+              "range": [
+                48,
+                48
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 39,
+              "amount_i16": 39
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 23,
+              "amount_i16": 23
+            }
+          ]
+        },
+        {
+          "bag_index": 55,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 11308,
+              "amount_i16": 11308,
+              "range": [
+                44,
+                44
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 43,
+              "amount_i16": 43
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 25,
+              "amount_i16": 25
+            }
+          ]
+        },
+        {
+          "bag_index": 56,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 10794,
+              "amount_i16": 10794,
+              "range": [
+                42,
+                42
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 42,
+              "amount_i16": 42
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 25,
+              "amount_i16": 25
+            }
+          ]
+        },
+        {
+          "bag_index": 57,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 11822,
+              "amount_i16": 11822,
+              "range": [
+                46,
+                46
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 34,
+              "name": "delayVolEnv",
+              "amount_u16": 54777,
+              "amount_i16": -10759
+            },
+            {
+              "operator": 36,
+              "name": "holdVolEnv",
+              "amount_u16": 2396,
+              "amount_i16": 2396
+            },
+            {
+              "operator": 37,
+              "name": "decayVolEnv",
+              "amount_u16": 1440,
+              "amount_i16": 1440
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 54,
+              "name": "sampleModes",
+              "amount_u16": 1,
+              "amount_i16": 1
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 45,
+              "amount_i16": 45
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 25,
+              "amount_i16": 25
+            }
+          ]
+        },
+        {
+          "bag_index": 58,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 6939,
+              "amount_i16": 6939,
+              "range": [
+                27,
+                27
+              ]
+            },
+            {
+              "operator": 17,
+              "name": "pan",
+              "amount_u16": 0,
+              "amount_i16": 0
+            },
+            {
+              "operator": 38,
+              "name": "sustainVolEnv",
+              "amount_u16": 1018,
+              "amount_i16": 1018
+            },
+            {
+              "operator": 58,
+              "name": "overridingRootKey",
+              "amount_u16": 27,
+              "amount_i16": 27
+            },
+            {
+              "operator": 53,
+              "name": "sampleID",
+              "amount_u16": 4,
+              "amount_i16": 4
+            }
+          ]
+        }
+      ],
+      "instrument_id": 20
+    }
+  ],
+  "presets": [
+    {
+      "name": "Overdrive Guitar",
+      "zones": [
+        {
+          "bag_index": 6,
+          "generators": []
+        },
+        {
+          "bag_index": 7,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 32512,
+              "amount_i16": 32512,
+              "range": [
+                0,
+                127
+              ]
+            },
+            {
+              "operator": 41,
+              "name": "instrument",
+              "amount_u16": 0,
+              "amount_i16": 0
+            }
+          ]
+        }
+      ],
+      "program": 3,
+      "bank": 0
+    },
+    {
+      "name": "Synth Bass",
+      "zones": [
+        {
+          "bag_index": 20,
+          "generators": []
+        },
+        {
+          "bag_index": 21,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 32512,
+              "amount_i16": 32512,
+              "range": [
+                0,
+                127
+              ]
+            },
+            {
+              "operator": 41,
+              "name": "instrument",
+              "amount_u16": 9,
+              "amount_i16": 9
+            }
+          ]
+        }
+      ],
+      "program": 10,
+      "bank": 0
+    },
+    {
+      "name": "Distortion Guitar",
+      "zones": [
+        {
+          "bag_index": 32,
+          "generators": []
+        },
+        {
+          "bag_index": 33,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 32512,
+              "amount_i16": 32512,
+              "range": [
+                0,
+                127
+              ]
+            },
+            {
+              "operator": 41,
+              "name": "instrument",
+              "amount_u16": 14,
+              "amount_i16": 14
+            }
+          ]
+        }
+      ],
+      "program": 14,
+      "bank": 0
+    },
+    {
+      "name": "Drum Kit",
+      "zones": [
+        {
+          "bag_index": 38,
+          "generators": []
+        },
+        {
+          "bag_index": 39,
+          "generators": [
+            {
+              "operator": 43,
+              "name": "keyRange",
+              "amount_u16": 32512,
+              "amount_i16": 32512,
+              "range": [
+                0,
+                127
+              ]
+            },
+            {
+              "operator": 41,
+              "name": "instrument",
+              "amount_u16": 20,
+              "amount_i16": 20
+            }
+          ]
+        }
+      ],
+      "program": 0,
+      "bank": 128
+    }
+  ]
+}

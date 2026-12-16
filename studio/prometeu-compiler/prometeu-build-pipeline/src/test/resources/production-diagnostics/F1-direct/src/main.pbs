@@ -1,0 +1,4 @@
+declare struct Probe() { fn value() -> int { return 1; } }
+declare global data: Probe = new Probe();
+fn check() -> bool { return data.value()!=0; }
+[Frame] fn frame() -> void { if !check() { let failure=1/0; } }

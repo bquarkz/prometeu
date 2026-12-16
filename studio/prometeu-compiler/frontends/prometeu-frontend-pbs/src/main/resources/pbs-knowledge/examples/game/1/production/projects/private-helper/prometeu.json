@@ -1,0 +1,11 @@
+{
+  "name": "authoring-demo",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "37e70e87-5243-4574-a269-bd1c8a824414",
+  "identity_sha256": "b87ea727e2b8198a59f319c326334ccc5cff63958c5882142ad6d5594f7654af"
+}

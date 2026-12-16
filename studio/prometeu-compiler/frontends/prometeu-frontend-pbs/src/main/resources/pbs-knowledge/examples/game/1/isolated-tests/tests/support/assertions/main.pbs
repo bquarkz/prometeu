@@ -1,0 +1,8 @@
+import { Log } from @sdk:log;
+
+// Callers supply complete versioned JSON literals; no runtime string formatter is assumed.
+fn emit_event(tag: int, json: str) -> void { Log.report(tag, json); }
+fn assert_true(tag: int, condition: bool, passed_json: str, failed_json: str) -> void {
+    if (condition) { Log.report(tag, passed_json); }
+    else { Log.report(tag, failed_json); }
+}

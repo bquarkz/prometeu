@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "dark-corridor-v1",
+  "status": "specification_only_no_cartridge_or_renderer_implementation",
+  "world_pixels": [1280, 720],
+  "viewport_pixels": [640, 360],
+  "tile_pixels": 16,
+  "frames_per_cycle": 600,
+  "coordinates": "integer world pixels; origin top-left; rectangles are [left, top, right, bottom), right and bottom exclusive",
+  "background_rgba": [12, 14, 22, 255],
+  "tilemap": {
+    "grid_tiles": [80, 45],
+    "solid_rectangles_tiles": [[0, 0, 80, 1], [0, 44, 80, 45], [0, 1, 1, 44], [79, 1, 80, 44], [20, 6, 21, 21], [20, 25, 21, 39], [40, 4, 41, 18], [40, 23, 41, 41], [58, 8, 59, 24], [58, 28, 59, 41]],
+    "visual_rule": "non-solid floor is RGBA 32,36,45,255; solid tiles are RGBA 90,100,115,255; no randomization"
+  },
+  "box": {
+    "size_pixels": [32, 32],
+    "rgba": [150, 100, 50, 255],
+    "occluder": true,
+    "top_left_keyframes": [[0, 480, 320], [150, 544, 320], [300, 544, 384], [450, 480, 384], [599, 480, 320]]
+  },
+  "player": {
+    "size_pixels": [16, 16],
+    "rgba": [230, 230, 240, 255],
+    "center_keyframes": [[0, 160, 360], [120, 304, 360], [240, 544, 352], [360, 784, 352], [480, 1008, 368], [599, 160, 360]],
+    "facing_schedule": [[0, "right"], [200, "down"], [260, "right"], [440, "left"], [599, "right"]]
+  },
+  "camera": "top-left = (clamp(player.x - 320, 0, 640), clamp(player.y - 180, 0, 360)); integer coordinates",
+  "lights": [
+    {"id": "red", "center": [480, 352], "rgb": [255, 48, 48], "radius": 160},
+    {"id": "green", "center": [576, 352], "rgb": [48, 255, 48], "radius": 160},
+    {"id": "blue", "center": [528, 432], "rgb": [48, 48, 255], "radius": 160}
+  ],
+  "flashlight": {"origin": "player center", "facing": "player facing", "rgb": [255, 240, 192], "radius": 192, "full_angle_degrees": 60},
+  "flares": [
+    {"id": "flare-a", "center": [704, 336], "rgb": [255, 160, 48], "radius": 128, "active_frames_half_open": [180, 300]},
+    {"id": "flare-b", "center": [960, 400], "rgb": [96, 160, 255], "radius": 128, "active_frames_half_open": [420, 540]}
+  ],
+  "foreground": {"world_rect_pixels": [740, 288, 756, 416], "rgba": [40, 50, 60, 255]},
+  "hud": {"screen_rect_pixels": [8, 8, 136, 24], "rgba": [230, 230, 230, 255], "unaffected_by_world_effects": true},
+  "modes": ["effects_off", "lighting_only", "lighting_plus_halo", "lighting_plus_filtered_bloom_if_implemented"],
+  "capture_frames": [0, 119, 179, 180, 239, 299, 300, 359, 419, 420, 479, 539, 540, 598, 599]
+}

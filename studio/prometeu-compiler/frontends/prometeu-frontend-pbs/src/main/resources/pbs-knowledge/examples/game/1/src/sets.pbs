@@ -1,0 +1,25 @@
+import {set, Cursor} from @sdk:collections;
+
+fn sumSetSnapshot(snapshot: Cursor<int>) -> int {
+    let total: int = 0;
+    while true {
+        if let value = snapshot.current() { total = total + value; }
+        else { break; }
+        if snapshot.hasNext() { snapshot.next(); }
+        else { break; }
+    }
+    return total;
+}
+
+fn setExample() -> int {
+    let values: set<int> = new set();
+    values.add(20);
+    values.add(22);
+    if values.add(20) { return 0; } // Duplicate inclusion preserves the first value.
+    let captured: Cursor<int> = values.cursor();
+    values.remove(20);
+    values.clear();
+    if values.isEmpty() == false { return 0; }
+    // The capture owns both values; their traversal order is unspecified.
+    return sumSetSnapshot(captured);
+}

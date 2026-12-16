@@ -1,0 +1,5 @@
+pub struct Sprite;
+pub fn sprite_from_tile(bank_id: int, glyph_id: int) -> optional Sprite;
+pub contract SpriteView;
+pub error SpriteError;
+pub fn make_sprite(bank_id: int, glyph_id: int) -> result<SpriteError> Sprite;

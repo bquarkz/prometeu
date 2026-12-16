@@ -1,0 +1,16 @@
+[Doc(markdown = """
+    A nonempty half-open world-space rectangle. Coordinates are widened before
+    computing the final edges, so a rectangle at an int boundary cannot wrap.
+""")]
+declare struct WorldBounds(pub left: long, pub top: long, pub right: long, pub bottom: long) {
+    ctor from_position(x: int, y: int, width: int, height: int) {
+        this.left = x as long; this.top = y as long;
+        this.right = (x as long) + (width as long);
+        this.bottom = (y as long) + (height as long);
+    }
+    fn nonempty() -> bool { return this.left < this.right && this.top < this.bottom; }
+    fn intersects(other: WorldBounds) -> bool {
+        return this.nonempty() && other.nonempty() && this.left < other.right &&
+            other.left < this.right && this.top < other.bottom && other.top < this.bottom;
+    }
+}

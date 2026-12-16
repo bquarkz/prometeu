@@ -1,0 +1,2 @@
+import { answer } from @"physics-2d":api;
+[Frame] fn frame() -> void { if answer() != 42 { let failure = 1 / 0; } }

@@ -1,0 +1,11 @@
+{
+  "name": "caseapp",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "11fb705c-57d6-40f7-9391-b7049cd4eca8",
+  "identity_sha256": "4e76ed9da34b4193c35822cfb4617f1bfec1097181dcb3d166c5b33105e75819"
+}

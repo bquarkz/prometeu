@@ -1,0 +1,11 @@
+{
+  "name": "private-overload",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "f2350425-40e8-4238-ac96-3f43e34084fb",
+  "identity_sha256": "899ab0df78c3fb1d448f70a5ca401e3a24252bfa5fb4b6942ef3d711522799db"
+}

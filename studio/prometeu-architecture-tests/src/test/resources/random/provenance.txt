@@ -1,0 +1,5 @@
+Copied unchanged from runtime crates/console/prometeu-vm/tests/fixtures/random-conformance.tsv
+Runtime revision: f7d7c167531bb662a1af9d73fc326bb476bf8aa7
+Provenance: runtime crates/console/prometeu-vm/tests/fixtures/random-oracle.md
+48 rows: six seeds x eight draws. PBS tests project both signed words and Float bits.
+No generator implementation is copied into the compiler.

@@ -1,0 +1,66 @@
+import { Random, random } from @sdk:random;
+import { math } from @sdk:math;
+
+declare const DEFAULT_SEED: long = 2026;
+
+// Four authored anchors in each of three separated regions. This changes
+// instance placement; the room and collision geometry remain fixed.
+fn beacon_x(region: int, choice: int) -> int {
+    if region == 0 {
+        return if choice % 2 == 0 { 192 } else { 320 };
+    }
+    if region == 1 {
+        return if choice % 2 == 0 { 864 } else { 1024 };
+    }
+    if choice == 0 { return 352; }
+    if choice == 1 { return 512; }
+    if choice == 2 { return 768; }
+    return 928;
+}
+fn beacon_y(region: int, choice: int) -> int {
+    if region == 0 {
+        return if choice >= 2 { 256 } else { 128 };
+    }
+    if region == 1 { return if choice >= 2 { 256 } else { 128 }; }
+    return if choice % 2 == 0 { 544 } else { 608 };
+}
+
+fn valid_anchor(x: int, y: int) -> bool {
+    if !clear_position(x * SCALE, y * SCALE) { return false; }
+    if math.abs(x - HOME_X) < 64 && math.abs(y - HOME_Y) < 64 { return false; }
+    if math.abs(x - EXIT_X) < 48 && math.abs(y - EXIT_Y) < 48 { return false; }
+    // At least one axial approach from inside pulse range must be walkable.
+    return clear_position(x * SCALE, (y + 32) * SCALE) || clear_position(x * SCALE, (y - 32) * SCALE) ||
+           clear_position((x + 32) * SCALE, y * SCALE) || clear_position((x - 32) * SCALE, y * SCALE);
+}
+
+declare struct BeaconLayout(rng: Random, pub mut west: int, pub mut east: int, pub mut south: int) {
+    fn next() -> void {
+        let west = random.range(this.rng, 0 as long, 4 as long) as int;
+        let east = random.range(this.rng, 0 as long, 4 as long) as int;
+        let south = random.range(this.rng, 0 as long, 4 as long) as int;
+        // Exactly three draws. A repeated triple has a finite, valid alternative.
+        if west == this.west && east == this.east && south == this.south { south = (south + 1) % 4; }
+        this.west = west; this.east = east; this.south = south;
+    }
+    fn choice(region: int) -> int {
+        if region == 0 { return this.west; }
+        return if region == 1 { this.east } else { this.south };
+    }
+    fn x(region: int) -> int { return beacon_x(region, this.choice(region)); }
+    fn y(region: int) -> int { return beacon_y(region, this.choice(region)); }
+    fn valid() -> bool {
+        if this.west < 0 || this.west > 3 || this.east < 0 || this.east > 3 || this.south < 0 || this.south > 3 { return false; }
+        for region: int from 0 until 3 {
+            for choice: int from 0 until 4 {
+                if !valid_anchor(beacon_x(region, choice), beacon_y(region, choice)) { return false; }
+            }
+        }
+        for a: int from 0 until 3 {
+            for b: int from a + 1 until 3 {
+                if math.abs(this.x(a) - this.x(b)) < 64 && math.abs(this.y(a) - this.y(b)) < 64 { return false; }
+            }
+        }
+        return true;
+    }
+}

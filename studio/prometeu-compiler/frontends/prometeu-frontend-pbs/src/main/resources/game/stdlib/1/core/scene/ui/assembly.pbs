@@ -1,0 +1,63 @@
+declare contract UIAssembly {
+    fn validate(record: BehaviourUIDef) -> bool;
+    fn attach(owner: GameObjectUI, record: BehaviourUIDef, object: int, index: int, slot: int) -> optional BehaviourUISlot;
+    fn link(record: BehaviourUIDef, slot: int) -> bool;
+    fn unlink(slot: int);
+}
+
+// Scene delegates UI definition validation and attachment to the UI branch.
+declare struct UIBindingIssue(pub stage: int, pub objectId: str, pub behaviour: str, pub field: str);
+fn ui_slot_count(definitions: rom_array<GameObjectUIDef>) -> int {
+    let count = 0;
+    for i: long from (0 as long) until definitions.length { count += definitions[i].behaviours.length as int; }
+    return count;
+}
+fn validate_ui(definitions: rom_array<GameObjectUIDef>, ui: UIAssembly) -> optional UIBindingIssue {
+    for i: long from (0 as long) until definitions.length {
+        let record = definitions[i];
+        if record.parent < -1 || record.parent as long >= i { return some(new UIBindingIssue(1, record.id, "", "parent")); }
+        if record.id == "" { return some(new UIBindingIssue(1, record.id, "", "id")); }
+        if record.width < 0 || record.height < 0 || record.anchor < 0 || record.anchor > 8 || record.pivot < 0 || record.pivot > 8 {
+            return some(new UIBindingIssue(1, record.id, "", "layout"));
+        }
+        for previous: long from (0 as long) until i {
+            if definitions[previous].id == record.id { return some(new UIBindingIssue(1, record.id, "", "id")); }
+        }
+        for j: long from (0 as long) until record.behaviours.length {
+            let behaviour = record.behaviours[j];
+            if behaviour.id == "" || !ui.validate(behaviour) { return some(new UIBindingIssue(1, record.id, behaviour.kind, behaviour.id)); }
+            for previous: long from (0 as long) until j {
+                if record.behaviours[previous].id == behaviour.id { return some(new UIBindingIssue(1, record.id, behaviour.kind, behaviour.id)); }
+            }
+        }
+    }
+    return none;
+}
+fn attach_ui(definitions: rom_array<GameObjectUIDef>, root: UIRoot, ui: UIAssembly) -> optional UIBindingIssue {
+    let slotIndex = 0;
+    for i: long from (0 as long) until definitions.length {
+        let record = definitions[i];
+        if let owner = root.component(i as int) {
+            for j: long from (0 as long) until record.behaviours.length {
+                let behaviour = record.behaviours[j];
+                if let slot = ui.attach(owner, behaviour, i as int, j as int, slotIndex) { slot.set_identity(behaviour.kind, behaviour.id); if !owner.attach_slot(uiKey, j, slot) { return some(new UIBindingIssue(2, record.id, behaviour.kind, behaviour.id)); } }
+                else { return some(new UIBindingIssue(2, record.id, behaviour.kind, behaviour.id)); }
+                slotIndex += 1;
+            }
+        }
+    }
+    slotIndex = 0;
+    for i: long from (0 as long) until definitions.length {
+        let record = definitions[i];
+        for j: long from (0 as long) until record.behaviours.length {
+            let behaviour = record.behaviours[j];
+            if !ui.link(behaviour, slotIndex) { return some(new UIBindingIssue(3, record.id, behaviour.kind, behaviour.id)); }
+            slotIndex += 1;
+        }
+    }
+    return none;
+}
+fn unlink_ui(definitions: rom_array<GameObjectUIDef>, ui: UIAssembly) {
+    let count = ui_slot_count(definitions);
+    while count > 0 { count -= 1; ui.unlink(count); }
+}

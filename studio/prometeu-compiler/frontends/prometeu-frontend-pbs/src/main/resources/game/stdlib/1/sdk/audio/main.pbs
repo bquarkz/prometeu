@@ -1,0 +1,161 @@
+import { SfxDef } from @core:assets;
+
+[Doc(markdown = """Low-level audio host bindings.""")]
+declare host LowAudio {
+    [Doc(markdown = """
+        Plays a sample from the default resident bank on the selected voice. Returns the host status.
+    """)]
+    [Host(module = "audio", name = "play_sample", version = 1)]
+    [Capability(name = "audio")]
+    fn play_sample(sample: int, voice: int, volume: int, pan: int, pitch: float) -> long;
+
+    [Doc(markdown = """
+        Plays the selected sample from a resident bank with the requested voice, volume, pan, pitch, and loop mode. Returns the host status.
+    """)]
+    [Host(module = "audio", name = "play", version = 1)]
+    [Capability(name = "audio")]
+    fn play(bank_slot: int, sample: int, voice: int, volume: int, pan: int, pitch: float, loop_mode: int) -> long;
+
+    [Doc(markdown = """
+        Stops the selected voice and returns the host status.
+    """)]
+    [Host(module = "audio", name = "stop", version = 1)]
+    [Capability(name = "audio")]
+    fn stop(voice: int) -> long;
+
+    [Doc(markdown = """
+        Sets the selected voice volume and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_volume", version = 1)]
+    [Capability(name = "audio")]
+    fn set_volume(voice: int, volume: int) -> long;
+
+    [Doc(markdown = """
+        Sets the selected voice stereo position and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_pan", version = 1)]
+    [Capability(name = "audio")]
+    fn set_pan(voice: int, pan: int) -> long;
+
+    [Doc(markdown = """
+        Sets the selected voice playback rate and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_pitch", version = 1)]
+    [Capability(name = "audio")]
+    fn set_pitch(voice: int, pitch: float) -> long;
+
+    [Doc(markdown = """
+        Sets a bus gain and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_bus_volume", version = 1)]
+    [Capability(name = "audio")]
+    fn set_bus_volume(bus: int, gain: int) -> long;
+
+    [Doc(markdown = """
+        Sets a mixer group gain and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_group_volume", version = 1)]
+    [Capability(name = "audio")]
+    fn set_group_volume(group: int, gain: int) -> long;
+
+    [Doc(markdown = """
+        Configures a mixer group effect and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_effect", version = 1)]
+    [Capability(name = "audio")]
+    fn set_effect(group: int, cutoff_hz: int, delay_ms: int, feedback: float, wet: float, dry: float) -> long;
+
+    [Doc(markdown = """
+        Sets the selected voice effect send and returns the host status.
+    """)]
+    [Host(module = "audio", name = "set_send", version = 1)]
+    [Capability(name = "audio")]
+    fn set_send(voice: int, gain: int) -> long;
+
+    [Doc(markdown = """
+        Unloads the selected resident bank and returns the host status.
+    """)]
+    [Host(module = "audio", name = "unload_bank", version = 1)]
+    [Capability(name = "audio")]
+    fn unload_bank(bank_type: int, bank_slot: int) -> long;
+}
+
+[Doc(markdown = """
+    Sample playback, mixing and resident audio bank controls.
+    Each operation returns an integer status that callers may ignore. For playback and mixer commands, 0 means the command was accepted.
+    Other status codes are 1 (invalid voice), 2 (sample missing), 3 (argument out of range),
+    4 and 5 (reserved), 6 (invalid bank), and 7 (command limit reached).
+""")]
+declare service Audio {
+    [Doc(markdown = """Plays a one-shot sample from resident SoundBank slot 0 on SFX voice 0..7. The sample is the bank-local index. Volume and pan range from 0 to 255. Use pitch 1.0 for the original rate.""")]
+    [DiscardableResult]
+    fn play_sample(sample: int, voice: int, volume: int, pan: int, pitch: float) -> int {
+        return LowAudio.play_sample(sample, voice, volume, pan, pitch) as int;
+    }
+
+    [Doc(markdown = """Plays the arena-selected sample in its declared sound bank slot.""")]
+    [DiscardableResult]
+    fn play_sample(sample: SfxDef, voice: int, volume: int, pan: int, pitch: float) -> int {
+        return LowAudio.play(sample.slot, sample.index, voice, volume, pan, pitch, 0) as int;
+    }
+
+    [Doc(markdown = """Starts a sample on SFX voice 0..7, replacing its previous sound. Supply the resident SoundBank slot (0..15) and the bank-local sample index. Volume and pan range from 0 to 255. Pitch must be positive and finite. Loop mode 0 plays once and 1 enables looping.""")]
+    [DiscardableResult]
+    fn play(bank_slot: int, sample: int, voice: int, volume: int, pan: int, pitch: float, loop_mode: int) -> int {
+        return LowAudio.play(bank_slot, sample, voice, volume, pan, pitch, loop_mode) as int;
+    }
+
+    [Doc(markdown = """Stops SFX voice 0..7. Stopping an idle voice succeeds.""")]
+    [DiscardableResult]
+    fn stop(voice: int) -> int {
+        return LowAudio.stop(voice) as int;
+    }
+
+    [Doc(markdown = """Sets the volume of SFX voice 0..7, from 0 (silent) to 255.""")]
+    [DiscardableResult]
+    fn set_volume(voice: int, volume: int) -> int {
+        return LowAudio.set_volume(voice, volume) as int;
+    }
+
+    [Doc(markdown = """Sets the pan or stereo balance of SFX voice 0..7, from 0 (left) to 255 (right), with 128 at center.""")]
+    [DiscardableResult]
+    fn set_pan(voice: int, pan: int) -> int {
+        return LowAudio.set_pan(voice, pan) as int;
+    }
+
+    [Doc(markdown = """Sets the playback rate of SFX voice 0..7. Supply a positive finite multiplier. A value of 1.0 plays at the original rate.""")]
+    [DiscardableResult]
+    fn set_pitch(voice: int, pitch: float) -> int {
+        return LowAudio.set_pitch(voice, pitch) as int;
+    }
+
+    [Doc(markdown = """Sets bus gain from 0 to 255. Bus 0 controls music, 1 controls sound effects, and 2 controls the master output.""")]
+    [DiscardableResult]
+    fn set_bus_volume(bus: int, gain: int) -> int {
+        return LowAudio.set_bus_volume(bus, gain) as int;
+    }
+
+    [Doc(markdown = """Sets group gain from 0 to 255, independently of bus gain. Groups 0 and 1 are music A and B. Group 2 is SFX.""")]
+    [DiscardableResult]
+    fn set_group_volume(group: int, gain: int) -> int {
+        return LowAudio.set_group_volume(group, gain) as int;
+    }
+
+    [Doc(markdown = """Configures group DSP (0 or 1 for music A or B, 2 for SFX). Cutoff is 0..24000 Hz, with 0 bypassing the filter. Delay is 0..2000 ms. Feedback must be strictly between -1 and 1. Wet and dry gains are each 0..1.""")]
+    [DiscardableResult]
+    fn set_effect(group: int, cutoff_hz: int, delay_ms: int, feedback: float, wet: float, dry: float) -> int {
+        return LowAudio.set_effect(group, cutoff_hz, delay_ms, feedback, wet, dry) as int;
+    }
+
+    [Doc(markdown = """Sets the delay send of SFX voice 0..7, from 0 to 255. Set the send after starting the sample.""")]
+    [DiscardableResult]
+    fn set_send(voice: int, gain: int) -> int {
+        return LowAudio.set_send(voice, gain) as int;
+    }
+
+    [Doc(markdown = """Unloads resident bank slot 0..15. Bank type 0 selects a SoundBank and 1 selects a MusicBank. A successful unload invalidates active playback from that bank.""")]
+    [DiscardableResult]
+    fn unload_bank(bank_type: int, bank_slot: int) -> int {
+        return LowAudio.unload_bank(bank_type, bank_slot) as int;
+    }
+}

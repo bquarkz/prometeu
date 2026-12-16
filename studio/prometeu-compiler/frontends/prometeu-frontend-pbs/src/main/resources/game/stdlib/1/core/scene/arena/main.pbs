@@ -1,0 +1,116 @@
+import { SceneRef } from @sdk:scene;
+[StoragePrimitive(name = "fail")] fn __native_transform_failure() {}
+declare host NativeTransform {
+    [Host(module = "scene_arena", name = "transform_read", version = 1)] [Capability(name = "scene")]
+    fn read(reference: SceneRef) -> (status: int, x: float, y: float);
+    [Host(module = "scene_arena", name = "world_position", version = 1)] [Capability(name = "scene")]
+    fn world_position(reference: SceneRef) -> (status: int, x: float, y: float);
+    [Host(module = "scene_arena", name = "transform_write", version = 1)] [Capability(name = "scene")]
+    fn write(reference: SceneRef, x: float, y: float) -> int;
+    [Host(module = "scene_arena", name = "entity_active_request", version = 1)] [Capability(name = "scene")]
+    fn request_active(reference: SceneRef, active: bool) -> int;
+    [Host(module = "scene_arena", name = "entity_active_local_read", version = 1)] [Capability(name = "scene")]
+    fn local_active(reference: SceneRef) -> (status: int, active: bool);
+    [Host(module = "scene_arena", name = "entity_active_effective_read", version = 1)] [Capability(name = "scene")]
+    fn effective_active(reference: SceneRef) -> (status: int, active: bool);
+    [Host(module = "scene_arena", name = "entity_active_retired_read", version = 1)] [Capability(name = "scene")]
+    fn retired(reference: SceneRef) -> (status: int, active: bool);
+    [Host(module = "scene_arena", name = "entity_retire", version = 1)] [Capability(name = "scene")]
+    fn retire(reference: SceneRef) -> int;
+}
+import { Vec2, Vec2Def } from @core:math;
+
+rom GameObjectDef { id: str; name: str; parent: int; behaviours: rom_map<str, int>; configs: rom_table; localPosition: Vec2Def; behaviourCount: int = 0 }
+
+[Doc(markdown = """
+    Provides access to the native entity position.
+
+    Use the world-position queries when a position must include its parent hierarchy.
+""")]
+[SdkNativeTransform]
+[StdlibFactoryOnly]
+declare struct Transform2D(nativePosition: SceneRef) {
+    fn position_read() -> Vec2 {
+        let value = NativeTransform.read(this.nativePosition);
+        return new Vec2(value.x, value.y);
+    }
+    fn position_write(value: Vec2) {
+        let status = NativeTransform.write(this.nativePosition, value.x, value.y);
+        if status != 0 { __native_transform_failure(); }
+    }
+    [SdkPrivate] fn __dynamic_native() -> optional SceneRef { return some(this.nativePosition); }
+    [SdkPrivate] fn __native() -> SceneRef { return this.nativePosition; }
+    [SdkPrivate] fn __retire_resident() { let status = NativeTransform.retire(this.nativePosition); if status != 0 { __native_transform_failure(); } }
+    [Doc(markdown = """
+        Returns this local position plus the positions of all parent transforms.
+    """)]
+    fn world_position() -> Vec2 {
+        let world = NativeTransform.world_position(this.nativePosition);
+        return new Vec2(world.x, world.y);
+    }
+}
+
+[Doc(markdown = """
+    A live object built from a game-object definition.
+
+    It exposes its definition, parent, transform, and references resolved during arena construction.
+""")]
+[StdlibFactoryOnly]
+declare struct GameObject(pub definition: GameObjectDef, pub parent: optional GameObject, pub transform: Transform2D) {
+    ctor make(definition: GameObjectDef, parent: optional GameObject, transform: Transform2D) {
+        this.definition = definition; this.parent = parent; this.transform = transform;
+    }
+    fn set_active(active: bool) {
+        let status = NativeTransform.request_active(this.transform.__native(), active);
+        if status != 0 { __native_transform_failure(); }
+    }
+    fn local_active() -> bool {
+        let state = NativeTransform.local_active(this.transform.__native());
+        if state.status != 0 { __native_transform_failure(); } return state.active;
+    }
+    fn is_retired() -> bool {
+        let state = NativeTransform.retired(this.transform.__native());
+        if state.status != 0 { return true; } return state.active;
+    }
+    fn effective_active() -> bool {
+        let state = NativeTransform.effective_active(this.transform.__native());
+        if state.status != 0 { return false; } return state.active;
+    }
+    fn retire() { if !this.is_retired() { this.transform.__retire_resident(); } }
+}
+
+[Doc(markdown = """
+    Holds the objects created for an arena definition.
+
+    Use its lookup operations to retrieve objects belonging to that arena.
+""")]
+declare struct ArenaObjects(pub objects: array<GameObject>, slots: rom_map<str, int>) {
+    [Doc(markdown = """
+        Finds an object by its definition ID, or returns `none` when it is unavailable.
+    """)]
+    fn find(id: str) -> optional GameObject {
+        if let slot = this.slots[id] {
+            if slot >= 0 && (slot as long) < this.objects.length { return this.objects[slot]; }
+        }
+        return none;
+    }
+    [Doc(markdown = """
+        Retires the object or objects so they no longer participate as active objects.
+    """)]
+    fn retire() {
+        for i: long from (0 as long) until this.objects.length {
+            if let object = this.objects[i] { object.retire(); }
+        }
+    }
+}
+
+// The framework owns construction of concrete structs composed with this mixin.
+declare mixin Behaviour;
+
+[Doc(markdown = """
+    A shared reference to a framework-managed behaviour.
+
+    Use the lifecycle contracts to access supported hooks on a concrete behaviour.
+""")]
+declare contract BehaviourRef {}
+sealed implements BehaviourRef for Behaviour using instance {}

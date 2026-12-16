@@ -1,0 +1,17 @@
+target,name,version,slot,carrier,bits_or_value
+color,black,1,0,Int64,255
+color,blue,1,0,Int64,65535
+color,cyan,1,0,Int64,16777215
+color,gray,1,0,Int64,2155905279
+color,green,1,0,Int64,16711935
+color,indigo,1,0,Int64,1258324735
+color,magenta,1,0,Int64,4278255615
+color,orange,1,0,Int64,4286578943
+color,red,1,0,Int64,4278190335
+color,transparent,1,0,Int64,0
+color,white,1,0,Int64,4294967295
+color,yellow,1,0,Int64,4294902015
+mathf,pi,1,0,Float,0x400921FB54442D18
+mathf,tau,1,0,Float,0x401921FB54442D18
+vec2,zero,1,0,Float,0x0000000000000000
+vec2,zero,1,1,Float,0x0000000000000000

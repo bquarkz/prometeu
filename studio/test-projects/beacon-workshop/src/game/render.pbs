@@ -1,0 +1,54 @@
+import { SpriteView } from @core:sprite;
+import { Composer } from @sdk:composer;
+import { Gfx } from @sdk:gfx;
+import { Color } from @core:color;
+
+fn emit_image(image: SpriteView, x: int, y: int, priority: int) -> bool {
+    let view = image.sprite();
+    return Composer.emit_world_sprite(view.glyph_id, 0, x, y, 1, view.bank_id, false, false, priority) == 0;
+}
+
+fn draw_beacon(beacon: Beacon) -> bool {
+    let x = beacon.spatial.pixel_x(); let y = beacon.spatial.pixel_y();
+    if beacon.lit { return emit_image(beacon.on, x, y, 1); }
+    return emit_image(beacon.off, x, y, 1);
+}
+
+fn render_map(value: Workshop) -> bool {
+    return Composer.bind_tilemap_bank(value.map_bank) == 0;
+}
+
+fn render_camera(value: Workshop) -> void {
+    Composer.set_camera(value.camera.x(), value.camera.y());
+}
+
+fn render_actors(value: Workshop) -> bool {
+    if !draw_beacon(value.first_beacon) || !draw_beacon(value.second_beacon) || !draw_beacon(value.third_beacon) { return false; }
+    let exit_ok = if value.all_lit() { emit_image(value.exit_open, value.exit_x, value.exit_y, 1) } else { emit_image(value.exit_closed, value.exit_x, value.exit_y, 1) };
+    if !exit_ok { return false; }
+    if !emit_image(value.first.animator, value.first.spatial.pixel_x(), value.first.spatial.pixel_y(), 2) { return false; }
+    if !emit_image(value.second.animator, value.second.spatial.pixel_x(), value.second.spatial.pixel_y(), 2) { return false; }
+    if !emit_image(value.robot.visual.animator, value.robot.spatial.pixel_x(), value.robot.spatial.pixel_y(), 3) { return false; }
+    if value.robot.tool.active {
+        let x = value.robot.spatial.pixel_x() + value.robot.tool.direction_x * 20;
+        let y = value.robot.spatial.pixel_y() + value.robot.tool.direction_y * 20;
+        if !emit_image(value.robot.tool.animator, x, y, 4) { return false; }
+    }
+    Gfx.fill_rect(0, 0, 640, 32, Color.rgb(16, 28, 42));
+    Gfx.draw_text(16, 10, "BEACON WORKSHOP", Color.rgb(201, 237, 240));
+    Gfx.draw_text(248, 10, "ACTIVATE ALL THREE BEACONS", Color.rgb(112, 174, 192));
+    Gfx.fill_rect(0, 336, 640, 24, Color.rgb(16, 28, 42));
+    Gfx.draw_text(16, 342, "D-PAD MOVE  /  A PULSE  /  START RESTART", Color.rgb(112, 174, 192));
+    if value.won {
+        Gfx.fill_rect(144, 136, 352, 80, Color.rgb(16, 28, 42));
+        Gfx.draw_text(176, 156, "WORKSHOP RESTORED", Color.rgb(77, 227, 181));
+        Gfx.draw_text(176, 184, "PRESS START TO PLAY AGAIN", Color.rgb(249, 234, 211));
+    }
+    return true;
+}
+
+fn render(value: Workshop) -> bool {
+    if !render_map(value) { return false; }
+    render_camera(value);
+    return render_actors(value);
+}

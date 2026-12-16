@@ -1,0 +1,11 @@
+{
+  "name": "physics-2d",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "7a162ad0-0b9e-4595-936d-c9c0e94eda32",
+  "identity_sha256": "62e8b2d008c75b8d54a1522da4d4e42bfd606b8363a67aeec50b68044566d39c"
+}

@@ -1,0 +1,11 @@
+[package]
+name = "prometeu-layer-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+prometeu-vm = { path = "../../console/prometeu-vm" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+prometeu-test-support = { path = "../prometeu-test-support" }

@@ -1,0 +1,18 @@
+import { Box, Counter, getBox, makeBox, instance, increment, fileState, sibling } from @"authoring-demo":state;
+import { referenceEquals } from @sdk:hash;
+declare global frames: int = 0;
+declare global ready: int = 0;
+[Init] fn initProject() -> void {
+    if sibling() != 71 || fileState() != 70 { let failure = 1 / 0; }
+    let created = makeBox();
+    if created.value() != 7 { let failure = 1 / 0; }
+    ready = 1;
+}
+[Frame] fn frame() -> void {
+    frames += 1;
+    if ready != 1 || fileState() != 70 || Counter.value() != frames { let failure = 1 / 0; }
+    if !referenceEquals<Counter>(Counter, instance()) { let failure = 1 / 0; }
+    increment();
+    let value = getBox();
+    if value.value() != 7 { let failure = 1 / 0; }
+}

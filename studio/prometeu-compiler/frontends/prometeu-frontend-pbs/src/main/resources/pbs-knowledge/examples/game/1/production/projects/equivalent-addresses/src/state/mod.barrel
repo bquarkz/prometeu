@@ -1,0 +1,2 @@
+pub global count;
+pub fn read() -> int;

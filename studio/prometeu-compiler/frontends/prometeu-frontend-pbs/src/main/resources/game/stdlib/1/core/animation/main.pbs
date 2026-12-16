@@ -1,0 +1,271 @@
+import { SpriteView } from @core:sprite;
+
+declare enum PlaybackMode(Once = 0, Loop = 1);
+declare enum PlaybackState(Stopped = 0, Playing = 1, Paused = 2, Finished = 3);
+declare error AnimationError {
+    invalid_bank; invalid_name; duplicate_clip; clip_already_open; no_open_clip;
+    empty_clip; unfinished_clip; empty_animator; initial_clip_missing; unknown_clip;
+    invalid_glyph; invalid_duration; invalid_ticks; index_out_of_range;
+    limit_exceeded; overflow;
+}
+
+// Module-private nodes never appear in the public barrel or API. Published frame
+// rings are immutable. Direct links avoid array/optional wrappers while advancing.
+declare struct _AnimationFrame(pub glyph: int, pub duration: long, pub end: long, pub mut next: _AnimationFrame) {
+    ctor make(glyph: int, duration: long, end: long) {
+        this.glyph = glyph; this.duration = duration; this.end = end; this.next = this;
+    }
+}
+declare struct _AnimationClip(pub name: str, pub mode: PlaybackMode,
+    pub mut head: _AnimationFrame, pub mut tail: _AnimationFrame,
+    pub mut count: long, pub mut total: long, pub mut next: _AnimationClip) {
+    ctor make(name: str, mode: PlaybackMode) {
+        let empty = new _AnimationFrame.make(0, 0, 0);
+        this.name = name; this.mode = mode; this.head = empty; this.tail = empty;
+        this.count = 0; this.total = 0; this.next = this;
+    }
+}
+
+[Doc(markdown = """
+    Controls playback of named clips for a sprite bank.
+
+    Select a clip, control playback, and advance the animator as time passes. Its sprite query exposes the current frame.
+""")]
+[StdlibFactoryOnly]
+declare struct Animator(bank: int, first: _AnimationClip, selected: _AnimationClip,
+    cursor: _AnimationFrame, phase: long, playback: PlaybackState, count: long) {
+    [Doc(markdown = """
+        Returns the bank and glyph identifiers of the current frame.
+    """)]
+    fn sprite() -> (bank_id: int, glyph_id: int) { return (bank_id: this.bank, glyph_id: this.cursor.glyph); }
+    [Doc(markdown = """
+        Returns the current playback state.
+    """)]
+    fn state() -> PlaybackState { return this.playback; }
+    [Doc(markdown = """
+        Returns the name of the selected clip.
+    """)]
+    fn active_clip() -> str { return this.selected.name; }
+    [Doc(markdown = """
+        Returns the number of clips in the animator.
+    """)]
+    fn clip_count() -> long { return this.count; }
+    [Doc(markdown = """
+        Returns the frame count for `name`, or an `AnimationError` when the name is invalid or unknown.
+    """)]
+    fn frame_count(name: str) -> result<AnimationError> long {
+        if name == "" { return err(AnimationError.invalid_name); }
+        let clip = this.first; let index: long = 0;
+        while index < this.count {
+            if clip.name == name { return ok(clip.count); }
+            clip = clip.next; index = index + 1;
+        }
+        return err(AnimationError.unknown_clip);
+    }
+    [Doc(markdown = """
+        Returns the glyph and duration of the frame at `index` in clip `name`. Invalid names or indices return an error.
+    """)]
+    fn frame_at(name: str, index: long) -> result<AnimationError> (glyph_id: int, duration_ticks: long) {
+        if name == "" { return err(AnimationError.invalid_name); }
+        let clip = this.first; let ordinal: long = 0;
+        while ordinal < this.count {
+            if clip.name == name {
+                if index < (0 as long) || index >= clip.count { return err(AnimationError.index_out_of_range); }
+                let frame = clip.head; let offset: long = 0;
+                while offset < index { frame = frame.next; offset = offset + 1; }
+                return ok((glyph_id: frame.glyph, duration_ticks: frame.duration));
+            }
+            clip = clip.next; ordinal = ordinal + 1;
+        }
+        return err(AnimationError.unknown_clip);
+    }
+    [Doc(markdown = """
+        Selects `name`, rewinds to its first frame, and stops playback. Returns an error if the clip cannot be selected.
+    """)]
+    fn select(name: str) -> result<AnimationError> {
+        if name == "" { return err(AnimationError.invalid_name); }
+        let clip = this.first; let index: long = 0;
+        while index < this.count {
+            if clip.name == name {
+                this.selected = clip; this.cursor = clip.head; this.phase = 0;
+                this.playback = PlaybackState.Stopped; return ok(());
+            }
+            clip = clip.next; index = index + 1;
+        }
+        return err(AnimationError.unknown_clip);
+    }
+    [Doc(markdown = """
+        Selects `name` and starts playback. Returns an error if the clip cannot be selected.
+    """)]
+    fn play(name: str) -> result<AnimationError> { this.select(name)!; this.playback = PlaybackState.Playing; return ok(()); }
+    [Doc(markdown = """
+        Pauses playback when the animator is playing.
+    """)]
+    fn pause() { if this.playback == PlaybackState.Playing { this.playback = PlaybackState.Paused; } }
+    [Doc(markdown = """
+        Resumes playback when the animator is paused.
+    """)]
+    fn resume() { if this.playback == PlaybackState.Paused { this.playback = PlaybackState.Playing; } }
+    [Doc(markdown = """
+        Stops playback and rewinds the selected clip.
+    """)]
+    fn stop() { this.cursor = this.selected.head; this.phase = 0; this.playback = PlaybackState.Stopped; }
+    [Doc(markdown = """
+        Rewinds the selected clip and starts playback.
+    """)]
+    fn restart() { this.cursor = this.selected.head; this.phase = 0; this.playback = PlaybackState.Playing; }
+    [Doc(markdown = """
+        Advances a playing clip by `ticks`. Negative ticks and arithmetic overflow return an error; zero ticks leave the state unchanged.
+    """)]
+    fn advance(ticks: int) -> result<AnimationError> {
+        if ticks < 0 { return err(AnimationError.invalid_ticks); }
+        if ticks == 0 || this.playback != PlaybackState.Playing { return ok(()); }
+        let delta: long = ticks as long; let maximum: long = 9223372036854775807;
+        if this.phase > maximum - delta { return err(AnimationError.overflow); }
+        let nextPhase: long = this.phase + delta;
+        let nextState = this.playback; let nextFrame = this.selected.head;
+        if this.selected.mode == PlaybackMode.Loop { nextPhase = nextPhase % this.selected.total; }
+        else {
+            if nextPhase >= this.selected.total {
+                nextPhase = this.selected.total; nextState = PlaybackState.Finished;
+                nextFrame = this.selected.tail;
+            }
+        }
+        if nextState != PlaybackState.Finished {
+            while nextPhase >= nextFrame.end { nextFrame = nextFrame.next; }
+        }
+        this.phase = nextPhase; this.cursor = nextFrame; this.playback = nextState;
+        return ok(());
+    }
+}
+implements SpriteView for Animator using value {
+    fn sprite() -> (bank_id: int, glyph_id: int) { return value.sprite(); }
+}
+
+[Doc(markdown = """
+    Builds an animator by collecting named clips and their frames.
+
+    Configure the bank and initial clip, add clip data, and handle any build error before using the animator.
+""")]
+[StdlibFactoryOnly]
+declare struct AnimatorBuilder(bank: int, initial: str, first: _AnimationClip,
+    last: _AnimationClip, draft: _AnimationClip, count: long, open: bool) {
+    [Doc(markdown = """
+        Starts a named clip with the chosen playback mode. Finish or discard the current clip before starting another.
+    """)]
+    fn begin_clip(name: str, mode: PlaybackMode) -> result<AnimationError> {
+        if this.open { return err(AnimationError.clip_already_open); }
+        if name == "" { return err(AnimationError.invalid_name); }
+        let clip = this.first; let index: long = 0;
+        while index < this.count {
+            if clip.name == name { return err(AnimationError.duplicate_clip); }
+            clip = clip.next; index = index + 1;
+        }
+        let maximum: long = 4294967295;
+        if this.count == maximum { return err(AnimationError.limit_exceeded); }
+        let candidate = new _AnimationClip.make(name, mode);
+        this.draft = candidate; this.open = true; return ok(());
+    }
+    [Doc(markdown = """
+        Adds a glyph and duration to the open clip. Handle the result for invalid frame data or builder state.
+    """)]
+    fn add_frame(glyph_id: int, duration_ticks: long) -> result<AnimationError> {
+        if !this.open { return err(AnimationError.no_open_clip); }
+        if glyph_id < 0 || glyph_id > 65535 { return err(AnimationError.invalid_glyph); }
+        if duration_ticks <= (0 as long) { return err(AnimationError.invalid_duration); }
+        let countMaximum: long = 4294967295; let durationMaximum: long = 9223372036854775807;
+        if this.draft.count == countMaximum { return err(AnimationError.limit_exceeded); }
+        if this.draft.total > durationMaximum - duration_ticks { return err(AnimationError.overflow); }
+        let total: long = this.draft.total + duration_ticks;
+        let candidate = new _AnimationFrame.make(glyph_id, duration_ticks, total);
+        if this.draft.count == (0 as long) { this.draft.head = candidate; }
+        else { this.draft.tail.next = candidate; }
+        candidate.next = this.draft.head;
+        this.draft.tail = candidate; this.draft.count = this.draft.count + 1; this.draft.total = total;
+        return ok(());
+    }
+    [Doc(markdown = """
+        Finishes the open clip. Handle the result if the clip cannot be completed.
+    """)]
+    fn end_clip() -> result<AnimationError> {
+        if !this.open { return err(AnimationError.no_open_clip); }
+        if this.draft.count == (0 as long) { return err(AnimationError.empty_clip); }
+        if this.count == (0 as long) { this.first = this.draft; }
+        else { this.last.next = this.draft; }
+        this.draft.next = this.first; this.last = this.draft;
+        this.count = this.count + 1; this.open = false; return ok(());
+    }
+    [Doc(markdown = """
+        Discards the currently open clip.
+    """)]
+    fn discard_clip() -> result<AnimationError> {
+        if !this.open { return err(AnimationError.no_open_clip); }
+        this.open = false; return ok(());
+    }
+    [Doc(markdown = """
+        Removes a previously added clip by name.
+    """)]
+    fn remove_clip(name: str) -> result<AnimationError> {
+        if this.open { return err(AnimationError.unfinished_clip); }
+        if name == "" { return err(AnimationError.invalid_name); }
+        let previous = this.last; let clip = this.first; let index: long = 0;
+        while index < this.count {
+            if clip.name == name {
+                if this.count > (1 as long) {
+                    previous.next = clip.next;
+                    if index == (0 as long) { this.first = clip.next; }
+                    if index == this.count - (1 as long) { this.last = previous; }
+                }
+                this.count = this.count - 1; return ok(());
+            }
+            previous = clip; clip = clip.next; index = index + 1;
+        }
+        return err(AnimationError.unknown_clip);
+    }
+    [Doc(markdown = """
+        Builds an animator from the configured clips and returns either the animator or an `AnimationError`.
+    """)]
+    fn build() -> result<AnimationError> Animator {
+        if this.open { return err(AnimationError.unfinished_clip); }
+        if this.count == (0 as long) { return err(AnimationError.empty_animator); }
+        let source = this.first; let index: long = 0; let found = false;
+        while index < this.count {
+            if source.name == this.initial { found = true; }
+            source = source.next; index = index + 1;
+        }
+        if !found { return err(AnimationError.initial_clip_missing); }
+        // No domain errors remain. Copy every mutable node before publishing.
+        let first = new _AnimationClip.make("", PlaybackMode.Once); let last = first; let selected = first;
+        source = this.first; index = 0;
+        while index < this.count {
+            let copy = new _AnimationClip.make(source.name, source.mode);
+            let frame = source.head; let ordinal: long = 0;
+            while ordinal < source.count {
+                let fresh = new _AnimationFrame.make(frame.glyph, frame.duration, frame.end);
+                if ordinal == (0 as long) { copy.head = fresh; }
+                else { copy.tail.next = fresh; }
+                fresh.next = copy.head; copy.tail = fresh;
+                frame = frame.next; ordinal = ordinal + 1;
+            }
+            copy.count = source.count; copy.total = source.total;
+            if index == (0 as long) { first = copy; }
+            else { last.next = copy; }
+            copy.next = first; last = copy;
+            if source.name == this.initial { selected = copy; }
+            source = source.next; index = index + 1;
+        }
+        return ok(new Animator(this.bank, first, selected, selected.head, 0, PlaybackState.Stopped, this.count));
+    }
+}
+
+[Doc(markdown = """
+    Creates a builder for a sprite bank and initial clip name.
+
+    Add named clips and frames, then call `build()`. Check the result for invalid input or incomplete clips.
+""")]
+fn animator_builder(bank_id: int, initial_clip: str) -> result<AnimationError> AnimatorBuilder {
+    if bank_id < 0 || bank_id > 255 { return err(AnimationError.invalid_bank); }
+    if initial_clip == "" { return err(AnimationError.invalid_name); }
+    let empty = new _AnimationClip.make("", PlaybackMode.Once);
+    return ok(new AnimatorBuilder(bank_id, initial_clip, empty, empty, empty, 0, false));
+}

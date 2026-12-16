@@ -1,0 +1,11 @@
+pub fn init() -> void;
+pub fn frame() -> void;
+pub fn contractExample() -> int;
+pub fn genericsExample() -> int;
+pub fn collectionsExample() -> int;
+pub fn linkedExample() -> int;
+pub fn setExample() -> int;
+pub fn hashingExample() -> int;
+pub fn mapsExample() -> int;
+pub fn stackQueueExample() -> int;
+pub fn lifecycleExample() -> int;

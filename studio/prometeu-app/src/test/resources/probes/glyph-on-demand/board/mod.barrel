@@ -1,0 +1,2 @@
+pub struct BoardView;
+pub rom BoardViewDef;

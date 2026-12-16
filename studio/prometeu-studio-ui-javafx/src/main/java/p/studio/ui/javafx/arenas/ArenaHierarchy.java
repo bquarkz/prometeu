@@ -1,0 +1,887 @@
+package p.studio.ui.javafx.arenas;
+
+import javafx.application.Platform;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.css.PseudoClass;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.control.*;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.TransferMode;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import p.studio.api.project.EditorScene;
+import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.Placement;
+import p.studio.api.session.ProjectSession;
+import p.studio.ui.javafx.appearance.AppearanceContext;
+
+import java.util.*;
+import p.studio.api.project.ScenePlayComposition;
+import p.studio.api.project.ScenePlayCompositions;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+final class ArenaHierarchy extends TreeView<String> {
+    private static final PseudoClass ARENA_ROW = PseudoClass.getPseudoClass("arena-row");
+    private static final PseudoClass UNLOADED = PseudoClass.getPseudoClass("unloaded");
+    private static final PseudoClass LOADED = PseudoClass.getPseudoClass("loaded");
+    private final AppearanceContext context;
+    private final Supplier<AppearanceContext> dialogContext;
+    private final ProjectSession project;
+    private final Executor worker;
+    private final Consumer<Throwable> report;
+    private final GameObjectInspector inspector;
+    private final SimpleBooleanProperty writing = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty listing = new SimpleBooleanProperty();
+    private boolean discovered;
+    private ObjectItem dragged;
+    private ArenaItem draggedArena;
+    private ScenePlayComposition composition = new ScenePlayComposition(List.of());
+    private List<EditorScene> catalog = List.of();
+    private final Map<String, Boolean> modes = new HashMap<>();
+
+    private boolean initial(ArenaItem row) {
+        return composition.scenes().stream().filter(ScenePlayComposition.Row::loaded).findFirst()
+                .map(first -> first.name().equals(row.file.name())).orElse(false);
+    }
+
+    private void inspect(ArenaItem row) {
+        inspector.showArena(row.file.name(), modes.getOrDefault(row.file.name(), true), initial(row), value ->
+                write(() -> { row.file.setAutoEnter(value); return value; }, saved -> {
+                    modes.put(row.file.name(), saved);
+                    if (selected() == row) inspect(row);
+                    refresh();
+                }));
+    }
+
+    private void persist(ScenePlayComposition next, String focus) {
+        write(() -> { project.saveScenePlay(next); return next; }, saved -> render(saved, focus));
+    }
+
+    private void setArenaLoaded(ArenaItem row, boolean loaded) {
+        var name = row.file.name();
+        persist(composition.change(name, loaded), name);
+    }
+
+    private void render(ScenePlayComposition next, String focus) {
+        composition = next;
+        var rows = getRoot().getChildren();
+        var previous = new HashMap<String, ArenaItem>();
+        for (var item : rows) if (item instanceof ArenaItem row) previous.put(row.file.name(), row);
+        var ordered = new ArrayList<TreeItem<String>>();
+        for (var entry : next.scenes()) {
+            var file = catalog.stream().filter(a -> a.name().equals(entry.name())).findFirst().orElseThrow();
+            var row = previous.get(entry.name());
+            boolean opening = row != null && !row.loaded && entry.loaded();
+            if (row == null) row = new ArenaItem(file);
+            row.loaded = entry.loaded();
+            if (!row.loaded) {
+                row.revision++; row.requested = false; row.setExpanded(false); row.getChildren().clear();
+            } else if (!row.requested && row.getChildren().isEmpty()) row.getChildren().add(message("arenas.loading"));
+            if (opening) row.setExpanded(true);
+            ordered.add(row);
+        }
+        getSelectionModel().clearSelection();
+        rows.setAll(ordered);
+        if (rows.isEmpty()) rows.add(message("arenas.none"));
+        if (focus != null) rows.stream().filter(r -> focus.equals(r.getValue())).findFirst().ifPresent(row -> {
+            select(row);
+            inspect((ArenaItem) row);
+        });
+        refresh();
+    }
+
+
+    ArenaHierarchy(AppearanceContext context, Supplier<AppearanceContext> dialogContext, ProjectSession project,
+                   Executor worker, Consumer<Throwable> report, GameObjectInspector inspector, Consumer<EditorScene.PrefabLink> openPrefab) {
+        super(new TreeItem<>());
+        this.context = context;
+        this.dialogContext = dialogContext;
+        this.project = project;
+        this.worker = worker;
+        this.report = report;
+        this.inspector = inspector;
+        setId("arena-hierarchy");
+        getStyleClass().add("arena-object-tree");
+        setShowRoot(false);
+        setMinSize(0, 0);
+        getRoot().setExpanded(true);
+        setCellFactory(tree -> new HierarchyCell());
+        getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
+        getSelectionModel().selectedItemProperty().addListener((obs, previous, selected) -> {
+            if (selected instanceof ObjectItem item) {
+                var parent = item.getParent() instanceof ObjectItem object ? object.object.id() : null;
+                var arena = owner(item);
+                inspector.show(item.object, arena.getValue(), parent, arena.file,
+                        arena.branch.getChildren().stream().map(child -> ((ObjectItem) child).object).toList(),
+                        arena.behaviours, operation -> change(arena, item.object.id(), operation));
+            } else if (selected instanceof UIItem item) {
+                var arena = owner(item);
+                inspector.showUI(item.component, arena.getValue(),
+                        arena.uiBranch.getChildren().stream().map(child -> ((UIItem) child).component).toList(),
+                        arena.branch.getChildren().stream().map(child -> ((ObjectItem) child).object).toList(),
+                        arena.file::bankOptions, arena.file::uiBehaviourCatalog,
+                        type -> attachBehaviourUI(arena, item.component, type), id -> removeBehaviourUI(arena, item.component, id),
+                        (id, delta) -> moveBehaviourUI(arena, item.component, id, delta), value -> saveEditedUI(arena, item.component, value));
+            } else {
+                inspector.clear();
+                if (selected instanceof ArenaItem arena) {
+                    inspect(arena);
+                    if (arena.loaded) arena.loadIfNeeded();
+                }
+            }
+        });
+        addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if ((event.getCode() == KeyCode.DELETE || event.getCode() == KeyCode.BACK_SPACE)
+                    && !event.isAltDown() && !event.isMetaDown() && !event.isControlDown() && !event.isShiftDown()) {
+                confirmDelete(selected());
+                event.consume();
+            }
+        });
+        disableProperty().bind(writing);
+        inspector.disableProperty().bind(writing);
+        inspector.onOpenPrefab(() -> {
+            if (selected() instanceof ObjectItem item && item.object.prefab() != null)
+                openPrefab.accept(item.object.prefab());
+        });
+        context.observe(() -> {
+            setAccessibleText(context.text("arenas.hierarchy"));
+            refresh();
+        });
+    }
+
+    MenuButton commands() {
+        var menu = new MenuButton("", ArenaIcon.of("plus", context));
+        menu.setId("arena-commands");
+        menu.getStyleClass().add("arena-commands");
+        var tooltip = new Tooltip();
+        menu.setTooltip(tooltip);
+        context.observe(() -> {
+            var title = context.text("arenas.actions");
+            menu.setAccessibleText(title);
+            tooltip.setText(title);
+        });
+        menu.disableProperty().bind(writing.or(listing));
+        menu.setOnShowing(event -> menu.getItems().setAll(actions()));
+        menu.getItems().addAll(actions());
+        return menu;
+    }
+
+    private List<MenuItem> actions() {
+        var selected = selected();
+        var arena = owner(selected);
+        var actions = new ArrayList<MenuItem>();
+        actions.add(action("newArena", !listing.get(), () -> prompt("newArena", name -> write(() -> {
+            var file = project.createScene(name);
+            var next = composition.change(file.name(), true);
+            project.saveScenePlay(next);
+            return file;
+        }, file -> {
+            var files = new ArrayList<>(catalog); files.add(file); catalog = List.copyOf(files);
+            render(composition.change(file.name(), true), file.name());
+            if (selected() instanceof ArenaItem row) row.setExpanded(true);
+        }))));
+        var add = new Menu(context.text("arenas.addExisting"), ArenaIcon.of("addExisting", context));
+        ArenaMenus.style(add, context);
+        catalog.stream().filter(file -> !composition.selection().containsKey(file.name())).forEach(file -> {
+            var option = new MenuItem(file.name(), ArenaIcon.of("arena", context));
+            ArenaMenus.style(option, context);
+            option.setOnAction(e -> persist(composition.change(file.name(), true), file.name()));
+            add.getItems().add(option);
+        });
+        add.setDisable(add.getItems().isEmpty());
+        actions.add(add);
+        var parentId = selected instanceof ObjectItem object ? object.object.id() : null;
+        if (arena != null && arena.loaded && (selected == arena.uiBranch || selected instanceof UIItem)) {
+            actions.add(action("newGameObjectUI", true, () -> editUI(arena, selected instanceof UIItem item ? item.component : null, null)));
+        }
+        if (selected instanceof UIItem item && arena != null) {
+            actions.add(action("deleteGameObjectUI", true, () -> confirmUIDelete(item.component.name(),
+                    () -> saveUI(arena, removeUI(arena.ui, item.component.id())))));
+            var siblings = item.getParent() instanceof UIItem parent ? parent.component.children() : arena.ui;
+            int index = siblings.indexOf(item.component);
+            actions.add(action("moveUp", index > 0, () -> moveUI(arena, item, -1)));
+            actions.add(action("moveDown", index + 1 < siblings.size(), () -> moveUI(arena, item, 1)));
+        }
+        boolean localParent = (selected instanceof GameplayItem || selected instanceof ObjectItem) && arena != null && arena.loaded && (!(selected instanceof ObjectItem item) || item.object.prefab() == null);
+        actions.add(action("newObject", localParent, () -> prompt("newObject", name -> {
+            String id = UUID.randomUUID().toString();
+            change(arena, id, () -> arena.file.add(parentId, id, name));
+        })));
+        if (selected instanceof ObjectItem item) {
+            actions.add(action("createPrefab", canExtract(item.object), () ->
+                    prompt("createPrefab", item.object.name(), name -> change(arena, item.object.id(),
+                            () -> arena.file.createPrefab(item.object.id(), name)))));
+        }
+        actions.add(action("instantiatePrefab", localParent, () -> read(arena.file::prefabs, options -> {
+            if (selected() != selected) return;
+            var dialog = new ChoiceDialog<EditorScene.Prefab>(options.isEmpty() ? null : options.getFirst(), options);
+            var child = prepare(dialog, "instantiatePrefab", "instantiate");
+            dialog.getDialogPane().setId("instantiate-prefab-dialog");
+            dialog.setContentText(child.text(options.isEmpty() ? "arenas.noPrefabs" : "arenas.prefab"));
+            dialog.getDialogPane().lookupButton(ButtonType.OK).setDisable(options.isEmpty());
+            dialog.setOnHidden(event -> {
+                child.close();
+                var prefab = dialog.getResult();
+                if (prefab == null || context.isClosed() || selected() != selected) return;
+                var id = UUID.randomUUID().toString();
+                change(arena, id, () -> arena.file.instantiatePrefab(parentId, id, prefab));
+            });
+            dialog.show();
+        }, report)));
+        if (selected instanceof ArenaItem row) {
+            int index = getRoot().getChildren().indexOf(row);
+            boolean canRemove = !row.loaded || composition.scenes().stream().filter(ScenePlayComposition.Row::loaded).count() > 1;
+            var name = row.file.name();
+            actions.add(new SeparatorMenuItem());
+            actions.add(action(row.loaded ? "unload" : "load", canRemove, () -> setArenaLoaded(row, !row.loaded)));
+            actions.add(action("removeFromPlay", canRemove, () -> persist(composition.remove(name), null)));
+            actions.add(new SeparatorMenuItem());
+            actions.add(action("moveUp", index > 0, () -> persist(composition.move(index, index - 1), name)));
+            actions.add(action("moveDown", index + 1 < composition.scenes().size(), () -> persist(composition.move(index, index + 1), name)));
+        }
+        if (selected instanceof ObjectItem item && item.movable()) {
+            var siblings = item.getParent().getChildren();
+            int index = siblings.indexOf(item);
+            actions.add(new SeparatorMenuItem());
+            actions.add(action("moveUp", index > 0, () -> move(item, siblings.get(index - 1), Placement.BEFORE)));
+            actions.add(action("moveDown", index + 1 < siblings.size(), () -> move(item, siblings.get(index + 1), Placement.AFTER)));
+            actions.add(action("promote", item.getParent() instanceof ObjectItem, () -> move(item, item.getParent(), Placement.AFTER)));
+        }
+        if (selected instanceof ObjectItem || selected instanceof ArenaItem) {
+            actions.add(new SeparatorMenuItem());
+            var delete = action("delete", !(selected instanceof ObjectItem item) || item.movable(), () -> confirmDelete(selected));
+            if (selected instanceof ArenaItem item) {
+                if (initial(item) && composition.scenes().stream().filter(ScenePlayComposition.Row::loaded).count() == 1) delete.setDisable(true);
+                else delete.disableProperty().bind(item.empty.not());
+            }
+            actions.add(delete);
+        }
+        return actions;
+    }
+
+    private MenuItem action(String key, boolean enabled, Runnable run) {
+        var item = ArenaMenus.action(context, key, run);
+        item.setDisable(!enabled);
+        return item;
+    }
+
+    private AppearanceContext prepare(Dialog<?> dialog, String titleKey, String confirmKey) {
+        return ArenaMenus.prepare(dialog, getScene().getWindow(), dialogContext.get(), titleKey, confirmKey);
+    }
+
+    private void prompt(String key, Consumer<String> accept) {
+        prompt(key, "", accept);
+    }
+
+    private void prompt(String key, String initial, Consumer<String> accept) {
+        var dialog = new TextInputDialog(initial);
+        var child = prepare(dialog, key, "create");
+        dialog.setContentText(child.text("arenas.name"));
+        dialog.getEditor().setId("arena-new-name");
+        dialog.getEditor().selectAll();
+        dialog.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(dialog.getEditor().textProperty().map(String::isBlank));
+        dialog.setOnHidden(event -> {
+            child.close();
+            if (!context.isClosed() && dialog.getResult() != null) accept.accept(dialog.getResult().strip());
+        });
+        dialog.show();
+    }
+
+    private void confirmDelete(TreeItem<String> row) {
+        if (row instanceof ObjectItem item && !item.movable()) return;
+        if (writing.get() || listing.get()) return;
+        if (!(row instanceof ObjectItem || row instanceof ArenaItem arena && arena.empty.get())) return;
+        if (row instanceof ArenaItem selectedArena && selectedArena.loaded &&
+                composition.scenes().stream().filter(ScenePlayComposition.Row::loaded).count() == 1) return;
+        var dialog = new Alert(Alert.AlertType.CONFIRMATION, "", ButtonType.OK, ButtonType.CANCEL);
+        var child = prepare(dialog, "delete", "delete");
+        dialog.setContentText(child.text(row instanceof ArenaItem ? "arenas.confirmDeleteArena"
+                : "arenas.confirmDeleteObject", row.getValue()));
+        var pane = dialog.getDialogPane();
+        pane.setId("arena-delete-dialog");
+        ((Button) pane.lookupButton(ButtonType.OK)).setDefaultButton(false);
+        ((Button) pane.lookupButton(ButtonType.CANCEL)).setDefaultButton(true);
+        dialog.setOnHidden(event -> {
+            child.close();
+            if (context.isClosed() || dialog.getResult() != ButtonType.OK) return;
+            if (row instanceof ObjectItem item) {
+                var arena = owner(item);
+                var parentId = item.getParent() instanceof ObjectItem parent ? parent.object.id() : null;
+                change(arena, parentId, () -> arena.file.remove(item.object.id()));
+            } else {
+                var arena = (ArenaItem) row;
+                write(() -> {
+                    if (!arena.file.deleteIfEmpty()) return false;
+                    project.saveScenePlay(composition.remove(arena.file.name()));
+                    return true;
+                }, removed -> {
+                    if (!removed) {
+                        arena.requested = false;
+                        arena.loadIfNeeded();
+                        report.accept(new IllegalStateException(context.text("arenas.notEmpty")));
+                        return;
+                    }
+                    catalog = catalog.stream().filter(item -> !item.name().equals(arena.file.name())).toList();
+                    render(composition.remove(arena.file.name()), null);
+                });
+            }
+        });
+        dialog.show();
+    }
+
+    void discover() {
+        if (discovered) return;
+        discovered = true;
+        listing.set(true);
+        var rows = getRoot().getChildren();
+        rows.setAll(List.of(message("arenas.loading")));
+        record Discovery(List<EditorScene> files, ScenePlayComposition composition, Map<String,Boolean> modes) {}
+        read(() -> {
+            var arenas = project.listScenes();
+            var modes = new HashMap<String, Boolean>();
+            for (var arena : arenas) {
+                try { modes.put(arena.name(), arena.autoEnter()); }
+                catch (IllegalArgumentException | java.io.UncheckedIOException invalid) {
+                    // Loading the row reports the authoring error without hiding the other Arenas.
+                }
+            }
+            var next = project.configuredScenePlay().orElseGet(() -> ScenePlayCompositions.fromCatalog(arenas));
+            var known = arenas.stream().map(EditorScene::name).collect(java.util.stream.Collectors.toSet());
+            for (var entry : next.scenes()) {
+                if (!known.contains(entry.name())) throw new IllegalStateException("Missing Scene in Play composition: " + entry.name());
+            }
+            return new Discovery(arenas, next, modes);
+        }, found -> {
+            listing.set(false);
+            catalog = found.files();
+            modes.putAll(found.modes());
+            render(found.composition(), null);
+            refresh();
+        }, failure -> {
+            listing.set(false);
+            rows.setAll(List.of(message("arenas.catalogError", failure.getMessage())));
+            discovered = false;
+        });
+    }
+
+    private TreeItem<String> selected() { return getSelectionModel().getSelectedItem(); }
+
+    private ArenaItem owner(TreeItem<String> item) {
+        while (item != null && !(item instanceof ArenaItem)) item = item.getParent();
+        return (ArenaItem) item;
+    }
+
+    private void select(TreeItem<String> row) {
+        for (var p = row.getParent(); p != null; p = p.getParent()) p.setExpanded(true);
+        getSelectionModel().select(row);
+        scrollTo(getRow(row));
+    }
+
+    private void move(ObjectItem source, TreeItem<String> target, Placement placement) {
+        var arena = owner(source);
+        var targetId = target instanceof ObjectItem object ? object.object.id() : null;
+        change(arena, source.object.id(), () -> arena.file.move(source.object.id(), targetId, placement));
+    }
+
+    private void change(ArenaItem arena, String focusId, Supplier<List<GameObject>> operation) {
+        write(() -> {
+            operation.get();
+            return arena.file.composition();
+        }, saved -> {
+            arena.behaviours = saved.catalog();
+            arena.ui = saved.ui();
+            rebuild(arena, saved.arena().gameObjects(), focusId, true);
+        });
+    }
+
+    private void rebuild(ArenaItem arena, List<GameObject> objects, String focusId, boolean focus) {
+        arena.revision++;
+        arena.requested = true;
+        var expanded = new HashSet<String>();
+        arena.walkVisible(arena, expanded);
+        var index = new HashMap<String, ObjectItem>();
+        arena.populate(objects, expanded, index);
+        if (focus) select(index.containsKey(focusId) ? index.get(focusId) : arena);
+    }
+
+    void refreshInstances() {
+        for (var entry : getRoot().getChildren()) {
+            if (!(entry instanceof ArenaItem arena) || !arena.loaded || !arena.requested) continue;
+            int revision = ++arena.revision;
+            read(arena.file::composition, saved -> {
+                if (revision != arena.revision) return;
+                var row = selected();
+                arena.behaviours = saved.catalog();
+                arena.ui = saved.ui();
+                rebuild(arena, saved.arena().gameObjects(), row instanceof ObjectItem item ? item.object.id() : null, owner(row) == arena);
+            }, report);
+        }
+    }
+
+    private static boolean canExtract(GameObject object) {
+        return object.prefab() == null && object.children().stream().allMatch(ArenaHierarchy::canExtract);
+    }
+
+    private <T> void write(Supplier<T> work, Consumer<T> success) {
+        if (writing.get()) return;
+        writing.set(true);
+        read(work, value -> { writing.set(false); success.accept(value); },
+                failure -> { writing.set(false); report.accept(failure); });
+    }
+
+    private final class ArenaItem extends TreeItem<String> {
+        final EditorScene file;
+        final GameplayItem branch = new GameplayItem();
+        final TreeItem<String> uiBranch = new UIBranchItem();
+        List<EditorScene.GameObjectUI> ui = List.of();
+        Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviours = Map.of();
+        final SimpleBooleanProperty empty = new SimpleBooleanProperty();
+        boolean requested;
+        boolean loaded;
+
+        int revision;
+
+        ArenaItem(EditorScene arena) {
+            super(arena.name());
+            file = arena;
+            getChildren().add(message("arenas.loading"));
+            expandedProperty().addListener((obs, before, expanded) -> {
+                if (expanded) loadIfNeeded();
+            });
+        }
+
+        void loadIfNeeded() {
+            if (!loaded || requested) return;
+            requested = true;
+            empty.set(false);
+            int version = ++revision;
+            getChildren().setAll(List.of(message("arenas.loading")));
+            read(file::composition, composition -> {
+                if (revision == version) {
+                    boolean inspecting = selected() == this;
+                    ui = composition.ui();
+                    behaviours = composition.catalog();
+                    populate(composition.arena().gameObjects(), Set.of(), new HashMap<>());
+                    if (inspecting) { select(this); inspect(this); }
+                }
+            }, failure -> {
+                if (revision != version) return;
+                getChildren().setAll(List.of(message("arenas.loadError", failure.getMessage())));
+                requested = false;
+            });
+        }
+
+        void populate(List<GameObject> objects, Set<String> expanded, Map<String, ObjectItem> index) {
+            empty.set(objects.isEmpty() && ui.isEmpty());
+            branch.getChildren().setAll(objects.stream().map(o -> new ObjectItem(o, expanded, index)).toList());
+            uiBranch.getChildren().setAll(ui.stream().map(ArenaHierarchy::uiItem).toList());
+            getChildren().setAll(List.of(branch, uiBranch));
+            branch.setExpanded(true);
+        }
+
+        void walkVisible(TreeItem<String> parent, Set<String> expanded) {
+            for (var child : parent.getChildren()) {
+                if (child instanceof GameplayItem) { walkVisible(child, expanded); }
+                if (child instanceof ObjectItem item && item.isExpanded()) {
+                    expanded.add(item.object.id());
+                    walkVisible(item, expanded);
+                }
+            }
+        }
+    }
+
+    private static TreeItem<String> uiItem(EditorScene.GameObjectUI component) {
+        var item = new UIItem(component);
+        component.children().stream().map(ArenaHierarchy::uiItem).forEach(item.getChildren()::add);
+        return item;
+    }
+
+    private static final class UIItem extends TreeItem<String> {
+        final EditorScene.GameObjectUI component;
+        UIItem(EditorScene.GameObjectUI component) { super(component.name()); this.component = component; }
+    }
+
+    private static final class UIBranchItem extends TreeItem<String> {
+        UIBranchItem() { super("UI"); }
+    }
+
+    private static List<EditorScene.GameObjectUI> removeUI(List<EditorScene.GameObjectUI> nodes, String id) {
+        return nodes.stream().filter(node -> !node.id().equals(id)).map(node ->
+                new EditorScene.GameObjectUI(node.id(), node.name(), node.x(), node.y(), node.width(), node.height(),
+                        node.anchor(), node.pivot(), node.behaviours(), removeUI(node.children(), id))).toList();
+    }
+
+    private void saveUI(ArenaItem arena, List<EditorScene.GameObjectUI> updated) {
+        write(() -> { arena.file.setUI(updated); return arena.file.composition(); }, saved -> {
+            arena.ui = saved.ui(); arena.behaviours = saved.catalog();
+            rebuild(arena, saved.arena().gameObjects(), null, false);
+            arena.uiBranch.setExpanded(true);
+        });
+    }
+
+    private void saveEditedUI(ArenaItem arena, EditorScene.GameObjectUI previous, EditorScene.GameObjectUI edited) {
+        write(() -> {
+            var composition = arena.file.composition();
+            var current = findUI(composition.ui(), previous.id());
+            if (!previous.equals(current)) throw new IllegalStateException("UI component changed on disk");
+            arena.file.setUI(updateUI(composition.ui(), null, previous.id(), edited));
+            return arena.file.composition();
+        }, saved -> {
+            arena.ui = saved.ui(); arena.behaviours = saved.catalog();
+            rebuild(arena, saved.arena().gameObjects(), null, false);
+            var row = findUIRow(arena.uiBranch, edited.id());
+            if (row != null) select(row);
+        });
+    }
+
+    private static EditorScene.GameObjectUI findUI(List<EditorScene.GameObjectUI> items, String id) {
+        for (var item : items) {
+            if (item.id().equals(id)) return item;
+            var found = findUI(item.children(), id);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static UIItem findUIRow(TreeItem<String> parent, String id) {
+        for (var child : parent.getChildren()) {
+            if (child instanceof UIItem item && item.component.id().equals(id)) return item;
+            var found = findUIRow(child, id);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private void confirmUIDelete(String name, Runnable remove) {
+        var dialog = new Alert(Alert.AlertType.CONFIRMATION, "", ButtonType.OK, ButtonType.CANCEL);
+        var child = prepare(dialog, "delete", "delete");
+        dialog.setContentText(child.text("arenas.confirmDeleteObject", name));
+        dialog.setOnHidden(event -> {
+            child.close();
+            if (!context.isClosed() && dialog.getResult() == ButtonType.OK) remove.run();
+        });
+        dialog.show();
+    }
+
+    private void moveUI(ArenaItem arena, UIItem item, int delta) {
+        var parent = item.getParent() instanceof UIItem ui ? ui.component : null;
+        var siblings = new ArrayList<>(parent == null ? arena.ui : parent.children());
+        int index = siblings.indexOf(item.component);
+        Collections.swap(siblings, index, index + delta);
+        if (parent == null) { saveUI(arena, siblings); return; }
+        var replacement = new EditorScene.GameObjectUI(parent.id(), parent.name(), parent.x(), parent.y(), parent.width(),
+                parent.height(), parent.anchor(), parent.pivot(), parent.behaviours(), siblings);
+        saveUI(arena, updateUI(arena.ui, null, parent.id(), replacement));
+    }
+
+    private void moveBehaviourUI(ArenaItem arena, EditorScene.GameObjectUI component, String id, int delta) {
+        var extensions = new ArrayList<>(component.behaviours());
+        int index = java.util.stream.IntStream.range(0, extensions.size()).filter(i -> extensions.get(i).id().equals(id)).findFirst().orElse(-1);
+        int destination = index + delta;
+        if (delta == 0 || index < 0 || destination < 0 || destination >= extensions.size()) return;
+        var moved = extensions.remove(index);
+        extensions.add(destination, moved);
+        var replacement = new EditorScene.GameObjectUI(component.id(), component.name(), component.x(), component.y(),
+                component.width(), component.height(), component.anchor(), component.pivot(), extensions, component.children());
+        saveEditedUI(arena, component, replacement);
+    }
+
+    private void editUI(ArenaItem arena, EditorScene.GameObjectUI parent, EditorScene.GameObjectUI previous) {
+        var dialog = new Dialog<EditorScene.GameObjectUI>();
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        var child = prepare(dialog, previous == null ? "newGameObjectUI" : "editGameObjectUI", "create");
+        var name = new TextField(previous == null ? "GameObjectUI" : previous.name());
+        var x = new TextField(Integer.toString(previous == null ? 0 : previous.x()));
+        var y = new TextField(Integer.toString(previous == null ? 0 : previous.y()));
+        var width = new TextField(Integer.toString(previous == null ? 8 : previous.width()));
+        var height = new TextField(Integer.toString(previous == null ? 8 : previous.height()));
+        name.setId("ui-component-name"); x.setId("ui-component-x"); y.setId("ui-component-y");
+        width.setId("ui-component-width"); height.setId("ui-component-height");
+        var anchor = new ComboBox<EditorScene.UIPoint>();
+        var pivot = new ComboBox<EditorScene.UIPoint>();
+        anchor.getItems().setAll(EditorScene.UIPoint.values());
+        pivot.getItems().setAll(EditorScene.UIPoint.values());
+        anchor.setValue(previous == null ? EditorScene.UIPoint.TOP_LEFT : previous.anchor());
+        pivot.setValue(previous == null ? EditorScene.UIPoint.TOP_LEFT : previous.pivot());
+        var grid = new GridPane();
+        grid.setHgap(8); grid.setVgap(8);
+        var labels = List.of("name", "x", "y", "width", "height", "anchor", "pivot");
+        var controls = List.of(name, x, y, width, height, anchor, pivot);
+        for (int i = 0; i < labels.size(); i++) grid.addRow(i, new Label(child.text("arenas.ui." + labels.get(i))), controls.get(i));
+        dialog.getDialogPane().setContent(grid);
+        dialog.setResultConverter(button -> {
+            if (button != ButtonType.OK) return null;
+            try {
+                return new EditorScene.GameObjectUI(previous == null ? UUID.randomUUID().toString() : previous.id(),
+                        name.getText().strip(), Integer.parseInt(x.getText()), Integer.parseInt(y.getText()),
+                        Integer.parseInt(width.getText()), Integer.parseInt(height.getText()), anchor.getValue(), pivot.getValue(),
+                        previous == null ? List.of() : previous.behaviours(), previous == null ? List.of() : previous.children());
+            } catch (IllegalArgumentException failure) { report.accept(failure); return null; }
+        });
+        dialog.setOnHidden(event -> {
+            child.close();
+            var value = dialog.getResult();
+            if (value == null || context.isClosed()) return;
+            var updated = updateUI(arena.ui, parent == null ? null : parent.id(), previous == null ? null : previous.id(), value);
+            write(() -> { arena.file.setUI(updated); return arena.file.composition(); }, saved -> {
+                arena.ui = saved.ui();
+                arena.behaviours = saved.catalog();
+                rebuild(arena, saved.arena().gameObjects(), null, false);
+                arena.uiBranch.setExpanded(true);
+            });
+        });
+        dialog.show();
+    }
+
+    private static List<EditorScene.GameObjectUI> updateUI(List<EditorScene.GameObjectUI> nodes, String parent,
+                                                           String replace, EditorScene.GameObjectUI value) {
+        if (parent == null && replace == null) {
+            var roots = new ArrayList<>(nodes);
+            roots.add(value);
+            return List.copyOf(roots);
+        }
+        var result = new ArrayList<EditorScene.GameObjectUI>();
+        for (var node : nodes) {
+            if (node.id().equals(replace)) { result.add(value); continue; }
+            var children = updateUI(node.children(), parent, replace, value);
+            if (node.id().equals(parent)) { children = new ArrayList<>(children); children.add(value); }
+            result.add(new EditorScene.GameObjectUI(node.id(), node.name(), node.x(), node.y(), node.width(), node.height(),
+                    node.anchor(), node.pivot(), node.behaviours(), children));
+        }
+        return List.copyOf(result);
+    }
+
+    private void chooseGlyphUI(ArenaItem arena, EditorScene.GameObjectUI component) {
+        read(arena.file::bankOptions, banks -> {
+            var glyphBanks = banks.stream().filter(bank -> bank.family().equals("glyph_bank")).toList();
+            chooseUI("uiBank", glyphBanks.stream().map(b -> b.address()).toList(), address -> {
+                var bank = glyphBanks.stream().filter(b -> b.address().equals(address)).findFirst().orElseThrow();
+                var tiles = bank.members().stream().filter(m -> m.route().equals("tile")).toList();
+                var palettes = bank.members().stream().filter(m -> m.route().equals("palette")).toList();
+                chooseUI("uiTile", tiles.stream().map(m -> m.label() + " [" + m.id() + "]").toList(), tile -> {
+                    var tileId = tiles.stream().filter(m -> (m.label() + " [" + m.id() + "]").equals(tile)).findFirst().orElseThrow().id();
+                    Consumer<String> apply = palette -> {
+                        var paletteId = palettes.stream().filter(m -> (m.label() + " [" + m.id() + "]").equals(palette)).findFirst().orElseThrow().id();
+                        var extensions = new ArrayList<>(component.behaviours());
+                        extensions.add(new EditorScene.BehaviourUI(UUID.randomUUID().toString(), "GlyphUI", new EditorScene.GlyphUI(bank.id(), tileId, paletteId), Map.of(), Map.of()));
+                        var replacement = new EditorScene.GameObjectUI(component.id(), component.name(), component.x(), component.y(),
+                                component.width(), component.height(), component.anchor(), component.pivot(), extensions, component.children());
+                        saveEditedUI(arena, component, replacement);
+                    };
+                    if (palettes.size() == 1) apply.accept(palettes.getFirst().label() + " [" + palettes.getFirst().id() + "]");
+                    else chooseUI("uiPalette", palettes.stream().map(m -> m.label() + " [" + m.id() + "]").toList(), apply);
+                });
+            });
+        }, report);
+    }
+
+    private void attachBehaviourUI(ArenaItem arena, EditorScene.GameObjectUI component, String type) {
+        if ("GlyphUI".equals(type)) { chooseGlyphUI(arena, component); return; }
+        var behaviours = new ArrayList<>(component.behaviours());
+        behaviours.add(new EditorScene.BehaviourUI(UUID.randomUUID().toString(), type, null, Map.of(), Map.of()));
+        var replacement = new EditorScene.GameObjectUI(component.id(), component.name(), component.x(), component.y(),
+                component.width(), component.height(), component.anchor(), component.pivot(), behaviours, component.children());
+        saveEditedUI(arena, component, replacement);
+    }
+
+    private void removeBehaviourUI(ArenaItem arena, EditorScene.GameObjectUI component, String id) {
+        var behaviours = component.behaviours().stream().filter(behaviour -> !behaviour.id().equals(id)).toList();
+        if (behaviours.size() == component.behaviours().size()) return;
+        var replacement = new EditorScene.GameObjectUI(component.id(), component.name(), component.x(), component.y(),
+                component.width(), component.height(), component.anchor(), component.pivot(), behaviours, component.children());
+        saveEditedUI(arena, component, replacement);
+    }
+
+    private void chooseUI(String key, List<String> options, Consumer<String> accept) {
+        var dialog = new ChoiceDialog<String>(options.isEmpty() ? null : options.getFirst(), options);
+        dialog.getDialogPane().setId("ui-choice-" + key);
+        var child = prepare(dialog, key, "create");
+        dialog.setContentText(child.text("arenas." + key));
+        dialog.getDialogPane().lookupButton(ButtonType.OK).setDisable(options.isEmpty());
+        dialog.setOnHidden(event -> {
+            child.close();
+            if (!context.isClosed() && dialog.getResult() != null) accept.accept(dialog.getResult());
+        });
+        dialog.show();
+    }
+
+    private static final class GameplayItem extends TreeItem<String> {
+        GameplayItem() { super("Arena"); }
+    }
+
+    private static final class ObjectItem extends TreeItem<String> {
+        final GameObject object;
+        boolean movable() { return object.prefab() == null || object.prefab().root(); }
+
+        ObjectItem(GameObject object, Set<String> expanded, Map<String, ObjectItem> index) {
+            super(object.name());
+            this.object = object;
+            index.put(object.id(), this);
+            getChildren().setAll(object.children().stream().map(o -> new ObjectItem(o, expanded, index)).toList());
+            setExpanded(expanded.contains(object.id()));
+        }
+    }
+
+    private final class HierarchyCell extends TreeCell<String> {
+        private final ContextMenu menu = ArenaMenus.popup();
+        private final Tooltip fullName = new Tooltip();
+        private final Region modeIcon = ArenaIcon.of("loadedInitial", context);
+        private final StackPane marker = new StackPane(modeIcon);
+        private Region viewport;
+        private boolean showMarker;
+
+        HierarchyCell() {
+            marker.setManaged(false);
+            marker.setMouseTransparent(true);
+            marker.getStyleClass().add("arena-mode-marker");
+            setOnMouseClicked(event -> {
+                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && event.isStillSincePress()
+                        && getTreeItem() instanceof ArenaItem row && !row.loaded) {
+                    setArenaLoaded(row, true);
+                    event.consume();
+                }
+            });
+            setOnContextMenuRequested(e -> {
+                if (getTreeItem() == null) getSelectionModel().clearSelection();
+                else getSelectionModel().select(getTreeItem());
+                menu.getItems().setAll(actions());
+                menu.show(this, e.getScreenX(), e.getScreenY());
+                e.consume();
+            });
+            setOnDragDetected(e -> {
+                if (getTreeItem() instanceof ArenaItem row) draggedArena = row;
+                else if (getTreeItem() instanceof ObjectItem item && item.movable()) dragged = item;
+                else return;
+                var board = startDragAndDrop(TransferMode.MOVE);
+                var content = new ClipboardContent();
+                content.putString(getTreeItem().getValue());
+                board.setContent(content);
+                var preview = new SnapshotParameters();
+                preview.setFill(Color.TRANSPARENT);
+                board.setDragView(snapshot(preview, null), e.getX(), e.getY());
+                e.consume();
+            });
+            setOnDragOver(e -> {
+                var placement = destination(e.getY());
+                clearDrop();
+                if (placement != null) {
+                    e.acceptTransferModes(TransferMode.MOVE);
+                    getStyleClass().add("drop-" + placement.name().toLowerCase(Locale.ROOT));
+                }
+                e.consume();
+            });
+            setOnDragExited(e -> clearDrop());
+            setOnDragDropped(e -> {
+                var placement = destination(e.getY());
+                if (placement != null && draggedArena != null) {
+                    int from = getRoot().getChildren().indexOf(draggedArena);
+                    int target = getRoot().getChildren().indexOf(getTreeItem());
+                    int to = target + (placement == Placement.AFTER ? 1 : 0) - (from < target ? 1 : 0);
+                    persist(composition.move(from, to), draggedArena.file.name());
+                } else if (placement != null) move(dragged, getTreeItem(), placement);
+                e.setDropCompleted(placement != null);
+                clearDrop();
+                e.consume();
+            });
+            setOnDragDone(e -> { dragged = null; draggedArena = null; clearDrop(); });
+        }
+
+        private void clearDrop() { getStyleClass().removeAll("drop-before", "drop-child", "drop-after"); }
+
+        @Override protected void layoutChildren() {
+            super.layoutChildren();
+            if (!showMarker) return;
+            if (marker.getParent() != this) getChildren().add(marker);
+            marker.autosize();
+            marker.setLayoutY(snapPositionY((getHeight() - marker.getHeight()) / 2));
+            // VirtualFlow cells can be as wide as the longest name in the tree.
+            // Anchor to the clipped viewport, including its horizontal scroll offset.
+            if (viewport == null) {
+                for (var p = getParent(); p != null; p = p.getParent()) {
+                    if (p instanceof Region region && region.getStyleClass().contains("clipped-container")) {
+                        viewport = region;
+                        marker.layoutXProperty().bind(region.widthProperty().subtract(region.layoutXProperty()).subtract(marker.widthProperty()));
+                        break;
+                    }
+                }
+            }
+            if (viewport == null) marker.setLayoutX(getWidth() - marker.getWidth());
+        }
+
+        private Placement destination(double y) {
+            var target = getTreeItem();
+            if (draggedArena != null && target instanceof ArenaItem && target != draggedArena)
+                return y < getHeight() / 2 ? Placement.BEFORE : Placement.AFTER;
+            if (dragged == null || !(target instanceof GameplayItem || target instanceof ObjectItem)
+                    || owner(dragged) != owner(target)) return null;
+            for (var p = target; p != null; p = p.getParent()) if (p == dragged) return null;
+            if (target instanceof GameplayItem) return Placement.CHILD;
+            if (target instanceof ObjectItem item && !item.movable()) return null;
+            if (y < getHeight() * .25) return Placement.BEFORE;
+            if (y > getHeight() * .75) return Placement.AFTER;
+            return target instanceof ObjectItem item && item.object.prefab() != null ? null : Placement.CHILD;
+        }
+
+        @Override protected void updateItem(String text, boolean empty) {
+            super.updateItem(text, empty);
+            setText(empty ? null : text);
+            var row = empty ? null : getTreeItem();
+            pseudoClassStateChanged(ARENA_ROW, row instanceof ArenaItem);
+            pseudoClassStateChanged(UNLOADED, row instanceof ArenaItem arena && !arena.loaded);
+            showMarker = row instanceof ArenaItem arena && arena.loaded;
+            pseudoClassStateChanged(LOADED, showMarker);
+            if (!showMarker) getChildren().remove(marker);
+            String description = null;
+            if (row instanceof ArenaItem arena) {
+                var icons = new HBox(ArenaIcon.of(arena.loaded ? "loaded" : "unloaded", context));
+                icons.getStyleClass().add("arena-row-icons");
+                String state = "unloaded";
+                if (arena.loaded) {
+                    state = initial(arena) ? "loadedInitial"
+                            : modes.getOrDefault(arena.file.name(), true) ? "loadedAuto" : "loadedManual";
+                    modeIcon.getStyleClass().setAll("arena-icon", "arena-icon-" + state);
+                }
+                setGraphic(icons);
+                description = text + " · " + context.text("arenas." + state);
+            } else if (row instanceof GameplayItem || row instanceof UIBranchItem) {
+                setGraphic(ArenaIcon.of("arena", context));
+                description = text;
+            } else if (row instanceof UIItem) {
+                setGraphic(ArenaIcon.of("object", context));
+                description = text;
+            } else if (row instanceof ObjectItem item) {
+                var link = item.object.prefab();
+                setGraphic(ArenaIcon.of(link != null && link.root() ? "prefab" : "object", context));
+                description = link == null ? text : text + " · " + context.text("arenas.prefab") + " · " + link.asset().name();
+            } else {
+                setGraphic(null);
+            }
+            fullName.setText(description);
+            setTooltip(description == null ? null : fullName);
+            setAccessibleText(description);
+        }
+    }
+
+    private TreeItem<String> message(String key, Object... args) {
+        var item = new TreeItem<String>();
+        item.valueProperty().bind(context.settingsProperty().map(settings -> context.text(key, args)));
+        return item;
+    }
+
+    private <T> void read(Supplier<T> work, Consumer<T> success, Consumer<Throwable> error) {
+        CompletableFuture.supplyAsync(work, worker).whenCompleteAsync((value, failure) -> {
+            if (context.isClosed()) return;
+            if (failure == null) success.accept(value);
+            else error.accept(failure.getCause() == null ? failure : failure.getCause());
+        }, Platform::runLater);
+    }
+}

@@ -1,0 +1,2 @@
+import { value } from @"bad\q":state;
+[Frame] fn frame() -> void {}

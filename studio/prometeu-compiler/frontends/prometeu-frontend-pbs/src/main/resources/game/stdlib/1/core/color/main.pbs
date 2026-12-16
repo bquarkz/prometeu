@@ -1,0 +1,136 @@
+[Doc(markdown = """
+    Represents a packed RGBA color.
+""")]
+[BuiltinType(name = "color", version = 1)]
+declare builtin type Color(
+    pub raw: long
+) {
+    [Doc(markdown = """
+        Builds a color from its packed integer representation.
+
+        - `raw`: packed color value.
+    """)]
+    [IntrinsicCall(name = "from_raw", version = 1)]
+    fn from_raw(raw: long) -> Color;
+
+    [Doc(code = "color.rgb", markdown = """
+        Builds an opaque color from red, green, and blue channels.
+
+        - `r`: red channel.
+        - `g`: green channel.
+        - `b`: blue channel.
+    """)]
+    [IntrinsicCall(name = "rgb", version = 1)]
+    fn rgb(r: long, g: long, b: long) -> Color;
+
+    [Doc(markdown = """
+        Builds a color from red, green, blue, and alpha channels.
+
+        - `r`: red channel.
+        - `g`: green channel.
+        - `b`: blue channel.
+        - `a`: alpha channel.
+    """)]
+    [IntrinsicCall(name = "rgba", version = 1)]
+    fn rgba(r: long, g: long, b: long, a: long) -> Color;
+
+    [Doc(markdown = """
+        Parses a CSS-style RGBA color string.
+
+        - `value`: color text in HTML/CSS format.
+    """)]
+    [IntrinsicCall(name = "html_rgba", version = 1)]
+    fn html_rgba(value: str) -> Color;
+
+    [Doc(markdown = """
+        Builds an opaque grayscale color.
+
+        - `value`: grayscale channel value.
+    """)]
+    [IntrinsicCall(name = "gray_scale", version = 1)]
+    fn gray_scale(value: long) -> Color;
+
+    [Doc(markdown = """
+        Returns the packed RGB portion of this color.
+    """)]
+    [IntrinsicCall(name = "hex", version = 1)]
+    fn hex() -> long;
+
+    [Doc(markdown = """
+        Returns the alpha channel of this color.
+    """)]
+    [IntrinsicCall(name = "alpha", version = 1)]
+    fn alpha() -> long;
+}
+
+[Doc(markdown = """
+    Opaque black.
+""")]
+[BuiltinConst(target = "color", name = "black", version = 1)]
+declare const BLACK: Color;
+
+[Doc(markdown = """
+    Opaque white.
+""")]
+[BuiltinConst(target = "color", name = "white", version = 1)]
+declare const WHITE: Color;
+
+[Doc(markdown = """
+    Opaque red.
+""")]
+[BuiltinConst(target = "color", name = "red", version = 1)]
+declare const RED: Color;
+
+[Doc(markdown = """
+    Opaque green.
+""")]
+[BuiltinConst(target = "color", name = "green", version = 1)]
+declare const GREEN: Color;
+
+[Doc(markdown = """
+    Opaque blue.
+""")]
+[BuiltinConst(target = "color", name = "blue", version = 1)]
+declare const BLUE: Color;
+
+[Doc(markdown = """
+    Opaque yellow.
+""")]
+[BuiltinConst(target = "color", name = "yellow", version = 1)]
+declare const YELLOW: Color;
+
+[Doc(markdown = """
+    Opaque orange.
+""")]
+[BuiltinConst(target = "color", name = "orange", version = 1)]
+declare const ORANGE: Color;
+
+[Doc(markdown = """
+    Opaque indigo.
+""")]
+[BuiltinConst(target = "color", name = "indigo", version = 1)]
+declare const INDIGO: Color;
+
+[Doc(markdown = """
+    Opaque gray.
+""")]
+[BuiltinConst(target = "color", name = "gray", version = 1)]
+declare const GRAY: Color;
+
+[Doc(markdown = """
+    Opaque cyan.
+""")]
+[BuiltinConst(target = "color", name = "cyan", version = 1)]
+declare const CYAN: Color;
+
+[Doc(markdown = """
+    Opaque magenta.
+""")]
+[BuiltinConst(target = "color", name = "magenta", version = 1)]
+declare const MAGENTA: Color;
+
+[Doc(markdown = """
+    Fully transparent color.
+""")]
+[BuiltinConst(target = "color", name = "transparent", version = 1)]
+declare const TRANSPARENT: Color;

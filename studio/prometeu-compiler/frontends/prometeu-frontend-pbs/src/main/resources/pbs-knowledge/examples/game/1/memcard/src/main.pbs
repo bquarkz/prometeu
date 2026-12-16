@@ -1,0 +1,55 @@
+import {Mem, MemcardBuffer} from @sdk:mem;
+
+declare global saveContext: long = 0;
+declare global saveRequest: long = 0;
+declare global saved: bool = false;
+declare global completed: bool = false;
+declare global lastSaveState: long = 0;
+declare global loaded: bool = false;
+declare global initialized: bool = false;
+
+[Init] fn initialize() -> void { initialized = true; }
+
+[MemcardBoot] fn restore(context: long) -> int {
+    if initialized == false { return 1; }
+    saveContext = context;
+    let icon = new MemcardBuffer(560);
+    let status = Mem.presentation(context, "Memcard example", 1 as long, 1, 1, icon, 0, 560);
+    if status != 0 as long { Mem.diagnostic(context, "Presentation rejected"); return 1; }
+    let stat = Mem.slot_stat(context, 0);
+    if stat.status != 0 as long { return 1; }
+    if stat.used_bytes > 0 as long {
+        let bytes = new MemcardBuffer(4);
+        let read = Mem.slot_read(context, 0, 0, bytes, 0, 4);
+        if read.status != 0 as long { return 1; }
+        if read.bytes_read != 4 as long { return 1; }
+        if bytes.read(0) != 0 or bytes.read(1) != 127 or bytes.read(2) != 128 or bytes.read(3) != 255 {
+            Mem.diagnostic(context, "Unexpected saved payload"); return 1;
+        }
+        loaded = true;
+    }
+    return 0;
+}
+
+[Frame] fn frame() -> void {
+    if completed or loaded { return; }
+    if saveRequest == 0 as long {
+        let bytes = new MemcardBuffer(4);
+        bytes.write(0, 0); bytes.write(1, 127); bytes.write(2, 128); bytes.write(3, 255);
+        let write = Mem.slot_write(saveContext, 0, 0, bytes, 0, 4);
+        if write.status != 0 as long { completed = true; return; }
+        let commit = Mem.slot_commit(saveContext, 0);
+        if commit.status == 0 as long { saveRequest = commit.request; }
+        else { completed = true; }
+        return;
+    }
+    let observation = Mem.query(saveContext, saveRequest);
+    if observation.status != 0 as long { return; }
+    if observation.state == 0 as long { return; }
+    // A memory-only result is complete, but does not claim disk persistence.
+    saved = observation.state == 1 as long;
+    lastSaveState = observation.state;
+    completed = true;
+    Mem.release(saveContext, saveRequest);
+    saveRequest = 0 as long;
+}

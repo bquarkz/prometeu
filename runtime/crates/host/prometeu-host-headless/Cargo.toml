@@ -1,0 +1,66 @@
+[package]
+name = "prometeu-host-headless"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "In-process Prometeu host that boots and steps cartridges without a window, display, or audio device."
+
+[features]
+raster-measure = ["prometeu-drivers/raster-measure"]
+raster-diagnostics = ["raster-measure", "prometeu-drivers/raster-diagnostics", "prometeu-host-raster/raster-diagnostics"]
+resource-diagnostics = ["prometeu-vm/resource-diagnostics"]
+native-residency-observer = ["prometeu-drivers/resident-command-observer"]
+
+[dependencies]
+prometeu-host-raster = { path = "../prometeu-host-raster" }
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+prometeu-drivers = { path = "../../console/prometeu-drivers" }
+prometeu-firmware = { path = "../../console/prometeu-firmware" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+prometeu-system = { path = "../../console/prometeu-system" }
+prometeu-vm = { path = "../../console/prometeu-vm" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+png = "0.17"
+getrandom = "0.3"
+
+[[bench]]
+name = "temporal"
+harness = false
+
+[dev-dependencies]
+prometeu-test-support = { path = "../../dev/prometeu-test-support" }
+
+[[example]]
+name = "blit_replay"
+required-features = ["raster-measure"]
+
+[[example]]
+name = "blit_residency"
+required-features = ["raster-measure"]
+
+[[example]]
+name = "raster_operator_measure"
+required-features = ["raster-measure"]
+
+[[example]]
+name = "row_cache_measure"
+required-features = ["raster-measure"]
+
+[[example]]
+name = "row_cache_spatial"
+required-features = ["raster-measure"]
+
+[[example]]
+name = "sprite_diagnostics"
+required-features = ["raster-diagnostics"]
+
+[[example]]
+name = "residency_commands"
+required-features = ["native-residency-observer"]
+
+[[example]]
+name = "resident_standard_fixture"
+required-features = ["native-residency-observer"]

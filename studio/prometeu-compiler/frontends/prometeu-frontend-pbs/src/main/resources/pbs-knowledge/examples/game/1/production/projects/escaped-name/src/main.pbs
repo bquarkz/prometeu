@@ -1,0 +1,2 @@
+import { read } from @"team\"\\n\n\r\t":state;
+[Frame] fn frame() -> void { if read() != 0 { let failure = 1 / 0; } }

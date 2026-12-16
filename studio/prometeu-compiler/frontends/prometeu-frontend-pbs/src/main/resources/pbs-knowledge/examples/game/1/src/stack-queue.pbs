@@ -1,0 +1,25 @@
+import {stack, queue, Cursor} from @sdk:collections;
+
+fn stackQueueExample() -> int {
+    let history = new stack<int>(0);
+    let pending = new queue<int>(2);
+    history.push(20);
+    history.push(22);
+    pending.enqueue(20);
+    pending.enqueue(22);
+    let lastFirst: Cursor<int> = history.cursor();
+    let firstFirst: Cursor<int> = pending.cursor();
+    history.clear();
+    pending.dequeue();
+    pending.enqueue(0);
+    pending.enqueue(1);
+    pending.clear();
+    if (lastFirst.current() else 0) != 22 { return 0; }
+    if (firstFirst.current() else 0) != 20 { return 0; }
+    lastFirst.next();
+    firstFirst.next();
+    if lastFirst.hasNext() or firstFirst.hasNext() { return 0; }
+    if (lastFirst.current() else 0) != 20 { return 0; }
+    if (firstFirst.current() else 0) != 22 { return 0; }
+    return (lastFirst.current() else 0) + (firstFirst.current() else 0);
+}

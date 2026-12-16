@@ -1,0 +1,20 @@
+declare enum ScenePhase(Idle = 0, Loading = 1, Ready = 2, Entering = 3, Active = 4,
+    LoadFailed = 5, PrepareFailed = 6, GameplayFailed = 7, Unloaded = 8, Preparing = 9, Closing = 10, CleanupFailed = 11);
+
+declare enum LifecycleStage(Banks = 0, Validate = 1, Construct = 2, Link = 3,
+    Initialize = 4, Prepare = 5, Cleanup = 6);
+
+[Doc(markdown = """
+    Describes a failure at a scene lifecycle stage.
+
+    It identifies the definition, instance, stage, error code, and associated object, behaviour, or field.
+""")]
+declare struct LifecycleDiagnostic(pub definition: str, pub instance: int, pub stage: LifecycleStage,
+    pub code: int, pub objectId: str, pub behaviour: str, pub field: str);
+
+declare const STAGE_COMPLETE: int = 0;
+declare const STAGE_PENDING: int = 1;
+
+declare const REACHED_CONSTRUCTION: int = 1;
+declare const REACHED_INITIALIZATION: int = 2;
+declare const REACHED_PREPARATION: int = 3;

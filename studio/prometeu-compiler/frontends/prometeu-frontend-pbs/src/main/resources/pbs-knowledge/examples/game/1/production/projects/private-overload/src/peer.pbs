@@ -1,0 +1,2 @@
+fn choose(value: int) -> int { return value; }
+fn choose(value: bool) -> int { return 42; }

@@ -1,0 +1,4 @@
+declare struct State(value: int);
+fn makeState() -> State { return new State(42); }
+declare global state: State = makeState();
+[Frame] fn frame() -> void {}

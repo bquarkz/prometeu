@@ -1,0 +1,18 @@
+pub mixin BehaviourUI;
+pub contract BehaviourUIRef;
+pub rom GlyphUIDef;
+pub rom BehaviourUIDef;
+pub rom GameObjectUIDef;
+pub struct GlyphUI;
+pub struct GameObjectUI;
+pub struct BehaviourUISlot;
+pub struct UIRoot;
+pub contract UIAssembly;
+mod fn ui_axis(point: int, length: int) -> int;
+pub struct UIBindingIssue;
+pub fn ui_slot_count(definitions: rom_array<GameObjectUIDef>) -> int;
+pub fn validate_ui(definitions: rom_array<GameObjectUIDef>, ui: UIAssembly) -> optional UIBindingIssue;
+pub fn attach_ui(definitions: rom_array<GameObjectUIDef>, root: UIRoot, ui: UIAssembly) -> optional UIBindingIssue;
+pub fn unlink_ui(definitions: rom_array<GameObjectUIDef>, ui: UIAssembly);
+mod struct UIKey;
+mod global uiKey;

@@ -1,0 +1,46 @@
+[Doc(markdown = """Host coordination for framework-managed Play shutdown. Register once after starting the session.""")]
+declare host LowPlayLifecycle {
+    [Doc(markdown = """
+        Registers the running Play session with the host. Call once after starting the session.
+    """)]
+    [Host(module = "system", name = "play_register", version = 1)]
+    [Capability(name = "system")]
+    fn register() -> long;
+
+    [Doc(markdown = """
+        Checks whether the host has requested Play shutdown.
+    """)]
+    [Host(module = "system", name = "play_stop_requested", version = 1)]
+    [Capability(name = "system")]
+    fn stop_requested() -> long;
+
+    [Doc(markdown = """
+        Reports the cleanup result to the host. Status `1` means completed; status `2` reports failure.
+    """)]
+    [Host(module = "system", name = "play_report_stop", version = 1)]
+    [Capability(name = "system")]
+    fn report_stop(status: int) -> long;
+}
+
+[Doc(markdown = """
+    Coordinate framework-managed Play shutdown with the host.
+
+    - Register after starting the session.
+    - Check `stop_requested()` for a shutdown request.
+    - Report status `1` when cleanup completes or `2` when cleanup fails.
+""")]
+declare service PlayLifecycle {
+    [Doc(markdown = """
+        Registers the running Play session with the host. Call once after starting the session.
+    """)]
+    fn register() -> int { return LowPlayLifecycle.register() as int; }
+    [Doc(markdown = """
+        Checks whether the host has requested Play shutdown.
+    """)]
+    fn stop_requested() -> bool { return LowPlayLifecycle.stop_requested() != (0 as long); }
+    // Status 1 completes cleanup. Status 2 reports cleanup failure to the host.
+    [Doc(markdown = """
+        Reports the cleanup result to the host. Status `1` means completed; status `2` reports failure.
+    """)]
+    fn report_stop(status: int) -> int { return LowPlayLifecycle.report_stop(status) as int; }
+}

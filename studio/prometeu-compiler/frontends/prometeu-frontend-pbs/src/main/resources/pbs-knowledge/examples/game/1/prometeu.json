@@ -1,0 +1,11 @@
+{
+  "name": "pbs-reference-example",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "2d3204fa-7acd-4696-86ec-79a838d8c11d",
+  "identity_sha256": "d14c0064d4d091e03e43a65f78634e72bcab786c8055cebb6919f71ed2c3e709"
+}

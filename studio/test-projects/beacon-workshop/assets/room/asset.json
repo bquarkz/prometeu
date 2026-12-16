@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "asset_uuid": "baec0001-2026-4000-8000-000000000002",
+  "name": "Workshop room",
+  "type": "scene_bank",
+  "preload": {
+    "enabled": false
+  },
+  "output": {
+    "format": "SCENE/tilemap_v1",
+    "codec": "NONE"
+  }
+}

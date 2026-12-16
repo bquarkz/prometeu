@@ -1,0 +1,16 @@
+[package]
+name = "pbxgen-stress"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+prometeu-vm = { path = "../../console/prometeu-vm" }
+anyhow = "1"
+serde_json = "1"
+
+[dev-dependencies]
+prometeu-drivers = { path = "../../console/prometeu-drivers" }
+prometeu-host-headless = { path = "../../host/prometeu-host-headless" }
+prometeu-vm = { path = "../../console/prometeu-vm", features = ["resource-diagnostics"] }

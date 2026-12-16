@@ -1,0 +1,273 @@
+[Doc(markdown = """
+    Low-level structured logging host bindings.
+""")]
+declare host LowLog {
+    [Doc(markdown = """
+        Checks whether logging is enabled for `level`.
+    """)]
+    [Host(module = "log", name = "enabled", version = 1)]
+    [Capability(name = "log")]
+    fn enabled(level: int) -> bool;
+
+    [Doc(markdown = """
+        Submits an encoded event packet at `level`; returns whether it was admitted.
+    """)]
+    [Host(module = "log", name = "emit", version = 1)]
+    [Capability(name = "log")]
+    fn emit(level: int, packet: str) -> bool;
+
+    [Doc(markdown = """
+        Encodes a structured event name, category, template, tag, and fields for submission.
+    """)]
+    [Host(module = "log", name = "encode_event", version = 1)]
+    [Capability(name = "log")]
+    fn encode_event(name: str, category: str, template: str, tag: int, fields: array<str>) -> str;
+
+    [Doc(markdown = """
+        Encodes a text field with `key`, `kind`, and `value`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_text(key: str, kind: int, value: str) -> str;
+
+    [Doc(markdown = """
+        Encodes a 32-bit integer field with `key`, `kind`, and `value`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_int32(key: str, kind: int, value: int) -> str;
+
+    [Doc(markdown = """
+        Encodes a 64-bit integer field with `key`, `kind`, and `value`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_int64(key: str, kind: int, value: long) -> str;
+
+    [Doc(markdown = """
+        Encodes the bits of a `long` as an unsigned 64-bit field.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_uint64(key: str, kind: int, value: long) -> str;
+
+    [Doc(markdown = """
+        Encodes a floating-point field with `key`, `kind`, and `value`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_float64(key: str, kind: int, value: float) -> str;
+
+    [Doc(markdown = """
+        Encodes a Boolean field with `key`, `kind`, and `value`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_boolean(key: str, kind: int, value: bool) -> str;
+
+    [Doc(markdown = """
+        Encodes a null field with `key` and `kind`.
+    """)]
+    [Host(module = "log", name = "encode_field", version = 1)]
+    [Capability(name = "log")]
+    fn encode_null(key: str, kind: int, value: int) -> str;
+
+}
+
+[Doc(markdown = """
+    Named, structured log events and text convenience methods.
+""")]
+declare service Log {
+    [Doc(markdown = """
+        Checks whether the runtime enables this severity (trace 0 through error 4).
+        Use before constructing event fields when argument evaluation is expensive.
+    """)]
+    fn enabled(level: int) -> bool { return LowLog.enabled(level); }
+
+    [Doc(markdown = """
+        Emits one event with a stable name, category, template and encoded fields.
+        Each field is returned by a typed field helper. A template uses {key} to
+        render a property and doubled braces for literal braces. Admission can fail
+        due to filtering, malformed values, payload limits or the per-frame quota.
+    """)]
+    fn event(level: int, name: str, category: str, template: str, tag: int, fields: array<str>) -> bool {
+        return LowLog.emit(level, LowLog.encode_event(name, category, template, tag, fields));
+    }
+
+    [Doc(markdown = """
+        Emits a structured event with a name, category, and template. Returns whether the event was admitted.
+    """)]
+    fn event(level: int, name: str, category: str, template: str) -> bool {
+        return LowLog.emit(level, LowLog.encode_event(name, category, template, 0, new array<str>(0)));
+    }
+
+    [Doc(markdown = """
+        Emits a structured event with a name, category, and template. Returns whether the event was admitted.
+    """)]
+    fn event(level: int, name: str, category: str, template: str, tag: int, field: str) -> bool {
+        let fields = new array<str>(1);
+        fields[0] = field;
+        return LowLog.emit(level, LowLog.encode_event(name, category, template, tag, fields));
+    }
+
+    [Doc(markdown = """
+        Encodes a text value under `key` for a structured event.
+    """)]
+    fn text_field(key: str, value: str) -> str { return LowLog.encode_text(key, 0, value); }
+
+    [Doc(markdown = """
+        Encodes an `int` value under `key` for a structured event.
+    """)]
+    fn int32_field(key: str, value: int) -> str { return LowLog.encode_int32(key, 1, value); }
+
+    [Doc(markdown = """
+        Encodes a `long` value under `key` for a structured event.
+    """)]
+    fn int64_field(key: str, value: long) -> str { return LowLog.encode_int64(key, 2, value); }
+
+    [Doc(markdown = """
+        Stores a long's bits as an unsigned 64-bit value. For example, -1 as long
+        represents 18446744073709551615.
+    """)]
+    fn uint64_field(key: str, value: long) -> str { return LowLog.encode_uint64(key, 3, value); }
+
+    [Doc(markdown = """
+        Encodes a floating-point value under `key` for a structured event.
+    """)]
+    fn float64_field(key: str, value: float) -> str { return LowLog.encode_float64(key, 4, value); }
+
+    [Doc(markdown = """
+        Encodes a Boolean value under `key` for a structured event.
+    """)]
+    fn boolean_field(key: str, value: bool) -> str { return LowLog.encode_boolean(key, 5, value); }
+
+    [Doc(markdown = """
+        Encodes a null value under `key` for a structured event.
+    """)]
+    fn null_field(key: str) -> str { return LowLog.encode_null(key, 6, 0); }
+
+    [Doc(markdown = """
+        Emits a guest test protocol report at info level in the test.report event's
+        report property, preserving the reserved suite tag.
+    """)]
+    fn report(tag: int, report_json: str) -> void {
+        _log_report(tag, report_json);
+    }
+
+    [Doc(markdown = """
+        Writes a trace log message.
+
+        - `msg`: text to write.
+    """)]
+    fn trace(msg: str) -> void
+    {
+        _log_message(0, 0, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a debug log message.
+
+        - `msg`: text to write.
+    """)]
+    fn debug(msg: str) -> void
+    {
+        _log_message(1, 0, msg);
+    }
+
+    [Doc(markdown = """
+        Writes an informational log message.
+
+        - `msg`: text to write.
+    """)]
+    fn info(msg: str) -> void
+    {
+        _log_message(2, 0, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a warning log message.
+
+        - `msg`: text to write.
+    """)]
+    fn warn(msg: str) -> void
+    {
+        _log_message(3, 0, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a failure log message.
+
+        - `msg`: text to write.
+    """)]
+    fn failure(msg: str) -> void
+    {
+        _log_message(4, 0, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a tagged trace log message.
+
+        - `tag`: application-defined tag.
+        - `msg`: text to write.
+    """)]
+    fn trace(tag: int, msg: str) -> void
+    {
+        _log_message(0, tag, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a tagged debug log message.
+
+        - `tag`: application-defined tag.
+        - `msg`: text to write.
+    """)]
+    fn debug(tag: int, msg: str) -> void
+    {
+        _log_message(1, tag, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a tagged informational log message.
+
+        - `tag`: application-defined tag.
+        - `msg`: text to write.
+    """)]
+    fn info(tag: int, msg: str) -> void
+    {
+        _log_message(2, tag, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a tagged warning log message.
+
+        - `tag`: application-defined tag.
+        - `msg`: text to write.
+    """)]
+    fn warn(tag: int, msg: str) -> void
+    {
+        _log_message(3, tag, msg);
+    }
+
+    [Doc(markdown = """
+        Writes a tagged failure log message.
+
+        - `tag`: application-defined tag.
+        - `msg`: text to write.
+    """)]
+    fn failure(tag: int, msg: str) -> void
+    {
+        _log_message(4, tag, msg);
+    }
+}
+
+fn _log_report(tag: int, report_json: str) -> void {
+    if Log.enabled(2) {
+        let _emitted = Log.event(2, "test.report", "test", "Guest test report", tag, Log.text_field("report", report_json));
+    }
+}
+
+fn _log_message(level: int, tag: int, message: str) -> void {
+    if Log.enabled(level) {
+        let _emitted = Log.event(level, "app.message", "app", "{message}", tag, Log.text_field("message", message));
+    }
+}

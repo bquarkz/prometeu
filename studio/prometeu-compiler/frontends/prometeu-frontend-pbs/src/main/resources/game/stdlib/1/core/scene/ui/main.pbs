@@ -1,0 +1,265 @@
+import { Composer } from @sdk:composer;
+import { Updatable, Blitable, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+
+declare mixin BehaviourUI;
+declare contract BehaviourUIRef {}
+sealed implements BehaviourUIRef for BehaviourUI using instance {}
+
+[BehaviourUI(name="GlyphUI")]
+rom GlyphUIDef { bank: int; glyph: int; palette: int; size: int }
+rom BehaviourUIDef { id: str; kind: str; configs: rom_table }
+rom GameObjectUIDef { id: str; name: str; parent: int; x: int; y: int; width: int; height: int; anchor: int; pivot: int; behaviours: rom_array<BehaviourUIDef> }
+
+// Coordinates use exclusive final edges and floor for the midpoint.
+fn ui_axis(point: int, length: int) -> int {
+    if point == 0 { return 0; }
+    if point == 1 { return length / 2; }
+    return length;
+}
+
+declare struct UIKey();
+declare global uiKey: UIKey = new UIKey();
+declare struct UIFrameStatus(pub mut value: int);
+
+declare struct BehaviourUISlot(pub instance: BehaviourUIRef, pub updater: optional Updatable,
+    pub painter: optional Blitable, initializer: optional Initializable, preparer: optional Preparable,
+    cleaner: optional Cleanable, name: str, attachmentId: str, reached: int, initialized: bool, prepared: bool, cleaned: bool) {
+    ctor make(instance: BehaviourUIRef, updater: optional Updatable, painter: optional Blitable,
+        initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) {
+        this.instance = instance; this.updater = updater; this.painter = painter;
+        this.initializer = initializer; this.preparer = preparer; this.cleaner = cleaner; this.name = ""; this.attachmentId = "";
+        this.reached = REACHED_CONSTRUCTION; this.initialized = false; this.prepared = false; this.cleaned = false;
+    }
+    fn initialize() -> int {
+        if this.initialized { return 0; }
+        let status = 0;
+        if let hook = this.initializer { this.reached = REACHED_INITIALIZATION; status = hook.initialize(); }
+        this.initialized = status == STAGE_COMPLETE; return status;
+    }
+    fn prepare() -> int {
+        if this.prepared { return 0; }
+        let status = 0;
+        if let hook = this.preparer { this.reached = REACHED_PREPARATION; status = hook.prepare(); }
+        this.prepared = status == STAGE_COMPLETE; return status;
+    }
+    fn cleanup() -> int {
+        if this.cleaned { return 0; }
+        let status = 0;
+        if let hook = this.cleaner { status = hook.cleanup(this.reached); }
+        this.cleaned = status != STAGE_PENDING; return status;
+    }
+    fn reached_stage() -> int { return this.reached; }
+    fn set_identity(name: str, id: str) { if this.name == "" { this.name = name; this.attachmentId = id; } }
+    fn behaviour_name() -> str { return this.name; }
+    fn attachment_id() -> str { return this.attachmentId; }
+}
+
+declare struct GlyphUI with BehaviourUI(owner: GameObjectUI, bank: int, glyphId: int, palette: int, size: int,
+    active: bool, pendingGlyph: int, pendingActive: bool, retired: bool) {
+    ctor attach(owner: GameObjectUI, def: GlyphUIDef) {
+        this.owner = owner; this.bank = def.bank; this.glyphId = def.glyph; this.palette = def.palette;
+        this.size = def.size; this.active = true;
+        this.pendingGlyph = def.glyph; this.pendingActive = true; this.retired = false;
+    }
+    fn alive() -> bool { return !this.retired && this.owner.alive(); }
+    fn glyph_id() -> int { return this.glyphId; }
+    fn set_glyph(glyph_id: int) -> bool {
+        if !this.alive() || glyph_id < 0 { return false; }
+        this.pendingGlyph = glyph_id; return true;
+    }
+    fn set_palette(palette: int) -> bool { if !this.alive() || palette < 0 { return false; } this.palette = palette; return true; }
+    fn set_active(active: bool) -> bool { if !this.alive() { return false; } this.pendingActive = active; return true; }
+    fn visible() -> bool { return this.alive() && this.active; }
+    fn update() { if this.alive() { this.glyphId = this.pendingGlyph; this.active = this.pendingActive; } }
+    fn cleanup() { this.retired = true; }
+    fn emit() -> int {
+        let x = this.owner.left() + ui_axis(this.owner.anchor_point() % 3, this.owner.width()) - ui_axis(this.owner.pivot_point() % 3, this.size);
+        let y = this.owner.top() + ui_axis(this.owner.anchor_point() / 3, this.owner.height()) - ui_axis(this.owner.pivot_point() / 3, this.size);
+        return Composer.emit_hud_glyph(this.bank, this.glyphId, this.palette, x, y);
+    }
+    fn blit_status() {
+        if this.visible() {
+            let status = this.emit();
+            this.owner.record_status(uiKey, status);
+        }
+    }
+}
+
+implements Updatable for GlyphUI using glyph {
+    fn update() { glyph.update(); }
+}
+implements Blitable for GlyphUI using glyph {
+    fn blit() { glyph.blit_status(); }
+}
+implements Cleanable for GlyphUI using glyph {
+    fn cleanup(reached: int) -> int { glyph.cleanup(); return 0; }
+}
+
+declare struct GameObjectUI(id: str, name: str, parent: optional GameObjectUI, x: int, y: int,
+    w: int, h: int, anchor: int, pivot: int, status: UIFrameStatus,
+    glyphs: array<GlyphUI>, slots: array<BehaviourUISlot>, active: bool, retired: bool) {
+    ctor make(def: GameObjectUIDef, parent: optional GameObjectUI, status: UIFrameStatus) {
+        this.id = def.id; this.name = def.name; this.parent = parent; this.x = def.x; this.y = def.y;
+        this.w = def.width; this.h = def.height; this.anchor = def.anchor; this.pivot = def.pivot;
+        this.status = status; this.glyphs = new array<GlyphUI>(def.behaviours.length);
+        this.slots = new array<BehaviourUISlot>(def.behaviours.length); this.active = true; this.retired = false;
+    }
+    fn identifier() -> str { return this.id; }
+    fn alive() -> bool { return !this.retired; }
+    fn visible() -> bool {
+        if !this.alive() || !this.active { return false; }
+        if let parent = this.parent { return parent.visible(); }
+        return true;
+    }
+    fn width() -> int { return this.w; }
+    fn height() -> int { return this.h; }
+    fn anchor_point() -> int { return this.anchor; }
+    fn pivot_point() -> int { return this.pivot; }
+    fn left() -> int {
+        let x = 0; let width = 640;
+        if let parent = this.parent { x = parent.left(); width = parent.width(); }
+        return x + ui_axis(this.anchor % 3, width) + this.x - ui_axis(this.pivot % 3, this.w);
+    }
+    fn top() -> int {
+        let y = 0; let height = 360;
+        if let parent = this.parent { y = parent.top(); height = parent.height(); }
+        return y + ui_axis(this.anchor / 3, height) + this.y - ui_axis(this.pivot / 3, this.h);
+    }
+    fn set_position(x: int, y: int) -> bool {
+        if !this.alive() { return false; } this.x = x; this.y = y; return true;
+    }
+    fn set_size(width: int, height: int) -> bool {
+        if !this.alive() || width < 0 || height < 0 { return false; }
+        this.w = width; this.h = height; return true;
+    }
+    fn set_alignment(anchor: int, pivot: int) -> bool {
+        if !this.alive() || anchor < 0 || anchor > 8 || pivot < 0 || pivot > 8 { return false; }
+        this.anchor = anchor; this.pivot = pivot; return true;
+    }
+    fn set_active(active: bool) -> bool { if !this.alive() { return false; } this.active = active; return true; }
+    fn glyph(index: int) -> optional GlyphUI {
+        if !this.alive() || index < 0 || (index as long) >= this.glyphs.length { return none; }
+        return this.glyphs[index];
+    }
+    fn record_status(key: UIKey, status: int) { if status != 0 && this.status.value == 0 { this.status.value = status; } }
+    fn slot_count() -> long { return this.slots.length; }
+    fn slot(key: UIKey, index: long) -> optional BehaviourUISlot {
+        if !this.alive() || index < (0 as long) || index >= this.slots.length { return none; }
+        return this.slots[index];
+    }
+    fn attach_slot(key: UIKey, index: long, slot: BehaviourUISlot) -> bool {
+        if !this.alive() || index < (0 as long) || index >= this.slots.length || this.slots[index].hasSome() { return false; }
+        this.slots[index] = slot; return true;
+    }
+    fn register_glyph(index: int, glyph: GlyphUI) -> bool {
+        if !this.alive() || index < 0 || (index as long) >= this.glyphs.length { return false; }
+        if this.glyphs[index].hasSome() { return false; }
+        this.glyphs[index] = glyph; return true;
+    }
+    fn retire(key: UIKey) {
+        this.retired = true;
+        this.slots = new array<BehaviourUISlot>(0);
+        this.glyphs = new array<GlyphUI>(0);
+    }
+}
+
+declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cleanupFailure: int, failureObject: str, failureBehaviour: str, failureAttachment: str, retired: bool) {
+    ctor make(definitions: rom_array<GameObjectUIDef>) {
+        this.components = new array<GameObjectUI>(definitions.length); this.status = new UIFrameStatus(0);
+        this.failureObject = ""; this.failureBehaviour = ""; this.failureAttachment = "";
+        this.cleanupFailure = 0; this.retired = false;
+        for i: long from (0 as long) until definitions.length {
+            let def = definitions[i];
+            let parent: optional GameObjectUI = none;
+            if def.parent >= 0 { parent = this.components[def.parent]; }
+            let component = new GameObjectUI.make(def, parent, this.status);
+            this.components[i] = component;
+        }
+    }
+    fn find(id: str) -> optional GameObjectUI {
+        if this.retired { return none; }
+        for i: long from (0 as long) until this.components.length {
+            if let component = this.components[i] { if component.identifier() == id { return some(component); } }
+        }
+        return none;
+    }
+    fn component(index: int) -> optional GameObjectUI {
+        if this.retired || index < 0 || (index as long) >= this.components.length { return none; }
+        return this.components[index];
+    }
+    fn blit() -> int {
+        if this.retired { return 0; }
+        this.status.value = 0;
+        for i: long from (0 as long) until this.components.length {
+            if let component = this.components[i] { if component.visible() {
+                for j: long from (0 as long) until component.slot_count() {
+                    if let slot = component.slot(uiKey, j) { if let painter = slot.painter { painter.blit(); } }
+                }
+            } }
+        }
+        return this.status.value;
+    }
+    fn update() {
+        if this.retired { return; }
+        for i: long from (0 as long) until this.components.length {
+            if let component = this.components[i] { if component.visible() {
+                for j: long from (0 as long) until component.slot_count() {
+                    if let slot = component.slot(uiKey, j) { if let updater = slot.updater { updater.update(); } }
+                }
+            } }
+        }
+    }
+    fn failure_object() -> str { return this.failureObject; }
+    fn failure_behaviour() -> str { return this.failureBehaviour; }
+    fn failure_attachment() -> str { return this.failureAttachment; }
+    fn run_hooks(initialize: bool) -> int {
+        let overall = 0;
+        for i: long from (0 as long) until this.components.length {
+            if let component = this.components[i] {
+                for j: long from (0 as long) until component.slot_count() {
+                    if let slot = component.slot(uiKey, j) {
+                        let status = if initialize { slot.initialize() } else { slot.prepare() };
+                        if status == STAGE_PENDING { overall = STAGE_PENDING; }
+                        else if status != STAGE_COMPLETE { this.failureObject = component.identifier(); this.failureBehaviour = slot.behaviour_name(); this.failureAttachment = slot.attachment_id(); return status; }
+                    }
+                }
+            }
+        }
+        return overall;
+    }
+    fn cleanup() -> int {
+        let reached = REACHED_PREPARATION;
+        while reached >= REACHED_CONSTRUCTION {
+            let i = this.components.length;
+            while i > (0 as long) {
+                i -= 1 as long;
+                if let component = this.components[i] {
+                    let j = component.slot_count();
+                    while j > (0 as long) {
+                        j -= 1 as long;
+                        if let slot = component.slot(uiKey, j) { if slot.reached_stage() == reached {
+                            let status = slot.cleanup();
+                            if status == STAGE_PENDING { return STAGE_PENDING; }
+                            if status != STAGE_COMPLETE && this.cleanupFailure == STAGE_COMPLETE {
+                                this.cleanupFailure = status; this.failureObject = component.identifier(); this.failureBehaviour = slot.behaviour_name(); this.failureAttachment = slot.attachment_id();
+                            }
+                        } }
+                    }
+                }
+            }
+            reached -= 1;
+        }
+        return this.cleanupFailure;
+    }
+    fn retire() {
+        this.retired = true;
+        let i = this.components.length;
+        while i > (0 as long) {
+            i -= 1 as long;
+            if let component = this.components[i] {
+                component.retire(uiKey);
+            }
+        }
+        this.components = new array<GameObjectUI>(0);
+    }
+}

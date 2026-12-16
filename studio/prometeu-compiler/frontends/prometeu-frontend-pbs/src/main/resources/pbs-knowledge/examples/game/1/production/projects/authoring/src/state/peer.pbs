@@ -1,0 +1,2 @@
+// The two mod globals are admitted across sibling files.
+fn sibling() -> int { return count + fileReady; }

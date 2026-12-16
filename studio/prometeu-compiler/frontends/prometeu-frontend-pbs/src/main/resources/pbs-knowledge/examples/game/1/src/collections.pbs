@@ -1,0 +1,26 @@
+import { list, Cursor } from @sdk:collections;
+
+fn collectionsExample() -> int {
+    let values: list<int> = new list(0);
+    values.resize(3); // Three logical holes; capacity alone creates no positions.
+    values[0] = 20;
+    values[2] = 22;
+    let snapshot: Cursor<int> = values.cursor();
+    values.clear(); // The completed snapshot keeps its captured sequence.
+
+    let total: int = 0;
+    while true {
+        if let value = snapshot.current() {
+            total = total + value;
+        } else {
+            break;
+        }
+        if snapshot.hasNext() {
+            snapshot.next();
+        } else {
+            break;
+        }
+    }
+    // current() still holds 22: next() cannot advance past the last node.
+    return total;
+}

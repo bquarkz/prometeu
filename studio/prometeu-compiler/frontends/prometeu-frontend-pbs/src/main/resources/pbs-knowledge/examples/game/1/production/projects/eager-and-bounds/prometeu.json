@@ -1,0 +1,11 @@
+{
+  "name": "eager-and-bounds",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "b806396e-e98c-4036-94a7-54b48a28f9cb",
+  "identity_sha256": "f6ed06c490b24b8f3a9fc4065774f4890a2509c67190887ffdee3f73e5b92368"
+}

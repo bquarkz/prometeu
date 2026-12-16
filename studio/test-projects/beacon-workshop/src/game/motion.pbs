@@ -1,0 +1,81 @@
+import { math } from @sdk:math;
+
+declare const SCALE: int = 256;
+declare const SPEED: int = 512;
+declare const DIAGONAL_SPEED: int = 362;
+declare const ROOM_WIDTH: int = 1280;
+declare const ROOM_HEIGHT: int = 768;
+declare const HOME_X: int = 64;
+declare const HOME_Y: int = 672;
+declare const EXIT_X: int = 1216;
+declare const EXIT_Y: int = 672;
+
+declare struct Spatial2D(pub mut x: int, pub mut y: int,
+    pub mut facing_x: int, pub mut facing_y: int) {
+    fn reset(x: int, y: int) -> void {
+        this.x = x * SCALE; this.y = y * SCALE;
+        this.facing_x = 0; this.facing_y = 1;
+    }
+    fn pixel_x() -> int { return this.x / SCALE; }
+    fn pixel_y() -> int { return this.y / SCALE; }
+}
+
+// The camera GameObject's transform offsets the follow framing in pixels.
+declare struct WorkshopCamera(target: Spatial2D, viewport_width: int, viewport_height: int, offset_x: int, offset_y: int) {
+    fn x() -> int { return math.clamp(this.target.pixel_x() + 16 - this.viewport_width / 2 + this.offset_x, 0, ROOM_WIDTH - this.viewport_width); }
+    fn y() -> int { return math.clamp(this.target.pixel_y() + 16 - this.viewport_height / 2 + this.offset_y, 0, ROOM_HEIGHT - this.viewport_height); }
+}
+
+// Room-specific collision is deliberately local to this game. The visible body
+// is 32x32, its footprint is inset by eight pixels on each side.
+fn clear_position(x: int, y: int) -> bool {
+    if x < 32 * SCALE || x > (ROOM_WIDTH - 64) * SCALE || y < 32 * SCALE || y > (ROOM_HEIGHT - 64) * SCALE { return false; }
+    return !(x + 24 * SCALE > 608 * SCALE && x + 8 * SCALE < 672 * SCALE &&
+             y + 24 * SCALE > 320 * SCALE && y + 8 * SCALE < 384 * SCALE);
+}
+
+// Shared by every motor; coordinates are taken from the rack GameObject.
+declare struct RackBounds(x: int, y: int) {
+    fn clear(x: int, y: int) -> bool {
+        return !(x + 24 * SCALE > this.x * SCALE && x + 8 * SCALE < (this.x + 64) * SCALE &&
+                 y + 24 * SCALE > this.y * SCALE && y + 8 * SCALE < (this.y + 256) * SCALE);
+    }
+}
+
+[Doc(markdown = """
+Move o ator pela sala e atualiza sua direção e seu estado de movimento.
+""")]
+declare struct Motor2D(spatial: Spatial2D, rack: RackBounds, pub mut moving: bool) {
+    fn move(dx: int, dy: int) -> void {
+        let ix = math.clamp(dx, -1, 1); let iy = math.clamp(dy, -1, 1);
+        if ix != 0 || iy != 0 {
+            this.spatial.facing_x = ix; this.spatial.facing_y = iy;
+        }
+        let stride = if ix != 0 && iy != 0 { DIAGONAL_SPEED } else { SPEED };
+        let old_x = this.spatial.x; let old_y = this.spatial.y;
+        let x = old_x + ix * stride;
+        if clear_position(x, old_y) && this.rack.clear(x, old_y) { this.spatial.x = x; }
+        let y = old_y + iy * stride;
+        if clear_position(this.spatial.x, y) && this.rack.clear(this.spatial.x, y) { this.spatial.y = y; }
+        this.moving = old_x != this.spatial.x || old_y != this.spatial.y;
+    }
+}
+
+fn touches(a: Spatial2D, b: Spatial2D) -> bool {
+    return math.abs(a.x - b.x) < 20 * SCALE && math.abs(a.y - b.y) < 20 * SCALE;
+}
+
+fn body_clip(dx: int, dy: int, moving: bool) -> str {
+    if dy > 0 {
+        if dx > 0 { return if moving { "move_se" } else { "idle_se" }; }
+        if dx < 0 { return if moving { "move_sw" } else { "idle_sw" }; }
+        return if moving { "move_s" } else { "idle_s" };
+    }
+    if dy < 0 {
+        if dx > 0 { return if moving { "move_ne" } else { "idle_ne" }; }
+        if dx < 0 { return if moving { "move_nw" } else { "idle_nw" }; }
+        return if moving { "move_n" } else { "idle_n" };
+    }
+    if dx > 0 { return if moving { "move_e" } else { "idle_e" }; }
+    return if moving { "move_w" } else { "idle_w" };
+}

@@ -1,0 +1,195 @@
+import { Color } from @core:color;
+
+[Doc(markdown = """
+    Low-level 2D graphics host bindings.
+""")]
+declare host LowGfx {
+    [Doc(markdown = """
+        Clears the render target.
+
+        - `color`: fill color.
+    """)]
+    [Host(module = "gfx2d", name = "clear", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn clear(color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws a filled rectangle.
+
+        - `x`: left coordinate.
+        - `y`: top coordinate.
+        - `w`: rectangle width.
+        - `h`: rectangle height.
+        - `color`: fill color.
+    """)]
+    [Host(module = "gfx2d", name = "fill_rect", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn fill_rect(x: int, y: int, w: int, h: int, color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws a line segment.
+
+        - `x1`: start x coordinate.
+        - `y1`: start y coordinate.
+        - `x2`: end x coordinate.
+        - `y2`: end y coordinate.
+        - `color`: line color.
+    """)]
+    [Host(module = "gfx2d", name = "draw_line", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn draw_line(x1: int, y1: int, x2: int, y2: int, color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws a circle outline.
+
+        - `x`: center x coordinate.
+        - `y`: center y coordinate.
+        - `r`: radius.
+        - `color`: outline color.
+    """)]
+    [Host(module = "gfx2d", name = "draw_circle", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn draw_circle(x: int, y: int, r: int, color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws a filled circle.
+
+        - `x`: center x coordinate.
+        - `y`: center y coordinate.
+        - `r`: radius.
+        - `border_color`: outline color.
+        - `fill_color`: fill color.
+    """)]
+    [Host(module = "gfx2d", name = "draw_disc", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn draw_disc(x: int, y: int, r: int, border_color: Color, fill_color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws a filled rectangle with a border.
+
+        - `x`: left coordinate.
+        - `y`: top coordinate.
+        - `w`: rectangle width.
+        - `h`: rectangle height.
+        - `border_color`: border color.
+        - `fill_color`: fill color.
+    """)]
+    [Host(module = "gfx2d", name = "draw_square", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn draw_square(x: int, y: int, w: int, h: int, border_color: Color, fill_color: Color) -> void;
+
+    [Doc(markdown = """
+        Draws text at a screen position.
+
+        - `x`: left coordinate.
+        - `y`: baseline coordinate.
+        - `message`: text to draw.
+        - `color`: text color.
+    """)]
+    [Host(module = "gfx2d", name = "draw_text", version = 1)]
+    [Capability(name = "gfx2d")]
+    fn draw_text(x: int, y: int, message: str, color: Color) -> void;
+}
+
+[Doc(markdown = """
+    Draw shapes and text using 2D coordinates and `Color` values.
+
+    - Start with `clear()` to fill the render target.
+    - Use `fill_rect()`, `draw_line()`, `draw_circle()`, `draw_disc()`, or `draw_square()` for shapes.
+    - Use `draw_text()` to place a message.
+""")]
+declare service Gfx
+{
+    [Doc(markdown = """
+        Clears the render target.
+
+        - `color`: fill color.
+    """)]
+    fn clear(color: Color) -> void
+    {
+        LowGfx.clear(color);
+    }
+
+    [Doc(markdown = """
+        Draws a filled rectangle.
+
+        - `x`: left coordinate.
+        - `y`: top coordinate.
+        - `w`: rectangle width.
+        - `h`: rectangle height.
+        - `color`: fill color.
+    """)]
+    fn fill_rect(x: int, y: int, w: int, h: int, color: Color) -> void
+    {
+        LowGfx.fill_rect(x, y, w, h, color);
+    }
+
+    [Doc(markdown = """
+        Draws a line segment.
+
+        - `x1`: start x coordinate.
+        - `y1`: start y coordinate.
+        - `x2`: end x coordinate.
+        - `y2`: end y coordinate.
+        - `color`: line color.
+    """)]
+    fn draw_line(x1: int, y1: int, x2: int, y2: int, color: Color) -> void
+    {
+        LowGfx.draw_line(x1, y1, x2, y2, color);
+    }
+
+    [Doc(markdown = """
+        Draws a circle outline.
+
+        - `x`: center x coordinate.
+        - `y`: center y coordinate.
+        - `r`: radius.
+        - `color`: outline color.
+    """)]
+    fn draw_circle(x: int, y: int, r: int, color: Color) -> void
+    {
+        LowGfx.draw_circle(x, y, r, color);
+    }
+
+    [Doc(markdown = """
+        Draws a filled circle.
+
+        - `x`: center x coordinate.
+        - `y`: center y coordinate.
+        - `r`: radius.
+        - `border_color`: outline color.
+        - `fill_color`: fill color.
+    """)]
+    fn draw_disc(x: int, y: int, r: int, border_color: Color, fill_color: Color) -> void
+    {
+        LowGfx.draw_disc(x, y, r, border_color, fill_color);
+    }
+
+    [Doc(markdown = """
+        Draws a filled rectangle with a border.
+
+        - `x`: left coordinate.
+        - `y`: top coordinate.
+        - `w`: rectangle width.
+        - `h`: rectangle height.
+        - `border_color`: border color.
+        - `fill_color`: fill color.
+    """)]
+    fn draw_square(x: int, y: int, w: int, h: int, border_color: Color, fill_color: Color) -> void
+    {
+        LowGfx.draw_square(x, y, w, h, border_color, fill_color);
+    }
+
+    [Doc(markdown = """
+        Draws text at a screen position.
+
+        - `x`: left coordinate.
+        - `y`: baseline coordinate.
+        - `message`: text to draw.
+        - `color`: text color.
+    """)]
+    fn draw_text(x: int, y: int, message: str, color: Color) -> void
+    {
+        LowGfx.draw_text(x, y, message, color);
+    }
+}

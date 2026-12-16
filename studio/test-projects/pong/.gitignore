@@ -1,0 +1,15 @@
+.studio/
+.workspace/
+build/
+
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+.directory
+*~
+/.codex/config.toml
+/.studio/mcp/
+/assets/.prometeu/cache.json
+/.codex/.studio-mcp.previous.toml

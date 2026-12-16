@@ -1,0 +1,105 @@
+
+[Doc(markdown = """
+    Connects scene bank loading to a provider.
+
+    A loader starts a request, polls its lease, commits a ready request, and releases the lease when it is no longer needed.
+""")]
+declare contract BankLoader {
+    [Doc(markdown = """
+        Starts loading the requested asset into `slot` and returns status and a loading handle.
+    """)]
+    fn start(assetId: int, slot: int) -> (status: int, loading_handle: int);
+    [Doc(markdown = """
+        Reads status, state, queue position, and progress for `lease`.
+    """)]
+    fn poll(lease: int) -> (status: int, state: int, position: int, progress: int);
+    [Doc(markdown = """
+        Requests commit of `lease` and returns the status.
+    """)]
+    fn commit(lease: int) -> int;
+    [Doc(markdown = """
+        Releases the lease or ticket and returns the recorded status.
+    """)]
+    fn release(lease: int) -> int;
+}
+
+// Each ticket owns one host lease. Users never share a mutable ticket even
+// when their leases point to the same physical request.
+[Doc(markdown = """
+    Tracks one scene bank lease and its loading progress.
+
+    Call `poll()` to advance the ticket and inspect `ready`, `progress`, and `failure`. Call `release()` when finished; repeated releases return the recorded status.
+""")]
+declare struct BankTicket(pub bank: SceneBankDef, loader: optional BankLoader, lease: int,
+    committing: bool, released: bool, releaseStatus: int,
+    pub mut progress: int, pub mut failure: int, pub mut ready: bool) {
+    ctor make(bank: SceneBankDef, loader: optional BankLoader, lease: int, status: int) {
+        this.bank = bank;
+        this.loader = loader;
+        this.lease = lease;
+        this.committing = false;
+        this.released = false;
+        this.releaseStatus = 0;
+        this.progress = 0;
+        this.failure = status;
+        this.ready = false;
+    }
+    [Doc(markdown = """
+        Advances loading and commit for this ticket and updates its public state.
+    """)]
+    fn poll() {
+        if this.released || this.failure != 0 || this.ready { return; }
+        if let loader = this.loader {
+            let status = loader.poll(this.lease);
+            this.progress = status.progress;
+            if status.status != 0 { this.failure = status.status; }
+            else if status.state == 3 { this.ready = true; this.progress = 10000; }
+            else if status.state == 2 && !this.committing {
+                this.failure = loader.commit(this.lease);
+                this.committing = true;
+            } else if status.state < 0 || (status.state > 3 && status.state < 7) || status.state > 8 {
+                this.failure = -1;
+            }
+        }
+    }
+    [Doc(markdown = """
+        Releases the lease or ticket and returns the recorded status.
+    """)]
+    fn release() -> int {
+        if this.released { return this.releaseStatus; }
+        this.released = true;
+        if this.lease != 0 {
+            if let loader = this.loader { this.releaseStatus = loader.release(this.lease); }
+        }
+        return this.releaseStatus;
+    }
+}
+
+[Doc(markdown = """
+    Creates and releases bank tickets using an installed `BankLoader`.
+
+    Install a loader before acquiring a bank. An acquisition without a loader returns a failed ticket.
+""")]
+declare struct BankPool(loader: optional BankLoader) {
+    ctor make() { this.loader = none; }
+    [Doc(markdown = """
+        Installs the loader used for future bank acquisitions.
+    """)]
+    fn install(loader: BankLoader) { this.loader = some(loader); }
+    [Doc(markdown = """
+        Starts a bank acquisition and returns its ticket.
+    """)]
+    fn acquire(bank: SceneBankDef) -> BankTicket {
+        if let loader = this.loader {
+            let request = loader.start(bank.assetId, bank.slot);
+            return new BankTicket.make(bank, some(loader), request.loading_handle, request.status);
+        }
+        return new BankTicket.make(bank, none, 0, -1);
+    }
+    [Doc(markdown = """
+        Releases the lease or ticket and returns the recorded status.
+    """)]
+    fn release(ticket: BankTicket) -> int { return ticket.release(); }
+}
+
+declare global bankPool: BankPool = new BankPool.make();

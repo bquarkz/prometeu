@@ -1,0 +1,2 @@
+import { Hidden } from @"authoring-demo":state;
+[Frame] fn frame() -> void {}

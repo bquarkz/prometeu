@@ -1,0 +1,6 @@
+// Generated from stable artifact identities by tools/author_assets.py.
+fn glyph_beacon_off() -> int { return @@assets.glyph.workshop/tile:beacon_off; }
+fn glyph_beacon_on() -> int { return @@assets.glyph.workshop/tile:beacon_on; }
+fn glyph_exit_closed() -> int { return @@assets.glyph.workshop/tile:exit_closed; }
+fn glyph_exit_open() -> int { return @@assets.glyph.workshop/tile:exit_open; }
+fn glyph_equipment_rack() -> int { return @@assets.glyph.workshop/tile:equipment_rack; }

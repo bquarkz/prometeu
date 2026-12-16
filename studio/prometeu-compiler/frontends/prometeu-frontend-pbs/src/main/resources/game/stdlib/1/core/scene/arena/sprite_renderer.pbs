@@ -1,0 +1,84 @@
+import { SceneRef } from @sdk:scene;
+import { TileRef, PaletteRef } from @core:assets;
+import { Vec2, Vec2Def } from @core:math;
+
+[StoragePrimitive(name = "fail")] fn __native_renderer_failure() {}
+declare host NativeSpriteRenderer {
+    [Host(module = "scene_arena", name = "renderer_create", version = 1)] [Capability(name = "scene")]
+    fn create(owner: SceneRef, px: float, py: float, ox: float, oy: float, layer: int, priority: int, glyph: int, palette: int, bank: int) -> (status: int, renderer: SceneRef);
+    [Host(module = "scene_arena", name = "renderer_read", version = 1)] [Capability(name = "scene")]
+    fn read(renderer: SceneRef) -> (status: int, geometry: (px: float, py: float, ox: float, oy: float), layer: int, priority: int);
+    [Host(module = "scene_arena", name = "sprite_read", version = 1)] [Capability(name = "scene")]
+    fn image(renderer: SceneRef) -> (status: int, present: bool, ids: (glyph: int, palette: int, bank: int, layer: int, priority: int), geometry: (pivot_x: float, pivot_y: float, offset_x: float, offset_y: float), flips: (flip_x: bool, flip_y: bool));
+    [Host(module = "scene_arena", name = "renderer_set_image", version = 1)] [Capability(name = "scene")]
+    fn set_image(renderer: SceneRef, glyph: int, palette: int, bank: int) -> int;
+    [Host(module = "scene_arena", name = "renderer_set_pivot", version = 1)] [Capability(name = "scene")]
+    fn set_pivot(renderer: SceneRef, x: float, y: float) -> int;
+    [Host(module = "scene_arena", name = "renderer_set_offset", version = 1)] [Capability(name = "scene")]
+    fn set_offset(renderer: SceneRef, x: float, y: float) -> int;
+    [Host(module = "scene_arena", name = "renderer_set_layer", version = 1)] [Capability(name = "scene")]
+    fn set_layer(renderer: SceneRef, layer: int) -> int;
+    [Host(module = "scene_arena", name = "renderer_set_priority", version = 1)] [Capability(name = "scene")]
+    fn set_priority(renderer: SceneRef, priority: int) -> int;
+    [Host(module = "scene_arena", name = "renderer_active_read", version = 1)] [Capability(name = "scene")]
+    fn active(renderer: SceneRef) -> (status: int, active: bool);
+    [Host(module = "scene_arena", name = "renderer_active_write", version = 1)] [Capability(name = "scene")]
+    fn set_active(renderer: SceneRef, active: bool) -> int;
+    [Host(module = "scene_arena", name = "renderer_set_enabled", version = 1)] [Capability(name = "scene")]
+    fn snapshot(renderer: SceneRef, enabled: bool) -> int;
+    [Host(module = "scene_arena", name = "renderer_release", version = 1)] [Capability(name = "scene")]
+    fn release(renderer: SceneRef) -> int;
+}
+
+[Behaviour(name="SpriteRenderer")]
+rom SpriteRendererDef {
+    [Bank(type=Glyph, route=tile)] tile: TileRef;
+    [Bank(type=Glyph, route=palette)] palette: PaletteRef;
+    [Field(min=0, label_en="Pivot", label_pt_BR="Pivô")] [Vec2] pivot: Vec2Def;
+    [Field(initial=0, label_en="Layer")] [Range(min=0, max=3)] layer: int;
+    [Field(initial=0, label_en="Priority")] [Range(min=0, max=255)] priority: int;
+}
+
+[Doc(markdown="""A native sprite owned by a GameObject. Its properties are read and written in the scene arena.""")]
+[StdlibFactoryOnly] declare struct SpriteRenderer with Behaviour(pub owner: GameObject, nativeRef: SceneRef, behaviourClaimed: bool) {
+    ctor attach(owner: GameObject, nativeRef: SceneRef) { this.owner = owner; this.nativeRef = nativeRef; this.behaviourClaimed = false; }
+    fn __claim_behaviour(seal: ArenaStructureSeal) -> bool { if this.behaviourClaimed { return false; } this.behaviourClaimed = true; return true; }
+    fn image_read() -> (glyph: int, palette: int, bank: int) {
+        let image = NativeSpriteRenderer.image(this.nativeRef);
+        if image.status != 0 || !image.present { __native_renderer_failure(); }
+        return (glyph: image.ids.glyph, palette: image.ids.palette, bank: image.ids.bank);
+    }
+    fn set_image(glyph: int, palette: int, bank: int) -> int { return NativeSpriteRenderer.set_image(this.nativeRef, glyph, palette, bank); }
+    fn pivot_read() -> Vec2 { let v = NativeSpriteRenderer.read(this.nativeRef); if v.status != 0 { __native_renderer_failure(); } return new Vec2(v.geometry.px, v.geometry.py); }
+    fn offset_read() -> Vec2 { let v = NativeSpriteRenderer.read(this.nativeRef); if v.status != 0 { __native_renderer_failure(); } return new Vec2(v.geometry.ox, v.geometry.oy); }
+    fn layer_read() -> int { let v = NativeSpriteRenderer.read(this.nativeRef); if v.status != 0 { __native_renderer_failure(); } return v.layer; }
+    fn priority_read() -> int { let v = NativeSpriteRenderer.read(this.nativeRef); if v.status != 0 { __native_renderer_failure(); } return v.priority; }
+    fn pivot_write(v: Vec2) { let status = NativeSpriteRenderer.set_pivot(this.nativeRef, v.x, v.y); if status != 0 { __native_renderer_failure(); } }
+    fn offset_write(v: Vec2) { let status = NativeSpriteRenderer.set_offset(this.nativeRef, v.x, v.y); if status != 0 { __native_renderer_failure(); } }
+    fn layer_write(v: int) { let status = NativeSpriteRenderer.set_layer(this.nativeRef, v); if status != 0 { __native_renderer_failure(); } }
+    fn priority_write(v: int) { let status = NativeSpriteRenderer.set_priority(this.nativeRef, v); if status != 0 { __native_renderer_failure(); } }
+    fn active_read() -> bool { let v = NativeSpriteRenderer.active(this.nativeRef); if v.status != 0 { __native_renderer_failure(); } return v.active; }
+    fn active_write(active: bool) { let status = NativeSpriteRenderer.set_active(this.nativeRef, active); if status != 0 { __native_renderer_failure(); } }
+    fn release() -> int { return NativeSpriteRenderer.release(this.nativeRef); }
+    fn __snapshot(seal: ArenaStructureSeal, enabled: bool) {
+        let status = NativeSpriteRenderer.snapshot(this.nativeRef, enabled);
+        // A behaviour can retain its wrapper after explicit component release.
+        // The native reference still rejects guest access; a lifecycle snapshot skips it.
+        if status != 0 && status != 1 { __native_renderer_failure(); }
+    }
+}
+
+[Doc(markdown="""Create a native renderer for authored settings.""")]
+fn create_sprite_renderer(owner: GameObject, settings: SpriteRendererDef) -> (status: int, renderer: optional SpriteRenderer) {
+    if settings.tile.slot != settings.palette.slot || settings.tile.slot < 0 || settings.tile.slot > 255 || settings.tile.index < 0 || settings.tile.index > 65535 { return (status: 2, renderer: none); }
+    let created = NativeSpriteRenderer.create(owner.transform.__native(), settings.pivot.x as float, settings.pivot.y as float, 0.0, 0.0, settings.layer, settings.priority, settings.tile.index, settings.palette.index, settings.tile.slot);
+    if created.status != 0 { return (status: created.status, renderer: none); }
+    return (status: 0, renderer: some(new SpriteRenderer.attach(owner, created.renderer)));
+}
+
+[Doc(markdown="""Create another native sprite renderer owned by this GameObject.""")]
+fn create_sprite_renderer_explicit(owner: GameObject, glyph: int, palette: int, bank: int, pivot: Vec2, offset: Vec2, layer: int, priority: int) -> (status: int, renderer: optional SpriteRenderer) {
+    let created = NativeSpriteRenderer.create(owner.transform.__native(), pivot.x, pivot.y, offset.x, offset.y, layer, priority, glyph, palette, bank);
+    if created.status != 0 { return (status: created.status, renderer: none); }
+    return (status: 0, renderer: some(new SpriteRenderer.attach(owner, created.renderer)));
+}

@@ -1,0 +1,40 @@
+pub rom SceneBankDef;
+pub rom SceneDef;
+pub rom ScenePlayDef;
+
+pub contract Initializable;
+pub contract Preparable;
+pub contract Updatable;
+pub contract Blitable;
+pub contract Cleanable;
+
+
+pub enum ScenePhase;
+pub enum LifecycleStage;
+pub struct LifecycleDiagnostic;
+pub const STAGE_COMPLETE;
+pub const STAGE_PENDING;
+pub const REACHED_CONSTRUCTION;
+pub const REACHED_INITIALIZATION;
+pub const REACHED_PREPARATION;
+
+pub contract ArenaGameplay;
+pub struct ManualScene;
+
+pub contract BankLoader;
+pub struct BankTicket;
+pub struct BankPool;
+pub global bankPool;
+
+pub contract SceneBinder;
+pub struct LiveScene;
+pub struct SceneInstance;
+
+pub struct SceneOperations;
+pub global scenes;
+pub fn start_play(settings: ScenePlayDef, binder: SceneBinder) -> int;
+pub fn advance_play();
+pub const PLAY_ALREADY_STARTED;
+pub fn stop_play();
+pub fn play_stopped() -> bool;
+pub fn play_stop_diagnostic() -> optional LifecycleDiagnostic;

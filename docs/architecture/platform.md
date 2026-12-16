@@ -1,0 +1,45 @@
+# Platform architecture: from authored objects to a frame
+
+This page describes the implementation in this checkout. The linked source is the authority for details; older phase proposals are historical evidence, not a substitute for the current implementation.
+
+```mermaid
+flowchart LR
+    A[Studio scene: Arena objects, behaviours, banks, UI] --> B[Scene definitions and PBS bindings]
+    C[PBS game code + Core / SDK] --> D[Compiler: IRVM → PBX]
+    B --> D
+    E[Asset sources] --> F[Packer: cartridge banks]
+    D --> G[Cartridge / runtime load]
+    F --> G
+    G --> H[PVM executes PBS lifecycle]
+    H --> I[Core Scene and Arena]
+    I -->|typed host calls| J[Session SceneArenaStore: entities, transforms, renderers]
+    I -->|behaviour blit| K[Composer frame commands]
+    J -->|resident sprite paint| K
+    K --> L[Frame composition and display]
+```
+
+## Authoring and compilation
+
+A Studio scene composition has an Arena of authored GameObjects, bank references and an independent UI tree. Each GameObject has an ID, name, local transform, ordered behaviour attachments, children and configured properties or references; prefabs and instance overrides are authoring concepts. The editor transform also records rotation and scale; the native Transform2D described below currently represents position. The Arena branch itself has no object identity or transform. See [EditorScene](../../studio/prometeu-arena/src/main/java/p/studio/api/project/EditorScene.java) and [GameObjectDocument](../../studio/prometeu-arena/src/main/java/p/studio/api/project/GameObjectDocument.java).
+
+PBS is the guest language; Core supplies scene lifecycle and object abstractions, while SDK modules declare host-facing operations. The compiler projects authored arena records and behaviour bindings into the program, and the scene-play bootstrap assembles the lifecycle. See [arena ROM authoring](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/java/p/studio/compiler/pbs/PbsArenaRomAuthoring.java), [scene bindings](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/java/p/studio/compiler/services/PbsSceneBindings.java), and [scene-play bootstrap](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/java/p/studio/compiler/services/PbsScenePlayBootstrap.java). The [build pipeline](../../studio/prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler/workspaces/BuilderPipelineService.java) lowers to IRVM and emits and verifies PBX. At runtime the [PVM](../../runtime/crates/console/prometeu-vm/src/virtual_machine.rs) executes the loaded program; native services are reached through declared host imports, not direct access to Studio objects. The [runtime architecture](ARCHITECTURE.md) and [registry specification](../specs/runtime/02c-program-registry-and-pbx-v0.md) describe the execution and image contracts.
+
+## Scene, objects and native state
+
+A live Core Scene coordinates bank loading, assembly, initialization and preparation, active update and blit, and cleanup. Hooks can report pending or failure; closing cleans up the reached stages. Scene advances its Arena and UI when active. The Arena assembles object behaviours and publishes requested object and behaviour activation at snapshots; an object is effectively active only if it and its ancestors are active and it is not retired. Dynamic objects have tickets and are exposed after preparation; destruction retires the owner, cleans up and releases its native entity. See [scene instance lifecycle](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/core/scene/instance.pbs), [Arena assembly](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/core/scene/arena/assembly.pbs), and [GameObject and Transform2D](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/core/scene/arena/main.pbs).
+
+A live PBS `GameObject` carries its definition, parent and `Transform2D` wrapper. The backing native Entity owns the local position and parent link in the session's `SceneArenaStore`; `world_position` adds ancestor positions. A transform is therefore a view of native state, not a second independently mutable position. This implementation represents position, not a general rotation/scale transform. Native entity release refuses an entity with children and releases its owned renderers. Retirement stops participation before release. See the [native store](../../runtime/crates/console/prometeu-system/src/services/vm_runtime/scene_arena.rs).
+
+`SpriteRenderer` is a behaviour wrapper around a separately identified native renderer owned by an Entity. Authored settings select a glyph, palette, pivot, layer and priority; the native record also holds offset and activation state. A GameObject can own multiple renderers. Explicit release invalidates the component reference; entity release also removes owned renderers. A retained wrapper does not keep a released native component alive. See [SpriteRenderer](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/core/scene/arena/sprite_renderer.pbs) and the [store's renderer lifecycle](../../runtime/crates/console/prometeu-system/src/services/vm_runtime/scene_arena.rs).
+
+`SceneRef` is an opaque typed native reference carried across the PBS/host boundary. The store resolves it by session origin, kind and live slot identity; stale, wrong-kind or foreign references are rejected. It is not a native address or a guest heap object. The runtime owns the store and clears it on session lifecycle reset; guest wrappers and behaviour objects remain subject to PVM memory management. Native state and guest heap references have different ownership rules. See [SDK scene bindings](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/scene/main.pbs), [runtime lifecycle](../../runtime/crates/console/prometeu-system/src/services/vm_runtime/lifecycle.rs), and the [memory specification](../specs/runtime/03-memory-stack-heap-and-allocation.md).
+
+## Blit and assets
+
+Arena blit asks the native store to paint resident renderers, then invokes eligible authored behaviour blit hooks, including dynamic groups. The resident traversal checks renderer and owner activation, resolves world position and emits sprite commands. Arbitrary behaviour painters remain PBS callbacks. Both use the Composer frame interface; world and screen sprite commands have distinct coordinate semantics, and the Composer handles the frame's ordering and camera. UI is blitted separately after the Arena by the live Scene. See [Arena blit](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/core/scene/arena/assembly.pbs), [native traversal](../../runtime/crates/console/prometeu-system/src/services/vm_runtime/scene_arena.rs), [Composer SDK](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/composer/main.pbs), and [frame composer](../../runtime/crates/console/prometeu-drivers/src/frame_composer.rs).
+
+A world sprite is translated using the camera selected at frame close; a screen sprite keeps its screen coordinates. Composer background is established before tilemaps and sprites, while buffered `gfx2d` primitives are drawn as a final overlay. Consequently, a `gfx2d.clear` can cover the composed scene; use `Composer.set_background` for a frame background. Sprite layer and priority determine ordering, and palette alpha controls transparency; palette index zero is an ordinary index. See the [graphics contract](../specs/runtime/04-gfx-peripheral.md).
+
+Asset sources and editor identities are inputs to packing; cartridge banks are the runtime data consumed through asset and graphics services. Scene bank references and resident slots connect scene configuration to those resources. A renderer's glyph, palette and bank identifiers select graphics data; its native component does not own the asset source or cartridge. The cartridge also carries the program image, whose execution is distinct from bank loading. See the [packer interface](../../studio/prometeu-packer/prometeu-packer-api/src/main/java/p/packer/PackerWorkspaceService.java), [scene bank loader](../../studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/java/p/studio/compiler/services/PbsSceneBankLoader.java), [cartridge contract](../specs/cartridge/13-cartridge.md), and [graphics specification](../specs/runtime/04-gfx-peripheral.md).
+
+The cartridge asset table remains available for asset resolution throughout execution; preload is the boot-time request for initial residency. Serialized payload bytes and a decoded resident bank are different representations: `codec = NONE` means no additional generic codec, not that bank-specific validation and decoding are absent. The [asset contract](../specs/runtime/15-asset-management.md) defines these boundaries and current formats.

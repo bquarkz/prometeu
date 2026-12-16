@@ -1,0 +1,11 @@
+{
+  "name": "reserved-missing",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "6af69e80-2114-43b3-838f-7b4b8a580819",
+  "identity_sha256": "8a0b4f4d0e41be9e2fee013cfa65355d77d88d7260796a4d603aee3578924b69"
+}

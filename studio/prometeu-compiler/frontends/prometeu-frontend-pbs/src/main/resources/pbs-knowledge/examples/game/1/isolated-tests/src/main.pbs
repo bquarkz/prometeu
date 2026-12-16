@@ -1,0 +1,2 @@
+[Frame]
+fn frame() -> void {}

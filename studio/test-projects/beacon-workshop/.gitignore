@@ -1,0 +1,6 @@
+/build/
+/.studio/
+__pycache__/
+/assets/.prometeu/cache.json
+/.codex/config.toml
+/.studio/mcp/

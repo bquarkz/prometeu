@@ -1,0 +1,11 @@
+{
+  "name": "pong",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "app_id": "df00d20d-5228-4a3a-880c-85b8464b3c74",
+  "dependencies": [],
+  "manifest_version": 2,
+  "identity_sha256": "9ff61a8e07082b4be8b840449643b665105a026f6040b212339cfdbf13004589"
+}

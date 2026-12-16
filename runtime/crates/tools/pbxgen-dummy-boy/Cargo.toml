@@ -1,0 +1,13 @@
+[package]
+name = "pbxgen-dummy-boy"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+
+[dev-dependencies]
+serde_json = "1"
+prometeu-host-headless = { path = "../../host/prometeu-host-headless" }

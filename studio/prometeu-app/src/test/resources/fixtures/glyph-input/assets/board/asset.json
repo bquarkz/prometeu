@@ -1,0 +1,14 @@
+{
+  "schema_version" : 1,
+  "asset_uuid" : "1593b109-3cc1-4f20-9b02-d5eedb131186",
+  "name" : "Board",
+  "type" : "scene_bank",
+  "output" : {
+    "codec" : "NONE",
+    "pipeline" : { },
+    "format" : "SCENE/tilemap_v1"
+  },
+  "preload" : {
+    "enabled" : true
+  }
+}

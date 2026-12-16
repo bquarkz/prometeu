@@ -1,0 +1,4 @@
+mod host LowLog;
+pub service Log;
+mod fn _log_report(tag: int, report_json: str) -> void;
+mod fn _log_message(level: int, tag: int, message: str) -> void;

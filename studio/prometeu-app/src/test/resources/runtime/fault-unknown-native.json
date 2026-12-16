@@ -1,0 +1,15 @@
+{
+  "initError": {
+    "binding": {
+      "module": "system",
+      "name": "missing",
+      "reason": "unknown_syscall",
+      "version": 1
+    },
+    "code": "loader_patch_failed",
+    "message": "LoaderPatchFailed(ResolveFailed(UnknownSyscall { module: \"system\", name: \"missing\", version: 1 }))"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

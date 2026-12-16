@@ -1,0 +1,29 @@
+# Keep project submodules from root directories.
+/*/
+!/runtime/
+!/studio/
+!/tooling/
+!/docs/
+
+.DS_Store
+
+# Generated execution evidence belongs in ignored build outputs or CI artifacts.
+/runtime/discussion/**/evidence/
+/studio/discussion/**/evidence/
+/studio/prometeu-app/src/main/resources/asset-capacity/evidence/
+/runtime/docs/vm-arch/evidence/
+/runtime/docs/vm-arch/*_QUALIFICATION.json
+/runtime/docs/vm-arch/*-qualification.json
+/runtime/docs/vm-arch/COVERAGE_DOMAINS_*.json
+/runtime/docs/vm-arch/native-residency-20261214/*.csv
+/runtime/docs/vm-arch/native-residency-20261214/SHA256SUMS
+/runtime/docs/vm-arch/native-residency-20261214/mutation/
+/runtime/docs/vm-arch/native-residency-20261214/resident*/
+/runtime/docs/vm-arch/native-residency-20261214/walker*/
+/studio/discussion/lessons/**/runtime-conformance-evidence.json
+/studio/discussion/lessons/**/evidence.json
+/studio/discussion/lessons/**/generated-pbx-manifest.json
+/studio/discussion/lessons/**/*.log.gz
+
+# Track repository-local Codex skills.
+!/.agents/

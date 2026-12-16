@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "identityVersion": 1,
+  "phrase": "Prometeu — ação 🎮",
+  "phraseUtf8Hex": "50726f6d6574657520e280942061c3a7c3a36f20f09f8eae",
+  "sha256": "647bcb732019762a10794db9ff524d83b07c4193e52fed5af7e2c848a6be992c",
+  "conflictingSha256": "03b62ba6c41f48e51ce7fbbe1c57f95881b5b8bc6dac1587d2afe6c617bf49b6",
+  "uuids": [
+    "12345678-1234-4234-8234-0123456789ab",
+    "abcdef01-abcd-4abc-9abc-0123456789ab"
+  ],
+  "uuidBytesHex": [
+    "123456781234423482340123456789ab",
+    "abcdef01abcd4abc9abc0123456789ab"
+  ],
+  "invalidUuids": [
+    null,
+    1234,
+    "12345678-1234-1234-8234-0123456789ab",
+    "12345678-1234-4234-7234-0123456789ab",
+    "12345678-1234-4234-8234-0123456789AB",
+    "12345678-1234-4234-8234-0123456789a",
+    " 12345678-1234-4234-8234-0123456789ab",
+    "{12345678-1234-4234-8234-0123456789ab}",
+    "1-1-4000-8000-1"
+  ],
+  "invalidDigests": [
+    null,
+    1234,
+    "",
+    "647bcb732019762a10794db9ff524d83b07c4193e52fed5af7e2c848a6be992",
+    "647BCB732019762A10794DB9FF524D83B07C4193E52FED5AF7E2C848A6BE992C",
+    "g47bcb732019762a10794db9ff524d83b07c4193e52fed5af7e2c848a6be992c"
+  ],
+  "unsupportedCartridgeVersions": [
+    1,
+    0,
+    3
+  ],
+  "unsupportedImageVersions": [
+    1,
+    0,
+    3
+  ]
+}

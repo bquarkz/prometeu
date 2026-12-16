@@ -1,0 +1,3 @@
+Runtime revision: f7d7c167531bb662a1af9d73fc326bb476bf8aa7
+Provider fixture SHA-256: 5536ee18cadaf32e3719b0e8d541dfcf1a84a49ea978a702101547c5ccdee3fe
+First 240 scalar rows of numeric-conformance.tsv plus exact examples from 02d-gameplay-math-and-numeric-semantics.md. No host math oracle.

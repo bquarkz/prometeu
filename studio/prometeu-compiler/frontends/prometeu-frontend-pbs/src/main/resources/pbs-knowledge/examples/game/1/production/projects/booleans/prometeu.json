@@ -1,0 +1,11 @@
+{
+  "name": "booleans",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "c4b6c9b2-00e8-41ec-a0c0-76a08d5292ca",
+  "identity_sha256": "245fb71ed83cecf34bc8701c3f45d8347413a02d45d06a270077f885c3f0a91b"
+}

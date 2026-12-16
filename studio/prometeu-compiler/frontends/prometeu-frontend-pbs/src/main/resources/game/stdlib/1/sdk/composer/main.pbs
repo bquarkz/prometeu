@@ -1,0 +1,239 @@
+import { TileRef, PaletteRef } from @core:assets;
+import { Color } from @core:color;
+
+[Doc(markdown = """
+    Low-level game-frame composer host bindings.
+""")]
+declare host LowComposer {
+    [Host(module = "composer", name = "set_background", version = 1)]
+    [Capability(name = "composer")]
+    fn set_background(color: Color) -> void;
+
+    [Doc(markdown = """
+        Sets the compositor camera position.
+
+        - `x`: camera x coordinate.
+        - `y`: camera y coordinate.
+    """)]
+    [Host(module = "composer", name = "set_camera", version = 1)]
+    [Capability(name = "composer")]
+    fn set_camera(x: int, y: int) -> void;
+
+    [Doc(markdown = """
+        Binds a resident tilemap bank slot for the four backgrounds.
+
+        - `tilemap_bank_slot`: resident tilemap bank slot, independent of its cold AssetId.
+    """)]
+    [Host(module = "composer", name = "bind_tilemap_bank", version = 1)]
+    [Capability(name = "composer")]
+    fn bind_tilemap_bank(tilemap_bank_slot: int) -> long;
+
+    [Doc(markdown = """
+        Unbinds the active tilemap bank.
+    """)]
+    [Host(module = "composer", name = "unbind_tilemap_bank", version = 1)]
+    [Capability(name = "composer")]
+    fn unbind_tilemap_bank() -> long;
+
+    [Doc(markdown = """
+        Emits a sprite command into the current game frame.
+
+        - `glyph_id`: glyph identifier.
+        - `palette_id`: palette identifier.
+        - `x`: world x coordinate.
+        - `y`: world y coordinate.
+        - `layer`: render layer.
+        - `bank_id`: asset bank identifier.
+        - `flip_x`: mirror horizontally.
+        - `flip_y`: mirror vertically.
+        - `priority`: ordering priority.
+    """)]
+    [Host(module = "composer", name = "emit_world_sprite", version = 1)]
+    [Capability(name = "composer")]
+    fn emit_world_sprite(
+        glyph_id: int,
+        palette_id: int,
+        x: int,
+        y: int,
+        layer: int,
+        bank_id: int,
+        flip_x: bool,
+        flip_y: bool,
+        priority: int
+    ) -> long;
+
+    [Doc(markdown = """
+        Emits a sprite command into the current game frame.
+
+        - `glyph_id`: glyph identifier.
+        - `palette_id`: palette identifier.
+        - `x`: screen x coordinate.
+        - `y`: screen y coordinate.
+        - `layer`: render layer.
+        - `bank_id`: asset bank identifier.
+        - `flip_x`: mirror horizontally.
+        - `flip_y`: mirror vertically.
+        - `priority`: ordering priority.
+    """)]
+    [Host(module = "composer", name = "emit_screen_sprite", version = 1)]
+    [Capability(name = "composer")]
+    fn emit_screen_sprite(
+        glyph_id: int,
+        palette_id: int,
+        x: int,
+        y: int,
+        layer: int,
+        bank_id: int,
+        flip_x: bool,
+        flip_y: bool,
+        priority: int
+    ) -> long;
+
+    [Host(module = "composer", name = "emit_hud_glyph", version = 1)]
+    [Capability(name = "composer")]
+    fn emit_hud_glyph(bank_id: int, glyph_id: int, palette_id: int, x: int, y: int) -> long;
+}
+
+fn emit_referenced_world_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+    flip_x: bool, flip_y: bool, priority: int) -> int {
+    if tile.slot != palette.slot { return 3; }
+    return LowComposer.emit_world_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
+}
+
+fn emit_referenced_screen_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+    flip_x: bool, flip_y: bool, priority: int) -> int {
+    if tile.slot != palette.slot { return 3; }
+    return LowComposer.emit_screen_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
+}
+
+declare global tilemapBinding: int = 0;
+
+fn record_tilemap_binding(status: int) -> int {
+    if status == 0 { tilemapBinding = 1; }
+    // A missing bank unbinds the compositor. An invalid argument preserves the binding.
+    if status == 1 { tilemapBinding = 0; }
+    return status;
+}
+
+[Doc(markdown = """
+    Game-frame composition commands.
+""")]
+declare service Composer
+{
+    [Doc(markdown = """Sets the game-frame background below sprites and HUD.""")]
+    fn set_background(color: Color) { LowComposer.set_background(color); }
+
+    [Doc(markdown = """
+        Emits a glyph in screen coordinates into the current HUD batch. A failed
+        emission invalidates the entire HUD batch for the frame. Returns 0 on
+        success, 2 for an invalid argument, 3 for an invalid bank or glyph,
+        6 for a different HUD bank, and 7 when the HUD batch is full.
+    """)]
+    fn emit_hud_glyph(bank_id: int, glyph_id: int, palette_id: int, x: int, y: int) -> int {
+        return LowComposer.emit_hud_glyph(bank_id, glyph_id, palette_id, x, y) as int;
+    }
+
+    [Doc(markdown = """
+        Reports whether the SDK composer has a tilemap bound.
+    """)]
+    fn has_bound_tilemap() -> bool { return tilemapBinding == 1; }
+
+    [Doc(markdown = """
+        Sets the compositor camera position.
+
+        - `x`: camera x coordinate.
+        - `y`: camera y coordinate.
+    """)]
+    fn set_camera(x: int, y: int) -> void
+    {
+        LowComposer.set_camera(x, y);
+    }
+
+    [Doc(markdown = """
+        Binds a resident tilemap bank slot for the four backgrounds.
+
+        - `tilemap_bank_slot`: resident tilemap bank slot, independent of its cold AssetId.
+    """)]
+    fn bind_tilemap_bank(tilemap_bank_slot: int) -> int
+    {
+        let status = LowComposer.bind_tilemap_bank(tilemap_bank_slot) as int;
+        return record_tilemap_binding(status);
+    }
+
+    [Doc(markdown = """
+        Unbinds the active tilemap bank.
+    """)]
+    fn unbind_tilemap_bank() -> int
+    {
+        let status = LowComposer.unbind_tilemap_bank() as int;
+        tilemapBinding = 0;
+        return status;
+    }
+
+    [Doc(markdown = """Draws an arena-selected tile with a palette from the same resident glyph bank. Returns BankInvalid (3) if the slots differ.""")]
+    fn emit_world_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+        flip_x: bool, flip_y: bool, priority: int) -> int {
+        return emit_referenced_world_sprite(tile, palette, x, y, layer, flip_x, flip_y, priority);
+    }
+
+    [Doc(markdown = """
+        Emits a sprite command into the current game frame.
+
+        - `glyph_id`: glyph identifier.
+        - `palette_id`: palette identifier.
+        - `x`: world x coordinate.
+        - `y`: world y coordinate.
+        - `layer`: render layer.
+        - `bank_id`: asset bank identifier.
+        - `flip_x`: mirror horizontally.
+        - `flip_y`: mirror vertically.
+        - `priority`: ordering priority.
+    """)]
+    fn emit_world_sprite(
+        glyph_id: int,
+        palette_id: int,
+        x: int,
+        y: int,
+        layer: int,
+        bank_id: int,
+        flip_x: bool,
+        flip_y: bool,
+        priority: int
+    ) -> int
+    {
+        return LowComposer.emit_world_sprite(glyph_id, palette_id, x, y, layer, bank_id, flip_x, flip_y, priority) as int;
+    }
+    [Doc(markdown = """Draws an arena-selected tile with a palette from the same resident glyph bank. Returns BankInvalid (3) if the slots differ.""")]
+    fn emit_screen_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+        flip_x: bool, flip_y: bool, priority: int) -> int {
+        return emit_referenced_screen_sprite(tile, palette, x, y, layer, flip_x, flip_y, priority);
+    }
+
+    [Doc(markdown = """
+        Emits a sprite command into the current game frame.
+
+        - `glyph_id`: glyph identifier.
+        - `palette_id`: palette identifier.
+        - `x`: screen x coordinate.
+        - `y`: screen y coordinate.
+        - `layer`: render layer.
+        - `bank_id`: asset bank identifier.
+        - `flip_x`: mirror horizontally.
+        - `flip_y`: mirror vertically.
+        - `priority`: ordering priority.
+    """)]
+    fn emit_screen_sprite(
+        glyph_id: int,
+        palette_id: int,
+        x: int,
+        y: int,
+        layer: int,
+        bank_id: int,
+        flip_x: bool,
+        flip_y: bool,
+        priority: int
+    ) -> int
+    {
+        return LowComposer.emit_screen_sprite(glyph_id, palette_id, x, y, layer, bank_id, flip_x, flip_y, priority) as int;
+    }
+}

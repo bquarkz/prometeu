@@ -1,0 +1,17 @@
+{
+  "initError": {
+    "binding": {
+      "module": "system",
+      "name": "play_register",
+      "provided": 0,
+      "reason": "missing_capability",
+      "required": 1,
+      "version": 1
+    },
+    "code": "loader_patch_failed",
+    "message": "LoaderPatchFailed(ResolveFailed(MissingCapability { required: 1, provided: 0, module: \"system\", name: \"play_register\", version: 1 }))"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

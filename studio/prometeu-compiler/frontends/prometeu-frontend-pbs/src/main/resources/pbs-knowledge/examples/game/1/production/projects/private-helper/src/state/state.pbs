@@ -1,0 +1,13 @@
+// Hidden and box stay in their defining file.
+declare struct Hidden(pub mut value: int);
+declare struct Box(hidden: Hidden) { fn value() -> int { return this.hidden.value; } }
+declare global box: Box = new Box(new Hidden(7));
+declare global count: int = 0;
+declare global fileReady: int = 0;
+declare service Counter { fn value() -> int { return count; } }
+fn getBox() -> Box { return box; }
+fn makeBox() -> Box { return new Box(new Hidden(7)); }
+fn instance() -> Counter { return Counter; }
+fn increment() -> int { count += 1; return count; }
+fn fileState() -> int { return fileReady; }
+[Init] fn initState() -> void { fileReady = box.value() * 10; count += 1; }

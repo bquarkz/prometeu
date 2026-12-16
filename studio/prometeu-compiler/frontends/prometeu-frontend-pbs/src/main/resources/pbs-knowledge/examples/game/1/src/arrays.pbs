@@ -1,0 +1,25 @@
+// Arrays reserve positions without creating enemies. Reads are always optional.
+declare struct ArrayExampleEnemy(pub mut hp: int) {
+    fn takeDamage(amount: int) { this.hp -= amount; }
+}
+
+fn arrayExample() -> int {
+    let capacity: int = 3;
+    let enemies = new array<ArrayExampleEnemy>(capacity);
+    let enemy = new ArrayExampleEnemy(50);
+    enemies[1] = enemy;
+
+    if let selected = enemies[1] {
+        selected.takeDamage(8);
+    }
+    enemies.clear(1);
+
+    // Nested array allocation creates only the outer level.
+    let groups: array<array<int>> = new array<>(2);
+    groups[0] = [20, 22];
+    if let group = groups[0] {
+        let total = (group[0] else 0) + (group[1] else 0);
+        if total == enemy.hp { return total; }
+    }
+    return 0;
+}

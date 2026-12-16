@@ -1,0 +1,22 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Blitable } from @core:scene;
+import { Color } from @core:color;
+import { Gfx } from @sdk:gfx;
+
+// This project type deliberately has the same spelling as @core:math's builtin.
+declare struct Vec2(pub value: int);
+
+[Behaviour(name="ShadowVec2")] rom ShadowVec2Def {}
+declare struct ShadowVec2 with Behaviour(pub owner: GameObject, pub item: Vec2) {
+    ctor attach(owner: GameObject, settings: ShadowVec2Def) {
+        this.owner = owner; this.item = new Vec2(17);
+    }
+}
+implements Blitable for ShadowVec2 using actor {
+    fn blit() {
+        let world = actor.owner.transform.world_position();
+        if actor.item.value == 17 && world.x == 31.0 && world.y == 47.0 {
+            Gfx.fill_rect(100, 50, 4, 4, Color.rgb(77, 237, 205));
+        }
+    }
+}

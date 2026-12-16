@@ -1,0 +1,42 @@
+[Doc(markdown = """
+    Opaque runtime-owned generator. Copies share state; equal seeds create independent streams.
+""")]
+[BuiltinType(name = "Random", version = 1)]
+declare builtin type Random() {}
+
+[Doc(markdown = """
+    Create a seeded generator and draw deterministic values.
+
+    - Call `new(seed)` to create a stream.
+    - Pass the generator to `next()`, `nextf()`, or `range()`; each draw advances its state.
+    - Copies share state. Equal seeds create independent streams.
+
+    There is no implicit global generator or host entropy.
+
+    ```pbs
+    let rng = random.new(seed);
+    let value = random.next(rng);
+    ```
+""")]
+declare service random {
+    [Doc(markdown = """
+        Creates a new independent generator from a `long` seed.
+    """)]
+    [IntrinsicCall(name = "random.new", version = 1)]
+    fn new(seed: long) -> Random;
+    [Doc(markdown = """
+        Advances `rng` and returns the next `long` value.
+    """)]
+    [IntrinsicCall(name = "random.next", version = 1)]
+    fn next(rng: Random) -> long;
+    [Doc(markdown = """
+        Advances `rng` and returns the next floating-point value.
+    """)]
+    [IntrinsicCall(name = "random.nextf", version = 1)]
+    fn nextf(rng: Random) -> float;
+    [Doc(markdown = """
+        Advances `rng` and draws a `long` in the half-open interval `[min, max)`.
+    """)]
+    [IntrinsicCall(name = "random.range", version = 1)]
+    fn range(rng: Random, min: long, max: long) -> long;
+}

@@ -1,0 +1,1242 @@
+// Source algorithms own state, ranges, capacity policy and snapshot topology.
+// Only these private, origin-checked helpers bind generic storage instructions.
+[StoragePrimitive(name = "fail")]
+fn _fail() {}
+
+[StoragePrimitive(name = "fail_collection_modified")]
+fn _fail_collection_modified() {}
+
+fn _bounds(index: long, limit: long) {
+    if index < (0 as long) || index >= limit { _fail(); }
+}
+
+fn _insertionBounds(index: long, length: long) {
+    if index < (0 as long) || index > length { _fail(); }
+}
+
+fn _checkLength(length: long) {
+    let maximum: long = 4294967295;
+    if length < (0 as long) || length > maximum { _fail(); }
+}
+
+[StoragePrimitive(name = "copy")]
+fn _copy<T>(source: array<T>, sourceStart: long, target: array<T>, targetStart: long, count: long) {}
+
+fn _grownCapacity(capacity: long, required: long) -> long {
+    _checkLength(required);
+    let maximum: long = 4294967295;
+    let increment: long = capacity / 2 + capacity % 2;
+    if increment < (1 as long) { increment = 1; }
+    let candidate: long = capacity + increment;
+    if candidate < required { candidate = required; }
+    if candidate > maximum { candidate = maximum; }
+    return candidate;
+}
+
+[Doc(markdown = """
+    A growable ordered collection.
+
+    Use `add()` or `insert()` to place values and `size()` to inspect its length. Index-based operations check their bounds; a cursor gives a snapshot for traversal.
+
+    ```pbs
+    let scores = new list<int>();
+    scores.add(42);
+    ```
+""")]
+[SdkList]
+declare struct list<T>(storage: array<T>, length: long, version: long) {
+    ctor make() {
+        this.storage = new array<T>(16);
+        this.length = 0;
+        this.version = 0;
+    }
+    ctor make(capacity: long) {
+        _checkLength(capacity);
+        this.storage = new array<T>(capacity);
+        this.length = 0;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [Doc(markdown = """
+        Returns the current storage capacity.
+    """)]
+    fn capacity() -> long { return this.storage.length; }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationLimit(expected: long) -> long {
+        if expected != this.version { _fail_collection_modified(); }
+        return this.length;
+    }
+
+    [SdkPrivate]
+    fn _at(index: long) -> optional T {
+        _bounds(index, this.length);
+        return this.storage[index];
+    }
+    [SdkPrivate]
+    fn _put(index: long, value: T) {
+        _bounds(index, this.length);
+        this.storage[index] = value;
+        this.version += 1;
+    }
+
+    [Doc(markdown = """
+        Appends `value` to the end of the list.
+    """)]
+    fn add(value: T) { this.insert(this.length, value); }
+    [Doc(markdown = """
+        Inserts `value` at `index`, shifting subsequent entries to the right.
+    """)]
+    fn insert(index: long, value: T) {
+        _insertionBounds(index, this.length);
+        let required: long = this.length + 1;
+        _checkLength(required);
+        if required > this.storage.length {
+            let target: array<T> = new array<T>(_grownCapacity(this.storage.length, required));
+            _copy<T>(this.storage, 0, target, 0, index);
+            _copy<T>(this.storage, index, target, index + 1, this.length - index);
+            target[index] = value;
+            this.storage = target;
+        } else {
+            // Prepare one complete stored group before shifting observable slots.
+            let prepared: array<T> = new array<T>(1);
+            prepared[0] = value;
+            _copy<T>(this.storage, index, this.storage, index + 1, this.length - index);
+            _copy<T>(prepared, 0, this.storage, index, 1);
+        }
+        this.length = required;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Clears the value at `index` without changing the list length.
+    """)]
+    fn clearAt(index: long) {
+        _bounds(index, this.length);
+        this.storage.clear(index);
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Removes the entry at `index`, shifts following entries left, and returns the previous optional value.
+    """)]
+    fn removeAt(index: long) -> optional T {
+        _bounds(index, this.length);
+        let previous: optional T = this.storage[index];
+        let length: long = this.length - 1;
+        _copy<T>(this.storage, index + 1, this.storage, index, length - index);
+        this.storage.clear(length);
+        this.length = length;
+        this.version += 1;
+        return previous;
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        let index: long = 0;
+        while index < this.length {
+            this.storage.clear(index);
+            index = index + 1;
+        }
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Changes the list length, growing storage if necessary. New positions are empty.
+    """)]
+    fn resize(length: long) {
+        _checkLength(length);
+        if length > this.storage.length {
+            let target: array<T> = new array<T>(_grownCapacity(this.storage.length, length));
+            _copy<T>(this.storage, 0, target, 0, this.length);
+            this.storage = target;
+        } else {
+            let start: long = this.length;
+            let end: long = length;
+            if length < this.length { start = length; end = this.length; }
+            while start < end {
+                this.storage.clear(start);
+                start = start + 1;
+            }
+        }
+        this.length = length;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Ensures storage can hold at least `capacity` entries without changing the length.
+    """)]
+    fn reserve(capacity: long) {
+        _checkLength(capacity);
+        if capacity > this.storage.length {
+            let target: array<T> = new array<T>(capacity);
+            _copy<T>(this.storage, 0, target, 0, this.length);
+            this.storage = target;
+            this.version += 1;
+        }
+    }
+    [Doc(markdown = """
+        Shrinks storage capacity to the current length.
+    """)]
+    fn trim() {
+        if this.storage.length != this.length {
+            let target: array<T> = new array<T>(this.length);
+            _copy<T>(this.storage, 0, target, 0, this.length);
+            this.storage = target;
+            this.version += 1;
+        }
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<T> {
+        let head: optional _SnapshotNode<T> = none;
+        let index: long = this.length;
+        while index > (0 as long) {
+            index = index - 1;
+            if let value = this.storage[index] {
+                head = some(new _SnapshotNode<T>(value, head));
+            }
+        }
+        return new _SnapshotCursor<T>(head) as Cursor<T>;
+    }
+}
+
+[Doc(markdown = """
+    A last-in, first-out collection.
+
+    `push()` adds to the top; `peek()` and `pop()` return an optional value, so an empty stack can be handled without a sentinel.
+""")]
+[SdkStack]
+declare struct stack<T>(storage: array<T>, length: long, version: long) {
+    ctor make() {
+        this.storage = new array<T>(16);
+        this.length = 0;
+        this.version = 0;
+    }
+    ctor make(capacity: long) {
+        _checkLength(capacity);
+        this.storage = new array<T>(capacity);
+        this.length = 0;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [Doc(markdown = """
+        Returns the current storage capacity.
+    """)]
+    fn capacity() -> long { return this.storage.length; }
+    [Doc(markdown = """
+        Returns `true` when the collection has no entries.
+    """)]
+    fn isEmpty() -> bool { return this.length == (0 as long); }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationLimit(expected: long) -> long {
+        if expected != this.version { _fail_collection_modified(); }
+        return this.length;
+    }
+    [SdkPrivate]
+    fn _iterationAt(index: long) -> optional T {
+        _bounds(index, this.length);
+        return this.storage[this.length - index - (1 as long)];
+    }
+    [Doc(markdown = """
+        Returns the top value without removing it, or `none` when empty.
+    """)]
+    fn peek() -> optional T {
+        if this.length == (0 as long) { return none; }
+        return this.storage[this.length - (1 as long)];
+    }
+    [Doc(markdown = """
+        Adds `value` to the top of the stack.
+    """)]
+    fn push(value: T) {
+        let required: long = this.length + 1;
+        _checkLength(required);
+        if required > this.storage.length {
+            let target: array<T> = new array<T>(_grownCapacity(this.storage.length, required));
+            _copy<T>(this.storage, 0, target, 0, this.length);
+            target[this.length] = value;
+            this.storage = target;
+        } else {
+            this.storage[this.length] = value;
+        }
+        this.length = required;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Removes and returns the top value, or `none` when empty.
+    """)]
+    fn pop() -> optional T {
+        if this.length == (0 as long) { return none; }
+        let length: long = this.length - 1;
+        let previous: optional T = this.storage[length];
+        this.storage.clear(length);
+        this.length = length;
+        this.version += 1;
+        return previous;
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        let index: long = 0;
+        while index < this.length {
+            this.storage.clear(index);
+            index = index + 1;
+        }
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<T> {
+        let head: optional _SnapshotNode<T> = none;
+        let index: long = 0;
+        while index < this.length {
+            if let value = this.storage[index] {
+                head = some(new _SnapshotNode<T>(value, head));
+            }
+            index = index + 1;
+        }
+        return new _SnapshotCursor<T>(head) as Cursor<T>;
+    }
+}
+
+// Valid only for nonempty backing, start < capacity and offset <= capacity.
+// The checked u32 capacity bounds make start + offset fit long without narrowing.
+fn _ringIndex(start: long, offset: long, capacity: long) -> long {
+    let index: long = start + offset;
+    if index >= capacity { index = index - capacity; }
+    return index;
+}
+
+[Doc(markdown = """
+    A first-in, first-out collection.
+
+    Add values at the back and remove them from the front. `peek()` returns an optional value when the queue may be empty.
+""")]
+[SdkQueue]
+declare struct queue<T>(storage: array<T>, start: long, length: long, version: long) {
+    ctor make() {
+        this.storage = new array<T>(16);
+        this.start = 0;
+        this.length = 0;
+        this.version = 0;
+    }
+    ctor make(capacity: long) {
+        _checkLength(capacity);
+        this.storage = new array<T>(capacity);
+        this.start = 0;
+        this.length = 0;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [Doc(markdown = """
+        Returns the current storage capacity.
+    """)]
+    fn capacity() -> long { return this.storage.length; }
+    [Doc(markdown = """
+        Returns `true` when the collection has no entries.
+    """)]
+    fn isEmpty() -> bool { return this.length == (0 as long); }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationLimit(expected: long) -> long {
+        if expected != this.version { _fail_collection_modified(); }
+        return this.length;
+    }
+    [SdkPrivate]
+    fn _iterationAt(index: long) -> optional T {
+        _bounds(index, this.length);
+        return this.storage[_ringIndex(this.start, index, this.storage.length)];
+    }
+    [Doc(markdown = """
+        Returns the front value without removing it, or `none` when empty.
+    """)]
+    fn peek() -> optional T {
+        if this.length == (0 as long) { return none; }
+        return this.storage[this.start];
+    }
+    [Doc(markdown = """
+        Adds `value` to the back of the queue.
+    """)]
+    fn enqueue(value: T) {
+        let required: long = this.length + 1;
+        _checkLength(required);
+        if required > this.storage.length {
+            let target: array<T> = new array<T>(_grownCapacity(this.storage.length, required));
+            let first: long = this.storage.length - this.start;
+            if first > this.length { first = this.length; }
+            _copy<T>(this.storage, this.start, target, 0, first);
+            _copy<T>(this.storage, 0, target, first, this.length - first);
+            target[this.length] = value;
+            this.storage = target;
+            this.start = 0;
+        } else {
+            let index: long = _ringIndex(this.start, this.length, this.storage.length);
+            this.storage[index] = value;
+        }
+        this.length = required;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Removes and returns the front value, or `none` when empty.
+    """)]
+    fn dequeue() -> optional T {
+        if this.length == (0 as long) { return none; }
+        let length: long = this.length - 1;
+        let start: long = 0;
+        if length > (0 as long) { start = _ringIndex(this.start, 1, this.storage.length); }
+        let previous: optional T = this.storage[this.start];
+        this.storage.clear(this.start);
+        this.start = start;
+        this.length = length;
+        this.version += 1;
+        return previous;
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        let offset: long = 0;
+        while offset < this.length {
+            this.storage.clear(_ringIndex(this.start, offset, this.storage.length));
+            offset = offset + 1;
+        }
+        this.start = 0;
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<T> {
+        let head: optional _SnapshotNode<T> = none;
+        let offset: long = this.length;
+        while offset > (0 as long) {
+            offset = offset - 1;
+            if let value = this.storage[_ringIndex(this.start, offset, this.storage.length)] {
+                head = some(new _SnapshotNode<T>(value, head));
+            }
+        }
+        return new _SnapshotCursor<T>(head) as Cursor<T>;
+    }
+}
+
+[Doc(markdown = """
+    Traverses a collection snapshot.
+
+    Check `hasNext()`, call `next()`, and read `current()`. The current value is optional; handle `none` when no value is available.
+""")]
+declare contract Cursor<T> {
+    [Doc(markdown = """
+        Returns whether another snapshot value is available.
+    """)]
+    fn hasNext() -> bool;
+    [Doc(markdown = """
+        Advances the cursor to the next value.
+    """)]
+    fn next();
+    [Doc(markdown = """
+        Returns the current value, or `none` when there is no current value.
+    """)]
+    fn current() -> optional T;
+}
+
+// Read-only links and values; the private Cursor holds only current + suffix.
+declare struct _SnapshotNode<T>(pub value: T, pub next: optional _SnapshotNode<T>) {
+    ctor make(value: T, next: optional _SnapshotNode<T>) {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+declare struct _SnapshotCursor<T>(node: optional _SnapshotNode<T>) {
+    ctor make(node: optional _SnapshotNode<T>) { this.node = node; }
+    fn hasNext() -> bool {
+        if let node = this.node { return node.next.hasSome(); }
+        return false;
+    }
+    fn next() {
+        if let node = this.node {
+            if let successor = node.next { this.node = some(successor); }
+        }
+    }
+    fn current() -> optional T {
+        if let node = this.node { return some(node.value); }
+        return none;
+    }
+}
+
+implements<T> Cursor<T> for _SnapshotCursor<T> using snapshot {
+    fn hasNext() -> bool { return snapshot.hasNext(); }
+    fn next() { snapshot.next(); }
+    fn current() -> optional T { return snapshot.current(); }
+}
+
+fn _linkedNextSize(length: long) -> long {
+    // Check before adding; Linked does not inherit Array's u32 structural bound.
+    let maximum: long = 9223372036854775807;
+    _bounds(length, maximum);
+    return length + 1;
+}
+
+declare struct _LinkedNode<T>(pub mut value: T, pub mut previous: optional _LinkedNode<T>, pub mut next: optional _LinkedNode<T>) {
+    ctor make(value: T, previous: optional _LinkedNode<T>, next: optional _LinkedNode<T>) {
+        this.value = value;
+        this.previous = previous;
+        this.next = next;
+    }
+}
+
+[Doc(markdown = """
+    An ordered collection backed by linked nodes.
+
+    Use `first()` and `last()` to inspect its ends; both return an optional value for an empty collection.
+""")]
+[SdkLinked]
+declare struct linked<T>(head: optional _LinkedNode<T>, tail: optional _LinkedNode<T>, length: long, version: long) {
+    ctor make() {
+        this.head = none;
+        this.tail = none;
+        this.length = 0;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationCursor() -> _LinkedIteration<T> {
+        return new _LinkedIteration<T>(this, this.head, this.version);
+    }
+    [Doc(markdown = """
+        Returns the first value, or `none` when empty.
+    """)]
+    fn first() -> optional T {
+        if let node = this.head { return some(node.value); }
+        return none;
+    }
+    [Doc(markdown = """
+        Returns the last value, or `none` when empty.
+    """)]
+    fn last() -> optional T {
+        if let node = this.tail { return some(node.value); }
+        return none;
+    }
+    [SdkPrivate]
+    fn _node(index: long) -> optional _LinkedNode<T> {
+        _bounds(index, this.length);
+        let node: optional _LinkedNode<T> = none;
+        let remaining: long = 0;
+        if index < this.length / (2 as long) {
+            node = this.head;
+            remaining = index;
+            while remaining > (0 as long) {
+                if let current = node { node = current.next; }
+                remaining = remaining - 1;
+            }
+        } else {
+            node = this.tail;
+            remaining = this.length - index - 1;
+            while remaining > (0 as long) {
+                if let current = node { node = current.previous; }
+                remaining = remaining - 1;
+            }
+        }
+        return node;
+    }
+    [SdkPrivate]
+    fn _at(index: long) -> optional T {
+        if let node = this._node(index) { return some(node.value); }
+        return none;
+    }
+    [SdkPrivate]
+    fn _put(index: long, value: T) {
+        if let node = this._node(index) {
+            node.value = value;
+            this.version += 1;
+        }
+    }
+    [Doc(markdown = """
+        Appends `value` to the end of the collection.
+    """)]
+    fn add(value: T) { this.insert(this.length, value); }
+    [Doc(markdown = """
+        Inserts `value` at the beginning.
+    """)]
+    fn addFirst(value: T) { this.insert(0, value); }
+    [Doc(markdown = """
+        Inserts `value` at `index`.
+    """)]
+    fn insert(index: long, value: T) {
+        _insertionBounds(index, this.length);
+        let required: long = _linkedNextSize(this.length);
+        let next: optional _LinkedNode<T> = none;
+        let previous: optional _LinkedNode<T> = this.tail;
+        if index < this.length {
+            next = this._node(index);
+            if let node = next { previous = node.previous; }
+        }
+        let inserted: optional _LinkedNode<T> = some(new _LinkedNode<T>(value, previous, next));
+        if let node = previous { node.next = inserted; } else { this.head = inserted; }
+        if let node = next { node.previous = inserted; } else { this.tail = inserted; }
+        this.length = required;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Removes and returns the value at `index`.
+    """)]
+    fn removeAt(index: long) -> optional T {
+        if let removed = this._node(index) {
+            let removedValue: optional T = some(removed.value);
+            let previous: optional _LinkedNode<T> = removed.previous;
+            let next: optional _LinkedNode<T> = removed.next;
+            let length: long = this.length - 1;
+            if let node = previous { node.next = next; } else { this.head = next; }
+            if let node = next { node.previous = previous; } else { this.tail = previous; }
+            this.length = length;
+            this.version += 1;
+            return removedValue;
+        }
+        return none;
+    }
+    [Doc(markdown = """
+        Removes and returns the first value, or `none` when empty.
+    """)]
+    fn removeFirst() -> optional T {
+        if this.length == (0 as long) { return none; }
+        return this.removeAt(0);
+    }
+    [Doc(markdown = """
+        Removes and returns the last value, or `none` when empty.
+    """)]
+    fn removeLast() -> optional T {
+        if this.length == (0 as long) { return none; }
+        return this.removeAt(this.length - 1);
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        this.head = none;
+        this.tail = none;
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<T> {
+        let captured: optional _SnapshotNode<T> = none;
+        let source: optional _LinkedNode<T> = this.tail;
+        while source.hasSome() {
+            if let node = source {
+                captured = some(new _SnapshotNode<T>(node.value, captured));
+                source = node.previous;
+            }
+        }
+        return new _SnapshotCursor<T>(captured) as Cursor<T>;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor that visits values in reverse order.
+    """)]
+    fn reverseCursor() -> Cursor<T> {
+        let captured: optional _SnapshotNode<T> = none;
+        let source: optional _LinkedNode<T> = this.head;
+        while source.hasSome() {
+            if let node = source {
+                captured = some(new _SnapshotNode<T>(node.value, captured));
+                source = node.next;
+            }
+        }
+        return new _SnapshotCursor<T>(captured) as Cursor<T>;
+    }
+}
+
+declare struct _LinkedIteration<T>(source: linked<T>, node: optional _LinkedNode<T>, expected: long) {
+    ctor make(source: linked<T>, node: optional _LinkedNode<T>, expected: long) {
+        this.source = source; this.node = node; this.expected = expected;
+    }
+    fn _check() { if this.expected != this.source._iterationVersion() { _fail_collection_modified(); } }
+    fn current() -> optional T {
+        this._check();
+        if let node = this.node { return some(node.value); }
+        return none;
+    }
+    fn hasNext() -> bool {
+        this._check();
+        if let node = this.node { return node.next.hasSome(); }
+        return false;
+    }
+    fn next() {
+        this._check();
+        if let node = this.node { if let successor = node.next { this.node = some(successor); } }
+    }
+}
+
+// Equality policy is independent of private Set storage and reusable by Map.
+[Doc(markdown = """
+    Defines hashing and equality for collection keys or values.
+
+    Values considered equal by `equals()` must have compatible hashes. Pass an implementation when a collection needs a custom identity strategy.
+""")]
+declare contract Identity<T> {
+    [Doc(markdown = """
+        Returns the hash used to locate `value` in a collection.
+    """)]
+    fn hash(value: T) -> long;
+    [Doc(markdown = """
+        Returns whether `left` and `right` represent the same value for this identity.
+    """)]
+    fn equals(left: T, right: T) -> bool;
+}
+
+[IdentityPrimitive(name = "defaultHash")]
+fn _collectionHash<T>(value: T) -> long { return 0; }
+
+[IdentityPrimitive(name = "defaultEquals")]
+fn _collectionEquals<T>(left: T, right: T) -> bool { return false; }
+
+fn _hashBucket(hash: long, capacity: long) -> long {
+    let bucket: long = hash % capacity;
+    if bucket < (0 as long) { bucket = bucket + capacity; }
+    return bucket;
+}
+
+fn _hashNextSize(length: long) -> long {
+    let maximum: long = 9223372036854775807;
+    _bounds(length, maximum);
+    return length + 1;
+}
+
+fn _hashCapacity(capacity: long, required: long) -> long {
+    let maximum: long = 4294967295;
+    if capacity == (0 as long) { return 8; }
+    if capacity < maximum && required > capacity * (3 as long) / (4 as long) {
+        let candidate: long = capacity * (2 as long);
+        if candidate > maximum { return maximum; }
+        return candidate;
+    }
+    return capacity;
+}
+
+declare struct _SetNode<T>(pub hash: long, pub value: T, pub mut next: optional _SetNode<T>) {
+    ctor make(hash: long, value: T, next: optional _SetNode<T>) {
+        this.hash = hash;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+[Doc(markdown = """
+    Stores distinct values using hashing and equality.
+
+    Construct with the default identity or provide an `Identity<T>` strategy when values require custom comparison.
+""")]
+[SdkSet]
+declare struct set<T>(buckets: optional array<_SetNode<T>>, length: long, strategy: optional Identity<T>, busy: bool, version: long) {
+    ctor make() {
+        this.buckets = none;
+        this.length = 0;
+        this.strategy = none;
+        this.busy = false;
+        this.version = 0;
+    }
+    ctor make(identity: Identity<T>) {
+        this.buckets = none;
+        this.length = 0;
+        this.strategy = some(identity);
+        this.busy = false;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [Doc(markdown = """
+        Returns `true` when the collection has no entries.
+    """)]
+    fn isEmpty() -> bool { return this.length == (0 as long); }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationCursor() -> _SetIteration<T> {
+        this._check();
+        let cursor = new _SetIteration<T>(this, this.buckets, 0, none, this.version);
+        cursor._seek();
+        return cursor;
+    }
+
+    [SdkPrivate]
+    fn _check() { if this.busy { _fail(); } }
+    [SdkPrivate]
+    fn _begin() { this._check(); this.busy = true; }
+    [SdkPrivate]
+    fn _hash(value: T) -> long {
+        if let identity = this.strategy { return identity.hash(value); }
+        return _collectionHash<T>(value);
+    }
+    [SdkPrivate]
+    fn _equals(left: T, right: T) -> bool {
+        if let identity = this.strategy { return identity.equals(left, right); }
+        return _collectionEquals<T>(left, right);
+    }
+    [SdkPrivate]
+    fn _find(hash: long, value: T) -> bool {
+        if let buckets = this.buckets {
+            let current: optional _SetNode<T> = buckets[_hashBucket(hash, buckets.length)];
+            while current.hasSome() {
+                if let node = current {
+                    if node.hash == hash && this._equals(node.value, value) { return true; }
+                    current = node.next;
+                }
+            }
+        }
+        return false;
+    }
+    [SdkPrivate]
+    fn _rehash(capacity: long) -> array<_SetNode<T>> {
+        let target: array<_SetNode<T>> = new array<>(capacity);
+        if let buckets = this.buckets {
+            let index: long = 0;
+            while index < buckets.length {
+                let current: optional _SetNode<T> = buckets[index];
+                while current.hasSome() {
+                    if let node = current {
+                        let bucket: long = _hashBucket(node.hash, capacity);
+                        let copied = new _SetNode<T>(node.hash, node.value, target[bucket]);
+                        target[bucket] = copied;
+                        current = node.next;
+                    }
+                }
+                index = index + 1;
+            }
+        }
+        return target;
+    }
+    [Doc(markdown = """
+        Returns whether the set contains `value`.
+    """)]
+    fn contains(value: T) -> bool {
+        this._begin();
+        let hash: long = this._hash(value);
+        let found: bool = this._find(hash, value);
+        this.busy = false;
+        return found;
+    }
+    [Doc(markdown = """
+        Adds `value` if absent; returns `true` if the set changed.
+    """)]
+    fn add(value: T) -> bool {
+        this._begin();
+        let hash: long = this._hash(value);
+        if this._find(hash, value) { this.busy = false; return false; }
+        let required: long = _hashNextSize(this.length);
+        let capacity: long = 0;
+        if let buckets = this.buckets { capacity = buckets.length; }
+        let nextCapacity: long = _hashCapacity(capacity, required);
+        if nextCapacity != capacity {
+            let target = this._rehash(nextCapacity);
+            let bucket: long = _hashBucket(hash, nextCapacity);
+            let inserted = new _SetNode<T>(hash, value, target[bucket]);
+            target[bucket] = inserted;
+            let published: optional array<_SetNode<T>> = some(target);
+            this.buckets = published;
+        } else {
+            if let buckets = this.buckets {
+                let bucket: long = _hashBucket(hash, capacity);
+                let inserted = new _SetNode<T>(hash, value, buckets[bucket]);
+                buckets[bucket] = inserted;
+            }
+        }
+        this.length = required;
+        this.version += 1;
+        this.busy = false;
+        return true;
+    }
+    [Doc(markdown = """
+        Removes `value` if present; returns `true` if the set changed.
+    """)]
+    fn remove(value: T) -> bool {
+        this._begin();
+        let hash: long = this._hash(value);
+        if let buckets = this.buckets {
+            let bucket: long = _hashBucket(hash, buckets.length);
+            let previous: optional _SetNode<T> = none;
+            let current: optional _SetNode<T> = buckets[bucket];
+            while current.hasSome() {
+                if let node = current {
+                    if node.hash == hash && this._equals(node.value, value) {
+                        let next: optional _SetNode<T> = node.next;
+                        let length: long = this.length - 1;
+                        if let predecessor = previous { predecessor.next = next; }
+                        else {
+                            if let successor = next { buckets[bucket] = successor; }
+                            else { buckets.clear(bucket); }
+                        }
+                        this.length = length;
+                        this.version += 1;
+                        this.busy = false;
+                        return true;
+                    }
+                    previous = current;
+                    current = node.next;
+                }
+            }
+        }
+        this.busy = false;
+        return false;
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        this._check();
+        this.buckets = none;
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<T> {
+        let head: optional _SnapshotNode<T> = none;
+        if let buckets = this.buckets {
+            let index: long = 0;
+            while index < buckets.length {
+                let current: optional _SetNode<T> = buckets[index];
+                while current.hasSome() {
+                    if let node = current {
+                        head = some(new _SnapshotNode<T>(node.value, head));
+                        current = node.next;
+                    }
+                }
+                index = index + 1;
+            }
+        }
+        return new _SnapshotCursor<T>(head) as Cursor<T>;
+    }
+}
+
+declare struct _SetIteration<T>(source: set<T>, buckets: optional array<_SetNode<T>>, bucket: long,
+    node: optional _SetNode<T>, expected: long) {
+    fn _check() { if this.expected != this.source._iterationVersion() { _fail_collection_modified(); } }
+    fn _seek() {
+        if let buckets = this.buckets {
+            while this.bucket < buckets.length {
+                if let found = buckets[this.bucket] { this.node = some(found); return; }
+                this.bucket += 1;
+            }
+        }
+        this.node = none;
+    }
+    fn current() -> optional T {
+        this._check();
+        if let node = this.node { return some(node.value); }
+        return none;
+    }
+    fn hasNext() -> bool {
+        this._check();
+        if let node = this.node { if node.next.hasSome() { return true; } }
+        if let buckets = this.buckets {
+            let index: long = this.bucket + 1;
+            while index < buckets.length { if buckets[index].hasSome() { return true; } index += 1; }
+        }
+        return false;
+    }
+    fn next() {
+        this._check();
+        if let node = this.node { if let successor = node.next { this.node = some(successor); return; } }
+        this.bucket += 1; this._seek();
+    }
+}
+
+// An association is independent of mutable Map nodes. Only payload aliases are shared.
+[Doc(markdown = """
+    A key and value pair returned by map traversal.
+
+    Read the components with `key()` and `value()`.
+""")]
+declare struct keyval<K, V>(storedKey: K, storedValue: V) {
+    ctor make(key: K, value: V) { this.storedKey = key; this.storedValue = value; }
+    [Doc(markdown = """
+        Returns the key of this pair.
+    """)]
+    fn key() -> K { return this.storedKey; }
+    [Doc(markdown = """
+        Returns the value of this pair.
+    """)]
+    fn value() -> V { return this.storedValue; }
+}
+
+declare struct _MapNode<K, V>(pub hash: long, pub key: K, pub mut value: V, pub mut next: optional _MapNode<K, V>) {
+    ctor make(hash: long, key: K, value: V, next: optional _MapNode<K, V>) {
+        this.hash = hash;
+        this.key = key;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+[Doc(markdown = """
+    Associates keys with values using hashing and equality.
+
+    Construct with the default key identity or supply an `Identity<K>` strategy for custom comparison.
+""")]
+[SdkMap]
+declare struct map<K, V>(buckets: optional array<_MapNode<K, V>>, length: long, strategy: optional Identity<K>, busy: bool, version: long) {
+    ctor make() {
+        this.buckets = none;
+        this.length = 0;
+        this.strategy = none;
+        this.busy = false;
+        this.version = 0;
+    }
+    ctor make(identity: Identity<K>) {
+        this.buckets = none;
+        this.length = 0;
+        this.strategy = some(identity);
+        this.busy = false;
+        this.version = 0;
+    }
+    [Doc(markdown = """
+        Returns the number of entries in the collection.
+    """)]
+    fn size() -> long { return this.length; }
+    [Doc(markdown = """
+        Returns `true` when the collection has no entries.
+    """)]
+    fn isEmpty() -> bool { return this.length == (0 as long); }
+    [SdkPrivate]
+    fn _iterationVersion() -> long { return this.version; }
+    [SdkPrivate]
+    fn _iterationCursor() -> _MapIteration<K, V> {
+        this._check();
+        let cursor = new _MapIteration<K, V>(this, this.buckets, 0, none, this.version);
+        cursor._seek();
+        return cursor;
+    }
+    [SdkPrivate]
+    fn _check() { if this.busy { _fail(); } }
+    [SdkPrivate]
+    fn _begin() { this._check(); this.busy = true; }
+    [SdkPrivate]
+    fn _hash(key: K) -> long {
+        if let identity = this.strategy { return identity.hash(key); }
+        return _collectionHash<K>(key);
+    }
+    [SdkPrivate]
+    fn _equals(left: K, right: K) -> bool {
+        if let identity = this.strategy { return identity.equals(left, right); }
+        return _collectionEquals<K>(left, right);
+    }
+    [SdkPrivate]
+    fn _find(hash: long, key: K) -> optional _MapNode<K, V> {
+        if let buckets = this.buckets {
+            let current: optional _MapNode<K, V> = buckets[_hashBucket(hash, buckets.length)];
+            while current.hasSome() {
+                if let node = current {
+                    if node.hash == hash && this._equals(node.key, key) { return some(node); }
+                    current = node.next;
+                }
+            }
+        }
+        return none;
+    }
+    [SdkPrivate]
+    fn _at(key: K) -> optional V {
+        this._begin();
+        let hash: long = this._hash(key);
+        let retrieved: optional V = none;
+        if let node = this._find(hash, key) { retrieved = some(node.value); }
+        this.busy = false;
+        return retrieved;
+    }
+    [SdkPrivate]
+    fn _put(key: K, value: V) { let discarded: optional V = this._associate(key, value, false); }
+    [Doc(markdown = """
+        Returns whether the map contains `key`.
+    """)]
+    fn containsKey(key: K) -> bool {
+        this._begin();
+        let hash: long = this._hash(key);
+        let found: bool = this._find(hash, key).hasSome();
+        this.busy = false;
+        return found;
+    }
+    [SdkPrivate]
+    fn _rehash(capacity: long) -> array<_MapNode<K, V>> {
+        let target: array<_MapNode<K, V>> = new array<>(capacity);
+        if let buckets = this.buckets {
+            let index: long = 0;
+            while index < buckets.length {
+                let current: optional _MapNode<K, V> = buckets[index];
+                while current.hasSome() {
+                    if let node = current {
+                        let bucket: long = _hashBucket(node.hash, capacity);
+                        let copied = new _MapNode<K, V>(node.hash, node.key, node.value, target[bucket]);
+                        target[bucket] = copied;
+                        current = node.next;
+                    }
+                }
+                index = index + 1;
+            }
+        }
+        return target;
+    }
+    [SdkPrivate]
+    fn _associate(key: K, value: V, returnPrevious: bool) -> optional V {
+        this._begin();
+        let hash: long = this._hash(key);
+        if let node = this._find(hash, key) {
+            let previous: optional V = none;
+            if returnPrevious { previous = some(node.value); }
+            node.value = value;
+            this.version += 1;
+            this.busy = false;
+            return previous;
+        }
+        // Typed absence can materialize a carrier; prepare it before publishing nodes.
+        let absent: optional V = none;
+        let required: long = _hashNextSize(this.length);
+        let capacity: long = 0;
+        if let buckets = this.buckets { capacity = buckets.length; }
+        let nextCapacity: long = _hashCapacity(capacity, required);
+        if nextCapacity != capacity {
+            let target = this._rehash(nextCapacity);
+            let bucket: long = _hashBucket(hash, nextCapacity);
+            let inserted = new _MapNode<K, V>(hash, key, value, target[bucket]);
+            target[bucket] = inserted;
+            let published: optional array<_MapNode<K, V>> = some(target);
+            this.buckets = published;
+        } else {
+            if let buckets = this.buckets {
+                let bucket: long = _hashBucket(hash, capacity);
+                let inserted = new _MapNode<K, V>(hash, key, value, buckets[bucket]);
+                buckets[bucket] = inserted;
+            }
+        }
+        this.length = required;
+        this.version += 1;
+        this.busy = false;
+        return absent;
+    }
+    [Doc(markdown = """
+        Associates the entry’s key with its value and returns the previous value, if any.
+    """)]
+    fn put(entry: keyval<K, V>) -> optional V {
+        return this._associate(entry.key(), entry.value(), true);
+    }
+    [Doc(markdown = """
+        Removes `key` and returns its previous value, or `none` if absent.
+    """)]
+    fn remove(key: K) -> optional V {
+        this._begin();
+        let hash: long = this._hash(key);
+        if let buckets = this.buckets {
+            let bucket: long = _hashBucket(hash, buckets.length);
+            let previous: optional _MapNode<K, V> = none;
+            let current: optional _MapNode<K, V> = buckets[bucket];
+            while current.hasSome() {
+                if let node = current {
+                    if node.hash == hash && this._equals(node.key, key) {
+                        let retrieved: optional V = some(node.value);
+                        let next: optional _MapNode<K, V> = node.next;
+                        let length: long = this.length - 1;
+                        if let predecessor = previous { predecessor.next = next; }
+                        else {
+                            if let successor = next { buckets[bucket] = successor; }
+                            else { buckets.clear(bucket); }
+                        }
+                        this.length = length;
+                        this.version += 1;
+                        this.busy = false;
+                        return retrieved;
+                    }
+                    previous = current;
+                    current = node.next;
+                }
+            }
+        }
+        this.busy = false;
+        return none;
+    }
+    [Doc(markdown = """
+        Removes all entries from the collection.
+    """)]
+    fn clear() {
+        this._check();
+        this.buckets = none;
+        this.length = 0;
+        this.version += 1;
+    }
+    [Doc(markdown = """
+        Creates a snapshot cursor over the collection.
+    """)]
+    fn cursor() -> Cursor<keyval<K, V>> {
+        let head: optional _SnapshotNode<keyval<K, V>> = none;
+        if let buckets = this.buckets {
+            let index: long = 0;
+            while index < buckets.length {
+                let current: optional _MapNode<K, V> = buckets[index];
+                while current.hasSome() {
+                    if let node = current {
+                        let captured = new keyval<K, V>(node.key, node.value);
+                        head = some(new _SnapshotNode<keyval<K, V>>(captured, head));
+                        current = node.next;
+                    }
+                }
+                index = index + 1;
+            }
+        }
+        return new _SnapshotCursor<keyval<K, V>>(head) as Cursor<keyval<K, V>>;
+    }
+}
+
+declare struct _MapIteration<K, V>(source: map<K, V>, buckets: optional array<_MapNode<K, V>>, bucket: long,
+    node: optional _MapNode<K, V>, expected: long) {
+    fn _check() { if this.expected != this.source._iterationVersion() { _fail_collection_modified(); } }
+    fn _seek() {
+        if let buckets = this.buckets {
+            while this.bucket < buckets.length {
+                if let found = buckets[this.bucket] { this.node = some(found); return; }
+                this.bucket += 1;
+            }
+        }
+        this.node = none;
+    }
+    fn current() -> optional keyval<K, V> {
+        this._check();
+        if let node = this.node { return some(new keyval<K, V>(node.key, node.value)); }
+        return none;
+    }
+    fn hasNext() -> bool {
+        this._check();
+        if let node = this.node { if node.next.hasSome() { return true; } }
+        if let buckets = this.buckets {
+            let index: long = this.bucket + 1;
+            while index < buckets.length { if buckets[index].hasSome() { return true; } index += 1; }
+        }
+        return false;
+    }
+    fn next() {
+        this._check();
+        if let node = this.node { if let successor = node.next { this.node = some(successor); return; } }
+        this.bucket += 1; this._seek();
+    }
+}

@@ -1,0 +1,27 @@
+import { linked, Cursor } from @sdk:collections;
+
+fn sumLinkedSnapshot(snapshot: Cursor<int>) -> int {
+    let total: int = 0;
+    while true {
+        if let value = snapshot.current() { total = total + value; }
+        else { break; }
+        if snapshot.hasNext() { snapshot.next(); }
+        else { break; }
+    }
+    return total;
+}
+
+fn linkedExample() -> int {
+    let values: linked<int> = new linked();
+    values.add(20);
+    values.add(22);
+    let forward: Cursor<int> = values.cursor();
+    let reverse: Cursor<int> = values.reverseCursor();
+    values[0] = 99;
+    values.clear(); // Completed snapshots still visit 20/22 and 22/20.
+    let forwardTotal: int = sumLinkedSnapshot(forward);
+    let reverseTotal: int = sumLinkedSnapshot(reverse);
+    if forwardTotal != 42 or reverseTotal != 42 { return 0; }
+    // next() retains 22 in forward.current(), and 20 in reverse.current().
+    return reverseTotal;
+}

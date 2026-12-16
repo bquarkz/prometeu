@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "contextual-overloads",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\n",
+        "src/main.pbs": "declare struct Probe() { fn value() -> int { return 1; } fn value() -> bool { return true; } }\ndeclare global data: Probe = new Probe();\nfn check() -> bool { return data.value(); }\n[Frame] fn frame() -> void { let number: int=data.value(); let flag: bool=data.value(); if !check() || !flag || number!=1 { let failure=1/0; } }\n"
+      },
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "sourceSha256": "c86450c4288ddbe77a90160b93a4d1df6c394fafdbd6de2541f9e3a296eafc07"
+    },
+    {
+      "id": "receiver-argument-order",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\n",
+        "src/main.pbs": "declare global calls: int=0;\ndeclare struct Probe() { fn read(value: int) -> int { return value; } }\ndeclare global data: Probe=new Probe();\nfn receiver() -> Probe { calls=calls*10+1; return data; }\nfn arg() -> int { calls=calls*10+2; return 3; }\n[Frame] fn frame() -> void { calls=0; let value=receiver().read(arg()); if value!=3 || calls!=12 { let failure=1/0; } }\n"
+      },
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "sourceSha256": "c37878a556424c11771db991be61c589a8243667c5b0c957216f23990ef88ca6"
+    },
+    {
+      "id": "shared-global-storage",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\nmod global count;\nmod fn increment() -> int;\n",
+        "src/state.pbs": "declare global count: int=0;\nfn increment() -> int { count+=1; return count; }\n",
+        "src/main.pbs": "[Frame] fn frame() -> void { count=4; let value=increment(); if value!=5 || count!=5 { let failure=1/0; } }\n"
+      },
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "sourceSha256": "95b641e1371de5bae0339f29bd32d44c81e5861b18ab0d1054e738c958b3ce9f"
+    },
+    {
+      "id": "shared-service-singleton",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\nmod service Counter;\nmod fn instance() -> Counter;\n",
+        "src/state.pbs": "declare service Counter {}\nfn instance() -> Counter { return Counter; }\n",
+        "src/main.pbs": "import { referenceEquals } from @sdk:hash;\n[Frame] fn frame() -> void { if !referenceEquals<Counter>(Counter,instance()) { let failure=1/0; } }\n"
+      },
+      "expectedCompile": "compiled",
+      "expectedRuntime": "passed",
+      "sourceSha256": "e5a21998b2eb8f7e47a5818f59081d080dd332cc36bbb032ddcff07b3335f3d5"
+    },
+    {
+      "id": "private-overload",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\nmod fn helper(value: int) -> int;\n",
+        "src/helper.pbs": "fn helper(value: int) -> int { return value; }\nfn helper(value: bool) -> bool { return value; }\n",
+        "src/main.pbs": "[Frame] fn frame() -> void { let flag=helper(true); }\n"
+      },
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not_run",
+      "sourceSha256": "59d9ab7560f89be231bd82243bcb9114a23c3de2e40b0f02c78669ed56dc917d"
+    },
+    {
+      "id": "private-global",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\n",
+        "src/state.pbs": "declare global count: int=0;\n",
+        "src/main.pbs": "[Frame] fn frame() -> void { count=4; }\n"
+      },
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not_run",
+      "sourceSha256": "d001a6d5c611d76d3fbf7dd08dcd3391dfe4e69c40b3aa18c69c2fec4c1f8114"
+    },
+    {
+      "id": "private-service",
+      "files": {
+        "prometeu.json": "{\"name\": \"caseapp\", \"version\": \"1.0.0\", \"language\": \"pbs\", \"stdlib\": \"1\", \"target\": \"Game\", \"dependencies\": []}\n",
+        "src/mod.barrel": "pub fn frame() -> void;\n",
+        "src/state.pbs": "declare service Counter { fn value() -> int { return 1; } }\n",
+        "src/main.pbs": "[Frame] fn frame() -> void { let value=Counter.value(); }\n"
+      },
+      "expectedCompile": "rejected",
+      "expectedRuntime": "not_run",
+      "sourceSha256": "1c5386df70cde3889fd16f20fafb7ace636aa32c457a9bea0bef0b35cfc99a07"
+    }
+  ]
+}

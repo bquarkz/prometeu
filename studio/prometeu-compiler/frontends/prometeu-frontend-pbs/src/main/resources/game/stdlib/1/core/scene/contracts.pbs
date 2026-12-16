@@ -1,0 +1,47 @@
+[Doc(markdown = """
+    A behaviour that participates in updates.
+
+    The framework calls `update()` while the behaviour is active.
+""")]
+declare contract Updatable {
+    [Doc(markdown = """Advance this behaviour’s update work.""")]
+    fn update();
+}
+[Doc(markdown = """
+    A behaviour that participates in drawing.
+
+    The framework calls `blit()` while the behaviour is active.
+""")]
+declare contract Blitable {
+    [Doc(markdown = """Draw this behaviour.""")]
+    fn blit();
+}
+
+
+[Doc(markdown = """
+    A behaviour with an initialization stage.
+
+    Return `STAGE_COMPLETE` when finished or `STAGE_PENDING` when more work remains. Any other code reports a recoverable failure.
+""")]
+declare contract Initializable {
+    [Doc(markdown = """Advance initialization; return complete, pending, or a failure code.""")]
+    fn initialize() -> int;
+}
+[Doc(markdown = """
+    A behaviour with a preparation stage.
+
+    Return `STAGE_COMPLETE` when finished or `STAGE_PENDING` when more work remains. Any other code reports a recoverable failure.
+""")]
+declare contract Preparable {
+    [Doc(markdown = """Advance preparation; return complete, pending, or a failure code.""")]
+    fn prepare() -> int;
+}
+[Doc(markdown = """
+    A behaviour with a cleanup stage.
+
+    The `reached` argument identifies the lifecycle stage reached before cleanup. Return `STAGE_COMPLETE` or `STAGE_PENDING`; any other code reports a cleanup failure.
+""")]
+declare contract Cleanable {
+    [Doc(markdown = """Advance cleanup for the highest lifecycle stage reached.""")]
+    fn cleanup(reached: int) -> int;
+}

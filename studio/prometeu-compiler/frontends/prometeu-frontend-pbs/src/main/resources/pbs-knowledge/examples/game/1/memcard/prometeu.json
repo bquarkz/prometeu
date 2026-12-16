@@ -1,0 +1,12 @@
+{
+  "name": "Memcard example",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "app_id": "0b476b05-5f24-4950-a5b6-9dcefb5e1ff0",
+  "memcard_slots": 1,
+  "dependencies": [],
+  "manifest_version": 2,
+  "identity_sha256": "400dbe7c3e137c8c275a4f0a6be864c2e93f725732e1bcea4487453335b35f53"
+}

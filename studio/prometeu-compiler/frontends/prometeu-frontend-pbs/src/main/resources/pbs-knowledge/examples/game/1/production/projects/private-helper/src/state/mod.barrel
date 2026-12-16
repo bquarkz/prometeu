@@ -1,0 +1,10 @@
+pub struct Box;
+pub service Counter;
+pub fn getBox() -> Box;
+pub fn makeBox() -> Box;
+pub fn instance() -> Counter;
+pub fn increment() -> int;
+pub fn fileState() -> int;
+pub fn sibling() -> int;
+mod global count;
+mod global fileReady;

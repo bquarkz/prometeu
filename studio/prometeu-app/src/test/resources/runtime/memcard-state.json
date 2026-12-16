@@ -1,0 +1,45 @@
+{
+  "media": {
+    "path": null,
+    "cardId": null,
+    "access": null,
+    "mountEpoch": "18446744073709551615",
+    "preparation": "idle",
+    "error": null,
+    "recovered": false,
+    "degraded": false,
+    "writeBlocked": false
+  },
+  "session": {
+    "appId": "00000000-0000-4000-8000-0000ffffffff",
+    "choice": "memory_fresh",
+    "mode": "memory_only",
+    "bootAttempted": true,
+    "bootPhase": "running",
+    "resident": true,
+    "actionRequired": false
+  },
+  "dirty": true,
+  "dirtySlots": [
+    0
+  ],
+  "request": {
+    "id": "18446744073709551615",
+    "state": "memory_only",
+    "reason": "none",
+    "storageError": null,
+    "operation": "commit",
+    "slot": 0,
+    "retained": true
+  },
+  "io": {
+    "active": false,
+    "deferred": false,
+    "phase": "returned"
+  },
+  "recovery": {
+    "removalPending": false,
+    "reconciliationRequired": false,
+    "restartRequired": false
+  }
+}

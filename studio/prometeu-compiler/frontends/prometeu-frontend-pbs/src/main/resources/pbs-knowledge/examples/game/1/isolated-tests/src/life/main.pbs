@@ -1,0 +1,8 @@
+declare global health: int = 10;
+
+fn damage(amount: int) -> void { health = health - amount; }
+fn heal(amount: int) -> void {
+    health = health + amount;
+    if (health > 10) { health = 10; }
+}
+fn current() -> int { return health; }

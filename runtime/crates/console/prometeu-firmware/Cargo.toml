@@ -1,0 +1,15 @@
+[package]
+name = "prometeu-firmware"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+prometeu-vm = { path = "../prometeu-vm" }
+prometeu-system = { path = "../prometeu-system" }
+prometeu-hal = { path = "../prometeu-hal" }
+
+[dev-dependencies]
+prometeu-drivers = { path = "../prometeu-drivers" }
+prometeu-bytecode = { path = "../prometeu-bytecode" }
+prometeu-test-support = { path = "../../dev/prometeu-test-support" }

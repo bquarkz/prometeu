@@ -1,0 +1,16 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Updatable } from @core:scene;
+import { Vec2 } from @core:math;
+
+[Behaviour(name="MoveParent")] rom MoveParentDef {}
+declare struct MoveParent with Behaviour(pub owner: GameObject, pub mut tick: int) {
+    ctor attach(owner: GameObject, settings: MoveParentDef) { this.owner = owner; this.tick = 0; }
+}
+implements Updatable for MoveParent using mover {
+    fn update() {
+        mover.tick += 1;
+        let position = mover.owner.transform.position_read();
+        if mover.tick == 2 { mover.owner.transform.position_write(new Vec2(position.x - 59.625, position.y + 69.625)); }
+        if mover.tick == 3 { mover.owner.transform.position_write(new Vec2(position.x + 0.375, position.y - 0.375)); }
+    }
+}

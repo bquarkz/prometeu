@@ -1,0 +1,11 @@
+{
+  "name": "bounds-negative",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "d7e4aeed-2c21-42af-9763-5834ba9e5ef8",
+  "identity_sha256": "2f5cda1885edcdb9da2e0a508ac29b10fbbf449759334d9a3a397a5505a84922"
+}

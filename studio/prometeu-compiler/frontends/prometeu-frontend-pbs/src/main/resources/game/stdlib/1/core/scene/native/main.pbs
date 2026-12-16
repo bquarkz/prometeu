@@ -1,0 +1,7 @@
+[Doc(markdown = """
+    Selects native-backed transforms for managed scenes.
+    Live transforms belong to their Arena and expire when it closes.
+""")]
+declare service NativeScene {
+    fn enabled() -> bool { return true; }
+}

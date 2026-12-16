@@ -1,0 +1,24 @@
+{
+  "initError": {
+    "code": "registry_load_failed",
+    "load": {
+      "code": "LOAD_INVALID_REGISTRY",
+      "function": 0,
+      "id_domain": null,
+      "limit": null,
+      "member": null,
+      "offset": 136,
+      "pc": null,
+      "reason": "LifecycleRole",
+      "record": 0,
+      "referenced_id": null,
+      "requested": null,
+      "resource": null,
+      "section": 1
+    },
+    "message": "RegistryLoadFailed(LoadFailure { code: InvalidRegistry, reason: LifecycleRole, section: Some(1), offset: Some(136), record: Some(0), member: None, id_domain: None, referenced_id: None, function: Some(0), pc: None, resource: None, requested: None, limit: None })"
+  },
+  "kind": "vm_init",
+  "pc": null,
+  "summary": "Conformance fixture"
+}

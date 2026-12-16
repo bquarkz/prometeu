@@ -1,0 +1,37 @@
+[versions]
+javafx = "23.0.2"
+richtextfx = "0.11.2"
+commonmark = "0.24.0"
+jackson = "2.18.2"
+jacoco = "0.8.14"
+lombok = "1.18.42"
+junit-jupiter = "5.12.1"
+archunit = "1.4.2"
+slf4j = "2.0.7"
+lsp4j = "1.0.0"
+spring-boot = "3.5.16"
+spring-modulith = "1.4.13"
+
+[libraries]
+commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
+tomlj = { group = "org.tomlj", name = "tomlj", version = "1.1.1" }
+javafx-controls = { group = "org.openjfx", name = "javafx-controls", version.ref = "javafx" }
+javafx-fxml = { group = "org.openjfx", name = "javafx-fxml", version.ref = "javafx" }
+richtextfx = { group = "org.fxmisc.richtext", name = "richtextfx", version.ref = "richtextfx" }
+jackson-databind = { group = "com.fasterxml.jackson.core", name = "jackson-databind", version.ref = "jackson" }
+apache-commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version = "3.18.0" }
+apache-commons-io = { group = "commons-io", name = "commons-io", version = "2.13.0" }
+apache-commons-collections = { group = "org.apache.commons", name = "commons-collections4", version = "4.4" }
+jacoco-core = { group = "org.jacoco", name = "org.jacoco.core", version.ref = "jacoco" }
+lombok = { group = "org.projectlombok", name = "lombok", version.ref = "lombok" }
+junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit-jupiter" }
+archunit-junit5 = { group = "com.tngtech.archunit", name = "archunit-junit5", version.ref = "archunit" }
+slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
+slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version.ref = "slf4j" }
+lsp4j = { group = "org.eclipse.lsp4j", name = "org.eclipse.lsp4j", version.ref = "lsp4j" }
+spring-boot = { group = "org.springframework.boot", name = "spring-boot", version.ref = "spring-boot" }
+spring-modulith-core = { group = "org.springframework.modulith", name = "spring-modulith-core", version.ref = "spring-modulith" }
+spring-modulith-docs = { group = "org.springframework.modulith", name = "spring-modulith-docs", version.ref = "spring-modulith" }
+
+[plugins]
+javafx = { id = "org.openjfx.javafxplugin", version = "0.1.0" }

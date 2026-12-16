@@ -1,0 +1,3 @@
+pub enum Button;
+pub service Pad;
+pub struct Touch;

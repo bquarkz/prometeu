@@ -1,0 +1,543 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+SPEC = importlib.util.spec_from_file_location("tooling_runner", Path(__file__).resolve().parents[1] / "scripts/run.py")
+runner = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(runner)
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_java_version_ignores_echoed_options_and_requires_actual_jdk25(self):
+        output = 'Picked up JAVA_TOOL_OPTIONS: -Dprivate=hidden\nopenjdk version "25.0.4" LTS\n'
+        self.assertEqual('openjdk version "25.0.4" LTS', runner.java_version(output))
+        with self.assertRaises(runner.Failure):
+            runner.java_version('Picked up JAVA_TOOL_OPTIONS: version "25.0.4"\nopenjdk version "21.0.4"\n')
+
+    def test_literal_values_spaces_and_inherited_precedence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env").write_text("# comment\nexport CUSTOM='value with spaces'\nPRIORITY=file\nLITERAL=$(touch never)\n")
+            env = runner.load_environment(root, {"PRIORITY": "environment"})
+            self.assertEqual("value with spaces", env["CUSTOM"])
+            self.assertEqual("environment", env["PRIORITY"])
+            self.assertEqual("$(touch never)", env["LITERAL"])
+            self.assertFalse((root / "never").exists())
+
+    def test_missing_explicit_file_and_malformed_values_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(runner.Failure):
+                runner.load_environment(root, {"PROMETEU_ENV_FILE": "missing.env"})
+            for contents in ("broken", "TOKEN='unfinished", "HOME=/tmp/repurposed"):
+                (root / ".env").write_text(contents)
+                with self.subTest(contents=contents), self.assertRaises(runner.Failure):
+                    runner.load_environment(root, {})
+
+    def test_paths_resolve_from_tooling_and_timeout_is_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = runner.Configuration(root, {"PROMETEU_RUNTIME_DIR": "../runtime with spaces"})
+            self.assertEqual((root / "../runtime with spaces").resolve(), config.runtime)
+            for value in ("0", "-1", "oops"):
+                with self.subTest(value=value), self.assertRaises(runner.Failure):
+                    runner.Configuration(root, {"PROMETEU_COMMAND_TIMEOUT": value})
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_version_generation_preserves_timestamp_until_content_changes(self):
+        script = runner.ROOT.parent / "runtime/scripts/gen-version.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cargo = root / "crates/tools/prometeu-cli/Cargo.toml"
+            cargo.parent.mkdir(parents=True)
+            cargo.write_text('version = "1.2.3"\n')
+            subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
+            version = root / "VERSION.txt"
+            os.utime(version, ns=(1_000_000_000, 1_000_000_000))
+            subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
+            self.assertEqual(1_000_000_000, version.stat().st_mtime_ns)
+            cargo.write_text('version = "2.0.0"\n')
+            subprocess.run(["bash", str(script)], cwd=root, check=True, capture_output=True)
+            self.assertEqual("2.0.0\n", version.read_text())
+            self.assertNotEqual(1_000_000_000, version.stat().st_mtime_ns)
+
+    def test_distribution_requires_all_archives_with_matching_checksums(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for package in runner.RUNTIME_PACKAGES:
+                archive = root / f"{package}-host.zip"
+                archive.write_bytes(package.encode())
+                (root / (archive.name + ".sha256")).write_text(f"{runner.digest(archive)}  {archive.name}\n")
+            runner.validate_distribution(root, "host")
+            (root / "pbxgen-stress-host.zip").write_bytes(b"corrupt")
+            with self.assertRaises(runner.Failure):
+                runner.validate_distribution(root, "host")
+
+    def test_missing_skipped_failed_and_incomplete_junit_cannot_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(runner.Failure):
+                runner.junit_summary(root)
+            xml = root / "TEST-suite.xml"
+            for attributes in ('tests="0"', 'tests="1" skipped="1"', 'tests="1" failures="1"'):
+                xml.write_text(f'<testsuite name="actual" {attributes}/>')
+                with self.subTest(attributes=attributes), self.assertRaises(runner.Failure):
+                    runner.junit_summary(root)
+            xml.write_text('<testsuite name="actual" tests="2"/>')
+            with self.assertRaises(runner.Failure):
+                runner.junit_summary(root, ["missing"])
+            self.assertEqual(2, runner.junit_summary(root, ["actual"])["tests"])
+
+    def test_rust_requires_an_executed_successful_harness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "run.log"
+            for text in ("Finished compilation only", "test result: ok. 0 passed; 0 failed; 0 ignored;", "test result: FAILED. 2 passed; 1 failed;"):
+                log.write_text(text)
+                with self.subTest(text=text), self.assertRaises(runner.Failure):
+                    runner.rust_summary(log)
+            log.write_text("test result: ok. 3 passed; 0 failed; 2 ignored;")
+            self.assertEqual({"passed": 3, "ignored": 2}, runner.rust_summary(log))
+
+    def test_distribution_extraction_rejects_escape_and_preserves_executables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "bundle.zip"
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr("../escape", "bad")
+            with self.assertRaises(runner.Failure):
+                runner.extract_runtime(archive, root / "bad")
+            self.assertFalse((root / "escape").exists())
+            with zipfile.ZipFile(archive, "w") as zipped:
+                for name in runner.BINARIES:
+                    info = zipfile.ZipInfo("bundle/" + name)
+                    info.external_attr = 0o100755 << 16
+                    zipped.writestr(info, "native executable")
+            installed = runner.extract_runtime(archive, root / "good")
+            self.assertEqual(root / "good/bundle", installed)
+            self.assertTrue(all(os.access(installed / name, os.X_OK) for name in runner.BINARIES))
+
+
+class DispatchTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="tooling path with spaces ")
+        self.root = Path(self.temp.name)
+        (self.root / "dist-workspace.toml").write_text((runner.ROOT / "dist-workspace.toml").read_text())
+        self.config = runner.Configuration(self.root, {
+            "PROMETEU_RUNTIME_DIR": "runtime", "PROMETEU_STUDIO_DIR": "studio"})
+
+    def tearDown(self):
+        for path in self.root.rglob("*"):
+            if path.is_dir() and not path.is_symlink():
+                path.chmod(path.stat().st_mode | 0o700)
+        self.temp.cleanup()
+
+    def manifest(self, run):
+        return json.loads((run.run / "manifest.json").read_text())
+
+    def test_failed_producer_aborts_pipeline_and_persists_logs(self):
+        run = runner.Runner(self.config, "integration-headless")
+        def failed_build():
+            run.step("native-build", [sys.executable, "-c", "print('build failed');raise SystemExit(23)"], self.root)
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), patch.object(run, "build_runtime", side_effect=failed_build), patch.object(run, "build_studio") as studio:
+            with self.assertRaises(runner.Failure):
+                run.execute()
+            studio.assert_not_called()
+        result = self.manifest(run)
+        self.assertEqual("FAILED", result["status"])
+        self.assertEqual(23, result["steps"][0]["exitCode"])
+        self.assertIn("build failed", Path(result["steps"][0]["log"]).read_text())
+
+    def test_arguments_with_shell_metacharacters_are_literal(self):
+        run = runner.Runner(self.config, "doctor")
+        value = "literal $(touch NEVER) ; path with spaces"
+        step = run.step("argv", [sys.executable, "-c", "import sys; print(sys.argv[1])", value], self.root)
+        self.assertEqual(value, Path(step["log"]).read_text().strip())
+        self.assertFalse((self.root / "NEVER").exists())
+
+    def test_timeout_terminates_its_owned_descendant(self):
+        self.config.timeout = 1
+        run = runner.Runner(self.config, "doctor")
+        marker = self.root / "leaked-child"
+        child = f"import time;from pathlib import Path;time.sleep(2);Path({str(marker)!r}).write_text('leaked')"
+        parent = f"import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',{child!r}]);time.sleep(30)"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run.step("timeout", [sys.executable, "-c", parent], self.root)
+        time.sleep(1.5)
+        self.assertFalse(marker.exists(), "Grandchild survived the owned process-group timeout")
+        self.assertEqual("FAILED", self.manifest(run)["steps"][0]["status"])
+
+    def test_dry_run_never_executes_or_reports_passed(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "build")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), patch.object(runner.subprocess, "Popen") as child:
+            run.execute()
+            child.assert_not_called()
+        result = self.manifest(run)
+        self.assertEqual("PLANNED", result["status"])
+        self.assertEqual({"PLANNED"}, {step["status"] for step in result["steps"]})
+
+    def test_headless_plan_needs_only_producer_checkouts(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "integration-headless")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), patch.object(runner.subprocess, "Popen") as child:
+            run.execute()
+            child.assert_not_called()
+        result = self.manifest(run)
+        self.assertEqual("PLANNED", result["status"])
+        args = [arg for step in result["steps"] for arg in step["argv"]]
+        self.assertIn(":prometeu-app:headlessProcessTest", args)
+        self.assertFalse(any("zelda" in arg.lower() or "ports/nes" in arg for arg in args))
+
+    def test_verify_orders_coverage_after_integration_and_suppresses_eager_jacoco(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "verify")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}):
+            run.execute()
+        steps = run.manifest["steps"]
+        names = [step["name"] for step in steps]
+        self.assertLess(names.index("studio-unit-gate"), names.index("studio-headless"))
+        self.assertLess(names.index("studio-headless"), names.index("runtime-coverage-gate"))
+        self.assertLess(names.index("runtime-coverage-gate"), names.index("studio-coverage-gate"))
+        self.assertEqual(["make", "ci-domain-tests"], steps[names.index("runtime-unit-gate")]["argv"])
+        self.assertEqual(["make", "ci-domain-coverage"], steps[names.index("runtime-coverage-gate")]["argv"])
+        self.assertIn("jacocoTestReport", steps[names.index("studio-unit-gate")]["argv"])
+        self.assertIn("-x", steps[names.index("studio-unit-gate")]["argv"])
+        self.assertIn("-x", steps[names.index("studio-coverage-gate")]["argv"])
+
+    def test_verify_failure_before_coverage_stops_coverage_and_report(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "verify")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), \
+             patch.object(run, "build_runtime", side_effect=runner.Failure("build failed")), \
+             patch.object(run, "coverage_gates") as coverage:
+            with self.assertRaises(runner.Failure):
+                run.execute()
+        coverage.assert_not_called()
+        self.assertEqual("FAILED", self.manifest(run)["status"])
+
+    def test_studio_coverage_rejects_changed_unit_execution_data(self):
+        run = runner.Runner(self.config, "verify")
+        data = self.config.studio / "module/build/jacoco/test.exec"
+        data.parent.mkdir(parents=True)
+        data.write_bytes(b"unit tests")
+        run.studio_unit_exec = run.studio_exec_identity()
+        data.write_bytes(b"integration overwrote data")
+        with patch.object(run, "step") as step, patch.object(runner.shutil, "copytree"), \
+             patch.object(runner.shutil, "copyfile"):
+            with self.assertRaisesRegex(runner.Failure, "changed during integration"):
+                run.coverage_gates()
+        self.assertNotIn("studio-coverage-gate", [call.args[0] for call in step.call_args_list])
+
+    def test_runtime_coverage_failure_stops_studio_coverage(self):
+        run = runner.Runner(self.config, "verify")
+        with patch.object(run, "step", side_effect=runner.Failure("coverage failed")) as step:
+            with self.assertRaisesRegex(runner.Failure, "coverage failed"):
+                run.coverage_gates()
+        self.assertEqual(["runtime-coverage-gate"], [call.args[0] for call in step.call_args_list])
+
+    def test_unit_junit_is_preserved_before_integration(self):
+        run = runner.Runner(self.config, "verify")
+        report = self.config.studio / "prometeu-packer/prometeu-packer-v1/build/test-results/test/TEST-p.packer.services.PackerAssetDeclarationParserTest.xml"
+        report.parent.mkdir(parents=True)
+        report.write_text('<testsuite name="unit" tests="1"/>')
+        data = self.config.studio / "module/build/jacoco/test.exec"
+        data.parent.mkdir(parents=True)
+        data.write_bytes(b"unit tests")
+        with patch.object(run, "step"):
+            run.unit_gates()
+        report.write_text("replaced")
+        saved = run.run / "studio-unit-junit" / report.relative_to(self.config.studio)
+        self.assertEqual('<testsuite name="unit" tests="1"/>', saved.read_text())
+        self.assertEqual(1, run.manifest["unitGate"]["tests"])
+
+    def test_selective_studio_cleanup_preserves_classes_and_rejects_symlinks(self):
+        studio = self.config.studio
+        (studio / "build.gradle.kts").parent.mkdir(parents=True)
+        (studio / "build.gradle.kts").write_text("")
+        build = studio / "build"
+        for name in ("classes/java/main/Thing.class", "test-results/test/TEST-old.xml", "jacoco/test.exec", "reports/jacoco/old.xml"):
+            path = build / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("old")
+        run = runner.Runner(self.config, "verify")
+        run.clear_studio_unit_evidence()
+        self.assertTrue((build / "classes/java/main/Thing.class").exists())
+        self.assertFalse((build / "test-results/test").exists())
+        self.assertFalse((build / "jacoco/test.exec").exists())
+        self.assertFalse((build / "reports/jacoco").exists())
+        (build / "test-results/test").symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(runner.Failure, "symlinked"):
+            run.clear_studio_unit_evidence()
+        self.assertTrue((self.root / "dist-workspace.toml").exists())
+
+    def test_removed_module_evidence_is_cleared_even_in_hidden_directory(self):
+        studio = self.config.studio
+        build = studio / ".archived/removed-module/build"
+        for name in ("test-results/test/TEST-stale.xml", "jacoco/test.exec", "classes/java/main/Kept.class"):
+            path = build / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stale")
+        run = runner.Runner(self.config, "verify")
+        self.assertIn(str((build / "jacoco/test.exec").relative_to(studio)), run.studio_exec_identity())
+        run.clear_studio_unit_evidence()
+        self.assertFalse((build / "test-results/test").exists())
+        self.assertFalse((build / "jacoco/test.exec").exists())
+        self.assertTrue((build / "classes/java/main/Kept.class").exists())
+        self.assertEqual({}, run.studio_exec_identity())
+
+    def test_parallel_verify_overlaps_rust_and_unit_but_waits_for_studio_gradle(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "verify")
+        barrier = threading.Barrier(3, timeout=5)
+        studio_release = threading.Event()
+        rust_done = threading.Event()
+        calls = []
+        def runtime_unit():
+            barrier.wait()
+        def studio_unit():
+            barrier.wait()
+            self.assertTrue(studio_release.wait(5))
+            calls.append("studio-done")
+        def rust(name, args, target=None):
+            if name == "runtime-integration":
+                barrier.wait()
+                rust_done.set()
+            calls.append(name)
+        def gradle(name, *args):
+            self.assertIn("studio-done", calls)
+            calls.append(name)
+        def release():
+            self.assertTrue(rust_done.wait(5))
+            self.assertNotIn("typed-rom-fixtures", calls)
+            studio_release.set()
+        helper = threading.Thread(target=release)
+        helper.start()
+        with patch.object(run, "runtime_unit_gate", side_effect=runtime_unit), \
+             patch.object(run, "studio_unit_gate", side_effect=studio_unit), \
+             patch.object(run, "rust_tests", side_effect=rust), \
+             patch.object(run, "gradle_tests", side_effect=gradle), patch.object(run, "step"):
+            run.verify_parallel()
+        helper.join()
+        self.assertLess(calls.index("studio-done"), calls.index("typed-rom-fixtures"))
+        self.assertLess(calls.index("studio-headless"), calls.index("runtime-installed-cli"))
+
+    def test_parallel_failure_cancels_other_process_groups(self):
+        run = runner.Runner(self.config, "verify")
+        started = threading.Event()
+        def runtime_unit():
+            self.assertTrue(started.wait(5))
+            raise runner.Failure("unit failed")
+        def studio_unit():
+            run.step("blocking", [sys.executable, "-c", "import time; time.sleep(60)"], self.root)
+        popen = subprocess.Popen
+        def launch(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            started.set()
+            return process
+        with patch.object(run, "runtime_unit_gate", side_effect=runtime_unit), \
+             patch.object(run, "studio_unit_gate", side_effect=studio_unit), \
+             patch.object(run, "rust_tests", return_value=None), patch.object(runner.subprocess, "Popen", side_effect=launch):
+            before = time.monotonic()
+            with self.assertRaisesRegex(runner.Failure, "unit failed"):
+                run.verify_parallel()
+            self.assertLess(time.monotonic() - before, 10)
+            self.assertTrue(run.cancelled.is_set())
+
+    def test_runtime_plan_uses_a_fresh_tooling_workspace(self):
+        self.config.dry = True
+        self.config.target = "example-target"
+        run = runner.Runner(self.config, "build-runtime")
+        run.build_runtime()
+        workspace = run.run / "runtime-distribution"
+        self.assertIn('cargo:' + str(self.config.runtime), (workspace / "dist-workspace.toml").read_text())
+        build = run.manifest["steps"][-1]
+        self.assertEqual(str(workspace), build["cwd"])
+        self.assertEqual("dist", build["argv"][0])
+        self.assertFalse(any("dist-staging" in arg for arg in build["argv"]))
+
+    def test_build_keeps_sdk_and_extracted_installation_separate(self):
+        self.config.target = "host"
+        source = self.config.runtime
+        for name in ("devtools/debugger-protocol/protocol.json", "devtools/headless-protocol/requests.json",
+                     "../docs/specs/runtime/11a-headless-automation-protocol.md", "VERSION.txt"):
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        run = runner.Runner(self.config, "build-runtime")
+        def fake_step(name, argv, cwd, extra=None):
+            if name != "build-runtime":
+                return
+            output = cwd / "target/distrib"
+            output.mkdir(parents=True)
+            for package in runner.RUNTIME_PACKAGES:
+                archive = output / f"{package}-host.zip"
+                with zipfile.ZipFile(archive, "w") as zipped:
+                    for executable in runner.BINARIES:
+                        info = zipfile.ZipInfo("bundle/" + executable)
+                        info.external_attr = 0o100755 << 16
+                        zipped.writestr(info, "native executable")
+                (output / (archive.name + ".sha256")).write_text(f"{runner.digest(archive)}  {archive.name}\n")
+        with patch.object(run, "step", side_effect=fake_step):
+            run.build_runtime()
+        self.assertTrue((run.runtime_install / "prometeu").is_file())
+        self.assertTrue((run.run / "artifacts/runtime/sdk/devtools/headless-protocol/requests.json").is_file())
+        self.assertEqual("fixture", (run.run / "artifacts/runtime/sdk/docs/runtime/11a-headless-automation-protocol.md").read_text())
+        distribution = Path(run.manifest["artifacts"]["runtime"]["distribution"])
+        self.assertTrue(distribution.is_relative_to(run.run))
+        self.assertEqual(runner.tree_identity(distribution), run.manifest["artifacts"]["runtime"]["distributionFiles"])
+
+    def test_runtime_cache_is_reused_isolated_and_never_reuses_old_distribution(self):
+        self.config.target = "host"
+        source = self.config.runtime
+        for name in ("devtools/debugger-protocol/protocol.json", "devtools/headless-protocol/requests.json",
+                     "../docs/specs/runtime/11a-headless-automation-protocol.md", "VERSION.txt"):
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        targets = []
+        def fake_step(name, argv, cwd, extra=None):
+            if name != "build-runtime":
+                return
+            cache = Path(extra["CARGO_TARGET_DIR"])
+            targets.append(cache)
+            output = cwd / "target/distrib"
+            self.assertFalse(output.exists())
+            output.mkdir(parents=True)
+            for package in runner.RUNTIME_PACKAGES:
+                archive = output / f"{package}-host.zip"
+                with zipfile.ZipFile(archive, "w") as zipped:
+                    for executable in runner.BINARIES:
+                        info = zipfile.ZipInfo("bundle/" + executable)
+                        info.external_attr = 0o100755 << 16
+                        zipped.writestr(info, str(len(targets)))
+                (output / (archive.name + ".sha256")).write_text(f"{runner.digest(archive)}  {archive.name}\n")
+        first = runner.Runner(self.config, "build-runtime")
+        with patch.object(first, "step", side_effect=fake_step):
+            first.build_runtime()
+        artifact = Path(first.manifest["artifacts"]["runtime"]["archive"])
+        original = runner.digest(artifact)
+        (targets[0] / "retained").write_text("cache")
+        second = runner.Runner(self.config, "build-runtime")
+        with patch.object(second, "step", side_effect=fake_step):
+            second.build_runtime()
+        self.assertEqual(targets[0], targets[1])
+        self.assertEqual("cache", (targets[1] / "retained").read_text())
+        self.assertEqual(original, runner.digest(artifact))
+        self.assertNotEqual(original, runner.digest(second.manifest["artifacts"]["runtime"]["archive"]))
+        self.config.dry = True
+        for runtime, target in ((source, "other"), (self.root / "other-checkout", "host")):
+            self.config.runtime, self.config.target = runtime, target
+            probe = runner.Runner(self.config, "build-runtime")
+            with patch.object(probe, "step") as step:
+                probe.build_runtime()
+            self.assertNotEqual(str(targets[0]), step.call_args.args[3]["CARGO_TARGET_DIR"])
+
+    def test_promotion_is_content_addressed_and_failure_preserves_current(self):
+        run = runner.Runner(self.config, "qualify-runtime")
+        run.runtime_install.mkdir(parents=True)
+        for binary in runner.BINARIES:
+            path = run.runtime_install / binary
+            path.write_text("first")
+            path.chmod(0o755)
+        run.manifest["artifacts"]["runtime"] = {}
+        run.promote_runtime()
+        current = self.root / "installations/runtime/current"
+        first = os.readlink(current)
+        self.assertEqual("first", (current / "prometeu").read_text())
+        self.assertEqual(0, (current / "prometeu").stat().st_mode & 0o222)
+        (run.runtime_install / "prometeu").write_text("second")
+        with patch.object(runner.shutil, "copytree", side_effect=OSError("copy failed")):
+            with self.assertRaises(OSError):
+                run.promote_runtime()
+        self.assertEqual(first, os.readlink(current))
+        self.assertEqual("first", (current / "prometeu").read_text())
+        run.promote_runtime()
+        self.assertNotEqual(first, os.readlink(current))
+        self.assertEqual("second", (current / "prometeu").read_text())
+
+    def test_promotion_refuses_unmanaged_pointer(self):
+        run = runner.Runner(self.config, "qualify-runtime")
+        run.runtime_install.mkdir(parents=True)
+        for binary in runner.BINARIES:
+            path = run.runtime_install / binary
+            path.write_text("candidate")
+            path.chmod(0o755)
+        run.manifest["artifacts"]["runtime"] = {}
+        root = self.root / "installations/runtime"
+        root.mkdir(parents=True)
+        (root / "current").symlink_to(self.root)
+        with self.assertRaises(runner.Failure):
+            run.promote_runtime()
+        self.assertEqual(str(self.root), os.readlink(root / "current"))
+
+    def test_promotion_refuses_existing_installation_with_non_executable_binary(self):
+        run = runner.Runner(self.config, "qualify-runtime")
+        run.runtime_install.mkdir(parents=True)
+        for binary in runner.BINARIES:
+            path = run.runtime_install / binary
+            path.write_text(binary)
+            path.chmod(0o755)
+        run.manifest["artifacts"]["runtime"] = {}
+        run.promote_runtime()
+        current = self.root / "installations/runtime/current"
+        pointer = os.readlink(current)
+        (current / "prometeu").chmod(0o444)
+        with self.assertRaises(runner.Failure):
+            run.promote_runtime()
+        self.assertEqual(pointer, os.readlink(current))
+
+    def test_qualify_runtime_produces_compact_catalog_after_admission(self):
+        run = runner.Runner(self.config, "qualify-runtime")
+        identities = {"prometeu": "a", "prometeu-headless": "b", "prometeu-runtime": "c"}
+        run.manifest["artifacts"]["runtime"] = {"executables": identities}
+        report = self.config.studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({"executables": identities}))
+        resources = run.run / "qualification-resources/asset-capacity"
+        evidence = resources / "evidence"
+        evidence.mkdir(parents=True)
+        capacity = evidence / "capacity.json"
+        capacity.write_text("capacity")
+        scene = evidence / "scene.json"
+        for suffix in (".pbx", ".xml", "-manifest.json"):
+            Path(str(scene.with_suffix("")) + suffix).write_text(suffix)
+        record = {"executables": identities, "capacityProfileId": "test", "abi": "scene-arena-v1-generated-link"}
+        for suffix, key in ((".pbx", "programSha256"), (".xml", "junitSha256"), ("-manifest.json", "manifestSha256")):
+            record[key] = runner.digest(Path(str(scene.with_suffix("")) + suffix))
+        scene.write_text(json.dumps(record))
+        bundle = {"executables": identities, "profile": {"profileId": "test", "evidence": [
+            {"evidencePath": "asset-capacity/evidence/capacity.json", "evidenceSha256": runner.digest(capacity)}]},
+            "nativeSceneAbi": {"version": record["abi"], "evidencePath": "asset-capacity/evidence/scene.json", "evidenceSha256": runner.digest(scene)}}
+        (resources / "catalog.json").write_text(json.dumps({"schemaVersion": 2, "profiles": [bundle]}))
+        catalog = run.run / "qualification-distribution/asset-capacity/catalog.json"
+        def step(name, *args, **kwargs):
+            if name == "admit-sceneplay":
+                self.assertFalse(catalog.exists())
+        with patch.object(run, "step", side_effect=step):
+            run.qualify()
+        self.assertTrue(json.loads(catalog.read_text())["profiles"][0]["retainedAttestation"])
+        self.assertEqual(str(catalog), run.manifest["artifacts"]["qualificationCatalog"]["path"])
+        self.assertEqual(runner.digest(catalog), run.manifest["artifacts"]["qualificationCatalog"]["sha256"])
+
+    def test_failed_qualification_never_promotes(self):
+        run = runner.Runner(self.config, "qualify-runtime")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), \
+             patch.object(run, "build_runtime"), patch.object(run, "qualify", side_effect=runner.Failure("qualification failed")), \
+             patch.object(run, "promote_runtime") as promote:
+            with self.assertRaises(runner.Failure):
+                run.execute()
+            promote.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

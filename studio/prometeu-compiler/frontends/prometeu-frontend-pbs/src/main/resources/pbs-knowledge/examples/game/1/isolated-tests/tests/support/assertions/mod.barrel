@@ -1,0 +1,2 @@
+pub fn emit_event(tag: int, json: str) -> void;
+pub fn assert_true(tag: int, condition: bool, passed_json: str, failed_json: str) -> void;

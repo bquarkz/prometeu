@@ -1,0 +1,67 @@
+[Doc(markdown = """
+    Integer numeric operations for `int` and `long`.
+
+    Choose the overload matching your values; conversions to other numeric carriers are explicit.
+""")]
+declare service math {
+    [Doc(markdown = """
+        Returns the smaller of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "math.i32.min", version = 1)]
+    fn min(a: int, b: int) -> int;
+    [Doc(markdown = """
+        Returns the larger of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "math.i32.max", version = 1)]
+    fn max(a: int, b: int) -> int;
+    [Doc(markdown = """
+        Constrains `value` to the interval from `min` to `max`.
+    """)]
+    [IntrinsicCall(name = "math.i32.clamp", version = 1)]
+    fn clamp(value: int, min: int, max: int) -> int;
+    [Doc(markdown = """
+        Returns the absolute value of `value`.
+    """)]
+    [IntrinsicCall(name = "math.i32.abs", version = 1)]
+    fn abs(value: int) -> int;
+    [Doc(markdown = """
+        Converts `value` to a `long`.
+    """)]
+    [IntrinsicCall(name = "math.i32.to_i64", version = 1)]
+    fn to_i64(value: int) -> long;
+    [Doc(markdown = """
+        Converts `value` to a `float`.
+    """)]
+    [IntrinsicCall(name = "math.i32.to_float", version = 1)]
+    fn to_float(value: int) -> float;
+    [Doc(markdown = """
+        Returns the smaller of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "math.i64.min", version = 1)]
+    fn min(a: long, b: long) -> long;
+    [Doc(markdown = """
+        Returns the larger of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "math.i64.max", version = 1)]
+    fn max(a: long, b: long) -> long;
+    [Doc(markdown = """
+        Constrains `value` to the interval from `min` to `max`.
+    """)]
+    [IntrinsicCall(name = "math.i64.clamp", version = 1)]
+    fn clamp(value: long, min: long, max: long) -> long;
+    [Doc(markdown = """
+        Returns the absolute value of `value`.
+    """)]
+    [IntrinsicCall(name = "math.i64.abs", version = 1)]
+    fn abs(value: long) -> long;
+    [Doc(markdown = """
+        Converts `value` to an `int`.
+    """)]
+    [IntrinsicCall(name = "math.i64.to_i32", version = 1)]
+    fn to_i32(value: long) -> int;
+    [Doc(markdown = """
+        Converts `value` to a `float`.
+    """)]
+    [IntrinsicCall(name = "math.i64.to_float", version = 1)]
+    fn to_float(value: long) -> float;
+}

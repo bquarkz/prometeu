@@ -1,0 +1,27 @@
+import {map, keyval} from @sdk:collections;
+
+fn mapsExample() -> int {
+    let scores = new map<str, optional int>();
+    scores["left"] = some(20);
+    let previous = scores.put(new keyval<str, optional int>("right", some(22)));
+    if previous.hasSome() { return 0; }
+    scores["empty"] = none;
+    if scores.containsKey("empty") == false { return 0; }
+    if let empty = scores["empty"] {
+        if empty.hasSome() { return 0; }
+    } else { return 0; }
+    if scores["missing"].hasSome() { return 0; }
+
+    let captured = scores.cursor();
+    scores["left"] = some(0);
+    scores.clear();
+    let total: int = 0;
+    while true {
+        if let entry = captured.current() {
+            if let value = entry.value() { total = total + value; }
+        } else { break; }
+        if captured.hasNext() { captured.next(); }
+        else { break; }
+    }
+    return total;
+}

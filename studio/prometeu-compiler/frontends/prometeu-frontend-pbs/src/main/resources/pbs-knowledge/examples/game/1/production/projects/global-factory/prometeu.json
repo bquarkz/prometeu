@@ -1,0 +1,11 @@
+{
+  "name": "global-factory",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "bb007689-2cda-4fb1-9be1-0611081adb51",
+  "identity_sha256": "36b1cab42fad4153e85edff9a69090418b39272c6f95592efaf3008d196c3ede"
+}

@@ -1,0 +1,19 @@
+import {hash, referenceHash, referenceEquals} from @sdk:hash;
+
+declare struct HashExampleObject(pub mut value: int);
+
+fn hashingExample() -> int {
+    // Hash-v1 preserves signed digest bits; negative hashes are ordinary results.
+    let expected: long = -8804195676797548855;
+    if hash.i64(-1) != expected { return 0; }
+    if hash.f64(0.0) != hash.f64(-0.0) { return 0; }
+    if hash.text("hel" + "lo") != hash.text("hello") { return 0; }
+    let first = new HashExampleObject(20);
+    let other = new HashExampleObject(20);
+    let saved: long = referenceHash<HashExampleObject>(first);
+    first.value = 42;
+    if saved != referenceHash<HashExampleObject>(first) { return 0; }
+    if referenceEquals<HashExampleObject>(first, first) == false { return 0; }
+    if referenceEquals<HashExampleObject>(first, other) { return 0; }
+    return first.value;
+}

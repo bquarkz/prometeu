@@ -1,0 +1,2 @@
+pub fn frame() -> void;
+mod fn choose(value: int) -> int;

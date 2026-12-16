@@ -1,0 +1,5 @@
+Provider: dcf6561ea73446e0a3e1cf1c73eda20923b38df0
+Source: crates/console/prometeu-vm/tests/fixtures/hash-conformance.tsv
+SHA-256: a863486eaea14ab1a010f076f355eed0d5738207dad3651f7d10e92fc09f74d4
+Independent XXH64 C v0.8.3 oracle; see provider tests/fixtures/hash-oracle.md.
+Copied unchanged. Source producer tests select scalar/String rows; raw-byte and reference vectors remain provider evidence.

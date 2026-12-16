@@ -1,0 +1,11 @@
+{
+  "name": "ima-only",
+  "samples": [
+    {
+      "file": "mono.wav",
+      "codec": "IMA_ADPCM_WAV4",
+      "loop_start": 0,
+      "loop_end": 1000
+    }
+  ]
+}

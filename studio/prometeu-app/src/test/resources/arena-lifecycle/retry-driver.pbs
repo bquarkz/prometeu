@@ -1,0 +1,62 @@
+import { scene_binder } from @core:scene/bindings;
+import { ScenePhase, LifecycleStage, SceneInstance, start_play, advance_play, scenes } from @core:scene;
+import { trace } from @lifecycle:probe;
+import { Color } from @core:color;
+import { Gfx } from @sdk:gfx;
+
+declare struct Driver(pub mut frame: int, pub mut original: optional SceneInstance, pub mut allyBaseline: int) {
+    ctor make() { this.frame = 0; this.original = none; this.allyBaseline = 0; }
+}
+declare global driver: Driver = new Driver.make();
+
+[Init]
+fn init() -> void {
+    let started = start_play(assets.generated.scenePlay, scene_binder());
+    let ally = scenes.load(assets.scenes.scene_ally);
+}
+fn mark(x: int, value: int) {
+    let ink = Color.rgb(value as long, 0, 0);
+    Gfx.draw_disc(x, 16, 3, ink, ink);
+}
+[Frame]
+fn frame() -> void {
+    if driver.frame > 0 { driver.frame += 1; }
+    Gfx.clear(Color.rgb(0, 0, 0));
+    advance_play();
+    let phase = 0;
+    if let current = scenes.initial_instance(assets.scenes.scene_bad) {
+        if !driver.original.hasSome() { driver.original = some(current); }
+        let state = current.state();
+        if state == ScenePhase.PrepareFailed { phase = 6; }
+        if state == ScenePhase.Ready || state == ScenePhase.Active {
+            if let original = driver.original {
+                if original.instance_id() == current.instance_id() { trace.failed = true; }
+            }
+            if state == ScenePhase.Ready { phase = 2; }
+            else { phase = 3; }
+        }
+    }
+    if phase == 6 && driver.frame == 0 { driver.frame = 1; driver.allyBaseline = trace.allyTicks; }
+    else if driver.frame == 2 {
+        if !scenes.bootstrap_diagnostic().hasSome() { trace.failed = true; }
+        if !scenes.retry_initial(assets.scenes.scene_bad) { trace.failed = true; }
+        trace.retry = true;
+    }
+    mark(28, trace.prepared % 1000);
+
+    if let original = driver.original {
+        if original.state() == ScenePhase.Unloaded && phase == 0 { phase = 5; }
+        if driver.frame > 0 {
+            if let diagnostic = original.diagnostic() {
+                if diagnostic.stage != LifecycleStage.Prepare || diagnostic.code != -42 ||
+                   diagnostic.objectId != "middle" || diagnostic.behaviour != "Probe" { trace.failed = true; }
+            } else { trace.failed = true; }
+        }
+    }
+
+    mark(16, phase);
+    mark(40, trace.cleaned);
+    if driver.frame > 0 { mark(52, trace.allyTicks - driver.allyBaseline); }
+    if let next = scenes.initial_instance(assets.scenes.scene_next) { mark(64, 1); }
+    if !trace.failed { mark(76, 1); }
+}

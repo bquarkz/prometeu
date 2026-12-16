@@ -1,0 +1,9 @@
+{
+  "magic": "PMTU",
+  "cartridge_version": 2,
+  "app_id": "00000000-0000-4000-8000-000000000001", "identity_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "title": "Stress Console",
+  "app_version": "0.1.0",
+  "app_mode": "Game",
+  "capabilities": ["composer", "gfx2d", "log", "asset", "audio"]
+}

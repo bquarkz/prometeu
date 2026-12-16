@@ -1,0 +1,81 @@
+[Doc(markdown = """
+    Floating-point numeric operations for `float`.
+
+    Use this service for rounding, bounds, roots, trigonometry, and explicit conversions. The `pi` and `tau` constants are also provided.
+""")]
+declare service mathf {
+    [Doc(markdown = """
+        Returns the smaller of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "mathf.min", version = 1)]
+    fn min(a: float, b: float) -> float;
+    [Doc(markdown = """
+        Returns the larger of `a` and `b`.
+    """)]
+    [IntrinsicCall(name = "mathf.max", version = 1)]
+    fn max(a: float, b: float) -> float;
+    [Doc(markdown = """
+        Constrains `value` to the interval from `min` to `max`.
+    """)]
+    [IntrinsicCall(name = "mathf.clamp", version = 1)]
+    fn clamp(value: float, min: float, max: float) -> float;
+    [Doc(markdown = """
+        Returns the absolute value of `value`.
+    """)]
+    [IntrinsicCall(name = "mathf.abs", version = 1)]
+    fn abs(value: float) -> float;
+    [Doc(markdown = """
+        Rounds `value` toward negative infinity, returning a `float`.
+    """)]
+    [IntrinsicCall(name = "mathf.floor", version = 1)]
+    fn floor(value: float) -> float;
+    [Doc(markdown = """
+        Rounds `value` toward positive infinity, returning a `float`.
+    """)]
+    [IntrinsicCall(name = "mathf.ceil", version = 1)]
+    fn ceil(value: float) -> float;
+    [Doc(markdown = """
+        Removes the fractional part of `value`, returning a `float`.
+    """)]
+    [IntrinsicCall(name = "mathf.trunc", version = 1)]
+    fn trunc(value: float) -> float;
+    [Doc(markdown = """
+        Rounds `value` to an integral `float`.
+    """)]
+    [IntrinsicCall(name = "mathf.round", version = 1)]
+    fn round(value: float) -> float;
+    [Doc(markdown = """
+        Calculates the square root of `value`.
+    """)]
+    [IntrinsicCall(name = "mathf.sqrt", version = 1)]
+    fn sqrt(value: float) -> float;
+    [Doc(markdown = """
+        Calculates the sine of `angle`.
+    """)]
+    [IntrinsicCall(name = "mathf.sin", version = 1)]
+    fn sin(angle: float) -> float;
+    [Doc(markdown = """
+        Calculates the cosine of `angle`.
+    """)]
+    [IntrinsicCall(name = "mathf.cos", version = 1)]
+    fn cos(angle: float) -> float;
+    [Doc(markdown = """
+        Calculates the angle for the coordinates `y` and `x`.
+    """)]
+    [IntrinsicCall(name = "mathf.atan2", version = 1)]
+    fn atan2(y: float, x: float) -> float;
+    [Doc(markdown = """
+        Converts `value` to an `int`.
+    """)]
+    [IntrinsicCall(name = "mathf.to_i32", version = 1)]
+    fn to_i32(value: float) -> int;
+    [Doc(markdown = """
+        Converts `value` to a `long`.
+    """)]
+    [IntrinsicCall(name = "mathf.to_i64", version = 1)]
+    fn to_i64(value: float) -> long;
+    [BuiltinConst(target = "mathf", name = "pi", version = 1)]
+    declare const pi: float;
+    [BuiltinConst(target = "mathf", name = "tau", version = 1)]
+    declare const tau: float;
+}

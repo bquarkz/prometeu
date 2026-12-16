@@ -1,0 +1,9 @@
+pub struct list<T>;
+pub contract Cursor<T>;
+pub struct linked<T>;
+pub struct set<T>;
+pub contract Identity<T>;
+pub struct map<K, V>;
+pub struct keyval<K, V>;
+pub struct stack<T>;
+pub struct queue<T>;

@@ -1,0 +1,2 @@
+mod host LowComposer;
+pub service Composer;

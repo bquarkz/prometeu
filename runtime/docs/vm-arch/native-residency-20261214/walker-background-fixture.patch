@@ -1,0 +1,27 @@
+--- a/studio/prometeu-app/src/test/java/p/studio/app/runtime/PbsArenaLifecycleInstalledRuntimeTest.java
++++ b/studio/prometeu-app/src/test/java/p/studio/app/runtime/PbsArenaLifecycleInstalledRuntimeTest.java
+@@ -356,7 +356,7 @@
+                 var sprite = item.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
+                 sprite.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
+                 sprite.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
+-                sprite.put("priority", 2);
++                sprite.put("priority", 2); sprite.put("layer", 1);
+             }
+         }
+         if (reverse) { var objects = definition.withArray("gameObjects"); objects.add(objects.remove(0)); }
+@@ -368,13 +368,14 @@
+                 import { install_scene_bank_loader } from @core:scene/bank_loader;
+                 import { scene_binder } from @core:scene/bindings;
+                 import { Composer } from @sdk:composer;
++                import { Color } from @core:color;
+                 declare struct VisualState(pub mut live: optional LiveScene) { ctor make() { this.live = none; } }
+                 declare global visual: VisualState = new VisualState.make();
+                 [Init] fn init() -> void {
+                     install_scene_bank_loader();
+                     visual.live = some(new LiveScene.make(assets.generated.scenePlay.initial[0], scene_binder(), true));
+                 }
+-                [Frame] fn frame() -> void { if let scene = visual.live { scene.advance(); } Composer.set_camera(3, 5); }
++                [Frame] fn frame() -> void { Composer.set_background(Color.rgb(0, 0, 0)); if let scene = visual.live { scene.advance(); } Composer.set_camera(3, 5); }
+                 """ + ("1".equals(System.getenv("SPATIAL_FORCE_CALLBACK"))
+                 ? "\n[BeforePause] fn benchmark_pause() -> void {}\n" : ""));
+         if (withActive) { write("src/main.pbs", """

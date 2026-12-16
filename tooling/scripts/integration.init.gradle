@@ -1,0 +1,62 @@
+// Invocation-only configuration. Tests, fixtures and build ownership stay in Studio.
+import org.gradle.api.tasks.testing.Test
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    // Init scripts also apply to auxiliary builds such as buildSrc.
+    if (root.findProject(':prometeu-app') == null) {
+        return
+    }
+    def reportRoot = new File(System.getenv('PROMETEU_STAGE_REPORTS'))
+    def selected = System.getenv('PROMETEU_TEST_TASKS').split(',') as Set
+    def corpus = root.project(':prometeu-compiler:prometeu-build-pipeline').layout.buildDirectory.dir('registry-conformance').get().asFile
+
+    // Reuse the producer's existing PBS/backend tests to prepare native fixtures.
+    def architecture = root.project(':prometeu-architecture-tests')
+    architecture.tasks.register('toolingFixturesTest', Test) {
+        testClassesDirs = architecture.sourceSets.test.output.classesDirs
+        classpath = architecture.sourceSets.test.runtimeClasspath
+        useJUnitPlatform { includeTags('integration') }
+        include('p/studio/compiler/backend/irvm/*Test.class')
+        systemProperty('pbs.registryConformanceDirectory', corpus.absolutePath)
+    }
+
+    def app = root.project(':prometeu-app')
+    app.tasks.register('typedRomFixturesTest', Test) {
+        testClassesDirs = app.sourceSets.test.output.classesDirs
+        classpath = app.sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileTwoInstancesAndRebuildAfterEditingOne')
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomArrayCartridges')
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomMapCartridges')
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceCartridges')
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceArrayCartridges')
+            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceMapCartridges')
+        }
+        systemProperty('pbs.romConformanceDirectory', new File(reportRoot, 'cartridges').absolutePath)
+    }
+
+    root.allprojects { project ->
+        project.tasks.withType(Test).configureEach { task ->
+            if (selected.contains(task.name)) {
+                // These artifacts are external inputs and may change at the same path.
+                outputs.upToDateWhen { false }
+                outputs.doNotCacheIf('Tooling integration must execute against this run') { true }
+                reports.junitXml.outputLocation = new File(reportRoot, project.path.replace(':', '_') + '/' + task.name + '/xml')
+                reports.html.outputLocation = new File(reportRoot, project.path.replace(':', '_') + '/' + task.name + '/html')
+                systemProperty('java.awt.headless', System.getenv('PROMETEU_TEST_HEADLESS'))
+                systemProperty('pbs.registryConformanceDirectory', corpus.absolutePath)
+                if (System.getenv('PROMETEU_NATIVE_CARTRIDGE')) {
+                    systemProperty('studio.test.studioCartridge', System.getenv('PROMETEU_NATIVE_CARTRIDGE'))
+                }
+                if (System.getenv('PROMETEU_PROTOCOL_FIXTURES')) {
+                    systemProperty('studio.test.protocolFixtures', System.getenv('PROMETEU_PROTOCOL_FIXTURES'))
+                }
+                if (task.name in ['installedKnowledgeTest', 'installedConnectorTest']) {
+                    systemProperty('studio.test.distribution', System.getenv('PROMETEU_STUDIO_INSTALL'))
+                }
+            }
+        }
+    }
+}

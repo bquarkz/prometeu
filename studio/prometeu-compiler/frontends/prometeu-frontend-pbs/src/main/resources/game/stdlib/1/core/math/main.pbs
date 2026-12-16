@@ -1,0 +1,6 @@
+[Doc(markdown = """A two-component floating-point vector.""")]
+[BuiltinType(name="vec2", version=1)]
+declare builtin type Vec2(pub x: float, pub y: float) {}
+
+// Authored integer coordinates are converted to Vec2 when a scene is instantiated.
+rom Vec2Def { x: int; y: int }

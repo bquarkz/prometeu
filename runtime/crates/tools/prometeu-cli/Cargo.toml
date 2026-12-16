@@ -1,0 +1,43 @@
+[package]
+name = "prometeu-cli"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "prometeu"
+path = "src/main.rs"
+
+[[bin]]
+name = "prometeu-runtime"
+path = "src/bin/prometeu-runtime.rs"
+
+[[bin]]
+name = "prometeu-headless"
+path = "src/bin/prometeu-headless.rs"
+
+[package.metadata.dist]
+dist = true
+features = ["studio-frame-profile"]
+include = [
+    "../../../devtools/headless-protocol",
+    "../../../../docs/specs/runtime/11a-headless-automation-protocol.md",
+]
+
+[features]
+studio-frame-profile = ["prometeu-host-desktop-winit/studio-frame-profile"]
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+prometeu-host-desktop-winit = { path = "../../host/prometeu-host-desktop-winit" }
+prometeu-host-headless = { path = "../../host/prometeu-host-headless" }
+prometeu-hal = { path = "../../console/prometeu-hal" }
+
+[dev-dependencies]
+jsonschema = { version = "0.33", default-features = false }
+serde_json = "1"
+prometeu-bytecode = { path = "../../console/prometeu-bytecode" }
+base64 = "0.22"
+png = "0.17"
+prometeu-test-support = { path = "../../dev/prometeu-test-support" }

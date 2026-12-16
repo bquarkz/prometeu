@@ -1,0 +1,13 @@
+pub struct Color;
+pub const BLACK;
+pub const WHITE;
+pub const RED;
+pub const GREEN;
+pub const BLUE;
+pub const YELLOW;
+pub const ORANGE;
+pub const INDIGO;
+pub const GRAY;
+pub const CYAN;
+pub const MAGENTA;
+pub const TRANSPARENT;

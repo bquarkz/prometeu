@@ -1,0 +1,11 @@
+{
+  "name": "unknown-name",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [],
+  "manifest_version": 2,
+  "app_id": "6a084407-e020-4f37-9027-5a5666c888d4",
+  "identity_sha256": "4e3a86026cbb729b953a4c86cd95b387d8050a14fadc0bc207c83bdf8cfc9b3e"
+}

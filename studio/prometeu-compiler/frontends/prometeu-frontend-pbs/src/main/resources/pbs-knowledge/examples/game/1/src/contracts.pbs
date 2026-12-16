@@ -1,0 +1,18 @@
+// The contract's element type is independent of the strategy receiver.
+declare contract ExampleIdentity<T> {
+    fn hash(value: T) -> int;
+    fn equals(left: T, right: T) -> bool;
+}
+
+declare service ExampleIntIdentity {}
+
+implements ExampleIdentity<int> for ExampleIntIdentity using strategy {
+    fn hash(value: int) -> int { return value; }
+    fn equals(left: int, right: int) -> bool { return left == right; }
+}
+
+fn contractExample() -> int {
+    let identity: ExampleIdentity<int> = ExampleIntIdentity;
+    if identity.equals(7, 7) { return identity.hash(42); }
+    return 0;
+}

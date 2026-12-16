@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "test_suite": "unit",
+  "domains": {
+    "system/os": {
+      "baseline_percent": 77.24,
+      "paths": [
+        "crates/console/prometeu-system/src/os/",
+        "crates/console/prometeu-system/src/services/process",
+        "crates/console/prometeu-system/src/services/task"
+      ]
+    },
+    "system/runtime": {
+      "baseline_percent": 76.19,
+      "paths": [
+        "crates/console/prometeu-system/src/services/vm_runtime"
+      ]
+    },
+    "system/fs": {
+      "baseline_percent": 76.08,
+      "paths": [
+        "crates/console/prometeu-system/src/services/fs/",
+        "crates/console/prometeu-system/src/services/memcard.rs",
+        "crates/console/prometeu-system/src/services/memcard/"
+      ]
+    },
+    "system/programs": {
+      "baseline_percent": 93.05,
+      "paths": [
+        "crates/console/prometeu-system/src/programs/"
+      ]
+    },
+    "asset/bank": {
+      "baseline_percent": 86.76,
+      "paths": [
+        "crates/console/prometeu-hal/src/asset",
+        "crates/console/prometeu-hal/src/asset.rs",
+        "crates/console/prometeu-hal/src/asset_bridge.rs",
+        "crates/console/prometeu-hal/src/cartridge.rs",
+        "crates/console/prometeu-hal/src/cartridge_loader.rs",
+        "crates/console/prometeu-drivers/src/asset.rs",
+        "crates/console/prometeu-drivers/src/asset/"
+      ]
+    },
+    "firmware": {
+      "baseline_percent": 83.2,
+      "paths": [
+        "crates/console/prometeu-firmware/src/"
+      ]
+    },
+    "host-dependent": {
+      "baseline_percent": 40.05,
+      "paths": [
+        "crates/host/prometeu-host-desktop-winit/src/",
+        "crates/host/prometeu-host-raster/src/"
+      ]
+    },
+    "host/headless": {
+      "baseline_percent": 53.74,
+      "previous_combined_baseline_percent": 83.39,
+      "paths": [
+        "crates/host/prometeu-host-headless/src/"
+      ]
+    },
+    "vm/core": {
+      "baseline_percent": 84.29,
+      "paths": [
+        "crates/console/prometeu-vm/src/"
+      ]
+    },
+    "bytecode": {
+      "baseline_percent": 81.51,
+      "previous_combined_baseline_percent": 88.26,
+      "paths": [
+        "crates/console/prometeu-bytecode/src/"
+      ]
+    },
+    "hal/core": {
+      "baseline_percent": 83.56,
+      "paths": [
+        "crates/console/prometeu-hal/src/"
+      ],
+      "exclude_paths": [
+        "crates/console/prometeu-hal/src/asset",
+        "crates/console/prometeu-hal/src/asset.rs",
+        "crates/console/prometeu-hal/src/asset_bridge.rs",
+        "crates/console/prometeu-hal/src/cartridge.rs",
+        "crates/console/prometeu-hal/src/cartridge_loader.rs"
+      ]
+    },
+    "drivers/core": {
+      "baseline_percent": 79.51,
+      "paths": [
+        "crates/console/prometeu-drivers/src/"
+      ],
+      "exclude_paths": [
+        "crates/console/prometeu-drivers/src/asset.rs",
+        "crates/console/prometeu-drivers/src/asset/"
+      ]
+    },
+    "system/core": {
+      "baseline_percent": 87.71,
+      "paths": [
+        "crates/console/prometeu-system/src/"
+      ],
+      "exclude_paths": [
+        "crates/console/prometeu-system/src/os/",
+        "crates/console/prometeu-system/src/services/process",
+        "crates/console/prometeu-system/src/services/task",
+        "crates/console/prometeu-system/src/services/vm_runtime",
+        "crates/console/prometeu-system/src/services/fs/",
+        "crates/console/prometeu-system/src/services/memcard.rs",
+        "crates/console/prometeu-system/src/services/memcard/",
+        "crates/console/prometeu-system/src/programs/"
+      ]
+    },
+    "tooling": {
+      "baseline_percent": 45.96,
+      "previous_combined_baseline_percent": 59.75,
+      "paths": [
+        "crates/tools/prometeu-cli/src/",
+        "crates/tools/pbxgen-dummy-boy/src/",
+        "crates/tools/pbxgen-stress/src/"
+      ]
+    },
+    "dev/test-support": {
+      "baseline_percent": 80.96,
+      "paths": [
+        "crates/dev/prometeu-test-support/src/",
+        "crates/dev/prometeu-layer-tests/src/",
+        "crates/dev/prometeu-quality-checks/src/"
+      ]
+    }
+  }
+}

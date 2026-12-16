@@ -1,0 +1,385 @@
+declare enum Button(Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select);
+
+[Doc(markdown = """
+    Direct zero-argument gamepad queries. Prefer Pad with a typed Button in game code.
+""")]
+[BuiltinType(name = "input.pad", version = 1)]
+declare builtin type LowPad() {
+    [Doc(markdown = """
+        Reads the pressed transition for the `UP` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.up.pressed", version = 1)]
+    fn up_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `UP` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.up.released", version = 1)]
+    fn up_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `UP` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.up.down", version = 1)]
+    fn up_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `UP` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.up.hold", version = 1)]
+    fn up_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `DOWN` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.down.pressed", version = 1)]
+    fn down_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `DOWN` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.down.released", version = 1)]
+    fn down_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `DOWN` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.down.down", version = 1)]
+    fn down_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `DOWN` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.down.hold", version = 1)]
+    fn down_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `LEFT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.left.pressed", version = 1)]
+    fn left_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `LEFT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.left.released", version = 1)]
+    fn left_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `LEFT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.left.down", version = 1)]
+    fn left_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `LEFT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.left.hold", version = 1)]
+    fn left_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `RIGHT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.right.pressed", version = 1)]
+    fn right_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `RIGHT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.right.released", version = 1)]
+    fn right_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `RIGHT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.right.down", version = 1)]
+    fn right_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `RIGHT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.right.hold", version = 1)]
+    fn right_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `A` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.a.pressed", version = 1)]
+    fn a_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `A` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.a.released", version = 1)]
+    fn a_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `A` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.a.down", version = 1)]
+    fn a_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `A` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.a.hold", version = 1)]
+    fn a_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `B` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.b.pressed", version = 1)]
+    fn b_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `B` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.b.released", version = 1)]
+    fn b_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `B` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.b.down", version = 1)]
+    fn b_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `B` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.b.hold", version = 1)]
+    fn b_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `X` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.x.pressed", version = 1)]
+    fn x_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `X` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.x.released", version = 1)]
+    fn x_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `X` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.x.down", version = 1)]
+    fn x_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `X` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.x.hold", version = 1)]
+    fn x_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `Y` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.y.pressed", version = 1)]
+    fn y_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `Y` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.y.released", version = 1)]
+    fn y_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `Y` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.y.down", version = 1)]
+    fn y_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `Y` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.y.hold", version = 1)]
+    fn y_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `L` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.l.pressed", version = 1)]
+    fn l_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `L` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.l.released", version = 1)]
+    fn l_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `L` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.l.down", version = 1)]
+    fn l_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `L` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.l.hold", version = 1)]
+    fn l_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `R` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.r.pressed", version = 1)]
+    fn r_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `R` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.r.released", version = 1)]
+    fn r_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `R` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.r.down", version = 1)]
+    fn r_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `R` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.r.hold", version = 1)]
+    fn r_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `START` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.start.pressed", version = 1)]
+    fn start_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `START` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.start.released", version = 1)]
+    fn start_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `START` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.start.down", version = 1)]
+    fn start_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `START` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.start.hold", version = 1)]
+    fn start_hold() -> long;
+    [Doc(markdown = """
+        Reads the pressed transition for the `SELECT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.select.pressed", version = 1)]
+    fn select_pressed() -> bool;
+    [Doc(markdown = """
+        Reads the released transition for the `SELECT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.select.released", version = 1)]
+    fn select_released() -> bool;
+    [Doc(markdown = """
+        Reads the current down state for the `SELECT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.select.down", version = 1)]
+    fn select_down() -> bool;
+    [Doc(markdown = """
+        Reads the hold value for the `SELECT` button.
+    """)]
+    [IntrinsicCall(name = "input.pad.select.hold", version = 1)]
+    fn select_hold() -> long;
+}
+
+[Doc(markdown = """
+    Read a typed gamepad button at the time of the call.
+
+    - `pressed()` and `released()` query the corresponding button transitions.
+    - `down()` queries whether the button is down.
+    - `hold()` reads the hold value.
+
+    Choose a member of `Button`, such as `Button.A` or `Button.Left`.
+
+    ```pbs
+    let confirm = Pad.pressed(Button.A);
+    ```
+""")]
+declare service Pad {
+    [Doc(markdown = """
+        Checks the pressed transition for `button`.
+
+        Only the endpoint for the selected `Button` is queried.
+    """)]
+    fn pressed(button: Button) -> bool {
+        return switch button {
+            Button.Up: { LowPad.up_pressed() },
+            Button.Down: { LowPad.down_pressed() },
+            Button.Left: { LowPad.left_pressed() },
+            Button.Right: { LowPad.right_pressed() },
+            Button.A: { LowPad.a_pressed() },
+            Button.B: { LowPad.b_pressed() },
+            Button.X: { LowPad.x_pressed() },
+            Button.Y: { LowPad.y_pressed() },
+            Button.L: { LowPad.l_pressed() },
+            Button.R: { LowPad.r_pressed() },
+            Button.Start: { LowPad.start_pressed() },
+            Button.Select: { LowPad.select_pressed() },
+        };
+    }
+    [Doc(markdown = """
+        Checks the released transition for `button`.
+
+        Only the endpoint for the selected `Button` is queried.
+    """)]
+    fn released(button: Button) -> bool {
+        return switch button {
+            Button.Up: { LowPad.up_released() },
+            Button.Down: { LowPad.down_released() },
+            Button.Left: { LowPad.left_released() },
+            Button.Right: { LowPad.right_released() },
+            Button.A: { LowPad.a_released() },
+            Button.B: { LowPad.b_released() },
+            Button.X: { LowPad.x_released() },
+            Button.Y: { LowPad.y_released() },
+            Button.L: { LowPad.l_released() },
+            Button.R: { LowPad.r_released() },
+            Button.Start: { LowPad.start_released() },
+            Button.Select: { LowPad.select_released() },
+        };
+    }
+    [Doc(markdown = """
+        Checks whether `button` is down.
+
+        Only the endpoint for the selected `Button` is queried.
+    """)]
+    fn down(button: Button) -> bool {
+        return switch button {
+            Button.Up: { LowPad.up_down() },
+            Button.Down: { LowPad.down_down() },
+            Button.Left: { LowPad.left_down() },
+            Button.Right: { LowPad.right_down() },
+            Button.A: { LowPad.a_down() },
+            Button.B: { LowPad.b_down() },
+            Button.X: { LowPad.x_down() },
+            Button.Y: { LowPad.y_down() },
+            Button.L: { LowPad.l_down() },
+            Button.R: { LowPad.r_down() },
+            Button.Start: { LowPad.start_down() },
+            Button.Select: { LowPad.select_down() },
+        };
+    }
+    [Doc(markdown = """
+        Reads the hold value for `button`.
+
+        Only the endpoint for the selected `Button` is queried.
+    """)]
+    fn hold(button: Button) -> long {
+        return switch button {
+            Button.Up: { LowPad.up_hold() },
+            Button.Down: { LowPad.down_hold() },
+            Button.Left: { LowPad.left_hold() },
+            Button.Right: { LowPad.right_hold() },
+            Button.A: { LowPad.a_hold() },
+            Button.B: { LowPad.b_hold() },
+            Button.X: { LowPad.x_hold() },
+            Button.Y: { LowPad.y_hold() },
+            Button.L: { LowPad.l_hold() },
+            Button.R: { LowPad.r_hold() },
+            Button.Start: { LowPad.start_hold() },
+            Button.Select: { LowPad.select_hold() },
+        };
+    }
+}
+
+[Doc(markdown = """
+    Queries the current touch contact and coordinates.
+""")]
+[BuiltinType(name = "input.touch", version = 1)]
+declare builtin type Touch() {
+    [Doc(markdown = """
+        Checks the touch pressed transition.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.pressed", version = 1)]
+    fn pressed() -> bool;
+    [Doc(markdown = """
+        Checks the touch released transition.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.released", version = 1)]
+    fn released() -> bool;
+    [Doc(markdown = """
+        Checks whether touch contact is down.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.down", version = 1)]
+    fn down() -> bool;
+    [Doc(markdown = """
+        Reads the touch hold value.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.hold", version = 1)]
+    fn hold() -> long;
+    [Doc(markdown = """
+        Reads the current touch x coordinate.
+    """)]
+    [IntrinsicCall(name = "x", version = 1)]
+    fn x() -> long;
+    [Doc(markdown = """
+        Reads the current touch y coordinate.
+    """)]
+    [IntrinsicCall(name = "y", version = 1)]
+    fn y() -> long;
+}

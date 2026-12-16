@@ -1,0 +1,3 @@
+pub struct MemcardBuffer;
+mod host LowMem;
+pub service Mem;

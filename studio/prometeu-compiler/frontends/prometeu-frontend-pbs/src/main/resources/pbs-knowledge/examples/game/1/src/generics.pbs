@@ -1,0 +1,21 @@
+declare struct Box<T>(value: T) {
+    fn get() -> T { return this.value; }
+    fn set(value: T) { this.value = value; }
+}
+
+declare contract Reader<T> { fn read() -> T; }
+
+implements<T> Reader<T> for Box<T> using box {
+    fn read() -> T { return box.get(); }
+}
+
+fn read<T>(reader: Reader<T>) -> T { return reader.read(); }
+
+fn genericsExample() -> int {
+    let box: Box<int> = new Box<>(40);
+    let alias = box;
+    alias.set(42);
+    let reader: Reader<int> = box;
+    let invoke: Fn(Reader<int>) -> int = read<int>;
+    return invoke(reader);
+}

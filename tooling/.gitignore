@@ -1,0 +1,16 @@
+# Local configuration; .env.example stays versioned.
+.env
+.env.local
+
+# Python virtual environments and bytecode.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Generated builds, logs and test reports.
+build/
+installations/
+
+# macOS metadata.
+.DS_Store

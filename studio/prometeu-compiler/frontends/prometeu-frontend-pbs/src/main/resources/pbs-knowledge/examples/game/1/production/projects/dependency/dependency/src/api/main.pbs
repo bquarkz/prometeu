@@ -1,0 +1,2 @@
+import { value } from @"physics-2d":math;
+fn answer() -> int { return value(); }

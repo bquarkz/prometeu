@@ -1,0 +1,8 @@
+{
+  "name" : "Terminal",
+  "gameObjects" : [ {
+    "id" : "terminal",
+    "name" : "Terminal",
+    "behaviours" : [ "BeaconActor" ]
+  } ]
+}

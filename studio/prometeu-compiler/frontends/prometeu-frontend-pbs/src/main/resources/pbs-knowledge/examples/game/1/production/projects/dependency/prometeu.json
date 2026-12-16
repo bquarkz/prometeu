@@ -1,0 +1,15 @@
+{
+  "name": "zelda-1",
+  "version": "1.0.0",
+  "language": "pbs",
+  "stdlib": "1",
+  "target": "Game",
+  "dependencies": [
+    {
+      "path": "dependency"
+    }
+  ],
+  "manifest_version": 2,
+  "app_id": "24aa4706-79bf-4038-8f7e-b4640c763695",
+  "identity_sha256": "c2edebf54ef67b5f832a93d82fa3f193467879119e6444a97446ac0b3ef109c0"
+}
