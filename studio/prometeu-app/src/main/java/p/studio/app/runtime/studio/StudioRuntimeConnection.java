@@ -78,15 +78,15 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private static final int START=3, PAUSE=4, RESUME=5, STOP=6;
     private static final Empty EMPTY = Empty.getDefaultInstance();
     private record Pending(int kind,long deadline,CompletableFuture<Void> result) { }
-    private record PendingDebug(long epoch,long deadline,boolean step,CompletableFuture<byte[]> result) { }
+    private record PendingDebug(long epoch,long deadline,boolean step,p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase expected,CompletableFuture<RuntimeConnection.DebugReply> result) { }
 
     StudioRuntimeConnection(Process process,Socket control,Socket video,Reader controlReader,Reader videoReader,
             byte[] session,int width,int height,String programSha256,String runtimeVersion,Consumer<RuntimeDiagnostic> diagnostics,Consumer<RuntimeLogEntry> logs,ExecutorService executor)throws IOException {
         this.process=process;this.control=control;this.video=video;this.controlReader=controlReader;this.videoReader=videoReader;
         this.session=session.clone();this.width=width;this.height=height;this.logs=logs;this.executor=executor;
         this.programSha256=programSha256;this.diagnostics=diagnostics;
-        this.debugWireAvailable=runtimeVersion.endsWith("+studio-debug-wire-v1");
-        this.debugWriteAvailable=runtimeVersion.contains("+studio-debug-write-v1") && debugWireAvailable;
+        this.debugWireAvailable=runtimeVersion.endsWith("+studio-debug-typed-v1");
+        this.debugWriteAvailable=debugWireAvailable;
         runtimeLogContext = Map.of("runtimeVersion", runtimeVersion);
         writer=new Writer(control.getOutputStream());frames=new LatestFramePool(width,height);
         executor.execute(this::writeLoop);
@@ -191,31 +191,43 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     @Override public boolean supportsDebugWire(){return debugWireAvailable;}
     @Override public boolean supportsDebugWrite(){return debugWriteAvailable;}
     @Override public void onDebugStop(Consumer<RuntimeConnection.DebugStop> listener){debugStop=Objects.requireNonNull(listener);}
-    @Override public CompletableFuture<byte[]> debugMappings(long start,int count){return debugRequest(e->StudioDebugWire.mappings(e,start,count));}
-    @Override public CompletableFuture<byte[]> debugBreakpoints(long start,int count){return debugRequest(e->StudioDebugWire.breakpoints(e,start,count));}
-    @Override public CompletableFuture<byte[]> debugBreakpoint(long pc,boolean enabled){return debugRequest(e->StudioDebugWire.breakpoint(e,pc,enabled));}
-    @Override public CompletableFuture<byte[]> debugFrames(long start,int count){return debugRequest(e->StudioDebugWire.frames(e,start,count));}
-    @Override public CompletableFuture<byte[]> debugGlobals(long start,int count){return debugRequest(e->StudioDebugWire.globals(e,start,count));}
-    @Override public CompletableFuture<byte[]> debugLocals(long frame,long start,int count){return debugRequest(e->StudioDebugWire.locals(e,frame,start,count));}
-    @Override public CompletableFuture<byte[]> debugWrite(boolean local,long frame,long slot,String type,String value){
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugMappings(long start,int count){return debugRequest(e->StudioDebugWire.mappings(e,start,count));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoints(long start,int count){return debugRequest(e->StudioDebugWire.breakpoints(e,start,count));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoint(long pc,boolean enabled){return debugRequest(e->StudioDebugWire.breakpoint(e,pc,enabled));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugFrames(long start,int count){return debugRequest(e->StudioDebugWire.frames(e,start,count));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugGlobals(long start,int count){return debugRequest(e->StudioDebugWire.globals(e,start,count));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugLocals(long frame,long start,int count){return debugRequest(e->StudioDebugWire.locals(e,frame,start,count));}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugWrite(boolean local,long frame,long slot,String type,String value){
         if(!debugWriteAvailable)return CompletableFuture.failedFuture(new UnsupportedOperationException("Runtime debug write unavailable"));
         return debugRequest(e->StudioDebugWire.write(e,local,frame,slot,type,value));
     }
-    @Override public CompletableFuture<byte[]> debugStepFrame(){return debugRequest(StudioDebugWire::stepFrame,true);}
-    @Override public CompletableFuture<byte[]> debugStepSource(DebugInspection.Step step){return debugRequest(e->StudioDebugWire.stepSource(e,step),true);}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugStepFrame(){return debugRequest(StudioDebugWire::stepFrame,true);}
+    @Override public CompletableFuture<RuntimeConnection.DebugReply> debugStepSource(DebugInspection.Step step){return debugRequest(e->StudioDebugWire.stepSource(e,step),true);}
 
-    private CompletableFuture<byte[]> debugRequest(java.util.function.LongFunction<byte[]> encode) {
+    private static p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase expectedResult(p.studio.runtime.play.PlayProtocol.DebugRequest request) {
+        return switch(request.getOperationCase()) {
+            case MAPPINGS -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.MAPPINGS;
+            case BREAKPOINTS -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.BREAKPOINTS;
+            case BREAKPOINT -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.BREAKPOINT;
+            case FRAMES -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.FRAMES;
+            case GLOBALS, LOCALS -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.VALUES;
+            case WRITE -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.WRITTEN;
+            case STEP_FRAME, STEP_SOURCE -> p.studio.runtime.play.PlayProtocol.DebugResponse.ResultCase.ACCEPTED;
+            default -> throw new IllegalArgumentException("Missing debug operation");
+        };
+    }
+    private CompletableFuture<RuntimeConnection.DebugReply> debugRequest(java.util.function.LongFunction<p.studio.runtime.play.PlayProtocol.DebugRequest> encode) {
         return debugRequest(encode,false);
     }
-    private CompletableFuture<byte[]> debugRequest(java.util.function.LongFunction<byte[]> encode,boolean step) {
+    private CompletableFuture<RuntimeConnection.DebugReply> debugRequest(java.util.function.LongFunction<p.studio.runtime.play.PlayProtocol.DebugRequest> encode,boolean step) {
         synchronized(workerAdmission){
             if(closing.get()||failed.get())return CompletableFuture.failedFuture(new IOException("Runtime connection closed"));
             if(!debugWireAvailable)return CompletableFuture.failedFuture(new UnsupportedOperationException("Runtime debug protocol unavailable"));
             if(step&&state.get()!=2)return CompletableFuture.failedFuture(new IllegalStateException("Runtime is not paused"));
-            long expected=epoch.get();byte[] payload=encode.apply(expected);
-            long id=requestSequence.incrementAndGet();var future=new CompletableFuture<byte[]>();
-            pendingDebug.put(id,new PendingDebug(expected,System.nanoTime()+TimeUnit.SECONDS.toNanos(5),step,future));
-            enqueue(new Packet(Envelope.newBuilder().setRequest(id).setDebugRequest(Bytes.newBuilder().setValue(ByteString.copyFrom(payload)))));return future;
+            long expected=epoch.get();var payload=encode.apply(expected);
+            long id=requestSequence.incrementAndGet();var future=new CompletableFuture<RuntimeConnection.DebugReply>();
+            pendingDebug.put(id,new PendingDebug(expected,System.nanoTime()+TimeUnit.SECONDS.toNanos(5),step,expectedResult(payload),future));
+            enqueue(new Packet(Envelope.newBuilder().setRequest(id).setDebugRequest(payload)));return future;
         }
     }
     @Override public CompletableFuture<Void> startExecution(){return command(START);}
@@ -279,11 +291,11 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                 case DEBUG_RESPONSE->debugResponse(m);
                 case DEBUG_STOPPED, DEBUG_FRAME_STOPPED, DEBUG_STEP_FAILED, DEBUG_SOURCE_STOPPED->{
                     var kind=m.getPayloadCase(); boolean failedStep=kind==Envelope.PayloadCase.DEBUG_STEP_FAILED;
-                    if(m.getRequest()!=0||opaque(m).length!=(failedStep?8:16)||state.get()!=1
+                    var stop=switch(kind){case DEBUG_STOPPED->m.getDebugStopped();case DEBUG_FRAME_STOPPED->m.getDebugFrameStopped();case DEBUG_STEP_FAILED->m.getDebugStepFailed();default->m.getDebugSourceStopped();};
+                    if(m.getRequest()!=0||stop.hasPc()==failedStep||state.get()!=1
                             ||(kind!=Envelope.PayloadCase.DEBUG_STOPPED&&!debugStepping))
                         throw new IOException("Invalid debugger stop notification");
-                    var b=ByteBuffer.wrap(opaque(m)).order(ByteOrder.LITTLE_ENDIAN);
-                    long next=b.getLong(), pc=failedStep?-1:b.getLong();
+                    long next=stop.getEpoch(), pc=failedStep?-1:stop.getPc();
                     if(next==0||Long.compareUnsigned(next,epoch.get())<=0||(!failedStep&&pc<0))
                         throw new IOException("Invalid debugger stop identity");
                     epoch.set(next);state.set(2);debugStepping=false;
@@ -362,9 +374,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private static byte[] opaque(Envelope m) throws IOException {
         var value = switch(m.getPayloadCase()) {
             case ERROR -> m.getError(); case FAULT -> m.getFault(); case LOG_PAGE -> m.getLogPage();
-            case DEBUG_RESPONSE -> m.getDebugResponse(); case DEBUG_STOPPED -> m.getDebugStopped();
-            case DEBUG_FRAME_STOPPED -> m.getDebugFrameStopped(); case DEBUG_STEP_FAILED -> m.getDebugStepFailed();
-            case DEBUG_SOURCE_STOPPED -> m.getDebugSourceStopped(); default -> throw new IOException("Expected opaque payload");
+            default -> throw new IOException("Expected opaque payload");
         };
         if (m.hasLogPage() && value.getValue().size() > 16 * 1024) throw new IOException("Log page exceeds limit");
         return value.getValue().toByteArray();
@@ -524,24 +534,22 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private void debugResponse(Envelope message)throws IOException {
         PendingDebug request=pendingDebug.get(message.getRequest());
         if(request==null)throw new IOException("Uncorrelated debug response");
-        var object=LOG_JSON.readTree(opaque(message));
-        var observed=object==null?null:object.get("epoch");
-        if(object==null||!object.isObject()||observed==null||!observed.isIntegralNumber()
-                ||observed.bigIntegerValue().signum()<=0||observed.bigIntegerValue().bitLength()>64)
-            throw new IOException("Invalid debug response epoch");
+        var response=message.getDebugResponse();
+        if(response.getEpoch()==0)throw new IOException("Invalid debug response epoch");
         if(!pendingDebug.remove(message.getRequest(),request))return;
-        long responseEpoch=observed.bigIntegerValue().longValue();
-        if(responseEpoch!=request.epoch()||epoch.get()!=request.epoch()){
+        if(response.getEpoch()!=request.epoch()||epoch.get()!=request.epoch()){
             request.result().completeExceptionally(new IllegalStateException("Stale debug response"));return;
         }
-        if(object.has("error"))request.result().completeExceptionally(new IllegalStateException(object.path("error").asText()));
-        else if(request.step() && (!object.path("accepted").isBoolean() || !object.path("accepted").booleanValue()))
-            request.result().completeExceptionally(new IllegalStateException("Invalid frame step acknowledgement"));
+        if(response.hasError())request.result().completeExceptionally(new IllegalStateException(response.getError()));
+        else if(response.getResultCase()!=request.expected())
+            request.result().completeExceptionally(new IllegalStateException("Unexpected debug response kind"));
         else {
             if(request.step()){debugStepping=true;state.set(1);}
-            request.result().complete(opaque(message).clone());
+            try { request.result().complete(StudioDebugResponse.decode(response)); }
+            catch (IOException invalid) { request.result().completeExceptionally(invalid); throw invalid; }
         }
     }
+
     private void publishPauseAcknowledgement(long request, long epoch, long frame) {
         synchronized (workerAdmission) {
             if (closing.get() || !pauseAcknowledgementPending.compareAndSet(false, true)) return;

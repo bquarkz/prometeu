@@ -32,8 +32,8 @@ final class BreakpointBinderTest {
             public boolean supportsDebugWire(){ return true; }
             public String verifiedProgramSha256(){ return program; }
             public CompletableFuture<Integer> completion(){ return new CompletableFuture<>(); }
-            public CompletableFuture<byte[]> debugMappings(long start,int count){ return CompletableFuture.completedFuture("{\"start\":0,\"limit\":16,\"mappings\":[{\"pc\":2,\"file\":3,\"start\":0,\"end\":3}]}".getBytes(StandardCharsets.UTF_8)); }
-            public CompletableFuture<byte[]> debugBreakpoint(long pc,boolean enabled){ return CompletableFuture.completedFuture("{\"pc\":2,\"enabled\":true}".getBytes(StandardCharsets.UTF_8)); }
+            public CompletableFuture<RuntimeConnection.DebugReply> debugMappings(long start,int count){ return CompletableFuture.completedFuture(new RuntimeConnection.Mappings(0,16,List.of(new RuntimeConnection.Mapping(2,new RuntimeConnection.Span(3,0,3))))); }
+            public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoint(long pc,boolean enabled){ return CompletableFuture.completedFuture(new RuntimeConnection.Breakpoint(2,true)); }
             public void close(){}
         };
         var project = new ProjectReference("test", "1", "pbs", 1, ProjectTarget.Game, alias);
@@ -49,8 +49,8 @@ final class BreakpointBinderTest {
         RuntimeConnection runtime=new RuntimeConnection(){
             public boolean supportsDebugWire(){return true;} public String verifiedProgramSha256(){return program;}
             public CompletableFuture<Integer> completion(){return new CompletableFuture<>();}
-            public CompletableFuture<byte[]> debugMappings(long start,int count){return CompletableFuture.completedFuture("{\"start\":0,\"limit\":16,\"mappings\":[{\"pc\":2,\"file\":3,\"start\":0,\"end\":3}]}".getBytes(StandardCharsets.UTF_8));}
-            public CompletableFuture<byte[]> debugBreakpoint(long pc,boolean enabled){return CompletableFuture.completedFuture("{\"pc\":2,\"enabled\":true}".getBytes(StandardCharsets.UTF_8));}
+            public CompletableFuture<RuntimeConnection.DebugReply> debugMappings(long start,int count){return CompletableFuture.completedFuture(new RuntimeConnection.Mappings(0,16,List.of(new RuntimeConnection.Mapping(2,new RuntimeConnection.Span(3,0,3)))));}
+            public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoint(long pc,boolean enabled){return CompletableFuture.completedFuture(new RuntimeConnection.Breakpoint(2,true));}
             public void close(){}
         };
         var project=new ProjectReference("test","1","pbs",1,ProjectTarget.Game,root);
@@ -78,11 +78,11 @@ final class BreakpointBinderTest {
             public boolean supportsDebugWire(){return true;}
             public String verifiedProgramSha256(){return program;}
             public CompletableFuture<Integer> completion(){return new CompletableFuture<>();}
-            public CompletableFuture<byte[]> debugMappings(long start,int count){
-                return CompletableFuture.completedFuture(("{\"start\":0,\"limit\":16,\"mappings\":[{\"pc\":2,\"file\":3,\"start\":0,\"end\":3}]}").getBytes(StandardCharsets.UTF_8));
+            public CompletableFuture<RuntimeConnection.DebugReply> debugMappings(long start,int count){
+                return CompletableFuture.completedFuture(new RuntimeConnection.Mappings(0,16,List.of(new RuntimeConnection.Mapping(2,new RuntimeConnection.Span(3,0,3)))));
             }
-            public CompletableFuture<byte[]> debugBreakpoint(long pc,boolean on){
-                calls.add(pc);return CompletableFuture.completedFuture(("{\"pc\":"+pc+",\"enabled\":true}").getBytes(StandardCharsets.UTF_8));
+            public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoint(long pc,boolean on){
+                calls.add(pc);return CompletableFuture.completedFuture(new RuntimeConnection.Breakpoint(pc,true));
             }
             public void close(){}
         };

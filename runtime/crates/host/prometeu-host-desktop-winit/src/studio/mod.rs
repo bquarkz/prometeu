@@ -264,19 +264,19 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     if request_id == 0 {
                         return Err(invalid("Invalid debug request ID"));
                     }
-                    let request = DebugRequest::decode(&payload.value)?;
+                    let request = DebugRequest::decode(payload)?;
                     debug_client = true;
                     let response = if request_id <= last_request {
-                        serde_json::json!({"epoch":epoch,"error":"stale_request"})
+                        debug_error(epoch, "stale_request")
                     } else if !ready {
                         last_request = request_id;
-                        serde_json::json!({"epoch":epoch,"error":"not_ready"})
+                        debug_error(epoch, "not_ready")
                     } else if let DebugRequest::StepFrame { epoch: requested } = request {
                         last_request = request_id;
                         if requested != epoch {
-                            serde_json::json!({"epoch":epoch,"error":"stale_epoch"})
+                            debug_error(epoch, "stale_epoch")
                         } else if state != 2 || !started {
-                            serde_json::json!({"epoch":epoch,"error":"not_paused"})
+                            debug_error(epoch, "not_paused")
                         } else {
                             let accepted_epoch = epoch;
                             epoch =
@@ -286,19 +286,19 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             runner.studio_step_frame();
                             next_tick = Instant::now();
                             debug_step_deadline = Some(Instant::now() + Duration::from_secs(5));
-                            serde_json::json!({"epoch":accepted_epoch,"accepted":true})
+                            debug_accepted(accepted_epoch)
                         }
                     } else if let DebugRequest::StepSource { epoch: requested, mode } = request {
                         last_request = request_id;
                         if requested != epoch {
-                            serde_json::json!({"epoch":epoch,"error":"stale_epoch"})
+                            debug_error(epoch, "stale_epoch")
                         } else if state != 2 || !started {
-                            serde_json::json!({"epoch":epoch,"error":"not_paused"})
+                            debug_error(epoch, "not_paused")
                         } else if let Some((_, depth, Some(span), _)) =
                             runner.studio_debug_position()
                         {
                             if mode == 3 && depth < 2 {
-                                serde_json::json!({"epoch":epoch,"error":"no_caller"})
+                                debug_error(epoch, "no_caller")
                             } else {
                                 let accepted_epoch = epoch;
                                 epoch = epoch
@@ -310,23 +310,16 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                                 runner.studio_step_instruction();
                                 next_tick = Instant::now();
                                 debug_step_deadline = Some(Instant::now() + Duration::from_secs(5));
-                                serde_json::json!({"epoch":accepted_epoch,"accepted":true})
+                                debug_accepted(accepted_epoch)
                             }
                         } else {
-                            serde_json::json!({"epoch":epoch,"error":"source_mapping_unavailable"})
+                            debug_error(epoch, "source_mapping_unavailable")
                         }
                     } else {
                         last_request = request_id;
                         runner.studio_debug_request(request, epoch, state)
                     };
-                    let payload = serde_json::to_vec(&response).map_err(io::Error::other)?;
-                    if payload.len() > CONTROL_LIMIT {
-                        return Err(invalid("Debug response exceeds control limit"));
-                    }
-                    transport.send(
-                        request_id,
-                        Payload::DebugResponse(pb::Bytes { value: payload, ..Default::default() }),
-                    )?;
+                    transport.send(request_id, Payload::DebugResponse(response))?;
                     continue;
                 }
                 let command_kind = match message.payload {
@@ -496,7 +489,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             program_sha256: digest.to_vec(),
                             structured_logs: true,
                             runtime_version: format!(
-                                "{}+studio-debug-write-v1+studio-debug-wire-v1",
+                                "{}+studio-debug-typed-v1",
                                 prometeu_hal::PRODUCT_VERSION
                             ),
                             ..Default::default()
@@ -532,12 +525,11 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                         epoch = epoch.checked_add(1).ok_or_else(|| invalid("epoch exhausted"))?;
                         signals = InputSignals::default();
                         runner.studio_pause(true);
-                        let mut payload = Vec::with_capacity(16);
-                        payload.extend_from_slice(&epoch.to_le_bytes());
-                        if kind != DEBUG_STEP_FAILED {
-                            payload.extend_from_slice(&(pc as u64).to_le_bytes());
-                        }
-                        let bytes = pb::Bytes { value: payload, ..Default::default() };
+                        let bytes = pb::DebugStop {
+                            epoch,
+                            pc: (kind != DEBUG_STEP_FAILED).then_some(pc as u64),
+                            ..Default::default()
+                        };
                         let payload = match kind {
                             DEBUG_STOPPED => Payload::DebugStopped(bytes),
                             DEBUG_FRAME_STOPPED => Payload::DebugFrameStopped(bytes),
@@ -556,10 +548,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     runner.studio_pause(true);
                     transport.send(
                         0,
-                        Payload::DebugStepFailed(pb::Bytes {
-                            value: epoch.to_le_bytes().to_vec(),
-                            ..Default::default()
-                        }),
+                        Payload::DebugStepFailed(pb::DebugStop { epoch, ..Default::default() }),
                     )?;
                 }
                 if source_step.is_some() && state == 1 {
@@ -688,5 +677,20 @@ mod terminal_tests {
         assert_eq!(flush_deadline(terminal), started + Duration::from_millis(1500));
         assert_eq!(drain_deadline(terminal, started), started + LOG_DRAIN_BUDGET);
         assert_eq!(drain_deadline(terminal, terminal - Duration::from_millis(5)), terminal);
+    }
+}
+
+fn debug_error(epoch: u64, message: &str) -> pb::DebugResponse {
+    pb::DebugResponse {
+        epoch,
+        result: Some(pb::debug_response::Result::Error(message.to_owned())),
+        ..Default::default()
+    }
+}
+fn debug_accepted(epoch: u64) -> pb::DebugResponse {
+    pb::DebugResponse {
+        epoch,
+        result: Some(pb::debug_response::Result::Accepted(pb::Empty::new())),
+        ..Default::default()
     }
 }

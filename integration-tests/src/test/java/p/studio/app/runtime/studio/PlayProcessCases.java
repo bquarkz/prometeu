@@ -14,6 +14,7 @@ import static p.studio.app.runtime.studio.StudioWire.*;
 import p.studio.app.runtime.studio.StudioWire.Reader;
 import p.studio.app.runtime.studio.StudioWire.Writer;
 import p.studio.runtime.play.PlayProtocol;
+import p.studio.core.runtime.RuntimeConnection;
 import com.google.protobuf.ByteString;
 
 /** Java adapter against the actual Rust host and an existing native cartridge. */
@@ -36,8 +37,8 @@ public class PlayProcessCases {
                 assertNotNull(nativeRun.connection,nativeRun.faults.toString());
                 var candidates=new java.util.TreeSet<Long>();int frameOffset=text.indexOf("[Frame]");
                 for(int start=0;start<100000;start+=16){
-                    var page=mapper.readTree(nativeRun.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).path("mappings");
-                    for(var mapping:page)if(mapping.path("file").asInt()==file&&mapping.path("start").asInt()>=frameOffset)candidates.add(mapping.path("pc").asLong());
+                    var page=((RuntimeConnection.Mappings)nativeRun.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).values();
+                    for(var mapping:page)if(mapping.span().file()==file&&mapping.span().start()>=frameOffset)candidates.add(mapping.pc());
                     if(page.size()<16)break;
                 }
                 assertFalse(candidates.isEmpty(),"Frame needs mapped instructions");long pc=candidates.first();
@@ -45,20 +46,35 @@ public class PlayProcessCases {
                 var stop=new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();nativeRun.connection.onDebugStop(stop::complete);
                 nativeRun.connection.startExecution().get(3,TimeUnit.SECONDS);assertEquals(pc,stop.get(5,TimeUnit.SECONDS).pc());
                 nativeRun.connection.debugBreakpoint(pc,false).get(3,TimeUnit.SECONDS);
-                long depth=mapper.readTree(nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).path("total").asLong();
+                long depth=((RuntimeConnection.Frames)nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).total();
                 for(int i=0;i<30&&depth<3;i++) {
                     assertEquals(p.studio.core.runtime.RuntimeConnection.DebugStopReason.SOURCE_COMPLETE, sourceStep(nativeRun,DebugInspection.Step.INTO).reason());
-                    depth=mapper.readTree(nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).path("total").asLong();
+                    depth=((RuntimeConnection.Frames)nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).total();
                 }
                 assertTrue(depth>=3,"Step into should reach nested calls");long innerDepth=depth;
                 assertEquals(p.studio.core.runtime.RuntimeConnection.DebugStopReason.SOURCE_COMPLETE,sourceStep(nativeRun,DebugInspection.Step.OVER).reason());
-                depth=mapper.readTree(nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).path("total").asLong();
+                depth=((RuntimeConnection.Frames)nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).total();
                 assertTrue(depth<=innerDepth);assertTrue(depth>=2);
                 assertEquals(p.studio.core.runtime.RuntimeConnection.DebugStopReason.SOURCE_COMPLETE,sourceStep(nativeRun,DebugInspection.Step.OUT).reason());
-                long callerDepth=mapper.readTree(nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).path("total").asLong();
+                long callerDepth=((RuntimeConnection.Frames)nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS)).total();
                 assertTrue(callerDepth<depth,"Step out must return to the caller");
                 nativeRun.connection.stopAsync().get(5,TimeUnit.SECONDS);
             }
+        }
+    }
+    public void typedDebugRejectsStaleEpoch() throws Exception {
+        try (var run=new Native(java.nio.file.Path.of(System.getProperty("studio.test.studioCartridge")),null,true)) {
+            var writer=new Writer(run.control.getOutputStream());
+            writer.send(PlayProtocol.Envelope.newBuilder().setPing(PlayProtocol.Empty.getDefaultInstance()));
+            var pong=run.rawControl.receive();assertTrue(pong.hasPong());long epoch=pong.getPong().getEpoch();
+            writer.send(PlayProtocol.Envelope.newBuilder().setRequest(51).setDebugRequest(PlayProtocol.DebugRequest.newBuilder()
+                    .setEpoch(epoch+1).setMappings(PlayProtocol.DebugPageRequest.newBuilder().setCount(1))));
+            var stale=run.rawControl.receive();assertEquals(51,stale.getRequest());assertTrue(stale.hasDebugResponse());
+            assertEquals("stale_epoch",stale.getDebugResponse().getError());
+            writer.send(PlayProtocol.Envelope.newBuilder().setRequest(52).setDebugRequest(PlayProtocol.DebugRequest.newBuilder()
+                    .setEpoch(epoch).setMappings(PlayProtocol.DebugPageRequest.newBuilder().setCount(1))));
+            var current=run.rawControl.receive();assertEquals(52,current.getRequest());assertTrue(current.hasDebugResponse());
+            assertTrue(current.getDebugResponse().hasMappings()||"symbols_unavailable".equals(current.getDebugResponse().getError()));
         }
     }
     private static p.studio.core.runtime.RuntimeConnection.DebugStop sourceStep(Native run,DebugInspection.Step step)throws Exception {
@@ -83,18 +99,18 @@ public class PlayProcessCases {
                 assertEquals("not_paused",assertThrows(ExecutionException.class,()->run.connection.debugWrite(true,0,0,"boolean","false").get(3,TimeUnit.SECONDS)).getCause().getMessage());
                 long pc=Long.MAX_VALUE;int from=text.indexOf("let next"),to=text.indexOf('\n',from);
                 for(int start=0;start<100000;start+=16){
-                    var mappings=mapper.readTree(run.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).path("mappings");
-                    for(var m:mappings)if(m.path("file").asInt()==file&&m.path("start").asInt()>=from&&m.path("start").asInt()<to)pc=Math.min(pc,m.path("pc").asLong());
+                    var mappings=((RuntimeConnection.Mappings)run.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).values();
+                    for(var m:mappings)if(m.span().file()==file&&m.span().start()>=from&&m.span().start()<to)pc=Math.min(pc,m.pc());
                     if(mappings.size()<16)break;
                 }
                 assertNotEquals(Long.MAX_VALUE,pc);
                 run.connection.debugBreakpoint(pc,true).get(3,TimeUnit.SECONDS);
                 var stopped=new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();run.connection.onDebugStop(stopped::complete);
                 run.connection.startExecution().get(3,TimeUnit.SECONDS);assertEquals(pc,stopped.get(5,TimeUnit.SECONDS).pc());
-                var before=mapper.readTree(run.connection.debugLocals(0,0,16).get(3,TimeUnit.SECONDS)).path("values");
-                assertEquals("boolean",before.get(0).path("type").asText());assertEquals("true",before.get(0).path("value").asText());
+                var before=((RuntimeConnection.Values)run.connection.debugLocals(0,0,16).get(3,TimeUnit.SECONDS)).values();
+                assertEquals("boolean",before.get(0).type());assertEquals("true",before.get(0).value());
                 run.connection.debugWrite(true,0,0,"boolean","false").get(3,TimeUnit.SECONDS);
-                assertEquals("false",mapper.readTree(run.connection.debugLocals(0,0,16).get(3,TimeUnit.SECONDS)).path("values").get(0).path("value").asText());
+                assertEquals("false",((RuntimeConnection.Values)run.connection.debugLocals(0,0,16).get(3,TimeUnit.SECONDS)).values().get(0).value());
                 assertEquals("type_mismatch",assertThrows(ExecutionException.class,()->run.connection.debugWrite(true,0,0,"int32","1").get(3,TimeUnit.SECONDS)).getCause().getMessage());
                 assertEquals("invalid_range",assertThrows(ExecutionException.class,()->run.connection.debugWrite(true,0,999,"boolean","true").get(3,TimeUnit.SECONDS)).getCause().getMessage());
                 run.connection.stopAsync().get(5,TimeUnit.SECONDS);
@@ -118,32 +134,38 @@ public class PlayProcessCases {
                 assertNotNull(nativeRun.connection,nativeRun.faults.toString());
                 assertEquals("not_paused",assertThrows(ExecutionException.class,
                         ()->nativeRun.connection.debugGlobals(0,16).get(3,TimeUnit.SECONDS)).getCause().getMessage());
+                var mappingRequest=nativeRun.connection.debugMappings(0, 1);
+                var breakpointRequest=nativeRun.connection.debugBreakpoints(0, 1);
+                var firstPage=(RuntimeConnection.Mappings)mappingRequest.get(3,TimeUnit.SECONDS);
+                var firstBreakpoints=(RuntimeConnection.Breakpoints)breakpointRequest.get(3,TimeUnit.SECONDS);
+                assertEquals(0,firstPage.start());assertTrue(firstPage.values().size()<=1);
+                assertEquals(0,firstBreakpoints.start());assertEquals(0,firstBreakpoints.total());
                 long pc=-1;var sourcePcs=new java.util.TreeSet<Long>();
                 for(int start=0;start<100000;start+=16) {
-                    var page=mapper.readTree(nativeRun.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).path("mappings");
-                    for(var mapping:page)if(mapping.path("file").asInt()==file)sourcePcs.add(mapping.path("pc").asLong());
+                    var page=((RuntimeConnection.Mappings)nativeRun.connection.debugMappings(start,16).get(3,TimeUnit.SECONDS)).values();
+                    for(var mapping:page)if(mapping.span().file()==file)sourcePcs.add(mapping.pc());
                     if(page.size()<16)break;
                 }
                 if(!sourcePcs.isEmpty())pc=sourcePcs.first();
                 assertTrue(pc>=0,"Program must provide a source mapping");
-                var accepted=mapper.readTree(nativeRun.connection.debugBreakpoint(pc,true).get(3,TimeUnit.SECONDS));
-                assertEquals(pc,accepted.path("pc").asLong());assertTrue(accepted.path("enabled").asBoolean());
+                var accepted=(RuntimeConnection.Breakpoint)nativeRun.connection.debugBreakpoint(pc,true).get(3,TimeUnit.SECONDS);
+                assertEquals(pc,accepted.pc());assertTrue(accepted.enabled());
                 var stop=new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();
                 nativeRun.connection.onDebugStop(stop::complete);
                 nativeRun.connection.startExecution().get(3,TimeUnit.SECONDS);
                 var hit=stop.get(5,TimeUnit.SECONDS);assertEquals(pc,hit.pc());
-                var frames=mapper.readTree(nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS));
-                assertTrue(frames.path("frames").size()>0);assertEquals(pc,frames.path("frames").get(0).path("pc").asLong());
-                var globals=mapper.readTree(nativeRun.connection.debugGlobals(0,16).get(3,TimeUnit.SECONDS));
-                assertEquals(16,globals.path("requested").asInt());assertTrue(globals.path("values").isArray());
+                var frames=(RuntimeConnection.Frames)nativeRun.connection.debugFrames(0,16).get(3,TimeUnit.SECONDS);
+                assertTrue(frames.values().size()>0);assertEquals(pc,frames.values().get(0).pc());
+                var globals=(RuntimeConnection.Values)nativeRun.connection.debugGlobals(0,16).get(3,TimeUnit.SECONDS);
+                assertEquals(16,globals.requested());assertTrue(globals.values()!=null);
                 assertEquals("invalid_range",assertThrows(ExecutionException.class,
                         ()->nativeRun.connection.debugGlobals(1000000,1).get(3,TimeUnit.SECONDS)).getCause().getMessage());
                 assertEquals("domain_unavailable",assertThrows(ExecutionException.class,
                         ()->nativeRun.connection.debugLocals(1000000,0,1).get(3,TimeUnit.SECONDS)).getCause().getMessage());
-                int slots=frames.path("frames").get(0).path("slots").asInt();
+                int slots=(int)frames.values().get(0).slots();
                 if(slots>0){
-                    var locals=mapper.readTree(nativeRun.connection.debugLocals(0,0,Math.min(slots,16)).get(3,TimeUnit.SECONDS));
-                    assertEquals(0,locals.path("frame").asInt());assertTrue(locals.path("values").size()>0);
+                    var locals=(RuntimeConnection.Values)nativeRun.connection.debugLocals(0,0,Math.min(slots,16)).get(3,TimeUnit.SECONDS);
+                    assertEquals(0,locals.frame());assertTrue(locals.values().size()>0);
                 }
                 var nextPc=sourcePcs.higher(pc);assertNotNull(nextPc,"Probe needs another executable source location");
                 nativeRun.connection.debugBreakpoint(nextPc,true).get(3,TimeUnit.SECONDS);
@@ -169,13 +191,17 @@ public class PlayProcessCases {
         final List<String> logs=new CopyOnWriteArrayList<>();
         final List<RuntimeLogEntry> structured = new CopyOnWriteArrayList<>();
         final List<p.studio.api.execution.RuntimeDiagnostic> faults=new CopyOnWriteArrayList<>();
-        PlayProtocol.Envelope startup;
+        PlayProtocol.Envelope startup; Reader rawControl;
         Process process;Socket control,video;StudioRuntimeConnection connection;
         Native()throws Exception {this(java.nio.file.Path.of(System.getProperty("studio.test.studioCartridge")),null);assertNotNull(connection);}
         Native(java.nio.file.Path cartridge,String expectedDigest)throws Exception {
-            this(cartridge, expectedDigest, ignored -> {});
+            this(cartridge, expectedDigest, ignored -> {}, false);
         }
         public Native(java.nio.file.Path cartridge,String expectedDigest,java.util.function.Consumer<RuntimeLogEntry> beforeAdmission)throws Exception {
+            this(cartridge,expectedDigest,beforeAdmission,false);
+        }
+        Native(java.nio.file.Path cartridge,String expectedDigest,boolean raw)throws Exception { this(cartridge,expectedDigest,ignored -> {},raw); }
+        private Native(java.nio.file.Path cartridge,String expectedDigest,java.util.function.Consumer<RuntimeLogEntry> beforeAdmission,boolean raw)throws Exception {
             try(ServerSocket c=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
                     ServerSocket v=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"))){
                 process=new ProcessBuilder(System.getProperty("studio.test.studioHost"),"--studio","--run",
@@ -202,6 +228,7 @@ public class PlayProcessCases {
                 var info=ready.getReady();int width=info.getWidth(),height=info.getHeight();
                 control.setSoTimeout(0);video.setSoTimeout(0);
                 assertArrayEquals(HexFormat.of().parseHex(digest),info.getProgramSha256().toByteArray());
+                if(raw){control.setSoTimeout(3000);rawControl=cr;return;}
                 connection=new StudioRuntimeConnection(process,control,video,cr,vr,session,width,height,digest,info.getRuntimeVersion(),faults::add, e -> {
                     beforeAdmission.accept(e);
                     structured.add(e);

@@ -10,6 +10,7 @@ message Envelope {
   uint32 version = 1;
   uint64 sequence = 2;
   uint64 request = 3;
+  reserved 29 to 34;
   oneof payload {
     Hello hello = 10;
     Ready ready = 11;
@@ -30,12 +31,12 @@ message Envelope {
     Cursor log_read = 26;
     Bytes log_page = 27;
     LogDrained log_drained = 28;
-    Bytes debug_request = 29;
-    Bytes debug_response = 30;
-    Bytes debug_stopped = 31;
-    Bytes debug_frame_stopped = 32;
-    Bytes debug_step_failed = 33;
-    Bytes debug_source_stopped = 34;
+    DebugRequest debug_request = 35;
+    DebugResponse debug_response = 36;
+    DebugStop debug_stopped = 37;
+    DebugStop debug_frame_stopped = 38;
+    DebugStop debug_step_failed = 39;
+    DebugStop debug_source_stopped = 40;
   }
 }
 message Empty {}
@@ -80,3 +81,41 @@ message Pong { uint64 epoch = 1; uint64 tick = 2; uint32 state = 3; }
 message Cursor { optional uint64 sequence = 1; }
 // Outcome: complete = 0, known loss = 1, unknown tail = 2.
 message LogDrained { optional uint64 sequence = 1; uint32 outcome = 2; }
+
+// Debug commands and replies use the authenticated control channel.
+// Future debug fields carrying JSON must use protobuf string.
+message DebugPageRequest { uint32 start = 1; uint32 count = 2; }
+message DebugBreakpointRequest { uint32 pc = 1; bool enabled = 2; }
+message DebugLocalsRequest { uint32 frame = 1; uint32 start = 2; uint32 count = 3; }
+message DebugWriteRequest {
+  bool local = 1; uint32 frame = 2; uint32 slot = 3;
+  oneof value { sint32 int32_value = 4; sint64 int64_value = 5; double float64_value = 6; bool boolean_value = 7; }
+}
+message DebugRequest {
+  uint64 epoch = 1;
+  oneof operation {
+    DebugPageRequest mappings = 2; DebugBreakpointRequest breakpoint = 3;
+    DebugPageRequest frames = 4; DebugPageRequest globals = 5;
+    DebugLocalsRequest locals = 6; Empty step_frame = 7;
+    uint32 step_source = 8; DebugPageRequest breakpoints = 9;
+    DebugWriteRequest write = 10;
+  }
+}
+message DebugSpan { uint32 file = 1; uint32 start = 2; uint32 end = 3; }
+message DebugMapping { uint32 pc = 1; DebugSpan span = 2; }
+message DebugMappings { uint32 start = 1; uint32 limit = 2; repeated DebugMapping mappings = 3; }
+message DebugBreakpoints { uint32 start = 1; uint32 limit = 2; uint32 total = 3; repeated uint32 breakpoints = 4; }
+message DebugFrame { uint32 index = 1; uint32 function = 2; optional string name = 3; bool name_truncated = 4; uint32 pc = 5; uint32 slots = 6; DebugSpan span = 7; }
+message DebugFrames { uint32 start = 1; uint32 total = 2; uint32 limit = 3; repeated DebugFrame frames = 4; }
+message DebugValue { string type = 1; string value = 2; bool truncated = 3; }
+message DebugValues { uint32 start = 1; uint32 requested = 2; uint32 limit = 3; optional uint32 frame = 4; repeated DebugValue values = 5; }
+message DebugWriteAck { bool local = 1; uint32 frame = 2; uint32 slot = 3; }
+message DebugResponse {
+  uint64 epoch = 1;
+  oneof result {
+    string error = 2; DebugMappings mappings = 3; DebugBreakpoints breakpoints = 4;
+    DebugBreakpointRequest breakpoint = 5; DebugFrames frames = 6;
+    DebugValues values = 7; DebugWriteAck written = 8; Empty accepted = 9;
+  }
+}
+message DebugStop { uint64 epoch = 1; optional uint64 pc = 2; }

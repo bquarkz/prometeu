@@ -7,19 +7,31 @@ public interface RuntimeConnection extends AutoCloseable {
     record DebugStop(long epoch, long pc, DebugStopReason reason) {
         public DebugStop(long epoch,long pc){this(epoch,pc,DebugStopReason.BREAKPOINT);}
     }
+    sealed interface DebugReply permits Mappings, Breakpoints, Breakpoint, Frames, Values, Written, Accepted { }
+    record Span(long file,long start,long end) { }
+    record Mapping(long pc, Span span) { }
+    record Mappings(long start,long limit,java.util.List<Mapping> values) implements DebugReply { public Mappings { values=java.util.List.copyOf(values); } }
+    record Breakpoints(long start,long limit,long total,java.util.List<Long> values) implements DebugReply { public Breakpoints { values=java.util.List.copyOf(values); } }
+    record Breakpoint(long pc,boolean enabled) implements DebugReply { }
+    record Frame(long index,long function,String name,boolean nameTruncated,long pc,long slots,Span span) { }
+    record Frames(long start,long total,long limit,java.util.List<Frame> values) implements DebugReply { public Frames { values=java.util.List.copyOf(values); } }
+    record Value(String type,String value,boolean truncated) { }
+    record Values(long start,long requested,long limit,Long frame,java.util.List<Value> values) implements DebugReply { public Values { values=java.util.List.copyOf(values); } }
+    record Written(boolean local,long frame,long slot) implements DebugReply { }
+    record Accepted() implements DebugReply { }
     default boolean supportsDebugWire() { return false; }
     default boolean supportsDebugWrite() { return false; }
     default void onDebugStop(java.util.function.Consumer<DebugStop> listener) { }
-    default CompletableFuture<byte[]> debugMappings(long start, int count) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugBreakpoints(long start, int count) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugBreakpoint(long pc, boolean enabled) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugFrames(long start, int count) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugGlobals(long start, int count) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugLocals(long frame, long start, int count) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugWrite(boolean local, long frame, long slot, String type, String value) { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugStepFrame() { return unavailableDebug(); }
-    default CompletableFuture<byte[]> debugStepSource(p.studio.api.execution.DebugInspection.Step step) { return unavailableDebug(); }
-    private static CompletableFuture<byte[]> unavailableDebug() {
+    default CompletableFuture<DebugReply> debugMappings(long start, int count) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugBreakpoints(long start, int count) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugBreakpoint(long pc, boolean enabled) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugFrames(long start, int count) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugGlobals(long start, int count) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugLocals(long frame, long start, int count) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugWrite(boolean local, long frame, long slot, String type, String value) { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugStepFrame() { return unavailableDebug(); }
+    default CompletableFuture<DebugReply> debugStepSource(p.studio.api.execution.DebugInspection.Step step) { return unavailableDebug(); }
+    private static CompletableFuture<DebugReply> unavailableDebug() {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Debug unavailable"));
     }
     /**

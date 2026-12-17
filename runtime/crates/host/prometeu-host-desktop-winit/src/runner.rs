@@ -450,9 +450,10 @@ impl HostRunner {
         request: crate::studio::wire::DebugRequest,
         epoch: u64,
         state: u32,
-    ) -> serde_json::Value {
-        use crate::studio::wire::DebugRequest;
-        use serde_json::json;
+    ) -> crate::studio::wire::pb::DebugResponse {
+        use crate::studio::wire::{DebugRequest, pb};
+        use pb::debug_response::Result as R;
+        let error = |message: &str| R::Error(message.to_owned());
         let request_epoch = match &request {
             DebugRequest::Mappings { epoch, .. }
             | DebugRequest::Breakpoint { epoch, .. }
@@ -464,10 +465,9 @@ impl HostRunner {
             | DebugRequest::Breakpoints { epoch, .. }
             | DebugRequest::Write { epoch, .. } => *epoch,
         };
-        if epoch != request_epoch {
-            return json!({"epoch": epoch, "error": "stale_epoch"});
-        }
-        if state != 0
+        let result = if epoch != request_epoch {
+            error("stale_epoch")
+        } else if state != 0
             && state != 2
             && !matches!(
                 request,
@@ -476,87 +476,138 @@ impl HostRunner {
                     | DebugRequest::Breakpoints { .. }
             )
         {
-            return json!({"epoch": epoch, "error": "not_paused"});
-        }
-        let mut vm = self.firmware.os.vm();
-        let page_json = |page: Option<prometeu_system::InspectionPage>,
-                         start: u32,
-                         requested: u16,
-                         domain_available: bool| {
-            match page {
-                Some(page) => json!({"start":start,"requested":requested,"limit":16,
-                    "values":page.values.into_iter().map(|v| json!({"type":v.kind,"value":v.value,"truncated":v.truncated})).collect::<Vec<_>>()}),
-                None if domain_available => json!({"error":"invalid_range"}),
-                None => json!({"error":"domain_unavailable"}),
-            }
-        };
-        let mut value = match request {
-            DebugRequest::Breakpoints { start, count, .. } => {
-                let mut points = vm.active_breakpoints_list();
-                points.sort_unstable();
-                if vm.active_pc().is_none() {
-                    json!({"error":"no_active_session"})
-                } else if start as usize > points.len() {
-                    json!({"error":"invalid_range"})
-                } else {
-                    let total = points.len();
-                    let values = points
+            error("not_paused")
+        } else {
+            let mut vm = self.firmware.os.vm();
+            let page = |page: Option<prometeu_system::InspectionPage>,
+                        start: u32,
+                        requested: u16,
+                        frame: Option<u32>,
+                        available: bool| match page {
+                Some(page) => R::Values(pb::DebugValues {
+                    start,
+                    requested: requested as u32,
+                    limit: 16,
+                    frame,
+                    values: page
+                        .values
                         .into_iter()
-                        .skip(start as usize)
-                        .take(count.min(16) as usize)
-                        .collect::<Vec<_>>();
-                    json!({"start":start,"limit":16,"total":total,"breakpoints":values})
-                }
-            }
-            DebugRequest::Breakpoint { pc, enabled, .. } => {
-                if !vm.active_inspection_has_mapped_pc(pc as usize) {
-                    json!({"error": "unmapped_or_ambiguous_pc"})
-                } else if if enabled {
-                    vm.insert_active_breakpoint(pc as usize)
-                } else {
-                    vm.remove_active_breakpoint(pc as usize)
-                } {
-                    json!({"pc": pc, "enabled": enabled})
-                } else {
-                    json!({"error": "no_active_session"})
-                }
-            }
-            DebugRequest::Mappings { start, count, .. } => {
-                let count = count.min(16);
-                match vm.active_inspection_mappings(start as usize, count as usize) {
-                    Some(items) => {
-                        json!({"start":start,"limit":16,"mappings":items.into_iter().map(|m|
-                        json!({"pc":m.pc,"file":m.span.file_id,"start":m.span.start,"end":m.span.end})).collect::<Vec<_>>()})
+                        .map(|v| pb::DebugValue {
+                            type_: v.kind.to_owned(),
+                            value: v.value,
+                            truncated: v.truncated,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                }),
+                None if available => error("invalid_range"),
+                None => error("domain_unavailable"),
+            };
+            match request {
+                DebugRequest::Breakpoints { start, count, .. } => {
+                    let mut points = vm.active_breakpoints_list();
+                    points.sort_unstable();
+                    if vm.active_pc().is_none() {
+                        error("no_active_session")
+                    } else if start as usize > points.len() {
+                        error("invalid_range")
+                    } else {
+                        R::Breakpoints(pb::DebugBreakpoints {
+                            start,
+                            limit: 16,
+                            total: points.len() as u32,
+                            breakpoints: points
+                                .into_iter()
+                                .skip(start as usize)
+                                .take(count.min(16) as usize)
+                                .map(|p| p as u32)
+                                .collect(),
+                            ..Default::default()
+                        })
                     }
-                    None if vm.active_inspection_mappings(0, 0).is_some() => {
-                        json!({"error":"invalid_range"})
-                    }
-                    None => json!({"error":"symbols_unavailable"}),
                 }
-            }
-            DebugRequest::Frames { start, count, .. } if state == 2 => {
-                match vm.active_inspection_frames(start as usize, count.min(16) as usize) {
-                    Some((total, frames)) => {
-                        let items = frames.into_iter().map(|f| {
-                            let span = f.source.map(|s| json!({"file":s.file_id,"start":s.start,"end":s.end}));
-                            json!({"index":f.index,"function":f.function,"name":f.function_name,"nameTruncated":f.function_name_truncated,"pc":f.pc,"slots":f.slots,"span":span})
-                        }).collect::<Vec<_>>();
-                        json!({"start":start,"total":total,"limit":16,"frames":items})
+                DebugRequest::Breakpoint { pc, enabled, .. } => {
+                    if !vm.active_inspection_has_mapped_pc(pc as usize) {
+                        error("unmapped_or_ambiguous_pc")
+                    } else if if enabled {
+                        vm.insert_active_breakpoint(pc as usize)
+                    } else {
+                        vm.remove_active_breakpoint(pc as usize)
+                    } {
+                        R::Breakpoint(pb::DebugBreakpointRequest {
+                            pc,
+                            enabled,
+                            ..Default::default()
+                        })
+                    } else {
+                        error("no_active_session")
                     }
-                    None if vm.active_inspection_frames(0, 0).is_some() => {
-                        json!({"error":"invalid_range"})
-                    }
-                    None => json!({"error":"domain_unavailable"}),
                 }
-            }
-            DebugRequest::Globals { start, count, .. } if state == 2 => page_json(
-                vm.active_inspection_globals(start as usize, count.min(16) as usize),
-                start,
-                count,
-                vm.active_inspection_globals(0, 0).is_some(),
-            ),
-            DebugRequest::Locals { frame, start, count, .. } if state == 2 => {
-                let mut page = page_json(
+                DebugRequest::Mappings { start, count, .. } => match vm
+                    .active_inspection_mappings(start as usize, count.min(16) as usize)
+                {
+                    Some(items) => R::Mappings(pb::DebugMappings {
+                        start,
+                        limit: 16,
+                        mappings: items
+                            .into_iter()
+                            .map(|m| pb::DebugMapping {
+                                pc: m.pc as u32,
+                                span: protobuf::MessageField::some(pb::DebugSpan {
+                                    file: m.span.file_id,
+                                    start: m.span.start,
+                                    end: m.span.end,
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            })
+                            .collect(),
+                        ..Default::default()
+                    }),
+                    None if vm.active_inspection_mappings(0, 0).is_some() => error("invalid_range"),
+                    None => error("symbols_unavailable"),
+                },
+                DebugRequest::Frames { start, count, .. } if state == 2 => match vm
+                    .active_inspection_frames(start as usize, count.min(16) as usize)
+                {
+                    Some((total, frames)) => R::Frames(pb::DebugFrames {
+                        start,
+                        total: total as u32,
+                        limit: 16,
+                        frames: frames
+                            .into_iter()
+                            .map(|f| pb::DebugFrame {
+                                index: f.index as u32,
+                                function: f.function as u32,
+                                name: f.function_name,
+                                name_truncated: f.function_name_truncated,
+                                pc: f.pc as u32,
+                                slots: f.slots as u32,
+                                span: protobuf::MessageField::from_option(f.source.map(|s| {
+                                    pb::DebugSpan {
+                                        file: s.file_id,
+                                        start: s.start,
+                                        end: s.end,
+                                        ..Default::default()
+                                    }
+                                })),
+                                ..Default::default()
+                            })
+                            .collect(),
+                        ..Default::default()
+                    }),
+                    None if vm.active_inspection_frames(0, 0).is_some() => error("invalid_range"),
+                    None => error("domain_unavailable"),
+                },
+                DebugRequest::Globals { start, count, .. } if state == 2 => page(
+                    vm.active_inspection_globals(start as usize, count.min(16) as usize),
+                    start,
+                    count,
+                    None,
+                    vm.active_inspection_globals(0, 0).is_some(),
+                ),
+                DebugRequest::Locals { frame, start, count, .. } if state == 2 => page(
                     vm.active_inspection_locals(
                         frame as usize,
                         start as usize,
@@ -564,39 +615,44 @@ impl HostRunner {
                     ),
                     start,
                     count,
+                    Some(frame),
                     vm.active_inspection_locals(frame as usize, 0, 0).is_some(),
-                );
-                page["frame"] = json!(frame);
-                page
-            }
-            DebugRequest::Write { local, frame, slot, kind, bits, .. } if state == 2 => {
-                let value = match kind {
-                    1 if bits <= u32::MAX as u64 => {
-                        Some(prometeu_system::InspectionWrite::Int32(bits as u32 as i32))
+                ),
+                DebugRequest::Write { local, frame, slot, kind, bits, .. } if state == 2 => {
+                    let value = match kind {
+                        1 if bits <= u32::MAX as u64 => {
+                            Some(prometeu_system::InspectionWrite::Int32(bits as u32 as i32))
+                        }
+                        2 => Some(prometeu_system::InspectionWrite::Int64(bits as i64)),
+                        3 if f64::from_bits(bits).is_finite() => {
+                            Some(prometeu_system::InspectionWrite::Float64(f64::from_bits(bits)))
+                        }
+                        4 if bits <= 1 => {
+                            Some(prometeu_system::InspectionWrite::Boolean(bits == 1))
+                        }
+                        _ => None,
+                    };
+                    match value {
+                        Some(value) => match vm.active_inspection_write(
+                            local.then_some(frame as usize),
+                            slot as usize,
+                            value,
+                        ) {
+                            Ok(()) => R::Written(pb::DebugWriteAck {
+                                local,
+                                frame,
+                                slot,
+                                ..Default::default()
+                            }),
+                            Err(e) => error(e),
+                        },
+                        None => error("invalid_value"),
                     }
-                    2 => Some(prometeu_system::InspectionWrite::Int64(bits as i64)),
-                    3 if f64::from_bits(bits).is_finite() => {
-                        Some(prometeu_system::InspectionWrite::Float64(f64::from_bits(bits)))
-                    }
-                    4 if bits <= 1 => Some(prometeu_system::InspectionWrite::Boolean(bits == 1)),
-                    _ => None,
-                };
-                match value {
-                    Some(value) => match vm.active_inspection_write(
-                        local.then_some(frame as usize),
-                        slot as usize,
-                        value,
-                    ) {
-                        Ok(()) => json!({"written":true,"local":local,"frame":frame,"slot":slot}),
-                        Err(error) => json!({"error":error}),
-                    },
-                    None => json!({"error":"invalid_value"}),
                 }
+                _ => error("not_paused"),
             }
-            _ => json!({"error":"not_paused"}),
         };
-        value["epoch"] = json!(epoch);
-        value
+        pb::DebugResponse { epoch, result: Some(result), ..Default::default() }
     }
 
     pub(crate) fn studio_dimensions(&self) -> (usize, usize) {

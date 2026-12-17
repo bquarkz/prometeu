@@ -1,10 +1,7 @@
 package p.studio.core.execution;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,8 +20,6 @@ import p.studio.api.project.ProjectReference;
 /** Resolves and confirms intents against the image admitted by one Play connection. */
 final class BreakpointBinder {
     private static final int PAGE = 16, MAX_MAPPINGS = 1_000_000;
-    private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     static List<DebugBreakpointBinding> synchronize(ProjectReference project, String runId, ExecutionSources capture,
             List<CodeBreakpoint> intents, RuntimeConnection runtime, RuntimeGateway gateway, BooleanSupplier cancelled) {
@@ -36,8 +31,8 @@ final class BreakpointBinder {
                 for(long pc:readBreakpoints(runtime,cancelled)) {
                     if(!desired.contains(pc)) {
                         if(cancelled.getAsBoolean())throw new CancellationException();
-                        var reply=parse(runtime.debugBreakpoint(pc,false).join());
-                        if(integer(reply,"pc")!=pc||!reply.path("enabled").isBoolean()||reply.path("enabled").booleanValue())
+                        var reply=runtime.debugBreakpoint(pc,false).join();
+                        if(!(reply instanceof RuntimeConnection.Breakpoint ack)||ack.pc()!=pc||ack.enabled())
                             throw new IllegalStateException("Invalid breakpoint removal confirmation");
                     }
                 }
@@ -57,15 +52,15 @@ final class BreakpointBinder {
         var points=new java.util.TreeSet<Long>();long expected=-1;
         for(int start=0;start<=4096;start+=PAGE){
             if(cancelled.getAsBoolean())throw new CancellationException();
-            var response=parse(runtime.debugBreakpoints(start,PAGE).join());
-            long total=integer(response,"total");var array=response.path("breakpoints");
+            var raw=runtime.debugBreakpoints(start,PAGE).join();
+            if(!(raw instanceof RuntimeConnection.Breakpoints response))throw new IllegalStateException("Invalid breakpoint page");
+            long total=response.total();var array=response.values();
             if(expected<0)expected=total;
-            if(total!=expected||total>4096||integer(response,"start")!=start||integer(response,"limit")!=PAGE
-                    ||!array.isArray()||array.size()>PAGE||array.size()>total-start)
+            if(total!=expected||total>4096||response.start()!=start||response.limit()!=PAGE
+                    ||array.size()>PAGE||array.size()>total-start)
                 throw new IllegalStateException("Invalid breakpoint page");
             for(var item:array){
-                if(!item.isIntegralNumber()||!item.canConvertToLong()||item.longValue()<0||item.longValue()>0xffff_ffffL
-                        ||!points.add(item.longValue()))throw new IllegalStateException("Invalid breakpoint address");
+                if(item<0||item>0xffff_ffffL ||!points.add(item))throw new IllegalStateException("Invalid breakpoint address");
             }
             if(points.size()==total)return points;
             if(array.size()!=PAGE)throw new IllegalStateException("Incomplete breakpoint page");
@@ -97,9 +92,8 @@ final class BreakpointBinder {
                 else {
                     var resolved = BreakpointResolver.resolve(matching.getFirst(), point.revision(), point.line(), mappings);
                     if (resolved.status() == BreakpointResolver.Status.RESOLVED) {
-                        var reply = parse(runtime.debugBreakpoint(resolved.pc(), true).join());
-                        if (!reply.path("pc").isIntegralNumber() || reply.path("pc").asLong(-1) != resolved.pc()
-                                || !reply.path("enabled").isBoolean() || !reply.path("enabled").booleanValue())
+                        var reply = runtime.debugBreakpoint(resolved.pc(), true).join();
+                        if (!(reply instanceof RuntimeConnection.Breakpoint ack) || ack.pc()!=resolved.pc() || !ack.enabled())
                             throw new IllegalStateException("Invalid breakpoint confirmation");
                         status = DebugBreakpointBinding.Status.CONFIRMED;
                         pc = (long)resolved.pc();
@@ -115,41 +109,28 @@ final class BreakpointBinder {
         var mappings = new ArrayList<BreakpointResolver.Mapping>();
         for (int start = 0; start < MAX_MAPPINGS; start += PAGE) {
             if (cancelled.getAsBoolean()) throw new CancellationException();
-            final JsonNode response;
-            try { response = parse(runtime.debugMappings(start, PAGE).join()); }
+            final RuntimeConnection.DebugReply raw;
+            try { raw = runtime.debugMappings(start, PAGE).join(); }
             catch (CompletionException failure) {
                 if (start == 0 && failure.getCause() instanceof IllegalStateException
                         && "symbols_unavailable".equals(failure.getCause().getMessage())) return null;
                 throw failure;
             }
-            var values = response.path("mappings");
-            if (!values.isArray() || values.size() > PAGE || response.path("start").asLong(-1) != start
-                    || response.path("limit").asInt(-1) != PAGE) throw new IllegalStateException("Invalid mapping page");
+            if(!(raw instanceof RuntimeConnection.Mappings response))throw new IllegalStateException("Invalid mapping page");
+            var values = response.values();
+            if (values.size() > PAGE || response.start() != start
+                    || response.limit() != PAGE) throw new IllegalStateException("Invalid mapping page");
             for (var value : values) {
-                long pc = integer(value, "pc"), file = integer(value, "file");
-                long from = integer(value, "start"), to = integer(value, "end");
-                if (pc > Integer.MAX_VALUE || from > Integer.MAX_VALUE || to > Integer.MAX_VALUE || to < from)
+                if(value.span()==null)throw new IllegalStateException("Invalid source mapping");
+                long pc = value.pc(), file = value.span().file();
+                long from = value.span().start(), to = value.span().end();
+                if (pc < 0 || file < 0 || file > 0xffff_ffffL || from < 0 || pc > Integer.MAX_VALUE || from > Integer.MAX_VALUE || to > Integer.MAX_VALUE || to < from)
                     throw new IllegalStateException("Invalid source mapping");
                 if (file <= Integer.MAX_VALUE) mappings.add(new BreakpointResolver.Mapping((int)pc, (int)file, (int)from, (int)to));
             }
             if (values.size() < PAGE) return mappings;
         }
         throw new IllegalStateException("Debug source mapping limit exceeded");
-    }
-
-    private static long integer(JsonNode value, String key) {
-        var field = value.path(key);
-        if (!field.isIntegralNumber() || !field.canConvertToLong() || field.longValue() < 0 || field.longValue() > 0xffff_ffffL)
-            throw new IllegalStateException("Invalid debug integer: " + key);
-        return field.longValue();
-    }
-
-    private static JsonNode parse(byte[] value) {
-        try {
-            var parsed = JSON.readTree(value);
-            if (parsed == null || !parsed.isObject()) throw new IllegalStateException("Invalid debug response");
-            return parsed;
-        } catch (IOException failure) { throw new IllegalStateException("Invalid debug response", failure); }
     }
 
     private static boolean matches(Path root, CodeDocumentRef reference, ExecutionSources.Source source,

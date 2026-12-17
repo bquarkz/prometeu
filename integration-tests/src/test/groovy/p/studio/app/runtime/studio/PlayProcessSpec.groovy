@@ -23,6 +23,7 @@ class PlayProcessSpec extends Specification {
 
         where:
         scenario                              | method                                                     | usesRoot
+        'stale debug epoch'                   | 'typedDebugRejectsStaleEpoch'                             | false
         'nested source steps'                 | 'sourceStepsFollowNestedCallsInTheOwnedPlayVm'             | true
         'debug writes'                        | 'writesOnlyMatchingPrimitivesInThePausedOwnedVm'          | true
         'breakpoints and inspection'          | 'debugWireInstallsBreakpointBeforeStartAndReadsTheStoppedVm' | true

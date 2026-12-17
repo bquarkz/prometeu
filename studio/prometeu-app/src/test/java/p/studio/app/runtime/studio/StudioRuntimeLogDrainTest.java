@@ -33,38 +33,67 @@ class StudioRuntimeLogDrainTest {
         }
     }
     @Test void breakpointStopCarriesTheNewEpochAndInstructionAddress() throws Exception {
-        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-typed-v1")) {
             var observed = new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();
             peer.connection.onDebugStop(observed::complete);
             var start = peer.connection.startExecution();
             var request = peer.nextDebugControl(START);
             peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setResult(Result.newBuilder().setCommand(3).setEpoch(1)));
             start.get(2, TimeUnit.SECONDS);
-            peer.writer.send(Envelope.newBuilder().setDebugStopped(Bytes.newBuilder().setValue(ByteString.copyFrom(little(16).putLong(2).putLong(42).array()))));
+            peer.writer.send(Envelope.newBuilder().setDebugStopped(DebugStop.newBuilder().setEpoch(2).setPc(42)));
             assertEquals(new p.studio.core.runtime.RuntimeConnection.DebugStop(2, 42),
                     observed.get(2, TimeUnit.SECONDS));
         }
     }
     @Test void debugBreakpointAcknowledgementIsReturnedToItsRequester() throws Exception {
-        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-typed-v1")) {
             var install = peer.connection.debugBreakpoint(42, true);
             var request = peer.nextDebugControl(DEBUG_REQUEST);
-            assertArrayEquals(StudioDebugWire.breakpoint(1, 42, true), request.getDebugRequest().getValue().toByteArray());
-            byte[] result = "{\"epoch\":1,\"pc\":42,\"enabled\":true}".getBytes(StandardCharsets.UTF_8);
-            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(Bytes.newBuilder().setValue(ByteString.copyFrom(result))));
-            assertArrayEquals(result, install.get(2, TimeUnit.SECONDS));
+            assertEquals(StudioDebugWire.breakpoint(1, 42, true), request.getDebugRequest());
+
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(DebugResponse.newBuilder().setEpoch(1).setBreakpoint(DebugBreakpointRequest.newBuilder().setPc(42).setEnabled(true))));
+            assertEquals(new p.studio.core.runtime.RuntimeConnection.Breakpoint(42,true), install.get(2, TimeUnit.SECONDS));
         }
     }
     @Test void debugRepliesAreCorrelatedAndInvalidatedByANewerPauseEpoch() throws Exception {
-        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-typed-v1")) {
             var read = peer.connection.debugFrames(0, 1);
             var request = peer.nextDebugControl(DEBUG_REQUEST);
-            assertArrayEquals(StudioDebugWire.frames(1, 0, 1), request.getDebugRequest().getValue().toByteArray());
+            assertEquals(StudioDebugWire.frames(1, 0, 1), request.getDebugRequest());
             var pause = peer.connection.pause();
             var pauseRequest = peer.nextDebugControl(PAUSE);
             peer.writer.send(Envelope.newBuilder().setRequest(pauseRequest.getRequest()).setResult(Result.newBuilder().setCommand(4).setEpoch(2)));
             pause.get(2, TimeUnit.SECONDS);
-            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(Bytes.newBuilder().setValue(ByteString.copyFromUtf8("{\"epoch\":1,\"frames\":[]}"))));
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(DebugResponse.newBuilder().setEpoch(1).setFrames(DebugFrames.newBuilder())));
+            assertThrows(ExecutionException.class, () -> read.get(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void stepFailurePublishesStopWithoutPc() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-typed-v1")) {
+            var pause=peer.connection.pause();
+            var pauseRequest=peer.nextDebugControl(PAUSE);
+            peer.writer.send(Envelope.newBuilder().setRequest(pauseRequest.getRequest()).setResult(Result.newBuilder().setCommand(4).setEpoch(2)));
+            pause.get(2, TimeUnit.SECONDS);
+            var observed=new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();
+            peer.connection.onDebugStop(observed::complete);
+            var step=peer.connection.debugStepFrame();
+            var stepRequest=peer.nextDebugControl(DEBUG_REQUEST);
+            peer.writer.send(Envelope.newBuilder().setRequest(stepRequest.getRequest()).setDebugResponse(
+                    DebugResponse.newBuilder().setEpoch(2).setAccepted(Empty.getDefaultInstance())));
+            step.get(2, TimeUnit.SECONDS);
+            peer.writer.send(Envelope.newBuilder().setDebugStepFailed(DebugStop.newBuilder().setEpoch(3)));
+            assertEquals(new p.studio.core.runtime.RuntimeConnection.DebugStop(3,-1,
+                    p.studio.core.runtime.RuntimeConnection.DebugStopReason.STEP_FAILED), observed.get(2,TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void rejectsCorrelatedResponseOfWrongKind() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture+studio-debug-typed-v1")) {
+            var read = peer.connection.debugFrames(0, 1);
+            var request = peer.nextDebugControl(DEBUG_REQUEST);
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(
+                    DebugResponse.newBuilder().setEpoch(1).setValues(DebugValues.newBuilder())));
             assertThrows(ExecutionException.class, () -> read.get(2, TimeUnit.SECONDS));
         }
     }
@@ -367,7 +396,12 @@ class StudioRuntimeLogDrainTest {
         Envelope nextDebugControl(Envelope.PayloadCase expected) throws Exception {
             for (;;) {
                 var message = reader.receive();
-                if (message.getPayloadCase() == LOG_READ) { page(message, false, 0); continue; }
+                if (message.getPayloadCase() == LOG_READ) {
+                    String cursor=message.getLogRead().hasSequence()?Long.toUnsignedString(message.getLogRead().getSequence()):"null";
+                    String empty="{\"sessionId\":\"00000000000000000000000000000000\",\"logEpoch\":0,\"events\":[],\"oldestSequence\":null,\"newestSequence\":null,\"nextAfterSequence\":"+cursor+",\"gap\":false,\"overflow\":false,\"health\":{\"filtered\":0,\"rejectedPayload\":0,\"quota\":0,\"eviction\":0,\"transport\":0}}";
+                    writer.send(Envelope.newBuilder().setRequest(message.getRequest()).setLogPage(Bytes.newBuilder().setValue(ByteString.copyFromUtf8(empty))));
+                    continue;
+                }
                 if (message.getPayloadCase() == Envelope.PayloadCase.PING) {
                     writer.send(Envelope.newBuilder().setPong(Pong.newBuilder().setEpoch(1).setState(2)));
                     continue;

@@ -57,57 +57,46 @@ pub enum DebugRequest {
 }
 
 impl DebugRequest {
-    pub fn decode(payload: &[u8]) -> io::Result<Self> {
-        if payload.len() < 9 {
-            return Err(invalid("truncated debug request"));
-        }
-        let epoch = u64::from_le_bytes(payload[1..9].try_into().unwrap());
+    pub fn decode(payload: &pb::DebugRequest) -> io::Result<Self> {
+        use pb::debug_request::Operation as Op;
+        use pb::debug_write_request::Value;
+        let epoch = payload.epoch;
         if epoch == 0 {
             return Err(invalid("invalid debug epoch"));
         }
-        let index = |at: usize| u32::from_le_bytes(payload[at..at + 4].try_into().unwrap());
-        let count = |at: usize| u16::from_le_bytes(payload[at..at + 2].try_into().unwrap());
-        let result = match payload[0] {
-            1 if payload.len() == 15 => Self::Mappings { epoch, start: index(9), count: count(13) },
-            2 if payload.len() == 14 && payload[13] <= 1 => {
-                Self::Breakpoint { epoch, pc: index(9), enabled: payload[13] == 1 }
+        let page = |count: u32| -> io::Result<u16> {
+            if !(1..=128).contains(&count) {
+                return Err(invalid("invalid debug page size"));
             }
-            3 if payload.len() == 15 => Self::Frames { epoch, start: index(9), count: count(13) },
-            4 if payload.len() == 15 => Self::Globals { epoch, start: index(9), count: count(13) },
-            5 if payload.len() == 19 => {
-                Self::Locals { epoch, frame: index(9), start: index(13), count: count(17) }
-            }
-            6 if payload.len() == 9 => Self::StepFrame { epoch },
-            7 if payload.len() == 10 && (1..=3).contains(&payload[9]) => {
-                Self::StepSource { epoch, mode: payload[9] }
-            }
-            8 if payload.len() == 15 => {
-                Self::Breakpoints { epoch, start: index(9), count: count(13) }
-            }
-            9 if payload.len() == 27 && payload[9] <= 1 && (1..=4).contains(&payload[18]) => {
-                Self::Write {
-                    epoch,
-                    local: payload[9] == 1,
-                    frame: index(10),
-                    slot: index(14),
-                    kind: payload[18],
-                    bits: u64::from_le_bytes(payload[19..27].try_into().unwrap()),
-                }
-            }
-            _ => return Err(invalid("invalid debug request")),
+            Ok(count as u16)
         };
-        match result {
-            Self::Mappings { count, .. }
-            | Self::Frames { count, .. }
-            | Self::Globals { count, .. }
-            | Self::Locals { count, .. }
-            | Self::Breakpoints { count, .. }
-                if count == 0 || count > 128 =>
-            {
-                Err(invalid("invalid debug page size"))
+        Ok(match payload.operation.as_ref().ok_or_else(|| invalid("missing debug operation"))? {
+            Op::Mappings(p) => Self::Mappings { epoch, start: p.start, count: page(p.count)? },
+            Op::Breakpoint(p) => Self::Breakpoint { epoch, pc: p.pc, enabled: p.enabled },
+            Op::Frames(p) => Self::Frames { epoch, start: p.start, count: page(p.count)? },
+            Op::Globals(p) => Self::Globals { epoch, start: p.start, count: page(p.count)? },
+            Op::Locals(p) => {
+                Self::Locals { epoch, frame: p.frame, start: p.start, count: page(p.count)? }
             }
-            _ => Ok(result),
-        }
+            Op::StepFrame(_) => Self::StepFrame { epoch },
+            Op::StepSource(mode) if (1..=3).contains(mode) => {
+                Self::StepSource { epoch, mode: *mode as u8 }
+            }
+            Op::Breakpoints(p) => {
+                Self::Breakpoints { epoch, start: p.start, count: page(p.count)? }
+            }
+            Op::Write(p) => {
+                let (kind, bits) = match p.value.as_ref() {
+                    Some(Value::Int32Value(v)) => (1, *v as u32 as u64),
+                    Some(Value::Int64Value(v)) => (2, *v as u64),
+                    Some(Value::Float64Value(v)) => (3, v.to_bits()),
+                    Some(Value::BooleanValue(v)) => (4, *v as u64),
+                    _ => return Err(invalid("invalid debug value")),
+                };
+                Self::Write { epoch, local: p.local, frame: p.frame, slot: p.slot, kind, bits }
+            }
+            _ => return Err(invalid("invalid debug operation")),
+        })
     }
 }
 
@@ -256,26 +245,103 @@ mod tests {
     use super::*;
     #[test]
     fn debug_requests_reject_bad_epochs_and_unbounded_pages() {
-        let mut bytes = vec![5];
-        bytes.extend_from_slice(&7u64.to_le_bytes());
-        bytes.extend_from_slice(&2u32.to_le_bytes());
-        bytes.extend_from_slice(&12u32.to_le_bytes());
-        bytes.extend_from_slice(&128u16.to_le_bytes());
+        let mut req = pb::DebugRequest::new();
+        req.epoch = 7;
+        req.operation = Some(pb::debug_request::Operation::Locals(pb::DebugLocalsRequest {
+            frame: 2,
+            start: 12,
+            count: 128,
+            ..Default::default()
+        }));
         assert_eq!(
-            DebugRequest::decode(&bytes).unwrap(),
+            DebugRequest::decode(&req).unwrap(),
             DebugRequest::Locals { epoch: 7, frame: 2, start: 12, count: 128 }
         );
-        for length in 0..bytes.len() {
-            assert!(DebugRequest::decode(&bytes[..length]).is_err());
+        if let Some(pb::debug_request::Operation::Locals(p)) = &mut req.operation {
+            p.count = 129;
         }
-        bytes[17..19].copy_from_slice(&129u16.to_le_bytes());
-        assert!(DebugRequest::decode(&bytes).is_err());
-        bytes[17..19].copy_from_slice(&1u16.to_le_bytes());
-        bytes[1..9].copy_from_slice(&0u64.to_le_bytes());
-        assert!(DebugRequest::decode(&bytes).is_err());
-        let mut frame = vec![6];
-        frame.extend_from_slice(&9u64.to_le_bytes());
-        assert_eq!(DebugRequest::decode(&frame).unwrap(), DebugRequest::StepFrame { epoch: 9 });
+        assert!(DebugRequest::decode(&req).is_err());
+        req.epoch = 0;
+        assert!(DebugRequest::decode(&req).is_err());
+    }
+    #[test]
+    fn debug_write_and_step_validate_typed_values() {
+        use pb::debug_request::Operation;
+        use pb::debug_write_request::Value;
+        let mut req = pb::DebugRequest {
+            epoch: 5,
+            operation: Some(Operation::Write(pb::DebugWriteRequest {
+                local: true,
+                frame: 1,
+                slot: 2,
+                value: Some(Value::Int32Value(-1)),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(
+            DebugRequest::decode(&req).unwrap(),
+            DebugRequest::Write {
+                epoch: 5,
+                local: true,
+                frame: 1,
+                slot: 2,
+                kind: 1,
+                bits: u32::MAX as u64
+            }
+        );
+        if let Some(Operation::Write(write)) = &mut req.operation {
+            write.value = Some(Value::Float64Value(f64::NAN));
+        }
+        assert!(matches!(DebugRequest::decode(&req).unwrap(), DebugRequest::Write { kind: 3, .. }));
+        req.operation = Some(Operation::StepSource(0));
+        assert!(DebugRequest::decode(&req).is_err());
+        req.operation = Some(Operation::StepSource(3));
+        assert_eq!(
+            DebugRequest::decode(&req).unwrap(),
+            DebugRequest::StepSource { epoch: 5, mode: 3 }
+        );
+    }
+    #[test]
+    fn typed_write_defaults_survive_framing_and_missing_value_is_rejected() {
+        use pb::debug_request::Operation;
+        use pb::debug_write_request::Value;
+        let values = [
+            (Value::Int32Value(0), 1, 0),
+            (Value::Int64Value(-1), 2, u64::MAX),
+            (Value::Float64Value(-0.0), 3, (-0.0f64).to_bits()),
+            (Value::BooleanValue(false), 4, 0),
+        ];
+        for (value, kind, bits) in values {
+            let request = pb::DebugRequest {
+                epoch: 5,
+                operation: Some(Operation::Write(pb::DebugWriteRequest {
+                    local: false,
+                    frame: 0,
+                    slot: 2,
+                    value: Some(value),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let mut bytes = Vec::new();
+            Writer::new(&mut bytes).send(42, pb::envelope::Payload::DebugRequest(request)).unwrap();
+            let message = Reader::new(bytes.as_slice()).receive_control().unwrap();
+            assert_eq!(message.request, 42);
+            let Some(pb::envelope::Payload::DebugRequest(request)) = message.payload else {
+                panic!("expected typed debug request")
+            };
+            assert_eq!(
+                DebugRequest::decode(&request).unwrap(),
+                DebugRequest::Write { epoch: 5, local: false, frame: 0, slot: 2, kind, bits }
+            );
+        }
+        let missing = pb::DebugRequest {
+            epoch: 5,
+            operation: Some(Operation::Write(pb::DebugWriteRequest::new())),
+            ..Default::default()
+        };
+        assert!(DebugRequest::decode(&missing).is_err());
     }
     #[test]
     fn frame_dimensions_respect_envelope_reserve() {

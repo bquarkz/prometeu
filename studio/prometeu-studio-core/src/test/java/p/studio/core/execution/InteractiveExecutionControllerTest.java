@@ -24,30 +24,30 @@ class InteractiveExecutionControllerTest {
         boolean stopOnStart,stopOnResume;
         boolean debugSupported;
         boolean writeSupported;
-        CompletableFuture<byte[]> writeReply;
+        CompletableFuture<RuntimeConnection.DebugReply> writeReply;
         String programDigest = "";
-        CompletableFuture<byte[]> globalsReply;
-        volatile byte[] framesReply;
+        CompletableFuture<RuntimeConnection.DebugReply> globalsReply;
+        volatile RuntimeConnection.DebugReply framesReply;
         final java.util.SortedSet<Long> installed=new java.util.TreeSet<>();
         public boolean supportsDebugWire(){return debugSupported;}
         public boolean supportsDebugWrite(){return writeSupported;}
         public String verifiedProgramSha256(){return programDigest;}
-        public CompletableFuture<byte[]> debugMappings(long start,int count){
-            commands.add("mappings");return CompletableFuture.completedFuture("{\"start\":0,\"limit\":16,\"mappings\":[{\"pc\":2,\"file\":3,\"start\":0,\"end\":3}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        public CompletableFuture<RuntimeConnection.DebugReply> debugMappings(long start,int count){
+            commands.add("mappings");return CompletableFuture.completedFuture(new RuntimeConnection.Mappings(0,16,List.of(new RuntimeConnection.Mapping(2,new RuntimeConnection.Span(3,0,3)))));
         }
-        public CompletableFuture<byte[]> debugBreakpoint(long pc,boolean enabled){
+        public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoint(long pc,boolean enabled){
             commands.add("breakpoint");if(enabled)installed.add(pc);else installed.remove(pc);
-            return CompletableFuture.completedFuture(("{\"pc\":"+pc+",\"enabled\":"+enabled+"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return CompletableFuture.completedFuture(new RuntimeConnection.Breakpoint(pc,enabled));
         }
-        public CompletableFuture<byte[]> debugBreakpoints(long start,int count){
-            var values=installed.stream().skip(start).limit(count).map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
-            return CompletableFuture.completedFuture(("{\"start\":"+start+",\"limit\":16,\"total\":"+installed.size()+",\"breakpoints\":["+values+"]}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        public CompletableFuture<RuntimeConnection.DebugReply> debugBreakpoints(long start,int count){
+            var values=installed.stream().skip(start).limit(count).toList();
+            return CompletableFuture.completedFuture(new RuntimeConnection.Breakpoints(start,16,installed.size(),values));
         }
-        public CompletableFuture<byte[]> debugGlobals(long start,int count){return globalsReply;}
-        public CompletableFuture<byte[]> debugFrames(long start,int count){return CompletableFuture.completedFuture(framesReply);}
-        public CompletableFuture<byte[]> debugStepSource(DebugInspection.Step step){commands.add("step:"+step);return CompletableFuture.completedFuture(new byte[0]);}
-        public CompletableFuture<byte[]> debugWrite(boolean local,long frame,long slot,String type,String value){return writeReply;}
-        public CompletableFuture<byte[]> debugStepFrame(){commands.add("frame");return CompletableFuture.completedFuture("{\"accepted\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        public CompletableFuture<RuntimeConnection.DebugReply> debugGlobals(long start,int count){return globalsReply;}
+        public CompletableFuture<RuntimeConnection.DebugReply> debugFrames(long start,int count){return CompletableFuture.completedFuture(framesReply);}
+        public CompletableFuture<RuntimeConnection.DebugReply> debugStepSource(DebugInspection.Step step){commands.add("step:"+step);return CompletableFuture.completedFuture(new RuntimeConnection.Accepted());}
+        public CompletableFuture<RuntimeConnection.DebugReply> debugWrite(boolean local,long frame,long slot,String type,String value){return writeReply;}
+        public CompletableFuture<RuntimeConnection.DebugReply> debugStepFrame(){commands.add("frame");return CompletableFuture.completedFuture(new RuntimeConnection.Accepted());}
         public void onDebugStop(java.util.function.Consumer<RuntimeConnection.DebugStop> listener){debugStop=listener;}
         Exception stopFailure;
         public CompletableFuture<Integer> completion(){return exit;}
@@ -121,7 +121,7 @@ class InteractiveExecutionControllerTest {
         Shipper build=(p,l)->done(new ShipperPrepareResult(ShipperPreparationStatus.SUCCESS,List.of(),root.resolve("manifest.json"),List.of(),List.of()).withExecutionSources(capture));
         var controller=new InteractiveExecutionController(project(),ProjectLocalStudioSetup.defaults(),state,build,gateway(connection),ops,new ProjectAccessRegistry(),new PlayOptions(false,true));
         controller.play();ops.last.finish();connection.debugStop.accept(new RuntimeConnection.DebugStop(2,2));
-        byte[] response="{\"start\":0,\"requested\":1,\"limit\":16,\"values\":[{\"type\":\"int32\",\"value\":\"7\",\"truncated\":false}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        RuntimeConnection.DebugReply response=new RuntimeConnection.Values(0,1,16,null,List.of(new RuntimeConnection.Value("int32","7",false)));
         connection.globalsReply=new CompletableFuture<>();var first=controller.debugMemory(true,0,1).toCompletableFuture();
         controller.selectDebugFrame(1);controller.selectDebugFrame(0);connection.globalsReply.complete(response);
         assertThrows(CompletionException.class,first::join);
@@ -152,8 +152,8 @@ class InteractiveExecutionControllerTest {
         assertEquals(ExecutionState.PAUSED,state.snapshot().state());
         var stopped=controller.stopAsync();ops.last.finish();stopped.toCompletableFuture().join();
     }
-    private static byte[] framePage(int offset){
-        return ("{\"start\":0,\"limit\":16,\"total\":1,\"frames\":[{\"index\":0,\"function\":1,\"name\":\"f\",\"nameTruncated\":false,\"pc\":2,\"slots\":0,\"span\":{\"file\":3,\"start\":"+offset+",\"end\":"+(offset+1)+"}}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static RuntimeConnection.DebugReply framePage(int offset){
+        return new RuntimeConnection.Frames(0,1,16,List.of(new RuntimeConnection.Frame(0,1,"f",false,2,0,new RuntimeConnection.Span(3,offset,offset+1))));
     }
 
     @Test void writeRequiresAnObservedScalarAndInvalidatesEarlierReads() {
@@ -164,14 +164,14 @@ class InteractiveExecutionControllerTest {
         var controller=new InteractiveExecutionController(project(),ProjectLocalStudioSetup.defaults(),state,build,gateway(connection),ops,new ProjectAccessRegistry(),new PlayOptions(false,true));
         controller.play();ops.last.finish();connection.debugStop.accept(new RuntimeConnection.DebugStop(2,2));
         assertThrows(IllegalStateException.class,()->controller.writeDebugMemory(true,0,"int32","9"));
-        byte[] response="{\"start\":0,\"requested\":1,\"limit\":16,\"values\":[{\"type\":\"int32\",\"value\":\"7\",\"truncated\":false}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        RuntimeConnection.DebugReply response=new RuntimeConnection.Values(0,1,16,null,List.of(new RuntimeConnection.Value("int32","7",false)));
         connection.globalsReply=CompletableFuture.completedFuture(response);
         assertTrue(controller.debugMemory(true,0,1).toCompletableFuture().join().values().getFirst().editable());
         connection.globalsReply=new CompletableFuture<>();var old=controller.debugMemory(true,0,1).toCompletableFuture();
         connection.writeReply=new CompletableFuture<>();var write=controller.writeDebugMemory(true,0,"int32","9").toCompletableFuture();
         connection.globalsReply.complete(response);assertThrows(CompletionException.class,old::join);
         controller.resume();ops.last.finish();
-        connection.writeReply.complete("{\"written\":true,\"local\":false,\"frame\":0,\"slot\":0}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        connection.writeReply.complete(new RuntimeConnection.Written(false,0,0));
         assertThrows(CompletionException.class,write::join);
         var stopped=controller.stopAsync();ops.last.finish();stopped.toCompletableFuture().join();
     }

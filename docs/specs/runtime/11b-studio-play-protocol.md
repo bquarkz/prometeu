@@ -35,38 +35,31 @@ releases frame credit. PONG reports epoch, tick and state (0 ready, 1 running,
 2 paused). ERROR and FAULT carry bounded UTF-8 JSON. STOPPED and LOG_READ carry
 optional log sequence numbers; LOG_PAGE carries bounded UTF-8 JSON and LOG_DRAINED
 carries an optional admitted sequence and outcome (0 complete, 1 known loss,
-2 unknown tail). DEBUG_REQUEST and DEBUG_RESPONSE carry debugger bytes and JSON;
-the unsolicited DEBUG_STOPPED, DEBUG_FRAME_STOPPED and DEBUG_SOURCE_STOPPED
-carry epoch and next PC as little-endian u64 values; DEBUG_STEP_FAILED carries
-the epoch alone.
+2 unknown tail). Debugger messages are typed protobuf messages. The unsolicited
+DEBUG_STOPPED, DEBUG_FRAME_STOPPED and DEBUG_SOURCE_STOPPED carry an epoch and
+next PC; DEBUG_STEP_FAILED carries only the epoch.
 
 ## Debug transport extension
 
-The optional transport extension is advertised by the suffix
-`+studio-debug-wire-v1` on the READY runtime version. A client MUST NOT send
-debug messages when the suffix is absent. The suffix advertises the operations
-below; it does not advertise a complete debugger UI. An older
-client may treat the version as opaque and continue ordinary Play unchanged.
+The typed transport extension is advertised by the suffix
+`+studio-debug-typed-v1` on the READY runtime version. A client MUST NOT send
+debug messages when the suffix is absent. Previous opaque debug fields 29–34
+are reserved; typed messages use fields 35–40. An older client can continue
+ordinary Play without the debugger.
 
-Debugger binary payload integers are little-endian. DEBUG_REQUEST begins with operation u8 and the current input epoch u64. Operations
-1, 3 and 4 carry start u32 and count u16 for source mappings, call frames and
-globals respectively. Operation 2 carries PC u32 and enabled u8 (0 or 1).
-Operation 5 carries frame index u32, start u32 and count u16 for local slots.
-Operation 6 has no further fields and requests the completion of one logical frame.
-Operation 7 carries mode u8: 1 step into, 2 step over, 3 step out.
-Operation 8 carries start u32 and count u16 and lists installed breakpoint PCs in
-ascending order, with the total number of entries.
-An implementation supporting primitive writes additionally advertises
-`+studio-debug-write-v1` before the debug-wire suffix. Operation 9 carries domain
-u8 (0 global, 1 local), frame u32, slot u32, type u8 and value bits u64. Types
-1, 2, 3 and 4 are respectively int32, int64, finite float64 and boolean. Int32
-uses the low 32 bits and boolean is 0 or 1. Writes require the current paused
-epoch and an existing frame and slot; the stored runtime value MUST have exactly
-the requested primitive type. Invalid values, stale epochs, unavailable frames,
-wrong types and writes while running MUST be rejected without mutation. A
-successful response confirms domain, frame and slot. The Studio client exposes
-editing only for compiler-identified scalar primitives, never references or
-individual slots of composite values.
+DEBUG_REQUEST carries the current input epoch and one operation: mappings,
+breakpoint, frames, globals, locals, step_frame, step_source, breakpoints, or
+write. Page requests carry start and count; local requests also carry frame.
+Breakpoint requests carry PC and enabled state. Source stepping uses mode 1
+(into), 2 (over), or 3 (out). Writes carry domain, frame, slot and a typed
+primitive value (int32, int64, finite float64 or boolean). Writes require the
+current paused epoch and an existing frame and slot; the stored runtime value
+MUST have exactly the requested primitive type. Invalid values, stale epochs,
+unavailable frames, wrong types and writes while running MUST be rejected
+without mutation. A successful response confirms domain, frame and slot. The
+Studio client exposes editing only for compiler-identified scalar primitives.
+DEBUG_RESPONSE carries the epoch and a typed result, including errors, pages,
+breakpoint and write acknowledgements, or step acceptance.
 Counts are 1..128; this host returns at most 16 entries per page and reports
 `limit: 16`. Indices use slots and frames are numbered from the current frame.
 Mapping queries and breakpoint changes or listings are also accepted while running;
@@ -82,14 +75,13 @@ input and emits DEBUG_STOPPED with the PC of the next instruction. Clients MUST
 discard observations from older epochs and frame selections. Replies must be
 correlated with requests; an older reply MUST NOT replace current state. The host
 only emits this event after receiving a debug request on the current session.
-For operation 6, an accepted response carries the request's epoch and
-`accepted: true`; the host increments its epoch, runs the existing logical-frame
+For step_frame, an accepted response carries the request's epoch; the host increments its epoch, runs the existing logical-frame
 scheduler with neutral input, and emits DEBUG_FRAME_STOPPED at completion. A
 breakpoint reached first produces DEBUG_STOPPED instead. If completion does not
 occur within five seconds, the host pauses and emits DEBUG_STEP_FAILED; no PC is
 invented. Each outcome advances the epoch again. Normal controls remain serialized
 on the same connection, and gameplay input is not admitted during the step.
-Operation 7 requires a mapped starting instruction, and step out requires a caller.
+Source stepping requires a mapped starting instruction, and step out requires a caller.
 The host runs bounded instruction slices using the normal logical-frame cycle budget.
 It stops at the next mapped source span in the requested call-depth relation, or
 emits DEBUG_STOPPED if a breakpoint is reached first. Unmapped intermediate PCs
