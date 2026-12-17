@@ -100,22 +100,11 @@ See the [audio sources and regeneration contract](../../crates/tools/pbxgen-stre
 for WAVs, authoring JSON, packer integration and optional rendered WAV export.
 [Dummy Boy](../dummy-boy/README.md) remains a small silent visual fixture.
 
-## Reproducible verification and measurements
+## Reproducible verification
 
 ```sh
 cargo test -p pbxgen-stress --release -- --nocapture
-cargo run -p pbxgen-stress --release --example demo_measure -- 120 /tmp/stress-measure
 ```
-
-The measurement example writes `report.json`, three generated cartridges and a
-native RGB PPM capture per preset. It reports initialization separately from
-steady frames; mean, p50, p95 and maximum real times; virtual cycles separately;
-sprite admission and host slices; state/frame hashes; VM quota usage/peaks; and audio voices.
-Each steady headless frame also processes 800 stereo audio frames. The separate
-native-only measurement uses the real VM and SpriteController while counting
-other host calls. VM quota arrays follow RuntimeResource order: GuestBytes,
-HandleSlots, AuxiliaryBytes, TemporaryBytes, StringBytes, StringAllocations,
-IndividualStringBytes, CallDepth. They are not process RSS or total console RAM.
 
 Tests inspect actual guest storage and observe executed intrinsic calls using
 debugger breakpoints. Numeric replay hashes for all presets and six native visual frames of the
@@ -124,9 +113,6 @@ rebirth without growing the heap. Other tests compare more than two musical
 loops sample-for-sample with and without representative graphics checkpoints,
 including explicit pause/resume. Those checkpoints are not a sustained 60 FPS
 benchmark.
-
-The companion [measurement record](../../../tooling/benchmarks/runtime/pbxgen-stress/examples/MEASUREMENTS.md)
-reports one executed host configuration and its limitations.
 
 ## Limits
 

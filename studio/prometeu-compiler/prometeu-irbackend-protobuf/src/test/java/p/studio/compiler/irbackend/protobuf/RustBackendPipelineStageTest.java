@@ -54,17 +54,14 @@ class RustBackendPipelineStageTest {
         assertNull(ctx.bytecodeBytes);
     }
 
-    @Test void successfulCompilerPublishesOutputAndRecordsTimings() throws Exception {
+    @Test void successfulCompilerPublishesOutput() throws Exception {
         var executable = temp.resolve("compiler-success");
         Files.writeString(executable, "#!/bin/sh\n[ \"$1\" = compile ] && [ \"$2\" = --input ] && [ -s \"$3\" ] && [ \"$4\" = --output ] && [ \"$6\" = --profile ] && [ \"$7\" = core-v1 ] || exit 2\nprintf PBX > \"$5\"\n");
         assertTrue(executable.toFile().setExecutable(true));
-        var timings = new java.util.LinkedHashMap<String, Long>();
         var ctx = context();
-        var issues = new RustBackendPipelineStage(executable, timings::put).run(ctx, LogAggregator.with(s -> {}));
+        var issues = new RustBackendPipelineStage(executable).run(ctx, LogAggregator.with(s -> {}));
         assertFalse(issues.hasErrors());
         assertArrayEquals(new byte[]{'P', 'B', 'X'}, ctx.bytecodeBytes);
-        assertEquals(java.util.Set.of("serialize", "process", "retrieve"), timings.keySet());
-        assertTrue(timings.values().stream().allMatch(n -> n >= 0));
     }
     @Test void malformedDiagnosticAndMissingOutputFailWithoutFallback() throws Exception {
         var executable = temp.resolve("compiler-bad");

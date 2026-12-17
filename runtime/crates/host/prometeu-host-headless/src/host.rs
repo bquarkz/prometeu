@@ -774,30 +774,6 @@ impl RuntimePlatform for HeadlessPlatform {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    #[ignore = "manual PBS cycle measurement; requires fixture paths"]
-    fn wrk0032_pbs_cycles() {
-        use prometeu_drivers::GlyphBankPoolInstaller;
-        use prometeu_hal::glyph_bank::{GlyphBank, TileSize};
-        use std::sync::Arc;
-        for path in std::env::var("WRK0032_CARTRIDGES").unwrap().split(':') {
-            let mut host = super::HeadlessHost::new();
-            host.boot(path).unwrap();
-            host.platform
-                .hardware
-                .memory_banks
-                .install_glyph_bank(0, Arc::new(GlyphBank::new(TileSize::Size8, 8, 8)));
-            for _ in 0..3 {
-                host.advance_frame().unwrap();
-                println!(
-                    "{path}: cycles={} metrics={:?}",
-                    host.last_frame_cycles(),
-                    host.sprite_metrics()
-                );
-            }
-        }
-    }
-
     use prometeu_bytecode::registry::FunctionDecl;
     use prometeu_test_support::program::{TestProgram, int64_signature};
     use std::fs;

@@ -691,16 +691,10 @@ fn native_insertion_accepts_384_and_512_in_both_orders() {
         for descending in [false, true] {
             let mut store = SceneArenaStore::default();
             let arena = store.open_native().unwrap();
-            let start = std::time::Instant::now();
             for index in 0..count {
                 let ordinal = if descending { count - index - 1 } else { index };
                 store.create_entity_native(arena, ordinal, None, [0.0, 0.0]).unwrap();
             }
-            eprintln!(
-                "count={count} descending={descending} elapsed_us={} operations={}",
-                start.elapsed().as_micros(),
-                store.frame_work
-            );
         }
     }
 }
@@ -717,11 +711,9 @@ fn reverse_insertions_into_near_full_arena_are_observable() {
         store.create_entity(&handle, ordinal, None, [0.0, 0.0]).unwrap();
     }
     store.finish_frame_work();
-    let start = std::time::Instant::now();
     for ordinal in (0..1024).rev() {
         store.create_entity_native(arena, ordinal, None, [0.0, 0.0]).unwrap();
     }
-    eprintln!("1024 reverse inserts into 3072 entities: {} us", start.elapsed().as_micros());
     assert_eq!(store.frame_work, 1024);
     assert!(store.close_native(arena).is_ok());
 }
@@ -738,15 +730,9 @@ fn repeated_native_query_work_is_observable_for_capacity_cases() {
         }
         let result = store.query_native(arena).unwrap();
         store.finish_frame_work();
-        let start = std::time::Instant::now();
         for _ in 0..128 {
             assert_eq!(store.count_sprites_native(result, 1), Ok(count as usize));
         }
-        eprintln!(
-            "128 native scans, entities={count}, elapsed_us={}, visits={}",
-            start.elapsed().as_micros(),
-            store.frame_visits
-        );
         assert_eq!(store.frame_visits, 128);
     }
 }
@@ -902,13 +888,11 @@ fn distinct_bank_churn_is_observable_at_full_capacity() {
         store.set_sprite(&entity_renderer, Some(visual)).unwrap();
         handles.push(entity_renderer);
     }
-    let start = std::time::Instant::now();
     for (index, entity) in handles.iter().take(512).enumerate() {
         let mut visual = sprite();
         visual.bank = -(index as i32) - 1;
         store.set_sprite(entity, Some(visual)).unwrap();
     }
-    eprintln!("512 distinct-bank changes at 4096 entities: {} us", start.elapsed().as_micros());
     let result = store.query_with_sprite(&arena).unwrap();
     assert_eq!(store.count_sprites_in_bank(&result, -512), Ok(1));
     assert_eq!(store.count_sprites_in_bank(&result, 511), Ok(0));
@@ -931,13 +915,11 @@ fn repeated_extreme_bank_mutation_at_full_capacity() {
         }
     }
     let entity = first.unwrap();
-    let start = std::time::Instant::now();
     for index in 0..4096 {
         let mut visual = sprite();
         visual.bank = if index % 2 == 0 { -1 } else { 4096 };
         store.set_sprite_native(entity, Some(visual)).unwrap();
     }
-    eprintln!("4096 extreme bank changes among 4096 banks: {} us", start.elapsed().as_micros());
     let result = store.query_native(arena).unwrap();
     assert_eq!(store.count_sprites_native(result, 4096), Ok(1));
     assert_eq!(store.count_sprites_native(result, 0), Ok(0));

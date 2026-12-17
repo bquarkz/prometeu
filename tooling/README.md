@@ -157,22 +157,6 @@ this slice.
 
 ## Additional maintenance and conformance checks
 
-Graphics measurements use the current fixed native target, without a resolution
-selector. From this checkout:
-
-```bash
-python3 scripts/graphics-measure.py --output build/graphics/uniform
-python3 scripts/graphics-measure.py --mixed --output build/graphics/mixed
-python3 scripts/graphics-measure.py --cartridge ../runtime/test-cartridges/dummy-boy --output build/graphics/headless
-```
-
-Each invocation builds its release example unless `--no-build` is supplied and
-writes JSON/CSV with source state, environment, timings, buffer/allocation data
-where instrumented, and the measured process's peak RSS. These are unpaced
-controlled/headless measurements, not physical display or handheld qualification.
-The native host's opt-in API/worker diagnostics are described in
-[`graphics-measurement.md`](../runtime/docs/vm-arch/graphics-measurement.md).
-
 Maintained workspace tools are grouped under this repository's `scripts/`.
 Studio's former VS Code extension has been retired:
 

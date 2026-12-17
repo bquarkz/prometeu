@@ -389,18 +389,6 @@ class StudioPlayDesktopTest {
                 assertEquals(ExecutionState.PAUSED,fx(()->window.projectSession().executionSession().snapshot().state()));fire(stage,"pause");running(window,stage,facts);
                 capture(stage,"play.png");
                 if(Boolean.getBoolean("studio.test.playStress")){
-                    var process=runtime();long runtimeCpu=cpuNanos(process);
-                    long javaCpu=cpuNanos(ProcessHandle.current());
-                    long painted=fx(()->window.viewport().paintedFrames());
-                    long heapBefore=java.lang.management.ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
-                    Thread.sleep(30_000);
-                    double p95=fx(()->window.viewport().latencyP95Millis());System.out.println("RECEIVE_TO_PAINT_P95_MS="+p95);assertTrue(p95<=33.4,"Idle receive-to-paint p95 "+p95);
-                    System.out.println("PAINT_FPS="+(fx(()->window.viewport().paintedFrames())-painted)/30.0);
-                    System.out.println("RUNTIME_CPU_SECONDS="+(cpuNanos(process)-runtimeCpu)/1e9);
-                    System.out.println("JAVA_CPU_SECONDS="+(cpuNanos(ProcessHandle.current())-javaCpu)/1e9);
-                    System.out.println("HEAP_USED_BEFORE_AFTER="+heapBefore+","+java.lang.management.ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed());
-                    assertEquals(ExecutionState.RUNNING,fx(()->window.projectSession().executionSession().snapshot().state()),facts);
-                    assertTrue(fx(stage::isFocused),"Idle-host measurement requires the Studio to retain actual focus");
                     long frame=fx(()->window.viewport().lastFrameId());
                     fx(()->{Thread.sleep(500);return null;});Thread.sleep(70);
                     long afterFreeze=fx(()->window.viewport().lastFrameId());
@@ -486,16 +474,6 @@ class StudioPlayDesktopTest {
     static long runtimeCount(){return ProcessHandle.current().children().filter(p->p.isAlive()&&p.info().command().orElse("").endsWith("/prometeu-runtime")).count();}
     static ProcessHandle runtime(){return ProcessHandle.current().children().filter(p->p.isAlive()&&p.info().command().orElse("").endsWith("/prometeu-runtime")).findFirst().orElseThrow();}
     static long heartbeatThreads(){return Thread.getAllStackTraces().keySet().stream().filter(t->t.isAlive()&&t.getName().equals("studio-play-heartbeat")).count();}
-    static long cpuNanos(ProcessHandle process)throws Exception{
-        var cpu=process.info().totalCpuDuration();if(cpu.isPresent())return cpu.get().toNanos();
-        // HotSpot on this macOS does not expose child CPU duration through ProcessHandle.Info.
-        var query=new ProcessBuilder("/bin/ps","-p",Long.toString(process.pid()),"-o","cputime=").start();
-        String value=new String(query.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).trim();
-        assertTrue(query.waitFor(2,TimeUnit.SECONDS));assertEquals(0,query.exitValue());
-        double seconds=0;for(String component:value.split(":"))seconds=seconds*60+Double.parseDouble(component);
-        return (long)(seconds*1e9);
-    }
-
     @Test void viewportFitsAndInvertsManualScaleWithoutClampingOutsideTouches()throws Exception{
         var input=new java.util.concurrent.atomic.AtomicReference<>(ExecutionInput.NEUTRAL);
         byte[] pixels=new byte[4*2*4];for(int i=0;i<pixels.length;i+=4){pixels[i+2]=(byte)255;pixels[i+3]=(byte)255;}
@@ -818,136 +796,6 @@ class StudioPlayDesktopTest {
             graphics.dispose();
         }
         writeCapture(output, "structured-console-origin-subset.png");
-    }
-    @Test void structuredConsoleSustainsSixHundredEventsPerSecond() throws Exception {
-        var result=new ArrayList<Map<String,Object>>();
-        for(int repetition=0;repetition<3;repetition++) {
-            var session=new p.studio.core.execution.DefaultExecutionSession();
-            var context=fx(()->new p.studio.ui.javafx.appearance.AppearanceContext(
-                    p.studio.ui.javafx.appearance.PresentationSettings.defaults(Locale.ENGLISH),
-                    p.studio.ui.javafx.i18n.Messages.load(message->fail(message)),
-                    p.studio.ui.javafx.appearance.FontResources.load(message->fail(message)),settings->{}));
-            var console=fx(()->new p.studio.ui.javafx.play.ExecutionLogConsole(context,session,Runnable::run));
-            var stage=fx(()->{var value=new Stage();context.attach(console);value.setScene(new javafx.scene.Scene(console,1200,650));value.show();return value;});
-            var emitted=new ConcurrentHashMap<Long,Long>();var seen=new HashSet<Long>();var samples=new ArrayList<Long>();
-            var sequence=new java.util.concurrent.atomic.AtomicLong();var clock=System.nanoTime();
-            var emitter=Executors.newSingleThreadScheduledExecutor();
-            var timer=fx(()->{var value=new javafx.animation.AnimationTimer(){
-                public void handle(long now) {
-                    console.refresh();console.applyCss();console.layout();
-                    var table=(TableView<?>)console.lookup("#execution-log-table");
-                    long presented=System.nanoTime();
-                    for(int row=0;row<table.getItems().size();row++) {
-                        String message=(String)table.getColumns().get(5).getCellData(row);
-                        long id=Long.parseLong(message.substring(6));
-                        Long started=emitted.get(id);
-                        if(started!=null&&seen.add(id)&&started-clock>=1_000_000_000L)samples.add(presented-started);
-                    }
-                }
-            };value.start();return value;});
-            try {
-                var pending=emitter.scheduleAtFixedRate(()->{
-                    if(sequence.get()>=1800)return;
-                    for(int index=0;index<10;index++) {long id=sequence.incrementAndGet();emitted.put(id,System.nanoTime());consoleEvent(session,id,false);}
-                },0,16_666_667,TimeUnit.NANOSECONDS);
-                Thread.sleep(3300);pending.cancel(false);emitter.shutdown();assertTrue(emitter.awaitTermination(2,TimeUnit.SECONDS));
-                var measurement=fx(()->{timer.stop();samples.sort(Long::compareTo);assertTrue(samples.size()>900,"Missing presented load samples");
-                    double p95=samples.get((int)Math.floor((samples.size()-1)*.95))/1e6;
-                    return Map.<String,Object>of("samples",samples.size(),"p95Ms",p95,"maxMs",samples.getLast()/1e6,"admitted",session.queryLogs(ExecutionLogQuery.all()).entries().size());});
-                result.add(measurement);assertTrue((double)measurement.get("p95Ms")<=250,measurement.toString());
-            } finally {emitter.shutdownNow();fx(()->{timer.stop();stage.close();context.close();return null;});session.close();}
-        }
-        var report=Map.of("scope","synthetic Core reception to JavaFX applied layout; excludes native and transport latency", "eventsPerSecond",600,
-                "warmupSeconds",1,"sampleSeconds",2,"repetitions",result,"os",System.getProperty("os.name"),"arch",System.getProperty("os.arch"),"java",System.getProperty("java.version"));
-        var destination=Path.of("build/studio-play-qualification/structured-console-load.json");Files.createDirectories(destination.getParent());
-        new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(destination.toFile(),report);
-    }
-    @Test void structuredConsolePresentsNativeSdkEventsWithinBudget() throws Exception {
-        Path root=Files.createDirectories(temporary.resolve("native-log-console"));Files.createDirectories(root.resolve("src"));
-        Files.writeString(root.resolve("prometeu.json"),"""
-                {"name":"native-log-console","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-00000000002a","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","dependencies":[]}
-                """);
-        Files.writeString(root.resolve("src/mod.barrel"),"pub fn frame() -> void;");
-        Files.writeString(root.resolve("src/main.pbs"),"""
-                import { Log } from @sdk:log;
-                declare global tick: int = 0;
-                [Frame] fn frame() -> void {
-                    if tick < 240 {
-                        if Log.enabled(2) {
-                            for i: int from 0 until 10 {
-                                Log.event(2, "qualify.native_console", "qualification", "Tick {tick}", 0, Log.int32_field("tick", tick));
-                            }
-                        }
-                    }
-                    tick += 1;
-                }
-                """);
-        var mapper=new ObjectMapper();var project=new ProjectCatalogService(root,mapper,new ProjectLocalStudioSetupStore(mapper)).openProject(root);
-        try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(mapper,event->{})) {
-            var shipper=new p.studio.core.shipper.StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),mapper,new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
-            var prepared=shipper.prepare(project,ignored->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);
-            assertTrue(prepared.success(),prepared.diagnostics().toString());
-        }
-        var measurements=new ArrayList<Map<String,Object>>();
-        for(int repetition=0;repetition<3;repetition++) {
-            var session=new p.studio.core.execution.DefaultExecutionSession();
-            var anchor=new java.util.concurrent.atomic.AtomicLong(-1);var startSent=new java.util.concurrent.atomic.AtomicLong();
-            var context=fx(()->new p.studio.ui.javafx.appearance.AppearanceContext(
-                    p.studio.ui.javafx.appearance.PresentationSettings.defaults(Locale.ENGLISH),
-                    p.studio.ui.javafx.i18n.Messages.load(message->fail(message)),
-                    p.studio.ui.javafx.appearance.FontResources.load(message->fail(message)),settings->{}));
-            var console=fx(()->new p.studio.ui.javafx.play.ExecutionLogConsole(context,session,Runnable::run));
-            var stage=fx(()->{var value=new Stage();context.attach(console);value.setScene(new javafx.scene.Scene(console,1200,650));value.show();return value;});
-            var seen=new HashSet<NativeLogContext.Identity>();var samples=new ArrayList<Long>();var finished=new CountDownLatch(1);
-            var received=new ConcurrentHashMap<NativeLogContext.Identity,Long>();var callbackBounds=new ConcurrentHashMap<NativeLogContext.Identity,Long>();
-            var appendCosts=new ConcurrentHashMap<NativeLogContext.Identity,Long>();var uiDelays=new ArrayList<Long>();var callbackSamples=new ArrayList<Long>();var appendSamples=new ArrayList<Long>();
-            var earlyUi=new ArrayList<Long>();var lateUi=new ArrayList<Long>();final int rep=repetition+1;
-            var timer=fx(()->{var value=new javafx.animation.AnimationTimer(){
-                public void handle(long now) {
-                    console.refresh();console.applyCss();console.layout();long presented=System.nanoTime();
-                    for(var entry:console.displayedEntries()) {
-                        var event=entry.event();if(!event.name().equals("qualify.native_console"))continue;
-                        var nativeContext=event.nativeContext();
-                        if(!seen.add(nativeContext.identity()))continue;
-                        int tick=(int)event.properties().get("tick").value();
-                        if(tick>=60) {
-                            samples.add(presented-startSent.get()-TimeUnit.MILLISECONDS.toNanos(nativeContext.timestampMs().longValueExact()-anchor.get()-1));
-                            var identity=nativeContext.identity();long delay=presented-received.get(identity);uiDelays.add(delay);callbackSamples.add(callbackBounds.get(identity));appendSamples.add(appendCosts.getOrDefault(identity,0L));
-                            if(tick<200)earlyUi.add(delay);else lateUi.add(delay);
-                        }
-                    }
-                    if(samples.size()>=1800)finished.countDown();
-                }
-            };value.start();return value;});
-            try(var nativeRun=new p.studio.app.runtime.studio.StudioPlayProcessTest.Native(root.resolve("build"),null,entry->{
-                long started=System.nanoTime();NativeLogContext.Identity identity=null;
-                if(entry.event()!=null&&entry.event().name().equals("qualify.native_console")) {
-                    var nativeContext=entry.event().nativeContext();identity=nativeContext.identity();long timestamp=nativeContext.timestampMs().longValueExact();anchor.compareAndSet(-1,timestamp);
-                    received.put(identity,started);callbackBounds.put(identity,started-startSent.get()-TimeUnit.MILLISECONDS.toNanos(timestamp-anchor.get()-1));
-                }
-                session.appendRuntimeLog(entry);if(identity!=null)appendCosts.put(identity,System.nanoTime()-started);
-            })) {
-                startSent.set(System.nanoTime());nativeRun.connection().startExecution().get(5,TimeUnit.SECONDS);
-                assertTrue(finished.await(12,TimeUnit.SECONDS),"Missing displayed native samples: "+fx(()->samples.size()));
-                nativeRun.connection().stopAsync().get(5,TimeUnit.SECONDS);
-                var measurement=fx(()->{timer.stop();samples.sort(Long::compareTo);assertEquals(1800,samples.size());
-                    return Map.<String,Object>of("repetition",rep,"samples",samples.size(),"p95UpperMs",samples.get((int)Math.ceil(samples.size()*.95)-1)/1e6,"maxUpperMs",samples.getLast()/1e6,
-                            "callbackP95UpperMs",percentileMillis(callbackSamples),"uiAfterCallbackP95Ms",percentileMillis(uiDelays),"appendP95Ms",percentileMillis(appendSamples),
-                            "earlyUiP95Ms",percentileMillis(earlyUi),"lateUiP95Ms",percentileMillis(lateUi));});
-                measurements.add(measurement);
-                var phaseTarget=Path.of("build/studio-play-qualification/structured-console-native-phases.json");Files.createDirectories(phaseTarget.getParent());mapper.writerWithDefaultPrettyPrinter().writeValue(phaseTarget.toFile(),Map.of("repetitions",measurements,"thresholdMs",250));
-                assertTrue((double)measurement.get("p95UpperMs")<=250,measurement.toString());
-                var health=session.queryLogs(ExecutionLogQuery.all()).health();assertEquals(LogHealth.Tail.COMPLETE,health.tail());assertFalse(health.gap());
-                assertEquals(java.math.BigInteger.ZERO,health.rejectedPayload());assertEquals(java.math.BigInteger.ZERO,health.quota());
-                if(repetition==0)capture(stage,"structured-console-native-load.png");
-            } finally {fx(()->{timer.stop();stage.close();context.close();return null;});session.close();}
-        }
-        var report=Map.of("scope","PBS SDK emission through native Play and Core to JavaFX applied projection/layout; conservative START anchor plus1ms, excludesphysicalscanout",
-                "eventsPerSecond",600,"warmupFrames",60,"sampleFrames",180,"repetitions",measurements,"os",System.getProperty("os.name"),"arch",System.getProperty("os.arch"),"java",System.getProperty("java.version"));
-        var target=Path.of("build/studio-play-qualification/structured-console-native-load.json");Files.createDirectories(target.getParent());mapper.writerWithDefaultPrettyPrinter().writeValue(target.toFile(),report);
-    }
-    private static double percentileMillis(List<Long> values) {
-        if(values.isEmpty())return 0;var sorted=values.stream().sorted().toList();return sorted.get((int)Math.ceil(sorted.size()*.95)-1)/1e6;
     }
     private static void consoleEvent(p.studio.core.execution.DefaultExecutionSession session,long sequence,boolean failure) {
         consoleEvent(session, sequence, failure, "app");

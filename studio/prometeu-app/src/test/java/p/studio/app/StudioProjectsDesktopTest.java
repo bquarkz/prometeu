@@ -2959,30 +2959,12 @@ class StudioProjectsDesktopTest {
                     return null;
                 });
                 await(() -> fx(() -> editor == h.stage.getScene().getFocusOwner()));
-                var manualSamples = new ArrayList<Double>();
-                for (int i = 0; i < 6; i++) {
-                    long start = fx(() -> {
-                        assertEquals(draft, editorText(editor));
-                        long requested = System.nanoTime();
-                        invokeEditorCompletion(editor);
-                        return requested;
-                    });
-                    var displayed = new AtomicLong();
-                    await(() -> fx(() -> {
-                        if (!draft.equals(editorText(editor)) || !completionLabels().equals(Set.of("down"))) return false;
-                        displayed.set(System.nanoTime());
-                        return true;
-                    }));
-                    manualSamples.add((displayed.get() - start) / 1_000_000.0);
-                    if (i < 5) {
-                        typeControllerInput(editor, robot, KeyCode.ESCAPE, draft);
-                        await(() -> fx(() -> completionList() == null));
-                    }
-                }
-                manualSamples.sort(Double::compare);
-                System.out.printf(Locale.ROOT,
-                        "Completion qualification PBS manual requested=6 displayed=6 current=6 p50=%.2fms p95=%.2fms max=%.2fms (FX observation polling up to 20ms)%n",
-                        manualSamples.get(2), manualSamples.get(5), manualSamples.get(5));
+                fx(() -> {
+                    assertEquals(draft, editorText(editor));
+                    invokeEditorCompletion(editor);
+                    return null;
+                });
+                await(() -> fx(() -> draft.equals(editorText(editor)) && completionLabels().equals(Set.of("down"))));
                 fx(() -> {
                     var list = completionList();
                     writeCapture(list.getScene().getWindow(), "code-completion-light-125", list.getScene().snapshot(null));

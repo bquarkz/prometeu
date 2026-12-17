@@ -766,7 +766,7 @@ class InProcessLanguageWorkspaceTest {
     }
 
     @EnabledOnOs(value = OS.MAC, disabledReason = "Current native editing capability")
-    @Test void completionSampleReportsValidColdWarmAndSaturatedRequests() throws Exception {
+    @Test void completionRequestsRemainValidAndBoundedWhenSaturated() throws Exception {
         await(session.automation().finishIntegratedActivity(false));
         reopenWithEditorDocuments();
         final var editor = openMainEditor(session.documents().orElseThrow());
@@ -776,11 +776,8 @@ class InProcessLanguageWorkspaceTest {
         final var service = session.language();
         final var main = draftText.lines().skip(1).findFirst().orElseThrow();
         final var caret = position(1, main.indexOf("hel()") + 3);
-        final var samples = new ArrayList<Long>();
         for (int i = 0; i < 7; i++) {
-            final long start = System.nanoTime();
             final var result = await(service.completeEditor(draft, caret, "", () -> false));
-            samples.add(System.nanoTime() - start);
             assertTrue(result.stream().anyMatch(candidate -> candidate.label().equals("helper")), result::toString);
         }
 
@@ -808,12 +805,6 @@ class InProcessLanguageWorkspaceTest {
         }
         assertEquals(16, valid);
         assertEquals(2, dropped);
-        final var warm = samples.subList(1, samples.size()).stream().sorted().toList();
-        System.out.printf(Locale.ROOT,
-                "Completion smoke: first_request_ms=%.2f; warm_same_jvm p50_ms=%.2f p95_ms=%.2f max_ms=%.2f valid=%d/%d; saturated valid=%d/%d dropped=%d%n",
-                samples.getFirst() / 1e6, warm.get((int) Math.ceil(warm.size() * .50) - 1) / 1e6,
-                warm.get((int) Math.ceil(warm.size() * .95) - 1) / 1e6, warm.getLast() / 1e6,
-                samples.size(), 7, valid, held.size(), dropped);
     }
 
     @EnabledOnOs(value = OS.MAC, disabledReason = "Current native editing capability")

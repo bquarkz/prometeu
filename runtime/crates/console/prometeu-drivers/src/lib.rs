@@ -27,12 +27,6 @@ pub use crate::frame_composer::DiagnosticSpriteCommand;
 pub use crate::frame_composer::{
     ComposerBuffer, FrameComposer, SpriteController, TilemapBankStatus,
 };
-#[cfg(feature = "raster-measure")]
-pub use crate::gfx::TileRaster;
-#[cfg(feature = "raster-measure")]
-pub use crate::gfx::measure_indexed_row;
-#[cfg(feature = "raster-measure")]
-pub use crate::gfx::row_probe;
 pub use crate::gfx::{Gfx, blend_cached_row_scalar};
 pub use crate::local_render_backend::LocalFramebufferRenderBackend;
 pub use crate::memory_banks::{

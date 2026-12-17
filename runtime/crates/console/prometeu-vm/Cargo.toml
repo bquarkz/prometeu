@@ -7,11 +7,6 @@ license.workspace = true
 [features]
 resource-diagnostics = []
 
-[[example]]
-name = "resource_qualification"
-path = "../../../../tooling/benchmarks/runtime/prometeu-vm/examples/resource_qualification.rs"
-required-features = ["resource-diagnostics"]
-
 [dependencies]
 prometeu-bytecode = { path = "../prometeu-bytecode" }
 prometeu-hal = { path = "../prometeu-hal" }
@@ -19,12 +14,3 @@ fpmath = { version = "=0.1.1", features = ["soft-float"] }
 
 [dev-dependencies]
 prometeu-test-support = { path = "../../dev/prometeu-test-support" }
-
-[[example]]
-name = "string_provenance_benchmark"
-path = "../../../../tooling/benchmarks/runtime/prometeu-vm/examples/string_provenance_benchmark.rs"
-required-features = ["resource-diagnostics"]
-
-[[example]]
-name = "numeric_benchmark"
-path = "../../../../tooling/benchmarks/runtime/prometeu-vm/examples/numeric_benchmark.rs"

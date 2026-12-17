@@ -340,18 +340,6 @@ class BeaconWorkshopInstalledRuntimeTest {
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);
             assertTrue(build.success(), () -> build.issues().stream().map(issue -> issue.toMap().toString()).toList().toString());
-            var captureDirectory = System.getenv("SPATIAL_CAPTURE_DIRECTORY");
-            if (captureDirectory != null) {
-                var src = build.manifestPath().getParent();
-                var dst = java.nio.file.Path.of(captureDirectory, root.getFileName().toString());
-                try (var files = java.nio.file.Files.walk(src)) {
-                    for (var file : files.toList()) {
-                        var target = dst.resolve(src.relativize(file));
-                        if (java.nio.file.Files.isDirectory(file)) java.nio.file.Files.createDirectories(target);
-                        else java.nio.file.Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                }
-            }
             var session = new HeadlessProcessGateway(mapper, setup::load).boot(project, "beacon-workshop", build);
             try {
                 scenario.run(session);

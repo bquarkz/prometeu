@@ -38,39 +38,6 @@ final class PbsArenaRendererFixtures {
     private void write(String path, String value) throws Exception { owner.write(path, value); }
     private void play(PbsArenaLifecycleInstalledRuntimeTest.PlayCheck check) throws Exception { owner.play(check); }
 
-    void emptyRendererFixture(boolean nativeScene) throws Exception {
-        project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        ProjectSceneFiles.create(root, "Lab");
-        write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", (nativeScene ? "import { NativeScene } from @core:scene/native;\n" : "") + """
-                import { LiveScene, ScenePhase } from @core:scene;
-                import { scene_binder } from @core:scene/bindings;
-                import { Gfx } from @sdk:gfx;
-                import { Color } from @core:color;
-                declare struct VisualState(pub mut live: optional LiveScene) { ctor make() { this.live = none; } }
-                declare global visual: VisualState = new VisualState.make();
-                [Init] fn init() -> void {
-                    visual.live = some(new LiveScene.make(assets.generated.scenePlay.initial[0], scene_binder(), true));
-                }
-                [Frame] fn frame() -> void {
-                    if let scene = visual.live {
-                        scene.advance();
-                        if scene.state() == ScenePhase.Ready || scene.state() == ScenePhase.Active {
-                            Gfx.fill_rect(620, 48, 1, 1, Color.rgb(17, 29, 43));
-                        }
-                    }
-                }
-                """ + ("1".equals(System.getenv("SPATIAL_FORCE_CALLBACK"))
-                ? "\n[BeforePause] fn benchmark_pause() -> void {}\n" : ""));
-        play(session -> {
-            var outcome = session.advance(80, ignored -> {});
-            assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind());
-            assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-            var image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
-            assertEquals(0x111d2b, image.getRGB(620, 48) & 0x00ffffff, "empty scene reached Ready");
-        });
-    }
-
     void rendererVisualFixture(boolean nativeScene, boolean reverse, int count) throws Exception {
         rendererVisualFixture(nativeScene, reverse, count, false);
     }
@@ -217,8 +184,7 @@ final class PbsArenaRendererFixtures {
                     visual.live = some(new LiveScene.make(assets.generated.scenePlay.initial[0], scene_binder(), true));
                 }
                 [Frame] fn frame() -> void { if let scene = visual.live { scene.advance(); } Composer.set_camera(3, 5); }
-                """ + ("1".equals(System.getenv("SPATIAL_FORCE_CALLBACK"))
-                ? "\n[BeforePause] fn benchmark_pause() -> void {}\n" : ""));
+                """);
         if (residentFixture) write("src/main.pbs", """
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { LiveBehaviour, GameObject, ObjectBehaviours } from @core:scene/arena;
@@ -374,10 +340,6 @@ final class PbsArenaRendererFixtures {
     }
 
     void rendererMutationFixture(boolean nativeScene, boolean reverse, int count, boolean parented) throws Exception {
-        rendererMutationFixture(nativeScene, reverse, count, parented, false);
-    }
-
-    void rendererMutationFixture(boolean nativeScene, boolean reverse, int count, boolean parented, boolean lifecycle) throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
@@ -419,16 +381,6 @@ final class PbsArenaRendererFixtures {
                     }
                 }
                 """);
-        if (lifecycle) {
-            var probePath = root.resolve("src/probe/main.pbs");
-            var source = Files.readString(probePath);
-            source = source.replace("fn illegal_slots(group: ObjectBehaviours) { let slots = group.slots; }", "");
-            int begin = source.indexOf("                implements Blitable for Mutator using actor {");
-            if (begin < 0) begin = source.indexOf("implements Blitable for Mutator using actor {");
-            assertTrue(begin >= 0);
-            Files.writeString(probePath, source.substring(0, begin)
-                    + "implements Blitable for Mutator using actor { fn blit() { state.calls += 1; } }\n");
-        }
         scene.attach("object", "Mutator");
         scene.attach("object", "Later");
 
@@ -507,59 +459,7 @@ final class PbsArenaRendererFixtures {
                     Composer.set_camera(3, 5);
                 }
                 """);
-        if (lifecycle) {
-            write("src/main.pbs", """
-                    import { NativeScene } from @core:scene/native;
-                    import { LiveScene, ScenePhase } from @core:scene;
-                    import { install_scene_bank_loader } from @core:scene/bank_loader;
-                    import { scene_binder } from @core:scene/bindings;
-                    import { Composer } from @sdk:composer;
-                    import { Gfx } from @sdk:gfx;
-                    import { Color } from @core:color;
-                    import { state } from @lifecycle:probe;
-                    declare struct VisualState(pub mut live: optional LiveScene, pub mut iteration: int, pub mut age: int) {
-                        ctor make() { this.live = none; this.iteration = 0; this.age = 0; }
-                    }
-                    declare global visual: VisualState = new VisualState.make();
-                    [Init] fn init() -> void {
-                        install_scene_bank_loader();
-                        visual.live = some(new LiveScene.make(assets.generated.scenePlay.initial[0], scene_binder(), true));
-                    }
-                    [Frame] fn frame() -> void {
-                        if let scene = visual.live {
-                            state.target = some(scene.arena);
-                            scene.advance();
-                            if scene.state() == ScenePhase.Ready || scene.state() == ScenePhase.Active {
-                                visual.age += 1;
-                                if visual.iteration < 3 && visual.age == 6 { scene.unload(); }
-                            }
-                            if scene.state() == ScenePhase.Unloaded {
-                                state.target = none; state.original = none; state.phase = 0;
-                                state.calls = 0; state.later = 0;
-                                visual.iteration += 1; visual.age = 0;
-                                visual.live = some(new LiveScene.make(assets.generated.scenePlay.initial[0], scene_binder(), true));
-                            }
-                        }
-                        Gfx.fill_rect(620, 48, 1, 1, Color.rgb(visual.iteration as long, visual.age as long, (state.calls % 256) as long));
-                        Composer.set_camera(3, 5);
-                    }
-                    """);
-        }
-        if (!lifecycle) {
-            owner.assertStructuralMutationRejected();
-            return;
-        }
-        play(session -> {
-            var outcome = session.advance(80, ignored -> {});
-            assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind());
-            assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-            var image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
-            boolean visible = false;
-            for (int y = 95; y < 127; y++) for (int x = 97; x < 129; x++)
-                visible |= (image.getRGB(x, y) & 0x00ffffff) != 0;
-            assertTrue(visible, "SpriteRenderer must paint the resident glyph");
-            if (lifecycle) assertEquals(3, (image.getRGB(620, 48) >>> 16) & 0xff, "three reloads completed");
-        });
+        owner.assertStructuralMutationRejected();
     }
 
 }

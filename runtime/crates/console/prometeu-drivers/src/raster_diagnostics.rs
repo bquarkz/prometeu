@@ -1,4 +1,4 @@
-//! Thread-local, diagnostic-only raster counts. Not enabled by raster-measure.
+//! Thread-local, diagnostic-only raster counts.
 use std::cell::RefCell;
 
 #[derive(Clone, Copy, Debug, Default)]

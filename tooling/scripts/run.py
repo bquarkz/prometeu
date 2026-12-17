@@ -523,7 +523,6 @@ class Runner:
     def gradle_tests(self, name, tasks, headless, required):
         reports = self.run / name
         args = [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/integration.init.gradle",
-                "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle",
                 "--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle", *tasks,
                 *self.compiler_test_properties(), f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
                 "--no-daemon", "--no-parallel", "--console=plain"]
@@ -562,7 +561,7 @@ class Runner:
             self.step("runtime-unit-tests", ["cargo", "test", "--workspace", "--lib", "--bins", "--all-features", "--no-fail-fast"], self.c.runtime, {"CARGO_TARGET_DIR": str(self.runtime_build_target())})
         if studio:
             reports = self.run / "studio-unit-junit"
-            record = self.step("studio-local-unit-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
+            record = self.step("studio-local-unit-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
             if not self.c.dry:
                 record["junit"] = junit_summary(reports, ["p.packer.services.PackerAssetDeclarationParserTest"])
 
@@ -658,7 +657,7 @@ class Runner:
 
     def studio_unit_gate(self, instrumented=True):
         init = [] if instrumented else ["--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle"]
-        self.step("studio-unit-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *init, *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
+        self.step("studio-unit-gate", [self.c.studio / "gradlew", *init, *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             reports = [report for build in self.studio_build_directories()
@@ -696,7 +695,7 @@ class Runner:
             shutil.copyfile(self.run / "runtime-domain-audit.log", self.run / "runtime-domain-audit.json")
 
     def studio_coverage_gate(self):
-        self.step("studio-coverage-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", "jacocoTestReport", "-x", "test", "--no-daemon", "--console=plain"],
+        self.step("studio-coverage-gate", [self.c.studio / "gradlew", "jacocoTestReport", "-x", "test", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             xml = self.c.studio / "build/reports/jacoco/jacocoTestReport/jacocoTestReport.xml"
@@ -747,7 +746,7 @@ class Runner:
             self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime, {"CARGO_TARGET_DIR": str(integration_target)})
             reports = self.run / "studio-native-junit"
             tasks = [":prometeu-packer:prometeu-packer-v1:test", ":prometeu-compiler:prometeu-build-pipeline:test", ":prometeu-app:test", ":prometeu-architecture-tests:test"]
-            record = self.step("studio-native-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *self.compiler_test_properties(), *tasks, "--continue", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_STUDIO_INTEGRATION": "1", "PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True)})
+            record = self.step("studio-native-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", *self.compiler_test_properties(), *tasks, "--continue", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_STUDIO_INTEGRATION": "1", "PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True)})
             if not self.c.dry:
                 record["junit"] = junit_summary(reports)
         self.rust_tests("runtime-integration", ["make", "test-integration"], integration_target)

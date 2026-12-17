@@ -836,12 +836,6 @@ impl Gfx {
         }
     }
 
-    /// Select independent raster factors for controlled replays.
-    #[cfg(feature = "raster-measure")]
-    pub fn set_tile_raster(&mut self, raster: TileRaster) {
-        self.tile_raster = raster;
-    }
-
     /// Composes the world from the viewport cache using resolver copy requests.
     ///
     /// This is the cache-backed world path accepted by DEC-0013. The canonical tilemap
@@ -1554,111 +1548,6 @@ pub fn blend_cached_row_scalar(dst: &mut [u32], src: &[u32]) {
     assert_eq!(dst.len(), src.len());
     for (d, &s) in dst.iter_mut().zip(src) {
         *d = source_over(*d, s);
-    }
-}
-
-/// Exercise the production indexed-row writer in an isolated measurement.
-#[cfg(feature = "raster-measure")]
-pub fn measure_indexed_row(dst: &mut [u32], indices: &[u8], palette: &[Color; 24], reverse: bool) {
-    assert_eq!(dst.len(), indices.len());
-    if reverse {
-        Gfx::write_indexed_row(dst, indices.iter().rev(), palette);
-    } else {
-        Gfx::write_indexed_row(dst, indices.iter(), palette);
-    }
-}
-
-/// Feature-gated fixture that exercises the real per-layer row cache.
-#[cfg(feature = "raster-measure")]
-pub mod row_probe {
-    use super::*;
-    use prometeu_hal::glyph_bank::TileSize;
-
-    pub fn bank(size: TileSize, pattern: &str) -> Arc<GlyphBank> {
-        let n = size as usize;
-        let mut bank = GlyphBank::new(size, n * 64, n);
-        bank.palettes[0][0] = Color::rgba(30, 60, 90, 0);
-        bank.palettes[0][1] = Color::rgba(180, 90, 30, 255);
-        bank.palettes[0][2] = Color::rgba(40, 100, 200, 128);
-        for glyph in &mut bank.glyphs {
-            for (i, pixel) in glyph.pixels.iter_mut().enumerate() {
-                *pixel = match pattern {
-                    "transparent" => 0,
-                    "opaque" => 1,
-                    "mixed" => (i % 3) as u8,
-                    _ => panic!("pattern"),
-                };
-            }
-        }
-        Arc::new(bank)
-    }
-    pub struct Probe {
-        bank: Arc<GlyphBank>,
-        cache: TileRowCache,
-        pixels: Vec<u32>,
-        size: TileSize,
-        scenario: String,
-    }
-    impl Probe {
-        pub fn new(bank: Arc<GlyphBank>, scenario: &str) -> Self {
-            let size = bank.tile_size;
-            let mut probe = Self {
-                bank,
-                cache: TileRowCache::default(),
-                pixels: vec![Color::rgba(12, 30, 50, 180).raw(); size as usize * size as usize],
-                size,
-                scenario: scenario.into(),
-            };
-            match scenario {
-                "cold" | "custom" => {}
-                "miss" => {
-                    probe.draw_key(1, false);
-                }
-                "collision" | "prepare" => {
-                    probe.draw_key(0, false);
-                }
-                "hit" | "visible" => {
-                    probe.draw_key(0, false);
-                    probe.draw_key(0, false);
-                }
-                "bypass" => {
-                    for id in 0..64 {
-                        probe.draw_key(id, false);
-                    }
-                }
-                _ => panic!("scenario"),
-            }
-            probe
-        }
-        fn draw_key(&mut self, id: u16, visible: bool) -> bool {
-            let n = self.size as usize;
-            self.draw_at(id, if visible { 0 } else { n as i32 }, 0, false, false)
-        }
-        pub fn draw_at(&mut self, id: u16, x: i32, y: i32, flip_x: bool, flip_y: bool) -> bool {
-            let n = self.size as usize;
-            let entry = CachedTileEntry {
-                active: true,
-                glyph_id: id,
-                palette_id: 0,
-                flags: u8::from(flip_x) | (u8::from(flip_y) << 1),
-                glyph_asset_id: 0,
-            };
-            let tile = CachedTileDraw { x, y, entry, bank: &self.bank, tile_size: self.size };
-            let mut target = RenderTarget { back: &mut self.pixels, screen_w: n, screen_h: n };
-            self.cache.draw(&mut target, tile, blend_cached_row_scalar)
-        }
-        pub fn draw(&mut self) -> bool {
-            let (id, visible) = match self.scenario.as_str() {
-                "miss" => (0, false),
-                "collision" => (32, false),
-                "visible" => (0, true),
-                _ => (0, false),
-            };
-            self.draw_key(id, visible)
-        }
-        pub fn pixels(&self) -> &[u32] {
-            &self.pixels
-        }
     }
 }
 

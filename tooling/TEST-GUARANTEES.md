@@ -24,7 +24,7 @@ tests. Generated run reports remain outside version control.
 
 The local Studio classification was exercised on an isolated source copy with
 no installed native runtime or backend. After excluding the classes listed in
-`scripts/studio-unit.init.gradle`, the earlier run including benchmark sources
+`scripts/studio-unit.init.gradle`, an earlier run
 executed 1,410 tests across 264 suites with no skips or failures in 117 seconds.
 The baseline full Studio
 test stage took 110 seconds and contained 1,578 tests across 286 suites. The
@@ -48,7 +48,7 @@ outputs go under each run unless explicitly identified as reusable caches.
 | Priority / suite | Owner and guarantee | Required dependencies; unnecessary dependencies | Local equivalent and fixture | Destination | Cost and risk |
 | --- | --- | --- | --- | --- | --- |
 | 1 / runtime unit | Runtime: workspace library and binary tests, including multibank repack and packer reference hash | Rust toolchain, canonical runtime inputs; no Java, installed native runtime or coverage | `unit-tests-runtime`; tracked Beacon fixture copied from Studio, preserving reference bytes | Cargo target and run manifest | Baseline 28 s included fmt/clippy; first compile can be substantial. Classifying lib tests as integration would lose coverage. |
-| 1 / Studio local unit | Studio: ordinary local test task excluding explicit native-dependent tests | Java 25, Studio and workspace specifications; no installed runtime/backend or coverage | `unit-tests-studio`; existing unit fixtures and tooling benchmark sources | Run-owned JUnit, no JaCoCo execution files | Earlier isolated run 117 s, 1,410 tests. New native dependencies must be identified rather than silently skipped. |
+| 1 / Studio local unit | Studio: ordinary local test task excluding explicit native-dependent tests | Java 25, Studio and workspace specifications; no installed runtime/backend or coverage | `unit-tests-studio`; existing unit fixtures | Run-owned JUnit, no JaCoCo execution files | Earlier isolated run 117 s, 1,410 tests. New native dependencies must be identified rather than silently skipped. |
 | 1 / native and cross-language contracts | Runtime and Studio: native-dependent Studio tests, packer tests, Java-produced IRBackend fixtures consumed by Rust | Rust, Java, coherent runtime and inspector; no coverage for ordinary tests | `integration-tests`; native-dependent Studio classes, Beacon reference fixture and archived interop fixtures | Run JUnit and `irbackend-fixtures`; Cargo target | Baseline Studio 110 s, native packer 6 s, interop 17 s. JUnit must contain no skips. |
 | 1 / compiler and typed ROM fixtures | Studio compiler and runtime: required compiler JUnit suites and firmware consumption of generated cartridges | Rust, Java, development runtime and inspector; no desktop session | `integration-tests`; producer-generated ROM and compiler registry fixtures | Run-owned JUnit and cartridges | Baseline 51 s. Synthetic fixtures supplement, not replace, producer and installed-artifact checks. |
 | 1 / PBX conformance and installed producers | Studio and runtime: catalog/registry parity, installed producers and execution conformance | Rust, Java, paired installation and inspector; no desktop session | `integration-tests`; generated catalog, registry and native cartridges | Run evidence and producer build outputs | Baseline 238 s for installed producers and conformance, plus fixture generation. Native identity and fixture freshness matter. |

@@ -222,12 +222,8 @@ fn run_worker_loop<B, S>(
     B: RenderWorkerBackend,
     S: RenderWorkerFrameSink,
 {
-    let report_path = std::env::var_os("PROMETEU_GRAPHICS_METRICS").map(std::path::PathBuf::from);
-    let mut measurements = Vec::new();
-    let mut measured_frames = 0usize;
     while let Some(submission) = handoff.wait_take() {
         let frame_id = submission.frame_id;
-        let render_begin = report_path.as_ref().map(|_| std::time::Instant::now());
         let render_result = catch_unwind(AssertUnwindSafe(|| backend.render(&submission)))
             .map_err(|_| RenderWorkerError::WorkerPanic);
         let frame = match render_result {
@@ -245,45 +241,14 @@ fn run_worker_loop<B, S>(
             continue;
         }
 
-        let render_us = render_begin.map(|start| start.elapsed().as_micros() as u64);
-        let publish_begin = report_path.as_ref().map(|_| std::time::Instant::now());
         let publish_result = catch_unwind(AssertUnwindSafe(|| sink.publish(frame)))
             .map_err(|_| RenderWorkerError::WorkerPanic);
-        if let (Some(render_us), Some(begin)) = (render_us, publish_begin) {
-            let sample = (frame_id.get(), render_us, begin.elapsed().as_micros() as u64);
-            if measurements.len() < 16384 {
-                measurements.push(sample);
-            } else {
-                measurements[measured_frames % 16384] = sample;
-            }
-            measured_frames += 1;
-        }
         match publish_result {
             Ok(Ok(())) => record_published(&state, frame_id),
             Ok(Err(error)) | Err(error) => record_error(&state, error, frame_id),
         }
     }
-    if let Some(path) = report_path {
-        use std::io::Write;
-        let worker = state.lock().unwrap();
-        let handoff = handoff.telemetry();
-        let report = serde_json::json!({"schema":1,"source":"async_render_worker",
-            "produced_submissions":handoff.produced_submissions,"consumed_submissions":handoff.consumed_submissions,
-            "replaced_before_consume":handoff.replaced_before_consume,"shutdown_discards":handoff.shutdown_discards,
-            "published_frames":worker.telemetry.published_frames,"first_presentations":worker.telemetry.presented_frames,
-            "repeated_presentations":worker.telemetry.repeated_frames,
-            "render_failures":worker.telemetry.render_failures,"publish_failures":worker.telemetry.publish_failures,
-            "measured_frames":measured_frames,"samples_frame_render_publish_us":measurements,
-            "physical_display_hz":null,
-            "limitations":"last 16384 successful-render samples; render includes owned-frame copy; sink publication is not scanout; opt-in clock and storage overhead"});
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path.with_extension("renderer.jsonl"))
-        {
-            let _ = writeln!(file, "{report}");
-        }
-    }
+
 }
 
 fn record_published(state: &Arc<Mutex<RenderWorkerState>>, frame_id: FrameId) {

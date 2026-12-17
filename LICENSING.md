@@ -10,7 +10,6 @@ third-party code, fonts, samples, music, images, or other assets.
 | Studio application and editor: `studio/prometeu-app/`, `studio/prometeu-studio-api/`, `studio/prometeu-studio-core/`, `studio/prometeu-studio-ui-javafx/` and `studio/prometeu-architecture-tests/` | [MPL-2.0](LICENSE-MPL-2.0.txt) |
 | Compiler and PBS frontend: `studio/prometeu-compiler/` | [Apache-2.0](LICENSE-Apache-2.0.txt) |
 | PBS SDK and game framework: `studio/prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/` | [Apache-2.0](LICENSE-Apache-2.0.txt) |
-| Original runtime and Studio benchmark code: `tooling/benchmarks/runtime/`, `tooling/benchmarks/editor/` | [MPL-2.0](LICENSE-MPL-2.0.txt) |
 | Compiler and asset toolchain: `studio/prometeu-packer/`, `studio/prometeu-lsp/`, `tooling/` | [Apache-2.0](LICENSE-Apache-2.0.txt) |
 | Shared authoring and compiler modules: `studio/prometeu-infra/`, `studio/prometeu-animation/`, `studio/prometeu-asset-contracts/`, `studio/prometeu-arena/`, `studio/prometeu-arena-contracts/` | [Apache-2.0](LICENSE-Apache-2.0.txt) |
 | Studio build and development scripts: `studio/buildSrc/`, `studio/scripts/`, `studio/tools/`, Studio root build files | [MPL-2.0](LICENSE-MPL-2.0.txt) |

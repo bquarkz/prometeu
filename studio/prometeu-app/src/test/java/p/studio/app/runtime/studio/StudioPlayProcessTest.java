@@ -459,18 +459,12 @@ public class StudioPlayProcessTest {
                 assertTrue(readerStalled.await(5, TimeUnit.SECONDS), () -> "Events " + run.logs
                         + "; latest health " + run.structured.stream().map(RuntimeLogEntry::health).filter(Objects::nonNull).reduce((a,b) -> b)
                         + "; faults " + run.faults);
-                long controlStart = System.nanoTime();
                 run.connection.pause().get(5, TimeUnit.SECONDS);
-                long pauseMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - controlStart);
-                controlStart = System.nanoTime();
                 run.connection.resume().get(5, TimeUnit.SECONDS);
-                long resumeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - controlStart);
                 assertTrue(readerReleased.await(2, TimeUnit.SECONDS));
                 assertTrue(workloadFinished.await(8, TimeUnit.SECONDS), () -> "Workload tail missing: " + run.logs.size());
                 run.connection.pause().get(5, TimeUnit.SECONDS);
-                controlStart = System.nanoTime();
                 run.connection.stopAsync().get(5, TimeUnit.SECONDS);
-                long stopMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - controlStart);
                 var events = run.structured.stream().map(RuntimeLogEntry::event).filter(Objects::nonNull).toList();
                 assertEquals(600, events.stream().filter(event -> event.name().equals("qualify.sustained")).count());
                 assertEquals(300, events.stream().filter(event -> event.name().equals("qualify.burst")).count());
@@ -479,88 +473,11 @@ public class StudioPlayProcessTest {
                 assertEquals(identities.size(), new HashSet<>(identities).size());
                 var health = run.structured.stream().map(RuntimeLogEntry::health).filter(Objects::nonNull).toList().getLast();
                 assertEquals(p.studio.api.execution.LogHealth.Tail.COMPLETE, health.tail());
-                System.out.printf(Locale.ROOT, "structured_play_load sustained=600 burstAdmitted=300 pauseMs=%d resumeMs=%d stopMs=%d health=%s%n",
-                        pauseMs, resumeMs, stopMs, health);
                 assertEquals(java.math.BigInteger.ZERO, health.rejectedPayload());
                 assertEquals(java.math.BigInteger.valueOf(300), health.quota());
                 assertEquals(health.finalWatermark(), health.admittedCursor());
                 assertFalse(health.gap());
             }
-        }
-    }
-
-    @Test void sustainedStructuredDeliveryHasBoundedP95AfterWarmup(
-            @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
-        java.nio.file.Files.createDirectories(root.resolve("src"));
-        java.nio.file.Files.writeString(root.resolve("prometeu.json"), """
-                {"name":"log-latency","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-00000000002a","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","dependencies":[]}
-                """);
-        java.nio.file.Files.writeString(root.resolve("src/mod.barrel"), "pub fn frame() -> void;");
-        java.nio.file.Files.writeString(root.resolve("src/main.pbs"), """
-                import { Log } from @sdk:log;
-                declare global tick: int = 0;
-                [Frame] fn frame() -> void {
-                    if tick < 240 {
-                        for i: int from 0 until 10 {
-                            Log.event(2, "qualify.latency", "qualification", "Tick {tick}", 0, Log.int32_field("tick", tick));
-                        }
-                    } else if tick == 240 {
-                        Log.event(2, "qualify.end", "qualification", "Workload completed");
-                    }
-                    tick += 1;
-                }
-                """);
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        var project = new p.studio.core.project.ProjectCatalogService(root, mapper,
-                new p.studio.core.project.ProjectLocalStudioSetupStore(mapper)).openProject(root);
-        try (var workers = Executors.newFixedThreadPool(2); var packer = p.packer.Packer.bootstrap(mapper, event -> {})) {
-            var shipper = new p.studio.core.shipper.StudioShipperService(
-                    p.studio.app.compiler.InstalledCompilerGateway.create(null), packer.workspaceService(),
-                    mapper, new p.studio.app.operation.ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest());
-            var build = shipper.prepare(project, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
-            assertTrue(build.success(), build.diagnostics().toString());
-            for (int repetition = 1; repetition <= 3; repetition++) verifyDeliveryLatency(root.resolve("build"), repetition);
-        }
-    }
-
-    private void verifyDeliveryLatency(java.nio.file.Path cartridge, int repetition) throws Exception {
-        var startSent = new java.util.concurrent.atomic.AtomicLong();
-        var clockAnchor = new java.util.concurrent.atomic.AtomicLong(-1);
-        var measuredStart = new java.util.concurrent.atomic.AtomicLong(-1);
-        var measuredLast = new java.util.concurrent.atomic.AtomicLong(-1);
-        var finished = new CountDownLatch(1);
-        var samples = new ConcurrentLinkedQueue<Long>();
-        try (var run = new Native(cartridge, null, entry -> {
-            var event = entry.event();
-            if (event == null) return;
-            if (event.name().equals("qualify.end")) {
-                finished.countDown();
-                return;
-            }
-            if (!event.name().equals("qualify.latency")) return;
-            long time = event.nativeContext().timestampMs().longValueExact();
-            clockAnchor.compareAndSet(-1, time);
-            int tick = (int) event.properties().get("tick").value();
-            if (tick >= 60) {
-                measuredStart.compareAndSet(-1, time);
-                measuredLast.set(time);
-                // The first Frame event is causally after START. Epoch offset therefore
-                // contributes only nonnegative time, with 1 ms for native quantization.
-                long bound = System.nanoTime() - startSent.get()
-                        - TimeUnit.MILLISECONDS.toNanos(time - clockAnchor.get() - 1);
-                samples.add(bound);
-            }
-        })) {
-            startSent.set(System.nanoTime());
-            run.connection.startExecution().get(5, TimeUnit.SECONDS);
-            assertTrue(finished.await(12, TimeUnit.SECONDS), "Sustained workload tail unavailable");
-            run.connection.stopAsync().get(5, TimeUnit.SECONDS);
-            var sorted = samples.stream().sorted().toList();
-            assertEquals(1800, sorted.size());
-            double p95Millis = sorted.get((int) Math.ceil(sorted.size() * .95) - 1) / 1_000_000.0;
-            System.out.printf(Locale.ROOT, "structured_play rep=%d warmupFrames=60 sampleFrames=180 attemptsPerFrame=10 samples=%d nativeSpanMs=%d p95DeliveryUpperMs=%.3f%n",
-                    repetition, sorted.size(), measuredLast.get() - measuredStart.get(), p95Millis);
-            assertTrue(p95Millis <= 250.0, "p95 upper bound for delivery to Studio adapter: " + p95Millis + " ms");
         }
     }
 

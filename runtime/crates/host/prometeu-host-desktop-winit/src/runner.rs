@@ -119,13 +119,6 @@ fn should_present_worker_frame(
     matches!(state, FirmwareState::GameRunning(_)) && frame.ownership == active_ownership
 }
 
-fn verified_sync_identity(
-    published: Option<(RenderOwnership, prometeu_hal::FrameId)>,
-    active: RenderOwnership,
-) -> Option<(RenderOwnership, u64)> {
-    published.filter(|(owner, _)| *owner == active).map(|(owner, id)| (owner, id.get()))
-}
-
 /// The Desktop implementation of the PROMETEU Runtime.
 ///
 /// This struct acts as the physical "chassis" of the virtual console. It is
@@ -314,16 +307,6 @@ impl HostRunner {
     fn tick_machine(&mut self) {
         self.audio.service();
         if !self.debugger.waiting_for_start {
-            if self.stats.presentation_sampling_enabled() {
-                let owner = if !self.studio_capture
-                    && matches!(self.firmware.state, FirmwareState::GameRunning(_))
-                {
-                    Some(self.firmware.os.vm().active_render_ownership())
-                } else {
-                    None
-                };
-                self.hardware.arm_sync_timeline(owner, self.firmware.os.vm().logical_frame_index());
-            }
             if self.studio_capture {
                 let mut platform = crate::studio::platform::StudioPlatform {
                     hardware: &mut self.hardware,
@@ -860,11 +843,6 @@ impl ApplicationHandler for HostRunner {
 
                 let mut presented_worker = None;
                 let mut presented_frame = None;
-                let sampling_enabled = self.stats.presentation_sampling_enabled();
-                let mut sample_identity = None;
-                let mut sample_verified = false;
-                let mut sync_timeline = None;
-                let mut staging_start = None;
                 {
                     let frame = pixels.frame_mut();
 
@@ -879,37 +857,13 @@ impl ApplicationHandler for HostRunner {
                         presented_worker = Some((worker_frame.ownership, worker_frame.frame_id));
                         presented_frame =
                             Some((worker_frame.ownership, worker_frame.frame_id.get()));
-                        if sampling_enabled {
-                            sample_identity = presented_frame;
-                            sample_verified = true;
-                        }
                         draw_owned_rgba8888_frame_to_rgba8(&worker_frame, frame);
                     } else {
-                        if sampling_enabled {
-                            sync_timeline = self
-                                .hardware
-                                .sync_timeline()
-                                .filter(|t| t.ownership == active_ownership);
-                            if sync_timeline.is_some() {
-                                staging_start = Some(Instant::now());
-                            }
-                        }
                         let src = self.hardware.gfx.front_buffer();
                         draw_rgba8888_to_rgba8(src, frame);
                         let publication = self.hardware.gfx.publication_count();
                         if publication > 0 {
                             presented_frame = Some((active_ownership, publication));
-                        }
-                        if sampling_enabled {
-                            if let Some(identity) = verified_sync_identity(
-                                self.hardware.gfx.publication_identity(),
-                                active_ownership,
-                            ) {
-                                sample_identity = Some(identity);
-                                sample_verified = true;
-                            } else {
-                                sample_identity = presented_frame;
-                            }
                         }
                     }
                 }
@@ -920,7 +874,6 @@ impl ApplicationHandler for HostRunner {
                     (size.width, size.height),
                     self.hardware.display_size(),
                 );
-                let present_start = Instant::now();
                 let result = pixels.render_with(|encoder, target, _| {
                     if let Some(viewport) = viewport {
                         self.blit.as_ref().expect("blit").render(encoder, target, viewport);
@@ -928,35 +881,6 @@ impl ApplicationHandler for HostRunner {
                     }
                     Ok(())
                 });
-                let timeline_end = sync_timeline.map(|_| Instant::now());
-                let present_elapsed = present_start.elapsed();
-                self.stats.record_present_time(present_elapsed);
-                if sampling_enabled {
-                    let recorded = self.stats.record_sample_attempt(
-                        present_elapsed,
-                        result.is_ok(),
-                        rendered.get(),
-                        sample_identity,
-                        presented_worker.is_some(),
-                        sample_verified,
-                    );
-                    if let Some(repeat) = recorded {
-                        self.stats.record_sync_timeline(
-                            repeat,
-                            sync_timeline,
-                            staging_start,
-                            present_start,
-                            timeline_end,
-                        );
-                    }
-                    if result.is_ok()
-                        && rendered.get()
-                        && sample_verified
-                        && let Some(t) = sync_timeline
-                    {
-                        self.hardware.acknowledge_sync_timeline(t.ownership, t.frame_id);
-                    }
-                }
                 if result.is_err() {
                     event_loop.exit();
                 } else if rendered.get() {
@@ -1096,17 +1020,6 @@ impl ApplicationHandler for HostRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn synchronous_sample_identity_requires_current_ownership() {
-        use prometeu_hal::{FrameId, app_mode::AppMode};
-        let app = "00000000-0000-4000-8000-000000000002".parse().unwrap();
-        let a = RenderOwnership::new(1, AppMode::Game, app);
-        let b = RenderOwnership::new(2, AppMode::Game, app);
-        assert_eq!(verified_sync_identity(Some((a, FrameId::ZERO)), a), Some((a, 0)));
-        assert_eq!(verified_sync_identity(Some((a, FrameId::ZERO)), b), None);
-        assert_eq!(verified_sync_identity(None, a), None);
-    }
 
     #[test]
     fn studio_background_io_runs_admitted_mount_before_any_firmware_tick() {

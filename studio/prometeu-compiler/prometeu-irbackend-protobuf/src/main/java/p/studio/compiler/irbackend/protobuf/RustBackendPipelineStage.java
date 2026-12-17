@@ -23,15 +23,8 @@ import java.util.Objects;
 /** Runs the explicitly selected local compiler on the assembled graph. */
 public final class RustBackendPipelineStage implements PipelineStage {
     private final Path executable;
-    private final java.util.function.BiConsumer<String, Long> timing;
     public RustBackendPipelineStage(Path executable) {
-        this(executable, (phase, nanos) -> {});
-    }
-
-    /** Optional monotonic timing observer; measurements are in nanoseconds. */
-    public RustBackendPipelineStage(Path executable, java.util.function.BiConsumer<String, Long> timing) {
         this.executable = Objects.requireNonNull(executable).toAbsolutePath();
-        this.timing = Objects.requireNonNull(timing);
     }
     @Override
     public BuildingIssueSink run(BuilderPipelineContext ctx, LogAggregator logs) {
@@ -45,17 +38,17 @@ public final class RustBackendPipelineStage implements PipelineStage {
             directory = Files.createTempDirectory("prometeu-compiler-");
             var input = directory.resolve("input.pb");
             var output = directory.resolve("program.pbx");
-            long phaseStart = System.nanoTime();
+
             Files.write(input, new IRBackendProtobufCodec().encodeStructural(ctx.irBackend, ctx.config.vmProfile()));
-            timing.accept("serialize", System.nanoTime() - phaseStart);
+
             if (!Files.isRegularFile(executable) || !Files.isExecutable(executable)) {
                 throw new NoSuchFileException(executable.toString());
             }
-            phaseStart = System.nanoTime();
+
             var result = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable, java.util.List.of("compile", "--input", input.toString(), "--output", output.toString(), "--profile", ctx.config.vmProfile()), null, java.util.Map.of(), java.time.Duration.ofMinutes(2), 1024 * 1024));
             int status = result.exitCode();
             if (status != 0 && result.stderr().truncated()) throw new java.io.IOException("compiler diagnostic exceeded capture limit");
-            timing.accept("process", System.nanoTime() - phaseStart);
+
             if (status != 0) {
                 var json = new ObjectMapper().readTree(result.stderr().bytes());
                 if (json == null || json.path("version").asInt() != 1 || !json.path("code").isTextual() || !json.path("message").isTextual()) throw new java.io.IOException("invalid compiler diagnostic");
@@ -120,12 +113,12 @@ public final class RustBackendPipelineStage implements PipelineStage {
                 return BuildingIssueSink.empty().report(b -> b.error(true).phase("RUST_BACKEND").code(json.path("code").asText()).message(json.path("message").asText()).context(context)
                         .pc(pc).functionIndex(functionIndex).related(related).sourceSpan(location).fileId(location == null ? null : location.getFileId().getId()).start(location == null ? null : (int) location.getStart()).end(location == null ? null : (int) location.getEnd()));
             }
-            phaseStart = System.nanoTime();
+
             if (!Files.isRegularFile(output)) throw new java.io.IOException("compiler produced no output");
             if (Files.size(output) > 64 * 1024 * 1024) throw new java.io.IOException("compiler output exceeds limit");
             ctx.bytecodeBytes = Files.readAllBytes(output);
             if (ctx.bytecodeBytes.length == 0) throw new java.io.IOException("compiler produced empty output");
-            timing.accept("retrieve", System.nanoTime() - phaseStart);
+
             return BuildingIssueSink.empty();
         } catch (Exception e) {
             return BuildingIssueSink.empty().report(b -> b.error(true).phase("RUST_BACKEND").code(e instanceof java.nio.file.NoSuchFileException ? "RUST_BACKEND_EXECUTABLE_MISSING" : "RUST_BACKEND_OPERATION_FAILURE").message("Rust compiler failed: " + e.getMessage()).exception(e)

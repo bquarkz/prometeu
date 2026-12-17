@@ -568,15 +568,7 @@ return the first error until the next frame begins. Status values are 0 success,
 6 mixed slots, and 7 overflow. The first accepted glyph pins its bank version
 for the entire batch and closed packet, independently of sprite resources.
 
-Capacity measurement: `cargo run --release -p prometeu-host-headless --example
-hud_capacity_measure` from `runtime`, Apple M2 Pro arm64, rustc 1.98.1, 100
-warmups and 500 samples per case. At 512 fully visible glyphs, including host
-emission, resource capture, raster and present, the 8×8 opaque case measured
-p50/p95/p99/max 76.875/135.542/141.167/301.500 µs; 32×32 with alpha 128
-measured 341.917/362.417/372.833/382.000 µs. This raster path copies nonzero
-alpha palette colors; it does not measure source-over blending. The measurement
-does not include VM calls, scene layout, tilemap, sprites or a physical display,
-and does not qualify a handheld target. The limit is independent of sprites.
+The HUD limit is independent of sprites.
 
 This section describes only the Game 2D packet rendering path. Shell/system UI
 uses `gfxui.*` and `ShellUiFramePacket`; it is never part of Game HUD or

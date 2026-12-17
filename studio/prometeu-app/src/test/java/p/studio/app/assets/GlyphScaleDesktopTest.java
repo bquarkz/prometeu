@@ -49,9 +49,7 @@ class GlyphScaleDesktopTest {
         try (var recording = new Recording()) {
             recording.enable("jdk.FileRead").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.start();
-            long start = System.nanoTime();
             action.run();
-            double elapsed = (System.nanoTime() - start) / 1e6;
             recording.stop();
             var file = temp.resolve("reads.jfr");
             recording.dump(file);
@@ -78,8 +76,6 @@ class GlyphScaleDesktopTest {
                     }
                 }
             }
-            System.out.printf(Locale.ROOT, "%s: %.1f ms, %d distinct library records, %d read events, %d bytes%n",
-                    name, elapsed, sources.size(), reads, sources.values().stream().mapToLong(Long::longValue).sum());
             System.out.printf("%s: %d distinct PNGs read%n", name, pngs.size());
             if (name.endsWith("from disk cache")) {
                 assertEquals(1, atlases.size());
@@ -193,11 +189,9 @@ class GlyphScaleDesktopTest {
             return new javafx.geometry.Point2D((int)((canvas.getLayoutX()+100)/zoom)-4,
                     (int)((canvas.getLayoutY()+200)/zoom)-4);
         });
-        long start = System.nanoTime();
         fx(() -> { confirmDialog(dialog); return null; });
         await(() -> fx(() -> tabs.getScene().lookup("#studio-footer") instanceof Label label
                 && label.getText().startsWith(sheet) && label.getText().contains("97") && tabs.lookup("#assets-edit-import") instanceof Button edit && !edit.isDisabled()));
-        System.out.printf(Locale.ROOT, "Edit linked sheet_16 from confirmation: %.1f ms%n", (System.nanoTime() - start) / 1e6);
 
         var saved = mapper.readTree(record.toFile());
         assertEquals("free", saved.at("/recipe/mode").asText());
@@ -227,14 +221,12 @@ class GlyphScaleDesktopTest {
     }
 
     private void saveSheet(TabPane tabs, String description, String newName, String... toggles) throws Exception {
-        var clicked = new java.util.concurrent.atomic.AtomicLong();
         fx(() -> {
             Platform.runLater(() -> {
                 var dialog = openDialog("banks-details-dialog");
                 ((TextArea)dialog.lookup("#banks-details-description")).setText(description);
                 if (newName != null) ((TextField)dialog.lookup("#banks-details-name")).setText(newName);
                 for (String toggle : toggles) ((ToggleButton)dialog.lookup("#banks-details-" + toggle)).fire();
-                clicked.set(System.nanoTime());
                 confirmDialog(dialog);
             });
             ((Button)tabs.lookup("#banks-edit-details")).fire();
@@ -246,7 +238,6 @@ class GlyphScaleDesktopTest {
             assertTrue(System.nanoTime() < deadline, "Bank sheet save timed out");
             Thread.sleep(20);
         }
-        System.out.printf(Locale.ROOT, "%s from confirmation: %.1f ms%n", description, (System.nanoTime() - clicked.get()) / 1e6);
     }
 
     private static void saveAtlas(TabPane tabs) throws Exception {
@@ -345,13 +336,11 @@ class GlyphScaleDesktopTest {
             ((Button)paletteCard(tabs, id).lookup("#palette-edit")).fire();
             return null;
         });
-        System.out.printf(Locale.ROOT, "Variant OK returned: %.1f ms%n", (System.nanoTime() - clicked.get()) / 1e6);
         long deadline = clicked.get() + TimeUnit.SECONDS.toNanos(120);
         while (fx(() -> tabs.lookup("#palette-pending").isVisible())) {
             assertTrue(System.nanoTime() < deadline, "Variant save timed out");
             Thread.sleep(5);
         }
-        System.out.printf(Locale.ROOT, "Variant synchronized after OK: %.1f ms%n", (System.nanoTime() - clicked.get()) / 1e6);
     }
 
     private void deleteVariant(TabPane tabs, String id) throws Exception {
@@ -370,8 +359,6 @@ class GlyphScaleDesktopTest {
             assertTrue(System.nanoTime() < deadline, "Variant deletion timed out");
             Thread.sleep(5);
         }
-        System.out.printf(Locale.ROOT, "Variant deletion synchronized after confirmation: %.1f ms%n",
-                (System.nanoTime() - confirmed.get()) / 1e6);
     }
 
     private void createGroup(TabPane tabs, Canvas atlas, Path bank) throws Exception {
@@ -388,7 +375,6 @@ class GlyphScaleDesktopTest {
         });
         double cell = 8;
         click(atlas, cell / 2, cell / 2);
-        long start = System.nanoTime();
         fx(() -> {
             var ok = (Button)tabs.lookup("#palette-group-ok");
             assertFalse(ok.isDisabled());
@@ -396,13 +382,11 @@ class GlyphScaleDesktopTest {
             assertNotNull(paletteCard(tabs, "original:" + name));
             return null;
         });
-        System.out.printf(Locale.ROOT, "New group visible: %.1f ms%n", (System.nanoTime()-start)/1e6);
-        long deadline = start + TimeUnit.SECONDS.toNanos(90);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
         while (fx(() -> tabs.lookup("#palette-pending").isVisible())) {
             assertTrue(System.nanoTime() < deadline, "Group save timed out");
             Thread.sleep(10);
         }
-        System.out.printf(Locale.ROOT, "New group synchronized: %.1f ms%n", (System.nanoTime()-start)/1e6);
         var saved = mapper.readTree(material.toFile());
         assertEquals(before.path("schemas").size()+1, saved.path("schemas").size());
         var group = saved.path("schemas").get(before.path("schemas").size());
@@ -437,7 +421,6 @@ class GlyphScaleDesktopTest {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var original = mapper.readTree(manifest.toFile()).path("artifacts");
         await(() -> fx(() -> !tabs.lookup("#assets-destinations").isDisabled()));
-        long start = System.nanoTime();
         fx(() -> {
             var picker = (MenuButton)tabs.lookup("#assets-destinations");
             picker.getItems().stream().filter(item -> item.getText().equals("assets.glyph.signals") || item.getText().startsWith("assets.glyph.signals · "))
@@ -448,7 +431,6 @@ class GlyphScaleDesktopTest {
         });
         await(() -> fx(() -> !tabs.lookup("#assets-destinations").isDisabled() && tabs.lookup("#assets-uses")
                 .lookupAll(".list-cell").stream().anyMatch(node -> node instanceof ListCell<?> row && "assets.glyph.signals".equals(row.getText()))));
-        System.out.printf(Locale.ROOT, "Append four crops to signals: %.1f ms%n", (System.nanoTime()-start)/1e6);
         assertEquals(original.size()+4, mapper.readTree(manifest.toFile()).path("artifacts").size());
         fx(() -> {
             var row = (ListCell<?>)tabs.lookup("#assets-uses").lookupAll(".list-cell").stream()
@@ -467,9 +449,7 @@ class GlyphScaleDesktopTest {
             clickPixel(tabs, atlas, point, 4);
             fx(() -> { ((Button)tabs.lookup("#atlas-delete")).fire(); return null; });
         }
-        start = System.nanoTime();
         saveAtlas(tabs);
-        System.out.printf(Locale.ROOT, "Save removal of four crops from signals: %.1f ms%n", (System.nanoTime()-start)/1e6);
         assertEquals(original, mapper.readTree(manifest.toFile()).path("artifacts"));
     }
 

@@ -18,25 +18,7 @@ use prometeu_hal::{
     Game2DFrameComposer, Game2DFramePacket, RenderSubmission, RenderSubmissionPacket,
 };
 use prometeu_hal::{RenderSubmissionSink, RenderSubmitError};
-use std::{sync::Arc, time::Instant};
-
-#[derive(Clone, Copy, Debug)]
-pub struct SyncFrameTimeline {
-    pub ownership: prometeu_hal::RenderOwnership,
-    pub frame_id: prometeu_hal::FrameId,
-    pub logical_index: u64,
-    pub begin: Instant,
-    pub raster_begin: Instant,
-    pub published: Instant,
-}
-#[derive(Default)]
-struct TimelineProbe {
-    armed: Option<(prometeu_hal::RenderOwnership, u64)>,
-    begun: Option<(prometeu_hal::RenderOwnership, u64, Instant)>,
-    latest: Option<SyncFrameTimeline>,
-    superseded: u64,
-    unmatched: u64,
-}
+use std::sync::Arc;
 
 /// Aggregate structure for all virtual hardware peripherals.
 ///
@@ -51,7 +33,6 @@ struct TimelineProbe {
 /// - **Audio**: Stereo, Command-based mixing.
 /// - **Input**: 12-button Digital Gamepad + Absolute Touch/Mouse.
 pub struct Hardware {
-    timeline_probe: Option<TimelineProbe>,
     sprite_metrics: std::sync::Mutex<prometeu_hal::render_submission::SpriteFrameMetrics>,
     wall_clock: Arc<dyn WallClock>,
     /// Shared physical memory bank ownership used by peripherals and worker backends.
@@ -76,63 +57,7 @@ impl Hardware {
         *self.sprite_metrics.lock().unwrap()
     }
 
-    pub fn enable_sync_timeline(&mut self) {
-        self.timeline_probe = Some(TimelineProbe::default());
-    }
-    pub fn arm_sync_timeline(
-        &mut self,
-        owner: Option<prometeu_hal::RenderOwnership>,
-        logical_index: u64,
-    ) {
-        if let Some(probe) = &mut self.timeline_probe {
-            let armed = owner
-                .filter(|o| o.app_mode == prometeu_hal::app_mode::AppMode::Game)
-                .map(|o| (o, logical_index));
-            if probe.begun.is_some_and(|(o, i, _)| Some((o, i)) != armed) {
-                probe.begun = None;
-                probe.unmatched += 1;
-            }
-            probe.armed = armed;
-        }
-    }
-    pub fn sync_timeline(&self) -> Option<SyncFrameTimeline> {
-        let timeline = self.timeline_probe.as_ref()?.latest?;
-        (self.gfx.publication_identity() == Some((timeline.ownership, timeline.frame_id)))
-            .then_some(timeline)
-    }
-    pub fn acknowledge_sync_timeline(
-        &mut self,
-        owner: prometeu_hal::RenderOwnership,
-        id: prometeu_hal::FrameId,
-    ) {
-        if let Some(probe) = &mut self.timeline_probe
-            && probe.latest.is_some_and(|t| t.ownership == owner && t.frame_id == id)
-        {
-            probe.latest = None;
-        }
-    }
-    pub fn sync_timeline_counts(&self) -> Option<(u64, u64)> {
-        self.timeline_probe.as_ref().map(|p| (p.superseded, p.unmatched))
-    }
     fn consume_render_submission(&mut self, submission: &RenderSubmission) {
-        let beginning = self.timeline_probe.as_mut().and_then(|probe| {
-            let start = probe.begun.take();
-            match start {
-                Some((owner, index, begin))
-                    if owner == submission.ownership
-                        && submission.is_coherent()
-                        && submission.app_mode == owner.app_mode
-                        && owner.app_mode == prometeu_hal::app_mode::AppMode::Game =>
-                {
-                    Some((index, begin, Instant::now()))
-                }
-                Some(_) => {
-                    probe.unmatched += 1;
-                    None
-                }
-                None => None,
-            }
-        });
         match &submission.packet {
             RenderSubmissionPacket::Game2D(packet) => {
                 if packet.composer.bound_tilemap_bank.is_none() {
@@ -153,24 +78,7 @@ impl Hardware {
             }
         }
         self.gfx.present_submission(submission);
-        if let Some(probe) = &mut self.timeline_probe {
-            if probe.latest.take().is_some() {
-                probe.superseded += 1;
-            }
-            if let Some((logical_index, begin, raster_begin)) = beginning
-                && self.gfx.publication_identity()
-                    == Some((submission.ownership, submission.frame_id))
-            {
-                probe.latest = Some(SyncFrameTimeline {
-                    ownership: submission.ownership,
-                    frame_id: submission.frame_id,
-                    logical_index,
-                    begin,
-                    raster_begin,
-                    published: Instant::now(),
-                });
-            }
-        }
+
     }
 }
 
@@ -185,11 +93,6 @@ impl RenderSubmissionSink for Hardware {
                     || !r.belongs_to(self.memory_banks.graphics.domain())
             })
         {
-            if let Some(probe) = &mut self.timeline_probe
-                && probe.begun.take().is_some()
-            {
-                probe.unmatched += 1;
-            }
             return Err(RenderSubmitError::SubmissionRejected);
         }
         self.consume_render_submission(&submission);
@@ -214,14 +117,6 @@ impl Game2DFrameComposer for Hardware {
         self.frame_composer.set_background(color);
     }
     fn begin_frame(&mut self) {
-        if let Some(probe) = &mut self.timeline_probe
-            && let Some((owner, index)) = probe.armed
-        {
-            if probe.begun.is_some() {
-                probe.unmatched += 1;
-            }
-            probe.begun = Some((owner, index, Instant::now()));
-        }
         self.frame_composer.begin_frame();
     }
 
@@ -430,7 +325,6 @@ impl Hardware {
         );
         let glyph_slot_index = assets.glyph_asset_slot_index();
         Self {
-            timeline_probe: None,
             sprite_metrics: Default::default(),
             wall_clock,
             memory_banks: Arc::clone(&memory_banks),
@@ -473,102 +367,6 @@ mod tests {
         BoundTilemapBankPacket, Camera2D, ComposerFramePacket, FrameId, GameSpritePacket,
         Gfx2dCommand, GfxUiCommand, ShellUiFramePacket,
     };
-
-    #[test]
-    fn sync_timeline_handles_multislice_supersession_and_transitions() {
-        use prometeu_hal::{RenderOwnership, app_mode::AppMode};
-        let mut hw = Hardware::new(Arc::new(crate::ControlledWallClock::default()));
-        let app = "00000000-0000-4000-8000-000000000002".parse().unwrap();
-        let owner = RenderOwnership::new(1, AppMode::Game, app);
-        let next = RenderOwnership::new(2, AppMode::Game, app);
-        hw.gfx.set_publication_identity_capture(true);
-        hw.enable_sync_timeline();
-        hw.arm_sync_timeline(Some(owner), 0);
-        hw.begin_frame();
-        // Arming the same logical frame in a later slice retains its original start.
-        hw.arm_sync_timeline(Some(owner), 0);
-        let packet = || Game2DFramePacket::default();
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::ZERO, packet()).with_ownership(owner),
-        )
-        .unwrap();
-        let first = hw.sync_timeline().unwrap();
-        assert_eq!(
-            (first.ownership, first.frame_id, first.logical_index),
-            (owner, FrameId::ZERO, 0)
-        );
-        assert!(first.begin <= first.raster_begin && first.raster_begin <= first.published);
-        hw.arm_sync_timeline(Some(owner), 1);
-        hw.begin_frame();
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::new(1), packet()).with_ownership(owner),
-        )
-        .unwrap();
-        assert_eq!(hw.sync_timeline_counts(), Some((1, 0)));
-        hw.acknowledge_sync_timeline(owner, FrameId::ZERO);
-        assert!(hw.sync_timeline().is_some());
-        hw.acknowledge_sync_timeline(owner, FrameId::new(1));
-        assert!(hw.sync_timeline().is_none());
-        hw.arm_sync_timeline(Some(owner), 2);
-        hw.begin_frame();
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::ZERO, packet()).with_ownership(next),
-        )
-        .unwrap();
-        assert!(hw.sync_timeline().is_none());
-        assert_eq!(hw.sync_timeline_counts(), Some((1, 1)));
-        hw.arm_sync_timeline(Some(next), 2);
-        hw.begin_frame();
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::new(2), packet()).with_ownership(next),
-        )
-        .unwrap();
-        hw.gfx.present();
-        assert!(hw.sync_timeline().is_none());
-        hw.arm_sync_timeline(Some(next), 4);
-        hw.begin_frame();
-        hw.arm_sync_timeline(Some(next), 5);
-        assert_eq!(hw.sync_timeline_counts(), Some((1, 2)));
-        hw.begin_frame();
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::new(6), packet()).with_ownership(next),
-        )
-        .unwrap();
-        let offset = hw.sync_timeline().unwrap();
-        assert_eq!((offset.logical_index, offset.frame_id), (5, FrameId::new(6)));
-        assert_eq!(hw.sync_timeline_counts(), Some((2, 2)));
-        // A submission without a new begin cannot reuse the consumed token.
-        hw.submit_render_submission(
-            RenderSubmission::game2d(FrameId::new(7), packet()).with_ownership(next),
-        )
-        .unwrap();
-        assert!(hw.sync_timeline().is_none());
-        assert_eq!(hw.sync_timeline_counts(), Some((3, 2)));
-        hw.arm_sync_timeline(Some(next), 7);
-        hw.begin_frame();
-        let mut foreign = packet();
-        crate::graphics_resources::GraphicsPublication::default().capture(&mut foreign);
-        assert!(
-            hw.submit_render_submission(
-                RenderSubmission::game2d(FrameId::new(7), foreign).with_ownership(next)
-            )
-            .is_err()
-        );
-        assert_eq!(hw.sync_timeline_counts(), Some((3, 3)));
-        hw.arm_sync_timeline(Some(next), 8);
-        hw.begin_frame();
-        hw.arm_sync_timeline(None, 8);
-        assert_eq!(hw.sync_timeline_counts(), Some((3, 4)));
-        hw.arm_sync_timeline(Some(next), 9);
-        hw.begin_frame();
-        hw.submit_render_submission(
-            RenderSubmission::shell_ui(FrameId::new(12), ShellUiFramePacket::new(vec![]))
-                .with_ownership(next),
-        )
-        .unwrap();
-        assert!(hw.sync_timeline().is_none());
-        assert_eq!(hw.sync_timeline_counts(), Some((3, 5)));
-    }
 
     #[test]
     fn publication_identity_tracks_only_opted_in_submission_swaps() {

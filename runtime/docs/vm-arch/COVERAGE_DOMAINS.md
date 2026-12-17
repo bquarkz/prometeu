@@ -195,18 +195,6 @@ target does not opt in to socket tests and does not certify the following manual
 ```sh
 # Physical desktop audio, exact named test.
 cargo test -p prometeu-host-desktop-winit --lib audio::control_tests::desktop_audio_device_smoke -- --ignored --exact --nocapture
-# Physical callback duration under host I/O pressure.
-cargo test --release -p prometeu-host-desktop-winit --test audio_callback_allocations physical_callback_duration_16_voices_with_io_pressure -- --ignored --exact --nocapture
-# Eight-hour active release soak.
-cargo run --release -p prometeu-vm --features resource-diagnostics --example resource_qualification -- --seconds 28800
 # Packaged installation; set PROMETEU_PROTOCOL_TEST_INSTALL to an extracted distribution first.
 cargo test -p prometeu-cli --test automation_process packaged_installation_smoke -- --ignored --exact --nocapture
-# File-host commit latency with the production asset decoder.
-cargo test --release -p prometeu-system --all-features qualify_file_commits_with_production_asset_decoder -- --ignored --nocapture
-# Explicit layout observation.
-cargo test --release -p prometeu-bytecode --test registry_v0 reference_map_probe -- --ignored --exact --nocapture
 ```
-
-Other ignored timing probes remain opt-in by their individual test names.
-All-target execution can print ordinary benchmark observations; this does not
-establish completion of ignored manual qualification.

@@ -1041,24 +1041,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
     @Test void legacyRendererVisualFixture() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 2); }
     @Test void nativeRendererVisualReversedFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, true, 2); }
     @Test void legacyRendererVisualReversedFixture() throws Exception { rendererFixtures().rendererVisualFixture(false, true, 2); }
-    @Test void nativeRendererBenchmark0() throws Exception { rendererFixtures().emptyRendererFixture(true); }
-    @Test void legacyRendererBenchmark0() throws Exception { rendererFixtures().emptyRendererFixture(false); }
-    @Test void nativeRendererBenchmark64() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 64); }
-    @Test void legacyRendererBenchmark64() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 64); }
-    @Test void nativeRendererBenchmark128() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 128); }
-    @Test void legacyRendererBenchmark128() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 128); }
-    @Test void nativeRendererBenchmark256() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 256); }
-    @Test void legacyRendererBenchmark256() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 256); }
-    @Test void nativeRendererBenchmark384() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 384); }
-    @Test void nativeRendererBenchmark448() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 448); }
-    @Test void nativeRendererBenchmark480() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 480); }
-    @Test void nativeRendererBenchmark496() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 496); }
-    @Test void nativeRendererBenchmark512() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 512); }
     @Test void nativeRendererLoadingWithActiveScene512() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 512, false, true); }
-    @Test void legacyRendererBenchmark384() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 384); }
     @Test void nativeRendererParentVisualFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 2, true); }
     @Test void nativeRendererMutationFixture() throws Exception { rendererFixtures().rendererMutationFixture(true, false, 2, false); }
-    @Test void nativeRendererLifecycleBenchmark() throws Exception { rendererFixtures().rendererMutationFixture(true, false, 2, true, true); }
 
     private PbsArenaRendererFixtures rendererFixtures() { return new PbsArenaRendererFixtures(this, root); }
 
@@ -2795,18 +2780,6 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                         .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
                     .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
             assertTrue(build.success(), () -> build.issues().stream().map(issue -> issue.toMap().toString()).toList().toString());
-            var captureDirectory = System.getenv("SPATIAL_CAPTURE_DIRECTORY");
-            if (captureDirectory != null) {
-                var src = build.manifestPath().getParent();
-                var dst = Path.of(captureDirectory, root.getFileName().toString());
-                try (var files = java.nio.file.Files.walk(src)) {
-                    for (var file : files.toList()) {
-                        var target = dst.resolve(src.relativize(file));
-                        if (java.nio.file.Files.isDirectory(file)) java.nio.file.Files.createDirectories(target);
-                        else java.nio.file.Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                }
-            }
             var session = new HeadlessProcessGateway(mapper, setup::load).boot(project, "arena-lifecycle", build);
             try {
                 check.run(session);

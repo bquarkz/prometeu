@@ -291,33 +291,6 @@ fn final_session_and_snapshot_drop_release_image_and_constant_domain() {
     assert!(strings_weak.upgrade().is_none());
 }
 
-#[test]
-#[ignore = "explicit release measurement; not a timing assertion"]
-fn sealed_image_load_probe() {
-    use std::time::Instant;
-    let constants: Vec<_> =
-        (0..512).map(|index| K::String(format!("{index:04}:{}", "x".repeat(59)))).collect();
-    let bytes = fixture(&[1, 0], 0, &constants, None, &[]);
-    let mut budget = budget();
-    let start = Instant::now();
-    let image = ValidatedProgramImage::load(&bytes, &mut budget, caps::NONE).unwrap();
-    let elapsed = start.elapsed().as_nanos();
-    assert_eq!(image.constant_content(), (32768, 512));
-    assert_eq!(budget.used(Q::TemporaryBytes), 0);
-    println!(
-        "image arch={} pbx={} registry={} payload={} work={} peak_scratch={} retained_scratch={} strings={} allocations={} load_ns={}",
-        std::env::consts::ARCH,
-        bytes.len(),
-        image.registry_bytes(),
-        image.payload_bytes(),
-        budget.used(Q::Work),
-        budget.peak_usage(Q::TemporaryBytes),
-        budget.used(Q::TemporaryBytes),
-        image.constant_content().0,
-        image.constant_content().1,
-        elapsed
-    );
-}
 
 #[test]
 fn string_identity_binary_search_preserves_constant_order_and_lease_indices() {

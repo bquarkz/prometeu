@@ -68,12 +68,6 @@ impl LocalFramebufferRenderBackend {
         self.gfx.lock().unwrap().set_blend_row(blend);
     }
 
-    /// Select independent factors for a controlled replay before rendering.
-    #[cfg(feature = "raster-measure")]
-    pub fn set_tile_raster(&self, raster: crate::TileRaster) {
-        self.gfx.lock().unwrap().set_tile_raster(raster);
-    }
-
     pub fn render_submission(
         &self,
         submission: &RenderSubmission,

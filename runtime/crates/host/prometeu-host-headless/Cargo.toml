@@ -7,8 +7,7 @@ repository.workspace = true
 description = "In-process Prometeu host that boots and steps cartridges without a window, display, or audio device."
 
 [features]
-raster-measure = ["prometeu-drivers/raster-measure"]
-raster-diagnostics = ["raster-measure", "prometeu-drivers/raster-diagnostics", "prometeu-host-raster/raster-diagnostics"]
+raster-diagnostics = ["prometeu-drivers/raster-diagnostics", "prometeu-host-raster/raster-diagnostics"]
 resource-diagnostics = ["prometeu-vm/resource-diagnostics"]
 native-residency-observer = ["prometeu-drivers/resident-command-observer"]
 
@@ -26,38 +25,8 @@ base64 = "0.22"
 png = "0.17"
 getrandom = "0.3"
 
-[[bench]]
-name = "temporal"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/benches/temporal.rs"
-harness = false
-
 [dev-dependencies]
 prometeu-test-support = { path = "../../dev/prometeu-test-support" }
-
-[[example]]
-name = "blit_replay"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/blit_replay.rs"
-required-features = ["raster-measure"]
-
-[[example]]
-name = "blit_residency"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/blit_residency.rs"
-required-features = ["raster-measure"]
-
-[[example]]
-name = "raster_operator_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/raster_operator_measure.rs"
-required-features = ["raster-measure"]
-
-[[example]]
-name = "row_cache_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/row_cache_measure.rs"
-required-features = ["raster-measure"]
-
-[[example]]
-name = "row_cache_spatial"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/row_cache_spatial.rs"
-required-features = ["raster-measure"]
 
 [[example]]
 name = "sprite_diagnostics"
@@ -70,47 +39,3 @@ required-features = ["native-residency-observer"]
 [[example]]
 name = "resident_standard_fixture"
 required-features = ["native-residency-observer"]
-
-[[example]]
-name = "glyph_layout_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/glyph_layout_measure.rs"
-
-[[example]]
-name = "graphics_headless_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/graphics_headless_measure.rs"
-
-[[example]]
-name = "hud_capacity_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/hud_capacity_measure.rs"
-
-[[example]]
-name = "renderer_paired_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/renderer_paired_measure.rs"
-
-[[example]]
-name = "residency_compare"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/residency_compare.rs"
-
-[[example]]
-name = "resource_close_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/resource_close_measure.rs"
-
-[[example]]
-name = "scene_pbs_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/scene_pbs_measure.rs"
-
-[[example]]
-name = "scene_phase5_lifecycle"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/scene_phase5_lifecycle.rs"
-
-[[example]]
-name = "scene_phase5_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/scene_phase5_measure.rs"
-
-[[example]]
-name = "scene_walker_compare_probe"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/scene_walker_compare_probe.rs"
-
-[[example]]
-name = "sprite_emit_measure"
-path = "../../../../tooling/benchmarks/runtime/prometeu-host-headless/examples/sprite_emit_measure.rs"
