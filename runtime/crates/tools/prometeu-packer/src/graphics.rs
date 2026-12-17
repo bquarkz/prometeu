@@ -183,8 +183,12 @@ fn material_mappings(
 ) -> Result<HashMap<String, HashMap<u32, u8>>, String> {
     let path = root.join("glyph-material.json");
     if !path.exists() {
-        return Err("an included glyph bank needs at least one palette group".into());
+        return Err(format!(
+            "{}: an included glyph bank needs at least one palette group",
+            path.display()
+        ));
     }
+    let path = crate::inside(root, "glyph-material.json").map_err(|e| e.message)?;
     let doc: Value = serde_json::from_reader(File::open(&path).map_err(|e| e.to_string())?)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let mut result = HashMap::new();

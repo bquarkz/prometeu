@@ -134,3 +134,68 @@ fn registry_paths_normalize_within_assets_but_cannot_escape() {
     assert_eq!(pack(&options).unwrap_err().code, "PACK_INPUT");
     assert_eq!(fs::read(options.output.join("assets.pa")).unwrap(), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn metadata_symlinks_cannot_escape_and_preserve_published_output() {
+    use std::os::unix::fs::symlink;
+    for relative in [
+        ".prometeu/index.json",
+        "workshop/asset.json",
+        "workshop/glyph-material.json",
+        "room/scene-bank.pack-request.json",
+    ] {
+        let project = beacon();
+        let options = project.options();
+        pack(&options).unwrap();
+        let names = ["assets.pa", "asset_table.json", "preload.json", "asset_table_metadata.json"];
+        let before: Vec<_> =
+            names.iter().map(|n| fs::read(options.output.join(n)).unwrap()).collect();
+        let path = project.0.join("assets").join(relative);
+        let external = project.0.join("external.json");
+        fs::copy(&path, &external).unwrap();
+        fs::remove_file(&path).unwrap();
+        symlink(&external, &path).unwrap();
+        assert!(pack(&options).is_err(), "accepted {relative}");
+        for (name, bytes) in names.iter().zip(before) {
+            assert_eq!(fs::read(options.output.join(name)).unwrap(), bytes);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_optional_paths_fail_and_internal_metadata_links_work() {
+    use std::os::unix::fs::symlink;
+    for relative in ["assets", "assets/.prometeu", "assets/.prometeu/index.json"] {
+        let project = beacon();
+        let options = project.options();
+        pack(&options).unwrap();
+        let names = ["assets.pa", "asset_table.json", "preload.json", "asset_table_metadata.json"];
+        let before: Vec<_> =
+            names.iter().map(|n| fs::read(options.output.join(n)).unwrap()).collect();
+        let path = project.0.join(relative);
+        let moved = project.0.join("moved");
+        fs::rename(&path, &moved).unwrap();
+        symlink(project.0.join("missing"), &path).unwrap();
+        assert!(pack(&options).is_err(), "accepted dangling {relative}");
+        for (name, bytes) in names.iter().zip(before) {
+            assert_eq!(fs::read(options.output.join(name)).unwrap(), bytes);
+        }
+    }
+    let project = beacon();
+    let registry = project.0.join("assets/.prometeu/index.json");
+    fs::rename(&registry, project.0.join("assets/index-copy.json")).unwrap();
+    symlink("../index-copy.json", &registry).unwrap();
+    assert_eq!(pack(&project.options()).unwrap(), 3);
+
+    let project = beacon();
+    let options = project.options();
+    pack(&options).unwrap();
+    let before = fs::read(options.output.join("assets.pa")).unwrap();
+    let directory = project.0.join("assets/.prometeu");
+    fs::rename(&directory, project.0.join("external-registry")).unwrap();
+    symlink(project.0.join("external-registry"), &directory).unwrap();
+    assert!(pack(&options).is_err());
+    assert_eq!(fs::read(options.output.join("assets.pa")).unwrap(), before);
+}

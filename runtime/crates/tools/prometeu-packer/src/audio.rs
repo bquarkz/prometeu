@@ -62,12 +62,8 @@ fn contained(base: &Path, path: &Path) -> Result<std::path::PathBuf, String> {
     {
         return Err(error("invalid source path"));
     }
-    let root = base.canonicalize().map_err(error)?;
-    let file = root.join(path).canonicalize().map_err(error)?;
-    if !file.starts_with(&root) || !file.is_file() {
-        return Err(error("source escapes asset root or is missing"));
-    }
-    Ok(file)
+    let relative = path.to_str().ok_or_else(|| error("invalid source path"))?;
+    crate::inside(base, relative).map_err(|e| error(e.message))
 }
 fn sample_path(project: &Path, root: &Path, sample: &Value) -> Result<std::path::PathBuf, String> {
     if sample.get("source_id").is_some() {
@@ -86,9 +82,12 @@ fn sample_path(project: &Path, root: &Path, sample: &Value) -> Result<std::path:
         {
             return Err(error("invalid WAV source ID"));
         }
-        let catalog = contained(project, Path::new(&format!("assets/.library/wav/{id}.json")))?;
-        let value: Value =
-            serde_json::from_slice(&fs::read(catalog).map_err(error)?).map_err(error)?;
+        let assets = contained(project, Path::new("assets"))?;
+        let catalog = contained(&assets, Path::new(&format!(".library/wav/{id}.json")))?;
+        let value: Value = serde_json::from_slice(
+            &fs::read(&catalog).map_err(|e| error(format!("{}: {e}", catalog.display())))?,
+        )
+        .map_err(|e| error(format!("{}: {e}", catalog.display())))?;
         if text(&value, "id", "")? != id {
             return Err(error("WAV source ID differs from filename"));
         }
@@ -100,7 +99,7 @@ fn sample_path(project: &Path, root: &Path, sample: &Value) -> Result<std::path:
             return Err(error("invalid WAV source path"));
         }
         let result = contained(project, Path::new(path))?;
-        let sources = project.join("sources").canonicalize().map_err(error)?;
+        let sources = contained(project, Path::new("sources"))?;
         if !result.starts_with(sources) {
             return Err(error("WAV source outside sources/"));
         }
@@ -219,7 +218,10 @@ pub(crate) fn pack(
 ) -> Result<AudioPacked, String> {
     let manifest =
         if manifest.is_absolute() { manifest.to_path_buf() } else { root.join(manifest) };
-    let doc: Value = serde_json::from_slice(&fs::read(manifest).map_err(error)?).map_err(error)?;
+    let doc: Value = serde_json::from_slice(
+        &fs::read(&manifest).map_err(|e| error(format!("{}: {e}", manifest.display())))?,
+    )
+    .map_err(|e| error(format!("{}: {e}", manifest.display())))?;
     if !doc.is_object() {
         return Err(error("manifest must be an object"));
     }
@@ -309,7 +311,8 @@ pub(crate) fn pack(
     let mut encoded = Vec::new();
     for s in &samples {
         let source = sample_path(project, root, s)?;
-        let w = wave(&fs::read(source).map_err(error)?)?;
+        let w = wave(&fs::read(&source).map_err(|e| error(format!("{}: {e}", source.display())))?)
+            .map_err(|e| format!("{}: {e}", source.display()))?;
         let codec = match text(s, "codec", "PCM16_LE")? {
             "PCM16_LE" => 0,
             "IMA_ADPCM_WAV4" => 1,

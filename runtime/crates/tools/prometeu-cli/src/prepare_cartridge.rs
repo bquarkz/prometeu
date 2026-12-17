@@ -59,6 +59,10 @@ pub fn prepare(
     }
     let mut seen = HashSet::new();
     let capabilities: Vec<_> = capabilities.iter().filter(|c| seen.insert(c.as_str())).collect();
+    // Keep the publication lock until the manifest has been written so its inputs
+    // all come from the same recovered generation.
+    let _publication = prometeu_packer::acquire_output_guard(&root, &out)
+        .map_err(|e| io::Error::other(e.message))?;
     let array = |name: &str| -> io::Result<Value> {
         let path = out.join(name);
         if !path.exists() {
@@ -144,6 +148,28 @@ mod tests {
         fs::write(root.join("prometeu.json"), "{}").unwrap();
         assert!(prepare(&root, &out, "Game", "1.0", "Game", &[]).is_err());
         assert_eq!(fs::read(out.join("manifest.json")).unwrap(), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn manifest_uses_recovered_artifacts_after_interrupted_publication() {
+        let root = root();
+        let out = root.join("build");
+        let journal = out.join(".prometeu-packer-pending");
+        fs::create_dir_all(&journal).unwrap();
+        fs::write(journal.join("owner"), b"prometeu-packer-v1").unwrap();
+        fs::write(journal.join("presence"), b"0110").unwrap();
+        fs::write(journal.join("previous-asset_table.json"), br#"["old"]"#).unwrap();
+        fs::write(journal.join("previous-preload.json"), br#"["old-preload"]"#).unwrap();
+        fs::write(out.join("asset_table.json"), br#"["new"]"#).unwrap();
+        fs::write(out.join("preload.json"), br#"["new-preload"]"#).unwrap();
+
+        prepare(&root, &out, "Game", "1.0", "Game", &[]).unwrap();
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["asset_table"], json!(["old"]));
+        assert_eq!(manifest["preload"], json!(["old-preload"]));
+        assert!(!journal.exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

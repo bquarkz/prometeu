@@ -120,11 +120,36 @@ fn source_id_resolves_project_library_and_rejects_bad_or_missing_references() {
     {
         use std::os::unix::fs::symlink;
         fs::write(&catalog, json!({"id":id,"path":"sources/snare.wav"}).to_string()).unwrap();
+        let internal_catalog = project.0.join("assets/catalog.json");
+        fs::rename(&catalog, &internal_catalog).unwrap();
+        symlink(&internal_catalog, &catalog).unwrap();
+        assert_eq!(pack(&options).unwrap(), 1);
+        fs::remove_file(&catalog).unwrap();
+        let external_catalog = project.0.join("external-catalog.json");
+        fs::copy(&internal_catalog, &external_catalog).unwrap();
+        symlink(&external_catalog, &catalog).unwrap();
+        assert!(pack(&options).is_err());
+        fs::remove_file(&catalog).unwrap();
+        symlink(&internal_catalog, &catalog).unwrap();
         let source = project.0.join("sources/snare.wav");
+        let internal_source = project.0.join("sources/internal.wav");
+        fs::rename(&source, &internal_source).unwrap();
+        symlink(&internal_source, &source).unwrap();
+        assert_eq!(pack(&options).unwrap(), 1);
         fs::remove_file(&source).unwrap();
         let outside = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/mono.wav");
         symlink(outside, source).unwrap();
         assert!(pack(&options).is_err());
         assert_eq!(fs::read(options.output.join("assets.pa")).unwrap(), before);
+
+        project.composition(json!({"samples":[{"file":"mono.wav"}]}));
+        let payload = project.0.join("assets/audio/mono.wav");
+        let internal = project.0.join("assets/audio/alternate.wav");
+        fs::rename(&payload, &internal).unwrap();
+        symlink(&internal, &payload).unwrap();
+        assert_eq!(pack(&options).unwrap(), 1);
+        fs::remove_file(&payload).unwrap();
+        symlink(&internal_source, &payload).unwrap();
+        assert!(pack(&options).is_err());
     }
 }

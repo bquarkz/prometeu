@@ -86,7 +86,12 @@ fn read_json(path: &Path) -> Result<Value, PackFailure> {
     serde_json::from_reader(file)
         .map_err(|e| PackFailure::new("PACK_INPUT", format!("{}: {e}", path.display())))
 }
+// Canonicalization rejects symlink escapes, but does not prevent concurrent filesystem
+// changes between this check and opening the file. Inputs must not be modified during packing.
 fn inside(root: &Path, relative: &str) -> Result<PathBuf, PackFailure> {
+    let root = root
+        .canonicalize()
+        .map_err(|e| PackFailure::new("PACK_INPUT", format!("{}: {e}", root.display())))?;
     let path = Path::new(relative);
     if path.as_os_str().is_empty() {
         return Err(PackFailure::new("PACK_INPUT", format!("Invalid asset path: {relative}")));
@@ -105,29 +110,44 @@ fn inside(root: &Path, relative: &str) -> Result<PathBuf, PackFailure> {
             }
         }
     }
-    let candidate = root
-        .join(normalized)
-        .canonicalize()
-        .map_err(|e| PackFailure::new("PACK_INPUT", e.to_string()))?;
-    if !candidate.starts_with(root) {
-        return Err(PackFailure::new("PACK_INPUT", "Asset path escapes project"));
+    let candidate = root.join(normalized).canonicalize().map_err(|e| {
+        PackFailure::new("PACK_INPUT", format!("{}: {e}", root.join(path).display()))
+    })?;
+    if !candidate.starts_with(&root) {
+        return Err(PackFailure::new(
+            "PACK_INPUT",
+            format!("Asset path escapes authorized root: {}", root.join(path).display()),
+        ));
     }
     Ok(candidate)
 }
+fn optional_child(root: &Path, name: &str) -> Result<Option<PathBuf>, PackFailure> {
+    let path = root.join(name);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => inside(root, name).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(PackFailure::new("PACK_INPUT", format!("{}: {e}", path.display()))),
+    }
+}
 fn collect_assets(project: &Path) -> Result<Vec<Asset>, PackFailure> {
-    let assets_path = project.join("assets");
-    if !assets_path.exists() {
+    let Some(root) = optional_child(project, "assets")? else {
         return Ok(Vec::new());
-    }
-    let root =
-        assets_path.canonicalize().map_err(|e| PackFailure::new("PACK_INPUT", e.to_string()))?;
-    if !root.starts_with(project) {
-        return Err(PackFailure::new("PACK_INPUT", "Assets directory escapes project"));
-    }
-    let registry = root.join(".prometeu/index.json");
-    if !registry.exists() {
+    };
+    let Some(registry_dir) = optional_child(&root, ".prometeu")? else {
         return Ok(Vec::new());
+    };
+    let registry_path = registry_dir.join("index.json");
+    match fs::symlink_metadata(&registry_path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(PackFailure::new(
+                "PACK_INPUT",
+                format!("{}: {e}", registry_path.display()),
+            ));
+        }
     }
+    let registry = inside(&root, ".prometeu/index.json")?;
     let index = read_json(&registry)?;
     if index["schema_version"].as_i64().unwrap_or(0) > 1 {
         return Err(PackFailure::new("PACK_INPUT", "Unsupported asset registry version"));
@@ -168,7 +188,7 @@ fn collect_assets(project: &Path) -> Result<Vec<Asset>, PackFailure> {
             continue;
         }
         let asset_root = inside(&root, &relative)?;
-        let declaration = read_json(&asset_root.join("asset.json"))?;
+        let declaration = read_json(&inside(&asset_root, "asset.json")?)?;
         if declaration["asset_uuid"].as_str() != Some(uuid) {
             return Err(PackFailure::new("PACK_INPUT", format!("Asset UUID mismatch: {relative}")));
         }
@@ -197,6 +217,8 @@ pub fn pack(options: &PackOptions) -> Result<usize, PackFailure> {
         .project
         .canonicalize()
         .map_err(|e| PackFailure::new("PACK_INPUT", e.to_string()))?;
+    let _lock = acquire_output_guard(&project, &options.output)?;
+    let output = prepare_output(&project, &options.output)?;
     let assets = collect_assets(&project)?;
     let mut banks = HashMap::new();
     let mut bank_ids = HashMap::new();
@@ -248,7 +270,7 @@ pub fn pack(options: &PackOptions) -> Result<usize, PackFailure> {
             }
             "scene_bank" if output_format == "SCENE/tilemap_v1" => {
                 let s = graphics::pack_scene(
-                    &asset.root.join("scene-bank.pack-request.json"),
+                    &inside(&asset.root, "scene-bank.pack-request.json")?,
                     &banks,
                     &bank_ids,
                 )
@@ -295,8 +317,9 @@ pub fn pack(options: &PackOptions) -> Result<usize, PackFailure> {
                         format!("Unsupported audio format: {output_format}"),
                     ));
                 }
-                let a = audio::pack(&project, &asset.root, &manifest, music)
-                    .map_err(|e| PackFailure::new("PACK_INPUT", e))?;
+                let a = audio::pack(&project, &asset.root, &manifest, music).map_err(|e| {
+                    PackFailure::new("PACK_INPUT", format!("{}: {e}", manifest.display()))
+                })?;
                 if !music
                     && options
                         .sound_decoded_byte_limit
@@ -436,110 +459,343 @@ pub fn pack(options: &PackOptions) -> Result<usize, PackFailure> {
         ("preload.json", pretty(&json!(preload))?),
         ("asset_table_metadata.json", pretty(&json!(metadata))?),
     ];
-    publish(&project, &options.output, &files)?;
+    publish(&output, &files)?;
     Ok(encoded.len())
 }
 
-fn publish(project: &Path, output: &Path, files: &[(&str, Vec<u8>)]) -> Result<(), PackFailure> {
+const OUTPUT_NAMES: [&str; 4] =
+    ["assets.pa", "asset_table.json", "preload.json", "asset_table_metadata.json"];
+const JOURNAL: &str = ".prometeu-packer-pending";
+const FINISHED: &str = ".prometeu-packer-finished";
+const PREPARING: &str = ".prometeu-packer-preparing";
+
+fn output_error(e: impl std::fmt::Display) -> PackFailure {
+    PackFailure::new("PACK_OUTPUT", e.to_string())
+}
+
+fn prepare_output(project: &Path, output: &Path) -> Result<std::path::PathBuf, PackFailure> {
     let output = if output.is_absolute() { output.to_path_buf() } else { project.join(output) };
     let mut existing = output.as_path();
     while !existing.exists() {
-        existing = existing
-            .parent()
-            .ok_or_else(|| PackFailure::new("PACK_OUTPUT", "Invalid output path"))?;
+        existing = existing.parent().ok_or_else(|| output_error("Invalid output path"))?;
     }
-    if !existing
-        .canonicalize()
-        .map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?
-        .starts_with(project)
+    if !existing.canonicalize().map_err(output_error)?.starts_with(project) {
+        return Err(output_error("Output escapes project"));
+    }
+    fs::create_dir_all(&output).map_err(output_error)?;
+    let output = output.canonicalize().map_err(output_error)?;
+    if !output.starts_with(project) {
+        return Err(output_error("Output escapes project"));
+    }
+    Ok(output)
+}
+
+/// Serializes packer publication and cooperating readers for an output directory.
+/// Recovery runs before the guard is returned. Keep it alive while reading artifacts.
+pub struct OutputGuard(fs::File);
+
+impl Drop for OutputGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub fn acquire_output_guard(project: &Path, output: &Path) -> Result<OutputGuard, PackFailure> {
+    let project = project.canonicalize().map_err(output_error)?;
+    let output = prepare_output(&project, output)?;
+    let lock = lock_output(&output)?;
+    recover(&output)?;
+    Ok(OutputGuard(lock))
+}
+
+fn validate_transaction(dir: &Path) -> Result<(), PackFailure> {
+    for entry in fs::read_dir(dir).map_err(output_error)? {
+        let entry = entry.map_err(output_error)?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(|| output_error("Invalid transaction entry"))?;
+        let allowed = name == "owner"
+            || name == "presence"
+            || OUTPUT_NAMES.iter().any(|n| {
+                name == *n || name == format!("previous-{n}") || name == format!("restore-{n}")
+            });
+        if !allowed || !entry.file_type().map_err(output_error)?.is_file() {
+            return Err(output_error("Unexpected transaction entry"));
+        }
+    }
+    Ok(())
+}
+
+fn clean_transaction(dir: &Path) -> Result<(), PackFailure> {
+    validate_transaction(dir)?;
+    for entry in fs::read_dir(dir).map_err(output_error)? {
+        let entry = entry.map_err(output_error)?;
+        if entry.file_name() != "owner" {
+            fs::remove_file(entry.path()).map_err(output_error)?;
+        }
+    }
+    fs::remove_file(dir.join("owner")).map_err(output_error)?;
+    fs::remove_dir(dir).map_err(output_error)
+}
+
+fn lock_output(output: &Path) -> Result<fs::File, PackFailure> {
+    let path = output.join(".prometeu-packer-lock");
+    if let Ok(meta) = fs::symlink_metadata(&path)
+        && !meta.is_file()
     {
-        return Err(PackFailure::new("PACK_OUTPUT", "Output escapes project"));
+        return Err(output_error("Invalid packer lock"));
     }
-    fs::create_dir_all(&output).map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?;
-    if !output
-        .canonicalize()
-        .map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?
-        .starts_with(project)
-    {
-        return Err(PackFailure::new("PACK_OUTPUT", "Output escapes project"));
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(output_error)?;
+    file.lock().map_err(output_error)?;
+    Ok(file)
+}
+
+fn journal_exists(path: &Path) -> Result<bool, PackFailure> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(true),
+        Ok(_) => Err(output_error(format!("Invalid transaction: {}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(output_error(e)),
     }
-    let staging = output.join(format!(
-        ".packer-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    fs::create_dir(&staging).map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?;
-    let mut retain_staging = false;
+}
+
+fn regular(path: &Path) -> Result<bool, PackFailure> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(output_error(format!("Not a regular file: {}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(output_error(e)),
+    }
+}
+
+fn recover(output: &Path) -> Result<(), PackFailure> {
+    let pending = output.join(JOURNAL);
+    let finished = output.join(FINISHED);
+    let preparing = output.join(PREPARING);
+    let p = journal_exists(&pending)?;
+    let f = journal_exists(&finished)?;
+    let b = journal_exists(&preparing)?;
+    if usize::from(p) + usize::from(f) + usize::from(b) > 1 {
+        return Err(output_error("Conflicting packer transactions"));
+    }
+    if b || f {
+        let dir = if b { &preparing } else { &finished };
+        if !regular(&dir.join("owner"))?
+            || fs::read(dir.join("owner")).map_err(output_error)? != b"prometeu-packer-v1"
+        {
+            return Err(output_error("Unrecognized packer transaction"));
+        }
+        clean_transaction(dir)?;
+    }
+    if p {
+        if !regular(&pending.join("owner"))?
+            || fs::read(pending.join("owner")).map_err(output_error)? != b"prometeu-packer-v1"
+        {
+            return Err(output_error("Unrecognized packer transaction"));
+        }
+        validate_transaction(&pending)?;
+        let record = pending.join("presence");
+        if !regular(&record)? {
+            return Err(output_error("Missing transaction record"));
+        }
+        let presence = fs::read(record).map_err(output_error)?;
+        if presence.len() != OUTPUT_NAMES.len() || presence.iter().any(|b| *b != b'0' && *b != b'1')
+        {
+            return Err(output_error("Invalid transaction record"));
+        }
+        for (i, name) in OUTPUT_NAMES.iter().enumerate() {
+            if presence[i] == b'1' && !regular(&pending.join(format!("previous-{name}")))? {
+                return Err(output_error("Missing transaction backup"));
+            }
+            regular(&output.join(name))?;
+        }
+        for (i, name) in OUTPUT_NAMES.iter().enumerate() {
+            let dest = output.join(name);
+            if presence[i] == b'1' {
+                let temp = pending.join(format!("restore-{name}"));
+                if regular(&temp)? {
+                    fs::remove_file(&temp).map_err(output_error)?;
+                }
+                fs::copy(pending.join(format!("previous-{name}")), &temp).map_err(output_error)?;
+                fs::rename(temp, dest).map_err(output_error)?;
+            } else if regular(&dest)? {
+                fs::remove_file(dest).map_err(output_error)?;
+            }
+        }
+        fs::rename(&pending, &finished).map_err(output_error)?;
+        clean_transaction(&finished)?;
+    }
+    Ok(())
+}
+
+fn publish(output: &Path, files: &[(&str, Vec<u8>)]) -> Result<(), PackFailure> {
+    let preparing = output.join(PREPARING);
+    let pending = output.join(JOURNAL);
+    let finished = output.join(FINISHED);
+    fs::create_dir(&preparing).map_err(output_error)?;
+    if let Err(error) = fs::write(preparing.join("owner"), b"prometeu-packer-v1") {
+        let _ = fs::remove_file(preparing.join("owner"));
+        let _ = fs::remove_dir(&preparing);
+        return Err(output_error(error));
+    }
     let result = (|| {
+        let mut presence = Vec::new();
         for (name, bytes) in files {
-            fs::write(staging.join(name), bytes)
-                .map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?;
-            let destination = output.join(name);
-            match fs::symlink_metadata(&destination) {
-                Ok(metadata) if metadata.is_file() => {
-                    fs::copy(&destination, staging.join(format!("previous-{name}")))
-                        .map_err(|e| PackFailure::new("PACK_OUTPUT", e.to_string()))?;
-                }
-                Ok(_) => {
-                    return Err(PackFailure::new(
-                        "PACK_OUTPUT",
-                        format!("Output is not a regular file: {}", destination.display()),
-                    ));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(PackFailure::new("PACK_OUTPUT", error.to_string())),
+            fs::write(preparing.join(name), bytes).map_err(output_error)?;
+            if regular(&output.join(name))? {
+                fs::copy(output.join(name), preparing.join(format!("previous-{name}")))
+                    .map_err(output_error)?;
+                presence.push(b'1');
+            } else {
+                presence.push(b'0');
             }
         }
-        let mut published = Vec::new();
+        fs::write(preparing.join("presence"), presence).map_err(output_error)?;
+        fs::rename(&preparing, &pending).map_err(output_error)?;
         for (name, _) in files {
-            let destination = output.join(name);
-            let had_previous = staging.join(format!("previous-{name}")).exists();
-            let operation = (|| {
-                if had_previous {
-                    fs::remove_file(&destination)?;
-                }
-                fs::rename(staging.join(name), &destination)
-            })();
-            if let Err(error) = operation {
-                if had_previous && !destination.exists() {
-                    published.push((*name, true));
-                }
-                let mut rollback_error = None;
-                for (prior, had_previous) in published.into_iter().rev() {
-                    let path = output.join(prior);
-                    let restore = if had_previous {
-                        if path.exists() {
-                            let _ = fs::remove_file(&path);
-                        }
-                        fs::rename(staging.join(format!("previous-{prior}")), path)
-                    } else {
-                        fs::remove_file(path)
-                    };
-                    if let Err(failure) = restore {
-                        rollback_error = Some(failure);
-                    }
-                }
-                if let Some(failure) = rollback_error {
-                    retain_staging = true;
-                    return Err(PackFailure::new(
-                        "PACK_OUTPUT",
-                        format!(
-                            "{error}; rollback failed: {failure}; previous artifacts retained in {}",
-                            staging.display()
-                        ),
-                    ));
-                }
-                return Err(PackFailure::new("PACK_OUTPUT", error.to_string()));
-            }
-            published.push((*name, had_previous));
+            fs::rename(pending.join(name), output.join(name)).map_err(output_error)?;
         }
+        fs::rename(&pending, &finished).map_err(output_error)?;
+        let _ = clean_transaction(&finished);
         Ok(())
     })();
-    if !retain_staging {
-        let _ = fs::remove_dir_all(&staging);
+    if let Err(error) = result {
+        return match recover(output) {
+            Ok(()) => Err(error),
+            Err(recovery) => Err(output_error(format!(
+                "{}; recovery failed: {}",
+                error.message, recovery.message
+            ))),
+        };
     }
-    result
+    Ok(())
+}
+
+#[cfg(test)]
+mod publication_recovery_tests {
+    use super::*;
+
+    fn root() -> std::path::PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "prometeu-recovery-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn restores_each_interrupted_publication_and_retries_partial_recovery() {
+        for prior in [false, true] {
+            for count in 0..=4 {
+                let root = root();
+                let pending = root.join(JOURNAL);
+                fs::create_dir(&pending).unwrap();
+                fs::write(pending.join("owner"), b"prometeu-packer-v1").unwrap();
+                fs::write(pending.join("presence"), if prior { b"1111" } else { b"0000" }).unwrap();
+                for (i, name) in OUTPUT_NAMES.iter().enumerate() {
+                    if prior {
+                        fs::write(pending.join(format!("previous-{name}")), b"old").unwrap();
+                    }
+                    if i < count {
+                        fs::write(root.join(name), b"new").unwrap();
+                    } else if prior {
+                        fs::write(root.join(name), b"old").unwrap();
+                    }
+                }
+                // A leftover restore file models interruption while restoring a backup.
+                if prior {
+                    fs::write(pending.join("restore-assets.pa"), b"partial").unwrap();
+                }
+                recover(&root).unwrap();
+                for name in OUTPUT_NAMES {
+                    if prior {
+                        assert_eq!(fs::read(root.join(name)).unwrap(), b"old");
+                    } else {
+                        assert!(!root.join(name).exists());
+                    }
+                }
+                assert!(!pending.exists());
+                fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn output_guard_serializes_competing_callers() {
+        let root = root();
+        let guard = acquire_output_guard(&root, &root).unwrap();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
+        let other = root.clone();
+        let worker = std::thread::spawn(move || {
+            ready_tx.send(()).unwrap();
+            let _guard = acquire_output_guard(&other, &other).unwrap();
+            acquired_tx.send(()).unwrap();
+        });
+        ready_rx.recv().unwrap();
+        assert!(acquired_rx.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+        drop(guard);
+        acquired_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn subprocess_lock_release_after_termination() {
+        const ENV: &str = "PROMETEU_TEST_LOCK_CHILD";
+        if let Some(path) = std::env::var_os(ENV) {
+            let path = std::path::PathBuf::from(path);
+            let _guard = acquire_output_guard(&path, &path).unwrap();
+            fs::write(path.join("ready"), b"ready").unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
+        let root = root();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "publication_recovery_tests::subprocess_lock_release_after_termination",
+            ])
+            .env(ENV, &root)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !root.join("ready").exists() {
+            assert!(std::time::Instant::now() < deadline, "child did not acquire lock");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let other = root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _guard = acquire_output_guard(&other, &other).unwrap();
+            tx.send(()).unwrap();
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_unknown_transaction_without_deleting_it() {
+        let root = root();
+        let pending = root.join(JOURNAL);
+        fs::create_dir(&pending).unwrap();
+        fs::write(pending.join("unknown"), b"keep").unwrap();
+        assert!(recover(&root).is_err());
+        assert_eq!(fs::read(pending.join("unknown")).unwrap(), b"keep");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
