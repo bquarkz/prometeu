@@ -99,6 +99,15 @@ tasks.named<JavaExec>("run") {
 }
 
 val studioJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+// Development consumers need product JARs and their dependencies, but no bundled JDK.
+val prepareDevClasspath by tasks.registering(Sync::class) {
+    group = "application"
+    dependsOn(tasks.named("jar"))
+    from(tasks.named("jar"))
+    from(configurations.runtimeClasspath)
+    into(layout.buildDirectory.dir("dev-classpath/lib"))
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
 val studioRuntime = layout.buildDirectory.dir("studio-runtime")
 val assembleStudioRuntime by tasks.registering(Exec::class) {
     val jdk = studioJava.get().metadata.installationPath.asFile
@@ -166,14 +175,16 @@ tasks.register<Test>("assetAuthoringDesktopTest") {
 tasks.register<Test>("installedKnowledgeTest") {
     group = "verification"
     description = "Reads installed references and compiles their example in an isolated JVM outside the checkout."
-    dependsOn(tasks.named("installDist"))
+    val development = providers.gradleProperty("prometeuDevVersion").map { it.toBooleanStrict() }.orElse(false)
+    dependsOn(if (development.get()) prepareDevClasspath else tasks.named("installDist"))
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
     include("**/InstalledKnowledgeTest.class")
-    val distribution = layout.buildDirectory.dir("install/prometeu-app")
+    val distribution = layout.buildDirectory.dir(if (development.get()) "dev-classpath" else "install/prometeu-app")
     inputs.dir(distribution)
     systemProperty("studio.test.distribution", distribution.get().asFile.absolutePath)
+    if (development.get()) systemProperty("studio.test.java", studioJava.get().executablePath.asFile.absolutePath)
     systemProperty("pbs.registryConformanceDirectory",
         project(":prometeu-compiler:prometeu-build-pipeline").layout.buildDirectory.dir("registry-conformance").get().asFile.absolutePath)
 }

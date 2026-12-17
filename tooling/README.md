@@ -35,31 +35,37 @@ report, JUnit results, consolidated XML/HTML and the existing coverage floors
 before building and running headless integration. Unit and integration coverage
 are kept separate.
 
-Runtime unit, integration, PBX harness and inspector builds share the selected
-runtime checkout's `target` directory with the local development build. Set
-`CARGO_TARGET_DIR` to override it; relative paths resolve from that runtime
-checkout. Cargo separates profiles and features and coordinates concurrent
-builds. Distribution builds retain their separate cache, and each run snapshots
-its qualified artifacts and inspector executables. Coverage remains separate
-under Cargo's llvm-cov directory. Existing old caches are not migrated or removed.
+Development and verification builds share a Cargo target under
+`runtime/target/prometeu-dev/<key>`. The key hashes the checkout path and full
+branch ref and selected producer paths; detached HEAD uses the commit ID. Set `CARGO_TARGET_DIR` to change
+the base; relative paths resolve from the selected runtime checkout. Cargo and
+Gradle check source changes on every preparation. Up to eight recognized branch
+caches can coexist. Creating a ninth requires an explicit `make clean` for an
+unused branch. Unknown or symlinked data is never removed. Launches use independent
+temporary copies of the runtime and Studio JARs; Studio preferences and local
+settings persist under `build/dev/home` and are preserved by clean. The user's
+installed `codex-acp` is linked there if no adapter is already present. Qualification evidence and reports
+remain under `build/runs`.
 
 | Command | Behavior |
 | --- | --- |
 | `make venv` | Creates or reuses the local Python virtual environment. |
+| `make dev` | Prepares the local development runtime and Studio JARs without launching either application. |
+| `make studio` / `make os` | Prepares the development artifacts and launches Studio / the native runtime. |
 | `make doctor` | Checks producer checkouts, tools, Java 25 and native host target. |
 | `make test` | Tests this dispatcher, including failure and timeout behavior. |
-| `make clean` | Removes generated contents of `tooling/build`, including reports, while retaining the orchestrator lock. Refuses to run while the orchestrator is active. External report directories are untouched. |
+| `make clean` | Removes recognized development caches for all branches, preserving reports and qualification evidence. Refuses to run while the orchestrator is active. Use `make clean BRANCHES="main feature/example"` to select branches; full refs and detached commit IDs are also accepted. |
 | `make build-runtime` | Builds the local native distribution and extracts its umbrella ZIP into the current run. |
 | `make build-studio` | Runs `:prometeu-app:installDist`; snapshots the installation with bundled Java. |
 | `make build` | Builds both products; does not run integration tests. |
 | `make qualify-runtime` | Builds the runtime, then invokes the tooling native capacity qualifier against Studio's tests. |
 | `make integration-headless` / `make integration` | Builds, qualifies, prepares the compiler corpus, and runs the headless suites below. |
 | `make integration-desktop` | Builds, qualifies, prepares the corpus, and runs the selected desktop suites. Requires an active desktop session. |
-| `make verify` | Producer unit quality gates, typed ROM cartridge builds and firmware checks, product builds and headless integration. |
+| `make verify` | Prepares development artifacts, then runs producer unit quality gates, typed ROM cartridge builds and firmware checks, and headless integration. |
 
-Every command creates its own run directory. Integration always prepares fresh
+Dispatcher commands create their own run directory. Integration always prepares fresh
 candidate installations; it does not pick up a manually copied debug runtime.
-Tooling runs cargo-dist in a fresh workspace for each run. Its manifest records
+Explicit distribution builds run cargo-dist in a fresh workspace for each run. Their manifest records
 the distribution archives, SDK files, extracted installation and their hashes.
 Use the printed installation path when selecting a runtime in Studio. Run
 `make qualify-runtime` to build and qualify a candidate, then publish an immutable
@@ -67,7 +73,7 @@ read-only copy under `tooling/installations/runtime/<sha256>` and atomically upd
 `tooling/installations/runtime/current`. This directory survives `make clean`.
 The manifest records both paths. Alternatively run
 `scripts/qualify.py` with the installation path to qualify an existing candidate.
-Candidates are retained under the run directory and are removed by `make clean`.
+Candidates are retained under the run directory; `make clean` preserves them.
 Other build and integration commands do not update the current pointer; tooling
 does not replace an existing user installation or modify Studio configuration.
 The local mode produces target archives and checksums; it does not produce global
@@ -100,6 +106,16 @@ PROMETEU_DRY_RUN=1 make integration-headless
 | `PROMETEU_RUNTIME_TARGET` | Local `rustc -vV` host; cross-target execution is rejected |
 | `JAVA_HOME` | Optional JDK 25; its `bin` is prepended to the child PATH |
 | `PROMETEU_DRY_RUN` | `1` prints a plan, creates no build/test processes and records `PLANNED`, never `PASSED` |
+| `PROMETEU_STUDIO_ARGS` / `PROMETEU_OS_ARGS` | Arguments for `make studio` / `make os`; shell-style quotes group arguments without expansion or command execution. |
+
+The development and launch commands use the same `.env`, checkout paths and
+environment precedence as the dispatcher. Arguments may also be supplied as
+`PROMETEU_STUDIO_ARGS='...' make studio` or `PROMETEU_OS_ARGS='...' make os`.
+The OS starts in the tooling directory, so setting
+`PROMETEU_OS_ARGS=--games-root ../runtime/test-cartridges` in `.env` shows the
+packaged Dummy Boy and Stress Console test cartridges in its library. Without
+that setting the default library may be empty. Use an absolute path for a
+cartridge collection outside this workspace.
 
 Other inherited/local variables are passed to producer commands. The runner does
 not dump the environment into reports. `HOME` and `CODEX_HOME` remain inherited.

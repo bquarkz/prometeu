@@ -14,7 +14,10 @@ help: venv
 	@"$(VENV_PYTHON)" scripts/run.py --help
 
 dev:
-	@"$(PYTHON)" scripts/dev.py
+	@"$(PYTHON)" scripts/dev.py dev
+
+studio os:
+	@"$(PYTHON)" scripts/dev.py $@
 
 doctor build build-runtime build-studio qualify-runtime integration-headless integration-desktop verify: venv
 	@"$(VENV_PYTHON)" scripts/run.py $@

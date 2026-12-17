@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_report
+import dev
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARIES = ("prometeu", "prometeu-runtime", "prometeu-headless")
@@ -304,7 +305,7 @@ class Runner:
                 raise Failure(f"Producer checkout missing: {path}")
         if os.name != "posix":
             raise Failure("This first runner supports POSIX hosts (producer build scripts require bash)")
-        for tool in ("bash", "make", "cargo", "rustc", "dist", "java"):
+        for tool in (("bash", "make", "cargo", "rustc", "java") if self.target == "verify" else ("bash", "make", "cargo", "rustc", "dist", "java")):
             if not shutil.which(tool, path=self.c.env.get("PATH")):
                 raise Failure(f"Missing required tool: {tool}")
         def probe(argv):
@@ -349,7 +350,8 @@ class Runner:
         target = target if target.is_absolute() else self.c.runtime / target
         if target.is_symlink():
             raise Failure(f"Refusing symlinked runtime target directory: {target}")
-        return target.resolve()
+        target = target.resolve()
+        return dev.cargo_target(self.c.runtime, self.c.env, dev.checkout_key(runtime=self.c.runtime, studio=self.c.studio)) if self.target == "verify" else target
 
     def build_runtime(self):
         workspace = self.run / "runtime-distribution"
@@ -401,6 +403,32 @@ class Runner:
             if not (source / "runtime/bin/java").is_file() or not (source / "lib").is_dir():
                 raise Failure("Studio installation lacks bundled Java or application libraries")
             shutil.copytree(source, self.studio_install)
+            self.manifest["artifacts"]["studio"] = dict(tree_identity(self.studio_install), installation=str(self.studio_install))
+            self.save()
+
+    def prepare_development(self):
+        self.step("prepare-development", [sys.executable, self.c.root / "scripts/dev.py", "dev"], self.c.root,
+                  {"PROMETEU_ORCHESTRATOR_LOCKED": "1"})
+        if not self.c.dry:
+            source = self.c.root / "build/dev" / dev.checkout_key(runtime=self.c.runtime, studio=self.c.studio) / "runtime"
+            self.runtime_install.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(source, self.runtime_install)
+            jars = self.c.studio / "prometeu-app/build/dev-classpath/lib"
+            identity = tree_identity(jars)
+            shared = self.c.root / "build/dev-evidence/studio" / identity["sha256"]
+            if shared.is_symlink() or shared.parent.is_symlink():
+                raise Failure("Refusing symlinked Studio development evidence")
+            if not shared.exists():
+                shared.parent.mkdir(parents=True, exist_ok=True)
+                staged = shared.with_name("." + shared.name + "-" + uuid.uuid4().hex)
+                shutil.copytree(jars, staged / "lib")
+                staged.rename(shared)
+            if tree_identity(shared / "lib") != identity:
+                raise Failure("Stored Studio development artifacts changed")
+            self.studio_install = shared
+            self.manifest["artifacts"]["runtime"] = {"installation": str(self.runtime_install),
+                "executables": {name: digest(self.runtime_install / name) for name in BINARIES},
+                "files": tree_identity(self.runtime_install)}
             self.manifest["artifacts"]["studio"] = dict(tree_identity(self.studio_install), installation=str(self.studio_install))
             self.save()
 
@@ -738,7 +766,7 @@ class Runner:
                     record["rust"] = summary
                     self.save()
             self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
-            self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--test", "automation_process", "--", "--include-ignored"], integration_target)
+            self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--features", "studio-frame-profile,dev-version", "--test", "automation_process", "--", "--include-ignored"], integration_target)
             self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"], integration_target)
 
         def run_front(front, is_studio=False):
@@ -773,19 +801,23 @@ class Runner:
 
     def execute(self):
         try:
+            if self.target == "verify":
+                self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
             self.doctor()
             self.manifest["sourcesBefore"] = {name: self.snapshot_source(path) for name, path in (("runtime", self.c.runtime), ("studio", self.c.studio))}
             self.manifest["toolingSource"] = self.snapshot_source(self.c.root)
             integration = self.target in ("integration-headless", "integration-desktop", "verify")
             if self.target == "integration-desktop" and sys.platform != "darwin" and not (self.c.env.get("DISPLAY") or self.c.env.get("WAYLAND_DISPLAY")):
                 raise Failure("Desktop integration requires an active desktop session")
-            if self.target in ("build", "build-runtime", "qualify-runtime") or integration:
+            if self.target == "verify":
+                self.prepare_development()
+            if self.target in ("build", "build-runtime", "qualify-runtime") or (integration and self.target != "verify"):
                 self.build_runtime()
             if self.target == "qualify-runtime" or integration:
                 self.qualify()
             if self.target == "qualify-runtime" and not self.c.dry:
                 self.promote_runtime()
-            if self.target in ("build", "build-studio") or integration:
+            if self.target in ("build", "build-studio") or (integration and self.target != "verify"):
                 self.build_studio()
             if integration:
                 self.build_pbx_inspector()
@@ -821,6 +853,9 @@ class Runner:
                     expected = self.manifest["artifacts"]["runtime"]["executables"]
                     if {name: digest(self.runtime_install / name) for name in BINARIES} != expected:
                         raise Failure("Runtime installation changed during integration")
+                    files = self.manifest["artifacts"]["runtime"].get("files")
+                    if files is not None and tree_identity(self.runtime_install) != files:
+                        raise Failure("Runtime development files changed during integration")
                 if "studio" in self.manifest["artifacts"] and tree_identity(self.studio_install)["sha256"] != self.manifest["artifacts"]["studio"]["sha256"]:
                     raise Failure("Studio installation changed during integration")
             if self.target == "verify" and not self.c.dry:

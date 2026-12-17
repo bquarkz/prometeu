@@ -168,7 +168,8 @@ public class StudioApplicationConfiguration {
     @Bean
     p.studio.api.preferences.RuntimeSettingsStore runtimeSettingsStore(ObjectMapper mapper) {
         var stored = new p.studio.core.project.preferences.JsonRuntimeSettingsStore(
-                Path.of(System.getProperty("user.home"), ".prometeu-studio", "runtime-settings.json"), mapper);
+                Path.of(System.getProperty("prometeu.runtime.settings", Path.of(System.getProperty("user.home"),
+                        ".prometeu-studio", "runtime-settings.json").toString())), mapper);
         return new p.studio.api.preferences.RuntimeSettingsStore() {
             @Override public String load() { return stored.load(); }
             @Override public void save(String value) { if (value != null && !value.isBlank()) validate(value); stored.save(value); }

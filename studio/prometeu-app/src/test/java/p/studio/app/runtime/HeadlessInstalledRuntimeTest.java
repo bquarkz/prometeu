@@ -54,7 +54,7 @@ class HeadlessInstalledRuntimeTest {
                 assertEquals(outcome.capture().width(), image.getWidth()); assertEquals(outcome.capture().height(), image.getHeight());
                 assertEquals(3L, observed.getLast().completedFrames());
                 var state = session.call(TaskTools.HeadlessAction.STATE, Map.of());
-                assertEquals("0.1.0", state.values().get("runtimeVersion"));
+                assertEquals(ProductVersion.studio(), state.values().get("runtimeVersion"));
                 assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
                 session.call(TaskTools.HeadlessAction.SET_INPUT, Map.of("a", true));
                 session.call(TaskTools.HeadlessAction.CLEAR_INPUT, Map.of());

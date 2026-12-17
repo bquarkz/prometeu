@@ -47,7 +47,7 @@ class InstalledKnowledgeTest {
         }
         String probeClasses = Path.of(InstalledKnowledgeProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
         Path output = outsideRepository.resolve("probe.log");
-        var command = new java.util.ArrayList<>(java.util.List.of(distribution.resolve("runtime/bin/java").toString(),
+        var command = new java.util.ArrayList<>(java.util.List.of(System.getProperty("studio.test.java", distribution.resolve("runtime/bin/java").toString()),
                 "-Dpbs.registryConformanceDirectory=" + System.getProperty("pbs.registryConformanceDirectory"),
                 "-Dstudio.test.runtimeInstall=" + System.getProperty("studio.test.runtimeInstall", ""),
                 "-Dstudio.test.pbxInspector=" + System.getProperty("studio.test.pbxInspector", ""),
