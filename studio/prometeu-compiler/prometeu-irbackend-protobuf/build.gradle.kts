@@ -26,5 +26,5 @@ tasks.jar {
 
 tasks.named<JacocoReport>("jacocoTestReport") {
     dependsOn(tasks.named("compileJava"), tasks.named("generateProto"))
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude("p/studio/compiler/irbackend/protobuf/wire/**") } }))
+    classDirectories.setFrom(sourceSets.main.get().output.classesDirs.asFileTree.matching { exclude("p/studio/compiler/irbackend/protobuf/wire/**") })
 }

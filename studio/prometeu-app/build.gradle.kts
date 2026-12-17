@@ -34,7 +34,7 @@ sourceSets.main { resources.exclude("asset-capacity/**") }
 
 tasks.named<JacocoReport>("jacocoTestReport") {
     dependsOn(tasks.named("compileJava"), tasks.named("generateProto"))
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude("p/studio/runtime/play/**") } }))
+    classDirectories.setFrom(sourceSets.main.get().output.classesDirs.asFileTree.matching { exclude("p/studio/runtime/play/**") })
 }
 
 // Configure the application-capable UI module before lazy classpath queries configure it.

@@ -1,8 +1,12 @@
 """Publication prerequisites: incomplete or unrelated native failures never qualify."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("tooling_qualify", Path(__file__).resolve().parents[1] / "scripts/qualify.py")
 qualify = importlib.util.module_from_spec(SPEC)
@@ -24,6 +28,37 @@ class QualificationEvidenceTest(unittest.TestCase):
 
     def test_accepts_complete_matching_native_evidence(self):
         validate_report(self.report, self.identities)
+
+    def test_runs_focused_integration_test_and_publishes_fresh_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            studio, runtime = root / 'studio', root / 'runtime'
+            studio.mkdir(); runtime.mkdir()
+            project = root / 'integration-tests'
+            calls = []
+            def execute(args, cwd, check):
+                calls.append(args)
+                if len(calls) == 1:
+                    self.assertEqual(cwd, studio)
+                    self.assertIn(':prometeu-app:prepareDevClasspath', args)
+                    return
+                self.assertEqual(cwd, project)
+                self.assertEqual(args[args.index('--tests') + 1], qualify.TEST)
+                self.assertIn(f'-PstudioRoot={studio}', args)
+                self.assertIn(f'-PruntimeInstall={runtime}', args)
+                output = project / 'build/asset-authoring-qualification/native-capacity-boundaries.json'
+                output.parent.mkdir(parents=True)
+                output.write_text(json.dumps(self.report))
+                junit = project / f'build/test-results/test/TEST-{qualify.TEST}.xml'
+                junit.parent.mkdir(parents=True)
+                junit.write_text('<testsuite tests="1" failures="0" errors="0" skipped="0"/>')
+            with patch.object(sys, 'argv', ['qualify.py', '--studio', str(studio), '--runtime', str(runtime)]), \
+                 patch.object(qualify, 'identities', return_value=self.identities), \
+                 patch.object(qualify.subprocess, 'run', side_effect=execute):
+                qualify.main()
+            self.assertEqual(len(calls), 2)
+            evidence = studio / 'prometeu-app/build/qualification-resources/asset-capacity/evidence/native-capacity-boundaries.json'
+            self.assertEqual(json.loads(evidence.read_text()), self.report)
 
     def test_rejects_changed_backend_identity(self):
         self.report["executables"]["prometeu-headless"] = "different"

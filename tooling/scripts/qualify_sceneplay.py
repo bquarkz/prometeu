@@ -42,11 +42,14 @@ def main():
         tmp = Path(tmpdir)
         env = os.environ.copy()
         env['PROMETEU_SCENE_ABI_EVIDENCE'] = str(tmp / 'captured')
-        junit_file = studio / f'prometeu-app/build/test-results/sceneAbiQualificationTest/TEST-{TEST_CLASS}.xml'
+        project = studio.parent / 'integration-tests'
+        junit_file = project / f'build/test-results/test/TEST-{TEST_CLASS}.xml'
         junit_file.unlink(missing_ok=True)
-        subprocess.run([str(studio / 'gradlew'), '--init-script', str(Path(__file__).resolve().parent / 'studio-no-coverage.init.gradle'), ':prometeu-app:sceneAbiQualificationTest',
-            '--tests', f'{TEST_CLASS}.{TEST_METHOD}', f'-PstudioRuntimeInstall={runtime}',
-            '--no-daemon', '--console=plain', '--rerun-tasks'], cwd=studio, env=env, check=True)
+        subprocess.run([str(studio / 'gradlew'), ':prometeu-app:prepareDevClasspath',
+            '--no-daemon', '--console=plain'], cwd=studio, env=env, check=True)
+        subprocess.run([str(studio / 'gradlew'), '-p', str(project), 'test',
+            '--tests', f'{TEST_CLASS}.{TEST_METHOD}', f'-PstudioRoot={studio}', f'-PruntimeInstall={runtime}',
+            '--no-daemon', '--console=plain', '--rerun-tasks'], cwd=project, env=env, check=True)
         junit = junit_file.read_bytes()
         suite = ET.fromstring(junit)
         if (suite.get('tests') != '1' or any(int(suite.get(k, '0')) for k in ('failures', 'errors', 'skipped'))

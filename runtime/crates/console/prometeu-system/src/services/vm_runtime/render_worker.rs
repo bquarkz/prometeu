@@ -248,7 +248,6 @@ fn run_worker_loop<B, S>(
             Ok(Err(error)) | Err(error) => record_error(&state, error, frame_id),
         }
     }
-
 }
 
 fn record_published(state: &Arc<Mutex<RenderWorkerState>>, frame_id: FrameId) {

@@ -553,7 +553,7 @@ impl HostRunner {
                         mappings: items
                             .into_iter()
                             .map(|m| pb::DebugMapping {
-                                pc: m.pc as u32,
+                                pc: m.pc,
                                 span: protobuf::MessageField::some(pb::DebugSpan {
                                     file: m.span.file_id,
                                     start: m.span.start,

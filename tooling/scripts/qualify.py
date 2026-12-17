@@ -69,16 +69,19 @@ def main():
     resources = prepare_resources(studio, args.resources)
     installation = args.runtime.resolve(strict=True)
     before = identities(installation)
-    output = studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
-    junit = studio / f"prometeu-app/build/test-results/assetCapacityProcessTest/TEST-{TEST}.xml"
+    project = studio.parent / "integration-tests"
+    output = project / "build/asset-authoring-qualification/native-capacity-boundaries.json"
+    junit = project / f"build/test-results/test/TEST-{TEST}.xml"
     evidence = resources / "asset-capacity/evidence/native-capacity-boundaries.json"
     # A failed invocation must never publish a stale successful report.
     output.unlink(missing_ok=True)
     junit.unlink(missing_ok=True)
     evidence.unlink(missing_ok=True)
-    subprocess.run([str(studio / "gradlew"), "--init-script", str(Path(__file__).resolve().parent / "studio-no-coverage.init.gradle"), ":prometeu-app:assetCapacityProcessTest",
-                    "--tests", TEST, f"-PstudioRuntimeInstall={installation}",
+    subprocess.run([str(studio / "gradlew"), ":prometeu-app:prepareDevClasspath",
                     "--no-daemon", "--console=plain"], cwd=studio, check=True)
+    subprocess.run([str(studio / "gradlew"), "-p", str(project), "test",
+                    "--tests", TEST, f"-PstudioRoot={studio}", f"-PruntimeInstall={installation}",
+                    "--no-daemon", "--console=plain", "--rerun-tasks"], cwd=project, check=True)
     suite = ET.parse(junit).getroot()
     if (int(suite.attrib["tests"]) < 1
             or any(int(suite.attrib.get(key, "0")) for key in ("failures", "errors", "skipped"))):

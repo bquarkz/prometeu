@@ -19,7 +19,7 @@ class ScenePlayQualificationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        root = Path(self.temp.name)
+        root = Path(self.temp.name).resolve()
         self.studio, self.runtime = root / 'studio', root / 'runtime'
         self.studio.mkdir(); self.runtime.mkdir()
         self.evidence = self.studio / 'prometeu-app/build/qualification-resources/asset-capacity/evidence'
@@ -40,12 +40,18 @@ class ScenePlayQualificationTest(unittest.TestCase):
             subject.main()
 
     def fake_success(self, args, cwd, env, check):
-        self.assertIn(':prometeu-app:sceneAbiQualificationTest', args)
+        if ':prometeu-app:prepareDevClasspath' in args:
+            self.assertEqual(self.studio, cwd)
+            return
+        self.assertEqual(self.studio.parent / 'integration-tests', cwd)
+        self.assertEqual(f'{subject.TEST_CLASS}.{subject.TEST_METHOD}', args[args.index('--tests') + 1])
+        self.assertIn(f'-PstudioRoot={self.studio}', args)
+        self.assertIn(f'-PruntimeInstall={self.runtime}', args)
         output = Path(env['PROMETEU_SCENE_ABI_EVIDENCE'])
         output.mkdir(parents=True, exist_ok=True)
         (output / 'program.pbx').write_bytes(b'pbx scene_arena loading_epoch renderer_create paint')
         (output / 'manifest.json').write_text('{"capabilities":["scene","composer"]}')
-        junit = Path(cwd) / f'prometeu-app/build/test-results/sceneAbiQualificationTest/TEST-{subject.TEST_CLASS}.xml'
+        junit = Path(cwd) / f'build/test-results/test/TEST-{subject.TEST_CLASS}.xml'
         junit.parent.mkdir(parents=True, exist_ok=True)
         junit.write_text(f'<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="{subject.TEST_METHOD}()"/></testsuite>')
 
@@ -75,6 +81,7 @@ class ScenePlayQualificationTest(unittest.TestCase):
     def test_missing_native_binding_does_not_publish(self):
         def missing(*args, **kwargs):
             self.fake_success(*args, **kwargs)
-            (Path(kwargs['env']['PROMETEU_SCENE_ABI_EVIDENCE']) / 'program.pbx').write_bytes(b'loading_epoch')
+            if 'test' in args[0]:
+                (Path(kwargs['env']['PROMETEU_SCENE_ABI_EVIDENCE']) / 'program.pbx').write_bytes(b'loading_epoch')
         with self.assertRaisesRegex(ValueError, 'not exercised'): self.run_qualifier(missing)
         self.assertFalse((self.evidence / 'scene-arena.json').exists())

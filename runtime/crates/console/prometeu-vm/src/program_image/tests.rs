@@ -291,7 +291,6 @@ fn final_session_and_snapshot_drop_release_image_and_constant_domain() {
     assert!(strings_weak.upgrade().is_none());
 }
 
-
 #[test]
 fn string_identity_binary_search_preserves_constant_order_and_lease_indices() {
     let constants = (0..1024).map(|i| K::String(format!("owner-{i}"))).collect::<Vec<_>>();

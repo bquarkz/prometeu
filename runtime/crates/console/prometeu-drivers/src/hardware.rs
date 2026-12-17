@@ -78,7 +78,6 @@ impl Hardware {
             }
         }
         self.gfx.present_submission(submission);
-
     }
 }
 

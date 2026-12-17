@@ -845,14 +845,11 @@ class DispatchTest(unittest.TestCase):
         run = runner.Runner(self.config, "qualify-runtime")
         identities = {"prometeu": "a", "prometeu-headless": "b", "prometeu-runtime": "c"}
         run.manifest["artifacts"]["runtime"] = {"executables": identities}
-        report = self.config.studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
-        report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(json.dumps({"executables": identities}))
         resources = run.run / "qualification-resources/asset-capacity"
         evidence = resources / "evidence"
         evidence.mkdir(parents=True)
         capacity = evidence / "native-capacity-boundaries.json"
-        capacity.write_text("capacity")
+        capacity.write_text(json.dumps({"executables": identities}))
         scene = evidence / "scene-arena.json"
         for suffix in (".pbx", ".xml", "-manifest.json"):
             Path(str(scene.with_suffix("")) + suffix).write_text(suffix)
@@ -869,6 +866,16 @@ class DispatchTest(unittest.TestCase):
         retained = run.run / "scene-qualification/record.json"
         self.assertEqual(record, json.loads(retained.read_text()))
         self.assertEqual(str(retained.parent), run.manifest["artifacts"]["sceneQualification"]["path"])
+
+    def test_qualification_uses_runtime_version_for_all_gradle_invocations(self):
+        for target, version in (("qualify-runtime", "false"), ("verify", "true")):
+            with self.subTest(target=target):
+                run = runner.Runner(self.config, target)
+                run.c.dry = True
+                with patch.object(run, "step") as step:
+                    run.qualify()
+                for call in step.call_args_list:
+                    self.assertEqual(version, call.args[3]["ORG_GRADLE_PROJECT_prometeuDevVersion"])
 
     def test_failed_qualification_never_promotes(self):
         run = runner.Runner(self.config, "qualify-runtime")

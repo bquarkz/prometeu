@@ -922,7 +922,6 @@ fn reinsertion_retains_ram_and_different_card_requires_explicit_load() {
     assert!(!session.unsaved());
 }
 
-
 #[test]
 fn full_card_admission_preserves_card_and_memory_only_can_extend_existing_data() {
     use crate::memcard::{

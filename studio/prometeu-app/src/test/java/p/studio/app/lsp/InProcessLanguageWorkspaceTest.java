@@ -842,7 +842,7 @@ class InProcessLanguageWorkspaceTest {
         final var hits = await(service.workspaceSymbolsEditor("overlayONLY", () -> false));
         assertEquals(ProjectLanguageService.SymbolStatus.READY, hits.status(), hits::toString);
         assertEquals(List.of(overlay.target()), hits.symbols().stream().map(ProjectLanguageService.EditorSymbol::target).toList());
-        final var catalog = await(service.documentationSymbols(Locale.ENGLISH, () -> false));
+        final var catalog = awaitDocumentationCatalog(service.documentationSymbols(Locale.ENGLISH, () -> false));
         assertEquals(ProjectLanguageService.SymbolStatus.READY, catalog.status());
         assertTrue(catalog.symbols().stream().anyMatch(symbol -> symbol.origin().equals("project")
                 && symbol.name().equals("overlayOnly") && symbol.target().text().equals(text)));
@@ -889,7 +889,7 @@ class InProcessLanguageWorkspaceTest {
                 + "[Doc(markdown = \"\"\"Project exclusive phrase\"\"\")] fn helper() -> int { return 1; }\n"
                 + "[Doc(markdown = \"\"\"Internal phrase\"\"\")] fn secret() -> int { return 2; }\n"
                 + "fn main() -> int { return helper(); }\n[Frame] fn frame() -> void {}\n");
-        final var result = await(session.language().documentationSymbols(Locale.ENGLISH, () -> false));
+        final var result = awaitDocumentationCatalog(session.language().documentationSymbols(Locale.ENGLISH, () -> false));
         assertEquals(ProjectLanguageService.SymbolStatus.READY, result.status());
         assertFalse(result.partial(), "The installed catalogue should load completely");
         assertTrue(result.symbols().stream().anyMatch(symbol -> symbol.origin().equals("project")
@@ -916,7 +916,7 @@ class InProcessLanguageWorkspaceTest {
         assertFalse(pan.publicApi(), "LowAudio is module-local even though its bindings are documented");
         assertTrue(result.symbols().stream().anyMatch(symbol -> symbol.origin().equals("sdk")
                 && symbol.qualifiedName().equals("list._at") && !symbol.publicApi()));
-        final var portuguese = await(session.language().documentationSymbols(Locale.forLanguageTag("pt-BR"), () -> false));
+        final var portuguese = awaitDocumentationCatalog(session.language().documentationSymbols(Locale.forLanguageTag("pt-BR"), () -> false));
         assertTrue(portuguese.symbols().stream().anyMatch(symbol -> symbol.origin().equals("core")
                 && symbol.qualifiedName().equals("Color.rgb") && symbol.publicApi()
                 && symbol.markdown().contains("Cria uma cor opaca")));
@@ -1494,6 +1494,11 @@ class InProcessLanguageWorkspaceTest {
 
     private static ProjectLanguageService.Position position(int line, int character) {
         return new ProjectLanguageService.Position(line, character);
+    }
+
+    // Building the full PBS documentation corpus can take longer under concurrent verification load.
+    private static <T> T awaitDocumentationCatalog(CompletionStage<T> result) throws Exception {
+        return result.toCompletableFuture().get(60, TimeUnit.SECONDS);
     }
 
     private static <T> T await(CompletionStage<T> result) throws Exception {

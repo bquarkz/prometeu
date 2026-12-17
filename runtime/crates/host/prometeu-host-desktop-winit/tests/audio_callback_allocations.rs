@@ -169,7 +169,6 @@ fn full_frame_and_combined_lifecycle_fit_one_packet() {
 /// fixture reads the checked-in asset pack and writes a temporary host save;
 /// it does not certify asset decoding or guest memcard scheduling.
 
-
 #[test]
 fn unloaded_banks_empty_samples_and_controls_reclaim_on_service() {
     use prometeu_drivers::SoundBankPoolInstaller;

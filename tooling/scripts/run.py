@@ -435,12 +435,13 @@ class Runner:
             self.save()
 
     def qualify(self):
+        version_env = {"ORG_GRADLE_PROJECT_prometeuDevVersion": "false" if self.target == "qualify-runtime" else "true"}
         self.step("qualify-runtime", [sys.executable, self.c.root / "scripts/qualify.py", "--studio", self.c.studio,
                   "--runtime", self.runtime_install, "--resources", self.run / "qualification-resources"], self.c.root,
-                  {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+                  dict(version_env, JAVA_TOOL_OPTIONS=self.java_options(True)))
         if not self.c.dry:
             # Retain provider-produced qualification evidence alongside the invocation log.
-            source = self.c.studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
+            source = self.run / "qualification-resources/asset-capacity/evidence/native-capacity-boundaries.json"
             evidence = json.loads(source.read_text())
             identities = (self.manifest["artifacts"]["runtime"]["executables"] if self.target == "qualify-runtime"
                           else {name: digest(self.runtime_install / name) for name in BINARIES})
@@ -449,7 +450,7 @@ class Runner:
             shutil.copyfile(source, self.run / "native-capacity-boundaries.json")
         self.step("qualify-sceneplay", [sys.executable, self.c.root / "scripts/qualify_sceneplay.py", "--studio", self.c.studio,
                   "--runtime", self.runtime_install, "--resources", self.run / "qualification-resources"], self.c.root,
-                  {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+                  dict(version_env, JAVA_TOOL_OPTIONS=self.java_options(True)))
         if not self.c.dry:
             resources = self.run / "qualification-resources"
             evidence = resources / "asset-capacity/evidence/scene-arena.json"
@@ -469,13 +470,13 @@ class Runner:
             self.manifest["artifacts"]["sceneQualification"] = (dict(tree_identity(evidence_dir), path=str(evidence_dir))
                                                                   if self.target == "qualify-runtime" else {"path": str(evidence_dir)})
         self.step("prepare-play-classpath", [self.c.studio / "gradlew", ":prometeu-app:prepareDevClasspath",
-                  "-PprometeuDevVersion=true", "--no-daemon", "--console=plain"], self.c.studio)
+                  "--no-daemon", "--console=plain"], self.c.studio, version_env)
         project = self.c.studio.parent / "integration-tests"
         self.step("admit-sceneplay", [self.c.studio / "gradlew", "-p", project, "test",
                   "--tests", "p.integration.PlayScenariosSpec.generated scene uses only an explicitly paired native target",
                   f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
                   "--no-daemon", "--console=plain", "--rerun-tasks"], project,
-                  {"JAVA_TOOL_OPTIONS": self.java_options(True), "PROMETEU_TEST_NATIVE_SCENE_REQUIRED": "1"})
+                  dict(version_env, JAVA_TOOL_OPTIONS=self.java_options(True), PROMETEU_TEST_NATIVE_SCENE_REQUIRED="1"))
         if not self.c.dry:
             junit_summary(project / "build/test-results/test", ["p.integration.PlayScenariosSpec"])
         if not self.c.dry:

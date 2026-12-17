@@ -181,7 +181,7 @@ impl<W: Write> Writer<W> {
         validate_payload(envelope.payload.as_ref().unwrap(), length)?;
         self.sequence = sequence;
         self.output.write_all(&(length as u32).to_le_bytes())?;
-        envelope.write_to_writer(&mut self.output).map_err(|e| io::Error::other(e))?;
+        envelope.write_to_writer(&mut self.output).map_err(io::Error::other)?;
         self.output.flush()?;
         Ok(envelope.payload.take().unwrap())
     }

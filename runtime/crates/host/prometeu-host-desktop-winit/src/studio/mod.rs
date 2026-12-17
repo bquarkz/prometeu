@@ -626,6 +626,21 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
     outcome
 }
 
+fn debug_error(epoch: u64, message: &str) -> pb::DebugResponse {
+    pb::DebugResponse {
+        epoch,
+        result: Some(pb::debug_response::Result::Error(message.to_owned())),
+        ..Default::default()
+    }
+}
+fn debug_accepted(epoch: u64) -> pb::DebugResponse {
+    pb::DebugResponse {
+        epoch,
+        result: Some(pb::debug_response::Result::Accepted(pb::Empty::new())),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod terminal_tests {
     use super::*;
@@ -677,20 +692,5 @@ mod terminal_tests {
         assert_eq!(flush_deadline(terminal), started + Duration::from_millis(1500));
         assert_eq!(drain_deadline(terminal, started), started + LOG_DRAIN_BUDGET);
         assert_eq!(drain_deadline(terminal, terminal - Duration::from_millis(5)), terminal);
-    }
-}
-
-fn debug_error(epoch: u64, message: &str) -> pb::DebugResponse {
-    pb::DebugResponse {
-        epoch,
-        result: Some(pb::debug_response::Result::Error(message.to_owned())),
-        ..Default::default()
-    }
-}
-fn debug_accepted(epoch: u64) -> pb::DebugResponse {
-    pb::DebugResponse {
-        epoch,
-        result: Some(pb::debug_response::Result::Accepted(pb::Empty::new())),
-        ..Default::default()
     }
 }

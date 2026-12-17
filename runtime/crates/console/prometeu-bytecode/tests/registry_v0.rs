@@ -974,7 +974,6 @@ fn array_stride_uses_stored_element_layout_and_defaults_are_typed() {
     assert_eq!(registry.type_layout(TypeId(3)).unwrap().storage.default_values(), &[Value::Null]);
 }
 
-
 #[test]
 fn independent_multi_slot_signature_fixture_has_no_serialized_widths() {
     // vec2 import; fn(vec2)->vec2; GET_LOCAL 0; GET_LOCAL 1; RET.
