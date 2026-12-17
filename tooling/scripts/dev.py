@@ -9,13 +9,15 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 output = root / "tooling" / "build" / "dev"
-target = output / "cargo"
+checkout = root / "runtime"
+target = Path(os.environ.get("CARGO_TARGET_DIR") or "target")
+target = (target if target.is_absolute() else checkout / target).resolve()
 runtime = output / "runtime"
 home = output / "home"
 env = os.environ.copy()
 env["CARGO_TARGET_DIR"] = str(target)
 subprocess.run(["cargo", "build", "--release", "-p", "prometeu-cli", "--bins",
-                "--features", "studio-frame-profile,dev-version"], cwd=root / "runtime", env=env, check=True)
+                "--features", "studio-frame-profile,dev-version"], cwd=checkout, env=env, check=True)
 runtime.mkdir(parents=True, exist_ok=True)
 suffix = ".exe" if os.name == "nt" else ""
 for name in ("prometeu", "prometeu-runtime", "prometeu-headless"):

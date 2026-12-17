@@ -342,6 +342,15 @@ class Runner:
                     directory.chmod(0o700)
         return target_dir
 
+    def runtime_build_target(self):
+        # Resolve relative Cargo overrides from the runtime checkout consistently,
+        # including for subprocesses whose working directory is elsewhere.
+        target = Path(self.c.env.get("CARGO_TARGET_DIR") or "target")
+        target = target if target.is_absolute() else self.c.runtime / target
+        if target.is_symlink():
+            raise Failure(f"Refusing symlinked runtime target directory: {target}")
+        return target.resolve()
+
     def build_runtime(self):
         workspace = self.run / "runtime-distribution"
         workspace.mkdir()
@@ -504,8 +513,7 @@ class Runner:
 
     def rust_tests(self, name, args, target_dir=None):
         env = {"PROMETEU_PROTOCOL_TEST_INSTALL": str(self.runtime_install)}
-        if target_dir is not None:
-            env["CARGO_TARGET_DIR"] = str(target_dir)
+        env["CARGO_TARGET_DIR"] = str(target_dir or self.runtime_build_target())
         record = self.step(name, args, self.c.runtime, env)
         if not self.c.dry:
             summary = rust_summary(record["log"])
@@ -525,7 +533,7 @@ class Runner:
                 f"-PpbxRegistryFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_registry_fixtures'}"]
 
     def build_pbx_inspector(self):
-        cache = self.runtime_cache("pbx-inspector")
+        cache = self.runtime_build_target()
         self.step("build-pbx-inspector", ["cargo", "build", "-p", "prometeu-irbackend", "--example", "pbx_inspect", "--example", "pbx_catalog_fixtures", "--example", "pbx_registry_fixtures"],
                   self.c.runtime, {"CARGO_TARGET_DIR": str(cache)})
         if not self.c.dry:
@@ -555,7 +563,7 @@ class Runner:
     def run_pbx_conformance(self):
         self.step("pbx-conformance", [sys.executable, self.c.root / "scripts/pbx-conformance/run.py",
                   "--studio", self.c.studio, "--runtime", self.c.runtime], self.c.root,
-                  {"CARGO_TARGET_DIR": str(self.runtime_cache("pbx-conformance"))})
+                  {"CARGO_TARGET_DIR": str(self.runtime_build_target())})
 
     def installed_pbx_producers(self):
         knowledge = "p.studio.app.compiler.InstalledKnowledgeTest"
@@ -581,8 +589,9 @@ class Runner:
             shutil.rmtree(path)
 
     def runtime_unit_gate(self):
-        self.step("runtime-unit-gate", ["make", "ci-domain-tests"], self.c.runtime)
-        self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime)
+        env = {"CARGO_TARGET_DIR": str(self.runtime_build_target())}
+        self.step("runtime-unit-gate", ["make", "ci-domain-tests"], self.c.runtime, env)
+        self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime, env)
 
     def studio_build_directories(self):
         for root, dirs, files in os.walk(self.c.studio, followlinks=False):
@@ -638,7 +647,9 @@ class Runner:
                 for p in sorted(build / "jacoco/test.exec" for build in self.studio_build_directories()) if p.is_file()}
 
     def coverage_gates(self):
-        self.step("runtime-coverage-gate", ["make", "ci-domain-coverage"], self.c.runtime)
+        # llvm-cov clean must never operate on the shared uninstrumented tree.
+        self.step("runtime-coverage-gate", ["make", "ci-domain-coverage"], self.c.runtime,
+                  {"CARGO_TARGET_DIR": str(self.c.runtime / "target/coverage-build")})
         if not self.c.dry:
             coverage = self.c.runtime / "target/llvm-cov"
             shutil.copytree(coverage, self.run / "runtime-coverage")
@@ -670,7 +681,7 @@ class Runner:
 
     def verify_parallel(self):
         self.clear_studio_unit_evidence()
-        integration_target = self.runtime_cache("runtime-integration")
+        integration_target = self.runtime_build_target()
         studio_done = threading.Event()
         failures = []
 

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import platform
 import subprocess
@@ -33,6 +34,8 @@ parser.add_argument("--generic-structs-only", action="store_true", help="Run the
 args = parser.parse_args()
 studio = args.studio.resolve(strict=True)
 runtime = args.runtime.resolve(strict=True)
+target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or "target")
+os.environ["CARGO_TARGET_DIR"] = str((target if target.is_absolute() else runtime / target).resolve())
 fixtures = args.fixtures if args.fixtures.is_absolute() else studio / args.fixtures
 if not args.math_only:
     provider_vectors = runtime / "crates/console/prometeu-vm/tests/fixtures/random-conformance.tsv"
@@ -43,7 +46,7 @@ provider_hash_vectors = runtime / "crates/console/prometeu-vm/tests/fixtures/has
 consumer_hash_vectors = studio / "prometeu-architecture-tests/src/test/resources/hash/hash-conformance.tsv"
 if provider_hash_vectors.read_bytes() != consumer_hash_vectors.read_bytes():
     raise SystemExit("Hash oracle differs from selected provider")
-print(subprocess.check_output(["rustc", "-Vv"], text=True).strip(), flush=True)
+print(subprocess.check_output(["rustc", "-Vv"], cwd=runtime, text=True).strip(), flush=True)
 for source in [pathlib.Path(__file__), pathlib.Path(__file__).with_name("main.rs"),
                pathlib.Path(__file__).with_name("stack_queue.rs"),
                pathlib.Path(__file__).with_name("lifecycle.rs"),
@@ -87,4 +90,4 @@ with tempfile.TemporaryDirectory(prefix="pbx-conformance-") as directory:
     (root / "src/result.rs").write_text(pathlib.Path(__file__).with_name("result.rs").read_text())
     (root / "src/memcard.rs").write_text(pathlib.Path(__file__).with_name("memcard.rs").read_text())
     (root / "src/lifecycle.rs").write_text(pathlib.Path(__file__).with_name("lifecycle.rs").read_text())
-    subprocess.run(["cargo", "run", *(["--release"] if args.release else []), *([] if args.online else ["--offline"]), "--manifest-path", str(root / "Cargo.toml"), "--", str(fixtures.resolve()), str(runtime / "devtools/headless-protocol/response.schema.json"), *(["--registry-only"] if args.registry_only else []), *(["--rom-only"] if args.rom_only else []), *(["--animation-only"] if args.animation_only else []), *(["--result-only"] if args.result_only else []), *(["--catalog-only"] if args.catalog_only else []), *(["--memcard-only"] if args.memcard_only else []), *(["--lifecycle-only"] if args.lifecycle_only else []), *(["--stack-queue-only"] if args.stack_queue_only else []), *(["--map-only"] if args.map_only else []), *(["--set-only"] if args.set_only else []), *(["--identity-hashing-only"] if args.identity_hashing_only else []), *(["--math-only"] if args.math_only else []), *(["--random-only"] if args.random_only else []), *(["--generic-contracts-only"] if args.generic_contracts_only else []), *(["--generic-structs-only"] if args.generic_structs_only else []), *(["--list-cursor-only"] if args.list_cursor_only else []), *(["--linked-only"] if args.linked_only else [])], cwd=studio, check=True)
+    subprocess.run(["cargo", "run", *(["--release"] if args.release else []), *([] if args.online else ["--offline"]), "--manifest-path", str(root / "Cargo.toml"), "--", str(fixtures.resolve()), str(runtime / "devtools/headless-protocol/response.schema.json"), *(["--registry-only"] if args.registry_only else []), *(["--rom-only"] if args.rom_only else []), *(["--animation-only"] if args.animation_only else []), *(["--result-only"] if args.result_only else []), *(["--catalog-only"] if args.catalog_only else []), *(["--memcard-only"] if args.memcard_only else []), *(["--lifecycle-only"] if args.lifecycle_only else []), *(["--stack-queue-only"] if args.stack_queue_only else []), *(["--map-only"] if args.map_only else []), *(["--set-only"] if args.set_only else []), *(["--identity-hashing-only"] if args.identity_hashing_only else []), *(["--math-only"] if args.math_only else []), *(["--random-only"] if args.random_only else []), *(["--generic-contracts-only"] if args.generic_contracts_only else []), *(["--generic-structs-only"] if args.generic_structs_only else []), *(["--list-cursor-only"] if args.list_cursor_only else []), *(["--linked-only"] if args.linked_only else [])], cwd=runtime, check=True)

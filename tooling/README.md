@@ -35,6 +35,14 @@ report, JUnit results, consolidated XML/HTML and the existing coverage floors
 before building and running headless integration. Unit and integration coverage
 are kept separate.
 
+Runtime unit, integration, PBX harness and inspector builds share the selected
+runtime checkout's `target` directory with the local development build. Set
+`CARGO_TARGET_DIR` to override it; relative paths resolve from that runtime
+checkout. Cargo separates profiles and features and coordinates concurrent
+builds. Distribution builds retain their separate cache, and each run snapshots
+its qualified artifacts and inspector executables. Coverage remains separate
+under Cargo's llvm-cov directory. Existing old caches are not migrated or removed.
+
 | Command | Behavior |
 | --- | --- |
 | `make venv` | Creates or reuses the local Python virtual environment. |

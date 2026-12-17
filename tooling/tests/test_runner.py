@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import os
+import runpy
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +19,31 @@ SPEC.loader.exec_module(runner)
 
 
 class EnvironmentTest(unittest.TestCase):
+    def test_dev_script_routes_cargo_to_runtime_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            script = root / "tooling/scripts/dev.py"
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(runner.ROOT / "scripts/dev.py", script)
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": "custom"}), \
+                 patch.object(sys, "argv", [str(script)]), \
+                 patch("subprocess.run") as call, patch("shutil.copy2"):
+                runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(str(root / "runtime/custom"), call.call_args_list[0].kwargs["env"]["CARGO_TARGET_DIR"])
+
+    def test_standalone_pbx_routes_cargo_from_selected_runtime(self):
+        script = runner.ROOT / "scripts/pbx-conformance/run.py"
+        runtime = runner.ROOT.parent / "runtime"
+        studio = runner.ROOT.parent / "studio"
+        with patch.dict(os.environ, {"CARGO_TARGET_DIR": "custom"}), \
+             patch.object(sys, "argv", [str(script), "--runtime", str(runtime), "--studio", str(studio)]), \
+             patch("platform.platform", return_value="stub"), \
+             patch("subprocess.check_output", return_value="stub"), patch("subprocess.run") as call, \
+             patch("builtins.print"):
+            runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(str(runtime / "custom"), os.environ["CARGO_TARGET_DIR"])
+        self.assertEqual(runtime, call.call_args.kwargs["cwd"])
+
     def test_java_version_ignores_echoed_options_and_requires_actual_jdk25(self):
         output = 'Picked up JAVA_TOOL_OPTIONS: -Dprivate=hidden\nopenjdk version "25.0.4" LTS\n'
         self.assertEqual('openjdk version "25.0.4" LTS', runner.java_version(output))
@@ -512,12 +539,38 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual("2", (second.run / "inspector-target/debug/examples/pbx_inspect").read_text())
         self.assertEqual(runner.digest(original), first.manifest["artifacts"]["pbxInspector"]["executables"]["pbx_inspect"]["sha256"])
         self.config.dry = True
-        for runtime, target in ((self.config.runtime, "other"), (self.root / "other-checkout", "host")):
+        for runtime, target in ((self.root / "other-checkout", "host"),):
             self.config.runtime, self.config.target = runtime, target
             probe = runner.Runner(self.config, "verify")
             with patch.object(probe, "step") as step:
                 probe.build_pbx_inspector()
             self.assertNotEqual(str(targets[0]), step.call_args.args[3]["CARGO_TARGET_DIR"])
+
+    def test_shared_runtime_target_and_override(self):
+        run = runner.Runner(self.config, "verify")
+        self.assertEqual(self.config.runtime / "target", run.runtime_build_target())
+        self.config.env["CARGO_TARGET_DIR"] = "custom target"
+        self.assertEqual(self.config.runtime / "custom target", run.runtime_build_target())
+        with patch.object(run, "step") as step:
+            run.runtime_unit_gate()
+            self.assertTrue(all(call.args[3]["CARGO_TARGET_DIR"] == str(run.runtime_build_target())
+                                for call in step.call_args_list))
+            run.run_pbx_conformance()
+            self.assertEqual(str(run.runtime_build_target()), step.call_args.args[3]["CARGO_TARGET_DIR"])
+            self.config.dry = True
+            run.rust_tests("integration", ["make", "test-integration"])
+            self.assertEqual(str(run.runtime_build_target()), step.call_args.args[3]["CARGO_TARGET_DIR"])
+        self.config.env["CARGO_TARGET_DIR"] = str(self.root / "absolute")
+        self.assertEqual((self.root / "absolute").resolve(), run.runtime_build_target())
+        (self.root / "linked").symlink_to(self.root, target_is_directory=True)
+        self.config.env["CARGO_TARGET_DIR"] = str(self.root / "linked")
+        with self.assertRaises(runner.Failure):
+            run.runtime_build_target()
+        self.config.dry = True
+        with patch.object(run, "step") as step:
+            run.coverage_gates()
+            self.assertEqual(str(self.config.runtime / "target/coverage-build"),
+                             step.call_args_list[0].args[3]["CARGO_TARGET_DIR"])
 
     def test_inspector_cache_rejects_symlinked_artifact(self):
         self.config.target = "host"
