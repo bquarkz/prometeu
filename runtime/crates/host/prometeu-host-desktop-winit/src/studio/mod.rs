@@ -15,11 +15,33 @@ use std::{
     time::{Duration, Instant},
 };
 use transport::Transport;
+use wire::pb::{self, envelope::Payload};
+
+#[derive(Debug, PartialEq, Eq)]
+enum ControlAction {
+    Start,
+    Arm,
+    Pause,
+    Resume,
+    Stop,
+    Noop,
+    Invalid,
+}
+
+fn control_action(command: u16, state: u32, started: bool) -> ControlAction {
+    match command {
+        STOP => ControlAction::Stop,
+        START if state == 0 => ControlAction::Start,
+        START if state == 2 && !started => ControlAction::Arm,
+        PAUSE if state == 0 || state == 1 => ControlAction::Pause,
+        RESUME if state == 2 && started => ControlAction::Resume,
+        PAUSE if state == 2 => ControlAction::Noop,
+        RESUME if state == 1 => ControlAction::Noop,
+        _ => ControlAction::Invalid,
+    }
+}
 use wire::*;
 
-fn number64(p: &[u8]) -> u64 {
-    u64::from_le_bytes(p.try_into().unwrap())
-}
 fn result(
     transport: &Transport,
     command: u16,
@@ -29,30 +51,31 @@ fn result(
     tick: u64,
     text: &str,
 ) -> io::Result<()> {
-    let mut p = Vec::with_capacity(20 + text.len());
-    p.extend_from_slice(&command.to_le_bytes());
-    p.extend_from_slice(&status.to_le_bytes());
-    p.extend_from_slice(&epoch.to_le_bytes());
-    p.extend_from_slice(&tick.to_le_bytes());
-    p.extend_from_slice(text.as_bytes());
-    transport.send(RESULT, request, p)
+    transport.send(
+        request,
+        Payload::Result(pb::Result {
+            command: command.into(),
+            status: status.into(),
+            epoch,
+            tick,
+            diagnostic: text.to_owned(),
+            ..Default::default()
+        }),
+    )
 }
-fn input(p: &[u8], width: usize, height: usize) -> io::Result<(u64, InputSignals)> {
-    if p.len() != 20 {
-        return Err(invalid("Invalid Studio input length"));
-    }
-    let mask = u16::from_le_bytes(p[8..10].try_into().unwrap());
-    if mask & !0x1fff != 0 || p[10..12] != [0, 0] {
+fn input(p: &pb::Input, width: usize, height: usize) -> io::Result<(u64, InputSignals)> {
+    let mask = p.buttons;
+    if mask & !0x1fff != 0 {
         return Err(invalid("Invalid Studio input bits"));
     }
-    let x = i32::from_le_bytes(p[12..16].try_into().unwrap());
-    let y = i32::from_le_bytes(p[16..20].try_into().unwrap());
+    let x = p.touch_x;
+    let y = p.touch_y;
     if mask & 0x1000 != 0 && (x < 0 || y < 0 || x as usize >= width || y as usize >= height) {
         return Err(invalid("Studio touch outside display"));
     }
-    let bit = |n: u16| mask & (1u16 << n) != 0;
+    let bit = |n: u32| mask & (1u32 << n) != 0;
     Ok((
-        number64(&p[..8]),
+        p.epoch,
         InputSignals {
             up_signal: bit(0),
             down_signal: bit(1),
@@ -120,10 +143,16 @@ fn service_log_read(
         return Ok(false);
     };
     let page = runner
-        .studio_log_page(session, decode_log_cursor(&message.payload)?)
+        .studio_log_page(
+            session,
+            match message.payload {
+                Some(Payload::LogRead(cursor)) => cursor.sequence,
+                _ => return Err(invalid("Invalid log request")),
+            },
+        )
         .ok_or_else(|| invalid("Studio log cursor exceeds native stream"))?;
     let payload = serde_json::to_vec(&page).map_err(io::Error::other)?;
-    transport.reply_log(message.header.request, payload);
+    transport.reply_log(message.request, payload);
     Ok(true)
 }
 
@@ -141,23 +170,27 @@ fn drain_logs(
             let Some(message) = transport.next() else {
                 break;
             };
-            if message.header.kind == LOG_DRAINED {
-                if message.header.request == 0 || message.payload.len() != 10 {
+            if let Some(Payload::LogDrained(drained)) = &message.payload {
+                if message.request == 0 {
                     return Err(invalid("Invalid Studio drain acknowledgement"));
                 }
-                let cursor = decode_log_cursor(&message.payload[..9])?;
-                let outcome = message.payload[9];
+                let cursor = drained.sequence;
+                let outcome = drained.outcome;
                 if cursor > watermark || outcome > 2 || (outcome == 0 && cursor != watermark) {
                     return Err(invalid("Inconsistent Studio drain acknowledgement"));
                 }
                 return Ok(());
             }
-            if message.header.kind == PING && message.payload.is_empty() {
-                let mut payload = Vec::with_capacity(20);
-                payload.extend_from_slice(&epoch.to_le_bytes());
-                payload.extend_from_slice(&runner.studio_tick_index().to_le_bytes());
-                payload.extend_from_slice(&2u32.to_le_bytes());
-                transport.send(PONG, message.header.request, payload)?;
+            if matches!(message.payload, Some(Payload::Ping(_))) {
+                transport.send(
+                    message.request,
+                    Payload::Pong(pb::Pong {
+                        epoch,
+                        tick: runner.studio_tick_index(),
+                        state: 2,
+                        ..Default::default()
+                    }),
+                )?;
             }
         }
         if Instant::now() >= next_read && service_log_read(runner, transport, session)? {
@@ -207,38 +240,39 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                 let Some(message) = transport.next() else {
                     break;
                 };
-                let h = message.header;
-                if h.kind == INPUT {
-                    let (received, input) = input(&message.payload, width, height)?;
+                let request_id = message.request;
+                if let Some(Payload::Input(payload)) = &message.payload {
+                    let (received, input) = input(payload, width, height)?;
                     if received == epoch && state == 1 && debug_step_deadline.is_none() {
                         signals = input;
                     }
                     continue;
                 }
-                if h.kind == PING {
-                    if !message.payload.is_empty() {
-                        return Err(invalid("Invalid PING payload"));
-                    }
-                    let mut p = Vec::with_capacity(20);
-                    p.extend_from_slice(&epoch.to_le_bytes());
-                    p.extend_from_slice(&runner.studio_tick_index().to_le_bytes());
-                    p.extend_from_slice(&state.to_le_bytes());
-                    transport.send(PONG, h.request, p)?;
+                if matches!(message.payload, Some(Payload::Ping(_))) {
+                    transport.send(
+                        request_id,
+                        Payload::Pong(pb::Pong {
+                            epoch,
+                            tick: runner.studio_tick_index(),
+                            state,
+                            ..Default::default()
+                        }),
+                    )?;
                     continue;
                 }
-                if h.kind == DEBUG_REQUEST {
-                    if h.request == 0 {
+                if let Some(Payload::DebugRequest(payload)) = &message.payload {
+                    if request_id == 0 {
                         return Err(invalid("Invalid debug request ID"));
                     }
-                    let request = DebugRequest::decode(&message.payload)?;
+                    let request = DebugRequest::decode(&payload.value)?;
                     debug_client = true;
-                    let response = if h.request <= last_request {
+                    let response = if request_id <= last_request {
                         serde_json::json!({"epoch":epoch,"error":"stale_request"})
                     } else if !ready {
-                        last_request = h.request;
+                        last_request = request_id;
                         serde_json::json!({"epoch":epoch,"error":"not_ready"})
                     } else if let DebugRequest::StepFrame { epoch: requested } = request {
-                        last_request = h.request;
+                        last_request = request_id;
                         if requested != epoch {
                             serde_json::json!({"epoch":epoch,"error":"stale_epoch"})
                         } else if state != 2 || !started {
@@ -255,7 +289,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             serde_json::json!({"epoch":accepted_epoch,"accepted":true})
                         }
                     } else if let DebugRequest::StepSource { epoch: requested, mode } = request {
-                        last_request = h.request;
+                        last_request = request_id;
                         if requested != epoch {
                             serde_json::json!({"epoch":epoch,"error":"stale_epoch"})
                         } else if state != 2 || !started {
@@ -282,27 +316,34 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             serde_json::json!({"epoch":epoch,"error":"source_mapping_unavailable"})
                         }
                     } else {
-                        last_request = h.request;
+                        last_request = request_id;
                         runner.studio_debug_request(request, epoch, state)
                     };
                     let payload = serde_json::to_vec(&response).map_err(io::Error::other)?;
                     if payload.len() > CONTROL_LIMIT {
                         return Err(invalid("Debug response exceeds control limit"));
                     }
-                    transport.send(DEBUG_RESPONSE, h.request, payload)?;
+                    transport.send(
+                        request_id,
+                        Payload::DebugResponse(pb::Bytes { value: payload, ..Default::default() }),
+                    )?;
                     continue;
                 }
-                if !matches!(h.kind, START | PAUSE | RESUME | STOP)
-                    || !message.payload.is_empty()
-                    || h.request == 0
-                {
+                let command_kind = match message.payload {
+                    Some(Payload::Start(_)) => START,
+                    Some(Payload::Pause(_)) => PAUSE,
+                    Some(Payload::Resume(_)) => RESUME,
+                    Some(Payload::Stop(_)) => STOP,
+                    _ => return Err(invalid("Invalid Studio control command")),
+                };
+                if request_id == 0 {
                     return Err(invalid("Invalid Studio control command"));
                 }
-                if h.request <= last_request {
+                if request_id <= last_request {
                     result(
                         &transport,
-                        h.kind,
-                        h.request,
+                        command_kind,
+                        request_id,
                         1,
                         epoch,
                         runner.studio_tick_index(),
@@ -310,8 +351,8 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     )?;
                     continue;
                 }
-                last_request = h.request;
-                if h.kind == STOP {
+                last_request = request_id;
+                if control_action(command_kind, state, started) == ControlAction::Stop {
                     debug_step_deadline = None;
                     source_step = None;
                     signals = InputSignals::default();
@@ -324,7 +365,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             result(
                                 &transport,
                                 STOP,
-                                h.request,
+                                request_id,
                                 0,
                                 epoch,
                                 runner.studio_tick_index(),
@@ -332,9 +373,11 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             )?;
                             let watermark = runner.studio_seal_logs();
                             transport.send_flushed_until(
-                                STOPPED,
-                                h.request,
-                                encode_log_cursor(watermark).to_vec(),
+                                request_id,
+                                Payload::Stopped(pb::Cursor {
+                                    sequence: watermark,
+                                    ..Default::default()
+                                }),
                                 flush_deadline(terminal_deadline),
                             )?;
                             return drain_logs(
@@ -350,7 +393,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             result(
                                 &transport,
                                 STOP,
-                                h.request,
+                                request_id,
                                 2,
                                 epoch,
                                 runner.studio_tick_index(),
@@ -366,8 +409,8 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                 if !ready {
                     result(
                         &transport,
-                        h.kind,
-                        h.request,
+                        command_kind,
+                        request_id,
                         1,
                         epoch,
                         runner.studio_tick_index(),
@@ -375,17 +418,17 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     )?;
                     continue;
                 }
-                match h.kind {
-                    START if state == 0 => {
+                match control_action(command_kind, state, started) {
+                    ControlAction::Start => {
                         started = true;
                         state = 1;
                         runner.studio_pause(false);
                         next_tick = Instant::now();
                     }
-                    START if state == 2 && !started => {
+                    ControlAction::Arm => {
                         started = true;
                     }
-                    PAUSE if state == 1 || state == 0 => {
+                    ControlAction::Pause => {
                         debug_step_deadline = None;
                         source_step = None;
                         state = 2;
@@ -393,20 +436,19 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                         signals = InputSignals::default();
                         runner.studio_pause(true);
                     }
-                    RESUME if state == 2 && started => {
+                    ControlAction::Resume => {
                         state = 1;
                         epoch += 1;
                         signals = InputSignals::default();
                         runner.studio_pause(false);
                         next_tick = Instant::now();
                     }
-                    PAUSE if state == 2 => {}
-                    RESUME if state == 1 => {}
+                    ControlAction::Noop => {}
                     _ => {
                         result(
                             &transport,
-                            h.kind,
-                            h.request,
+                            command_kind,
+                            request_id,
                             1,
                             epoch,
                             runner.studio_tick_index(),
@@ -415,7 +457,15 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                         continue;
                     }
                 }
-                result(&transport, h.kind, h.request, 0, epoch, runner.studio_tick_index(), "")?;
+                result(
+                    &transport,
+                    command_kind,
+                    request_id,
+                    0,
+                    epoch,
+                    runner.studio_tick_index(),
+                    "",
+                )?;
             }
             if !ready {
                 if Instant::now() > boot_deadline {
@@ -436,20 +486,22 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                         ));
                     }
                     runner.studio_pause(true);
-                    let mut p = Vec::new();
-                    for n in [
-                        width as u32,
-                        height as u32,
-                        prometeu_hal::graphics_contract::REFRESH_HZ,
-                        RGBA8,
-                    ] {
-                        p.extend_from_slice(&n.to_le_bytes());
-                    }
-                    p.extend_from_slice(&digest);
-                    p.push(1);
-                    p.extend_from_slice(prometeu_hal::PRODUCT_VERSION.as_bytes());
-                    p.extend_from_slice(b"+studio-debug-write-v1+studio-debug-wire-v1");
-                    transport.send(READY, 0, p)?;
+                    transport.send(
+                        0,
+                        Payload::Ready(pb::Ready {
+                            width: width as u32,
+                            height: height as u32,
+                            fps: prometeu_hal::graphics_contract::REFRESH_HZ,
+                            format: RGBA8,
+                            program_sha256: digest.to_vec(),
+                            structured_logs: true,
+                            runtime_version: format!(
+                                "{}+studio-debug-write-v1+studio-debug-wire-v1",
+                                prometeu_hal::PRODUCT_VERSION
+                            ),
+                            ..Default::default()
+                        }),
+                    )?;
                 }
             } else if state == 1 && Instant::now() >= next_tick {
                 runner.studio_step(signals).map_err(|e| invalid(&e))?;
@@ -485,7 +537,14 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                         if kind != DEBUG_STEP_FAILED {
                             payload.extend_from_slice(&(pc as u64).to_le_bytes());
                         }
-                        transport.send(kind, 0, payload)?;
+                        let bytes = pb::Bytes { value: payload, ..Default::default() };
+                        let payload = match kind {
+                            DEBUG_STOPPED => Payload::DebugStopped(bytes),
+                            DEBUG_FRAME_STOPPED => Payload::DebugFrameStopped(bytes),
+                            DEBUG_SOURCE_STOPPED => Payload::DebugSourceStopped(bytes),
+                            _ => Payload::DebugStepFailed(bytes),
+                        };
+                        transport.send(0, payload)?;
                     }
                 }
                 if debug_step_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
@@ -495,7 +554,13 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                     epoch = epoch.checked_add(1).ok_or_else(|| invalid("epoch exhausted"))?;
                     signals = InputSignals::default();
                     runner.studio_pause(true);
-                    transport.send(DEBUG_STEP_FAILED, 0, epoch.to_le_bytes().to_vec())?;
+                    transport.send(
+                        0,
+                        Payload::DebugStepFailed(pb::Bytes {
+                            value: epoch.to_le_bytes().to_vec(),
+                            ..Default::default()
+                        }),
+                    )?;
                 }
                 if source_step.is_some() && state == 1 {
                     next_tick = Instant::now();
@@ -543,7 +608,11 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
             if let Ok(payload) =
                 diagnostic::payload(&report, &boot.session, digest, tick, watermark)
                 && transport
-                    .send_flushed_until(FAULT, 0, payload, flush_deadline(terminal_deadline))
+                    .send_flushed_until(
+                        0,
+                        Payload::Fault(pb::Bytes { value: payload, ..Default::default() }),
+                        flush_deadline(terminal_deadline),
+                    )
                     .is_ok()
             {
                 let _ = drain_logs(
@@ -558,7 +627,11 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
         } else {
             let payload =
                 diagnostic::host_payload(error_kind, &error.to_string(), &boot.session, tick);
-            let _ = transport.send_flushed_until(ERROR, 0, payload, terminal_deadline);
+            let _ = transport.send_flushed_until(
+                0,
+                Payload::Error(pb::Bytes { value: payload, ..Default::default() }),
+                terminal_deadline,
+            );
         }
     }
     outcome
@@ -567,6 +640,31 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
 #[cfg(test)]
 mod terminal_tests {
     use super::*;
+
+    #[test]
+    fn synthetic_controls_cover_startup_pause_resume_and_stop() {
+        assert_eq!(control_action(PAUSE, 0, false), ControlAction::Pause);
+        assert_eq!(control_action(START, 2, false), ControlAction::Arm);
+        assert_eq!(control_action(RESUME, 2, true), ControlAction::Resume);
+        assert_eq!(control_action(PAUSE, 1, true), ControlAction::Pause);
+        assert_eq!(control_action(PAUSE, 2, true), ControlAction::Noop);
+        assert_eq!(control_action(RESUME, 2, false), ControlAction::Invalid);
+        assert_eq!(control_action(STOP, 0, false), ControlAction::Stop);
+        assert_eq!(control_action(STOP, 2, true), ControlAction::Stop);
+    }
+
+    #[test]
+    fn synthetic_input_validates_bits_and_touch_bounds() {
+        let mut sample =
+            pb::Input { epoch: 7, buttons: 0x1001, touch_x: 3, touch_y: 4, ..Default::default() };
+        let (epoch, signals) = input(&sample, 10, 10).unwrap();
+        assert_eq!(epoch, 7);
+        assert!(signals.up_signal && signals.f_signal);
+        sample.touch_x = 10;
+        assert!(input(&sample, 10, 10).is_err());
+        sample.buttons = 0x2000;
+        assert!(input(&sample, 10, 10).is_err());
+    }
 
     #[test]
     fn source_steps_respect_call_depth_and_ignore_unmapped_positions() {

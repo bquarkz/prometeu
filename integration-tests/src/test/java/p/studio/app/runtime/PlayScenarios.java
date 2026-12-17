@@ -2,7 +2,7 @@ package p.studio.app.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
+
 import p.studio.api.execution.*;
 import p.studio.api.project.*;
 import p.studio.api.automation.TaskTools;
@@ -18,13 +18,86 @@ import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Cross-mode save compatibility and actual interactive dirty-Stop refusal. */
-@org.junit.jupiter.api.Tag("integration")
-class StudioPlayInstalledRuntimeTest {
-    @TempDir Path root;
+/** Real-runtime Play scenarios shared by the Spock integration features. */
+public class PlayScenarios {
+    final Path root;
+    public PlayScenarios(Path root) { this.root = root; }
     final ObjectMapper json=new ObjectMapper();
-    @Test void pongPreloadsAndPlaysSoundOnTheSelectedRuntime() throws Exception {
-        p.studio.app.assets.SoundAssetFixture.copyTo(root);
+    private static p.studio.api.preferences.RuntimeSettingsStore settings() {
+        return new p.studio.api.preferences.RuntimeSettingsStore() {
+            public String load() { return System.getProperty("prometeu.runtime"); }
+            public void save(String value) { throw new UnsupportedOperationException(); }
+        };
+    }
+    private static void copyTree(Path source, Path destination) throws Exception {
+        try (var files = Files.walk(source)) {
+            for (var file : files.filter(Files::isRegularFile).toList()) {
+                var target = destination.resolve(source.relativize(file));
+                Files.createDirectories(target.getParent());
+                Files.copy(file, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+    private static void copySoundFixture(Path root) throws Exception {
+        copyTree(Path.of("../studio/test-projects/pong"), root);
+        copyTree(Path.of("../studio/prometeu-app/src/test/resources/fixtures/sound-bank"), root);
+        copyTree(Path.of("../studio/prometeu-app/src/test/resources/fixtures/sound-input"), root);
+        Files.writeString(root.resolve("src/mod.barrel"), "");
+        Files.writeString(root.resolve("src/main.pbs"), "");
+    }
+    static final String PREFIX = """
+            import {Mem, MemcardBuffer} from @sdk:mem;
+            import {Color} from @core:color;
+            import {Gfx} from @sdk:gfx;
+            declare global context: long = 0;
+            """;
+    static final String WRITER = PREFIX + """
+            declare global request: long = 0;
+            declare global saved: bool = false;
+            [MemcardBoot] fn restore(c: long) -> int {
+                context = c;
+                let icon = new MemcardBuffer(560);
+                if Mem.presentation(c, "Process persistence", 1 as long, 1, 1, icon, 0, 560) != 0 as long { return 1; }
+                return 0;
+            }
+            [Frame] fn frame() -> void {
+                if saved { Gfx.clear(Color.rgb(0, 255, 0)); return; }
+                Gfx.clear(Color.rgb(255, 0, 0));
+                if request == 0 as long {
+                    let bytes = new MemcardBuffer(4);
+                    bytes.write(0, 0); bytes.write(1, 127); bytes.write(2, 128); bytes.write(3, 255);
+                    let written = Mem.slot_write(context, 0, 0, bytes, 0, 4);
+                    if written.status != 0 as long or written.bytes_written != 4 as long { let fail = 1 / 0; }
+                    let commit = Mem.slot_commit(context, 0);
+                    if commit.status != 0 as long { let fail = 1 / 0; }
+                    request = commit.request;
+                    return;
+                }
+                let observation = Mem.query(context, request);
+                if observation.status != 0 as long { let fail = 1 / 0; }
+                if observation.state == 0 as long { return; }
+                if observation.state != 1 as long { let fail = 1 / 0; }
+                saved = true;
+            }
+            """;
+    static final String READER = PREFIX + """
+            [MemcardBoot] fn restore(c: long) -> int {
+                context = c;
+                let stat = Mem.slot_stat(c, 0);
+                if stat.status != 0 as long { return 1; }
+                if stat.used_bytes != 4 as long { return 1; }
+                let bytes = new MemcardBuffer(4);
+                let read = Mem.slot_read(c, 0, 0, bytes, 0, 4);
+                if read.status != 0 as long { return 1; }
+                if read.bytes_read != 4 as long { return 1; }
+                if bytes.read(0) != 0 or bytes.read(1) != 127 or bytes.read(2) != 128 or bytes.read(3) != 255 { return 1; }
+                return 0;
+            }
+            [Frame] fn frame() -> void { Gfx.clear(Color.rgb(0, 127, 255)); }
+            """;
+
+    public void pongPreloadsAndPlaysSoundOnTheSelectedRuntime() throws Exception {
+        copySoundFixture(root);
         var probe = Files.createDirectories(root.resolve("src/soundprobe"));
         Files.writeString(probe.resolve("mod.barrel"), "pub struct SoundProbe; pub rom SoundProbeDef;");
         Files.writeString(probe.resolve("main.pbs"), """
@@ -53,11 +126,11 @@ class StudioPlayInstalledRuntimeTest {
         json.writeValue(scenePath.toFile(), scene);
         var store = new ProjectLocalStudioSetupStore(json);
         var project = new ProjectCatalogService(root.getParent(), json, store).openProject(root);
-        var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
+        var setup = new ProjectLocalStudioSetup(System.getProperty("prometeu.runtime"), null);
         var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(new p.studio.app.packer.NativePackExecution(settings(), json, packer.workspaceService())).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(settings())).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
@@ -72,41 +145,7 @@ class StudioPlayInstalledRuntimeTest {
         }
     }
 
-    @Test void scenePlayBootsItsOwnPublishedCartridge() throws Exception {
-        Files.createDirectories(root.resolve("src"));
-        Files.writeString(root.resolve("prometeu.json"), """
-                {"name":"board","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-00000000002a","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","dependencies":[]}
-                """);
-        ProjectSceneFiles.create(root, "Board");
-        ScenePlayCompositionFiles.save(root, new ScenePlayComposition(List.of(new ScenePlayComposition.Row("Board", true))));
-        var store = new ProjectLocalStudioSetupStore(json);
-        var project = new ProjectCatalogService(root.getParent(), json, store).openProject(root);
-        var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
-        store.save(project, setup);
-        var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
-        try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
-            var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
-                    new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
-                    .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
-            var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
-            assertTrue(build.success(), build.diagnostics().toString());
-            assertEquals(root.resolve(".studio/arena-play/build/manifest.json"), build.manifestPath());
-            assertEquals(Map.of(), build.context().get("diskSourceSha256"));
-            assertTrue(build.executionSources().sources().values().stream().anyMatch(source -> source.kind().equals("generated")));
-            try (var files = Files.list(root.resolve("src"))) { assertEquals(0, files.count()); }
-            assertFalse(Files.exists(root.resolve("build/program.pbx")));
-            try (var connection = new StudioRuntimeGateway(json).startCartridge(build.manifestPath().getParent(), project, setup,
-                    logs::add, PlayOptions.PERSISTENT, UUID.randomUUID().toString().replace("-", ""),
-                    build.executionSources(), ignored -> {})) {
-                connection.startExecution().get(5, TimeUnit.SECONDS);
-                awaitColor(connection, 0, 0, 0, logs);
-                connection.stopAsync().get(5, TimeUnit.SECONDS);
-            }
-        }
-    }
-
-    @Test void generatedScenePlayUsesOnlyAnExplicitlyPairedNativeTarget() throws Exception {
+    public void generatedScenePlayUsesOnlyAnExplicitlyPairedNativeTarget() throws Exception {
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("prometeu.json"), """
                 {"name":"board","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-00000000002a","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","dependencies":[]}
@@ -115,7 +154,7 @@ class StudioPlayInstalledRuntimeTest {
         board.add(null, "object", "Object");
         board.attach("object", "SpriteRenderer");
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files = Files.list(Path.of("../studio/test-projects/beacon-workshop", "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
         var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(bank.resolve("asset.json").toFile());
@@ -138,7 +177,7 @@ class StudioPlayInstalledRuntimeTest {
         ScenePlayCompositionFiles.save(root, new ScenePlayComposition(List.of(new ScenePlayComposition.Row("Board", true))));
         var store = new ProjectLocalStudioSetupStore(json);
         var project = new ProjectCatalogService(root.getParent(), json, store).openProject(root);
-        var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
+        var setup = new ProjectLocalStudioSetup(System.getProperty("prometeu.runtime"), null);
         store.save(project, setup);
         var profiles = new p.studio.app.assets.AssetCapacityProfiles(json);
         if ("1".equals(System.getenv("PROMETEU_TEST_NATIVE_SCENE_REQUIRED"))) {
@@ -147,7 +186,7 @@ class StudioPlayInstalledRuntimeTest {
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var layouts = new p.studio.app.assets.PackerGlyphBankLayouts(packer.workspaceService(), json);
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(layouts), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(new p.studio.app.packer.NativePackExecution(settings(), json, packer.workspaceService())).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(settings())).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var modes = profiles.supportsNativeScene(setup) ? List.of(false, true, false, true) : List.of(false, true);
@@ -210,7 +249,7 @@ class StudioPlayInstalledRuntimeTest {
         }
     }
 
-    @Test void uiOnlySceneDrawsPublishedGlyphFromItsCartridge() throws Exception {
+    public void uiOnlySceneDrawsPublishedGlyphFromItsCartridge() throws Exception {
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("prometeu.json"), """
                 {"name":"hud","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-00000000002a","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","dependencies":[]}
@@ -277,22 +316,22 @@ class StudioPlayInstalledRuntimeTest {
         });
     }
 
-    @Test void persistentDirtyStopRefusesThenGuestCommitsAndHeadlessReadsWhileDisposableNeverOverwrites()throws Exception{
+    public void persistentDirtyStopRefusesThenGuestCommitsAndHeadlessReadsWhileDisposableNeverOverwrites()throws Exception{
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("prometeu.json"),"""
             {"name":"studio-save","version":"1","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"00000000-0000-4000-8000-0000ffffffff","identity_sha256":"0000000000000000000000000000000000000000000000000000000000000000","memcard_slots":1,"dependencies":[]}
             """);
         Files.writeString(root.resolve("src/mod.barrel"),"pub fn frame() -> void;");
-        String writer=MemcardInstalledRuntimeTest.WRITER
-                .replace(MemcardInstalledRuntimeTest.PREFIX,MemcardInstalledRuntimeTest.PREFIX+"import {Pad, Button} from @sdk:input;\n")
+        String writer=PlayScenarios.WRITER
+                .replace(PlayScenarios.PREFIX,PlayScenarios.PREFIX+"import {Pad, Button} from @sdk:input;\n")
                 .replace("let commit = Mem.slot_commit(context, 0);","if Pad.down(Button.A) == false { return; }\nlet commit = Mem.slot_commit(context, 0);");
         Files.writeString(root.resolve("src/main.pbs"),writer);
         var store=new ProjectLocalStudioSetupStore(json);var project=new ProjectCatalogService(root,json,store).openProject(root);
-        Path image=root.resolve("development-save.pmc");var setup=new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null,null,image.toString());store.save(project,setup);
+        Path image=root.resolve("development-save.pmc");var setup=new ProjectLocalStudioSetup(System.getProperty("prometeu.runtime"),null,null,image.toString());store.save(project,setup);
         var logs=new CopyOnWriteArrayList<RuntimeLogEntry>();
         try(var workers=Executors.newFixedThreadPool(2);var packer=p.packer.Packer.bootstrap(json,e->{})){
-            var shipper=new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),json,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                    .withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(json,packer.workspaceService(),store::load));
+            var shipper=new StudioShipperService(new CompilerBuildGatewayAdapter(),packer.workspaceService(),json,new ExecutorOperationExecutor(workers)).withPackExecution(new p.studio.app.packer.NativePackExecution(settings(), json, packer.workspaceService())).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(settings()))
+                    .withAssetPreflight(new p.studio.app.assets.AssetBudgetInspection(json,packer.workspaceService(),store::load)).withProjectSetup(store::load);
             var build=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);assertTrue(build.success(),build.diagnostics().toString());
             var headless=new HeadlessProcessGateway(json,store::load);
             var formatting=(HeadlessProcessSession)headless.boot(project,"format-test-media",build,
@@ -315,7 +354,7 @@ class StudioPlayInstalledRuntimeTest {
             try{disposable.startExecution().get(5,TimeUnit.SECONDS);awaitColor(disposable,0,0,255,logs);disposable.stopAsync().get(5,TimeUnit.SECONDS);}
             finally{disposable.close();}
             assertArrayEquals(saved,Files.readAllBytes(image),"Explicit disposable Play must leave selected persistent media intact");
-            Files.writeString(root.resolve("src/main.pbs"),MemcardInstalledRuntimeTest.READER);
+            Files.writeString(root.resolve("src/main.pbs"),PlayScenarios.READER);
             var readBuild=shipper.prepare(project,e->{}).completion().toCompletableFuture().get(30,TimeUnit.SECONDS);assertTrue(readBuild.success(),readBuild.diagnostics().toString());
             var reader=(HeadlessProcessSession)headless.boot(project,"read-studio-save",readBuild,
                     Map.of("memcard",Map.of("path",image.toString(),"action","open","access","read_write"),"memcardChoice","persistent"));
@@ -326,7 +365,7 @@ class StudioPlayInstalledRuntimeTest {
             assertThrows(java.io.IOException.class,()->gateway.start(project,missing,logs::add,PlayOptions.PERSISTENT));assertFalse(Files.exists(root.resolve("absent.pmc")));
         }
     }
-    @Test void pausedArenaPlayCompletesPendingCleanupBeforeItsProcessExits() throws Exception {
+    public void pausedArenaPlayCompletesPendingCleanupBeforeItsProcessExits() throws Exception {
         lifecycleProject(false);
         withLifecyclePlay((connection, logs) -> {
             awaitEvent(logs, "lifecycle.updated");
@@ -360,7 +399,7 @@ class StudioPlayInstalledRuntimeTest {
         });
     }
 
-    @Test void failedFirstArenaReportsItsCauseWithoutAnActiveBehaviour() throws Exception {
+    public void failedFirstArenaReportsItsCauseWithoutAnActiveBehaviour() throws Exception {
         lifecycleProject(true);
         withLifecyclePlay((connection, logs) -> {
             awaitEvent(logs, "scene.prepare_failed");
@@ -432,12 +471,12 @@ class StudioPlayInstalledRuntimeTest {
     private void withLifecyclePlay(LifecycleCheck check) throws Exception {
         var store = new ProjectLocalStudioSetupStore(json);
         var project = new ProjectCatalogService(root.getParent(), json, store).openProject(root);
-        var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
+        var setup = new ProjectLocalStudioSetup(System.getProperty("prometeu.runtime"), null);
         store.save(project, setup);
         var logs = new CopyOnWriteArrayList<RuntimeLogEntry>();
         try (var workers = Executors.newSingleThreadExecutor(); var packer = p.packer.Packer.bootstrap(json, ignored -> {})) {
             var service = new StudioShipperService(new CompilerBuildGatewayAdapter(), packer.workspaceService(),
-                    json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest()).withAssetPreflight(
+                    json, new ExecutorOperationExecutor(workers)).withPackExecution(new p.studio.app.packer.NativePackExecution(settings(), json, packer.workspaceService())).withManifestExecution(new p.studio.app.shipper.NativeManifestExecution(settings())).withAssetPreflight(
                     new p.studio.app.assets.AssetBudgetInspection(json, packer.workspaceService(), store::load))
                     .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(json)::nativeSceneTarget);
             var build = service.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(30, TimeUnit.SECONDS);

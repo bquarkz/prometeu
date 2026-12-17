@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 import static p.studio.app.runtime.studio.StudioWire.*;
 import p.studio.app.runtime.studio.StudioWire.Reader;
 import p.studio.app.runtime.studio.StudioWire.Writer;
+import p.studio.runtime.play.PlayProtocol.*;
+import com.google.protobuf.ByteString;
 
 final class StudioRuntimeConnection implements RuntimeConnection {
     private final Process process;
@@ -72,7 +74,9 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private boolean logGap, logFinished, logResponseQueued, logAdmitting;
     private boolean postSealRead, sealedHealthRead;
     private LogHealth logHealth = LogHealth.EMPTY;
-    private record Packet(int kind,long request,byte[] payload) { }
+    private record Packet(Envelope.Builder envelope) { }
+    private static final int START=3, PAUSE=4, RESUME=5, STOP=6;
+    private static final Empty EMPTY = Empty.getDefaultInstance();
     private record Pending(int kind,long deadline,CompletableFuture<Void> result) { }
     private record PendingDebug(long epoch,long deadline,boolean step,CompletableFuture<byte[]> result) { }
 
@@ -211,7 +215,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             long expected=epoch.get();byte[] payload=encode.apply(expected);
             long id=requestSequence.incrementAndGet();var future=new CompletableFuture<byte[]>();
             pendingDebug.put(id,new PendingDebug(expected,System.nanoTime()+TimeUnit.SECONDS.toNanos(5),step,future));
-            enqueue(new Packet(DEBUG_REQUEST,id,payload));return future;
+            enqueue(new Packet(Envelope.newBuilder().setRequest(id).setDebugRequest(Bytes.newBuilder().setValue(ByteString.copyFrom(payload)))));return future;
         }
     }
     @Override public CompletableFuture<Void> startExecution(){return command(START);}
@@ -243,8 +247,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         if(state.get()!=1||debugStepping||closing.get()||failed.get())return;
         if((input.buttons()&4096)!=0&&(input.touchX()<0||input.touchY()<0||input.touchX()>=width||input.touchY()>=height))
             throw new IllegalArgumentException("Touch outside game image");
-        enqueue(new Packet(INPUT,0,little(20).putLong(epoch.get()).putShort((short)input.buttons()).putShort((short)0)
-                .putInt(input.touchX()).putInt(input.touchY()).array()));
+        enqueue(new Packet(Envelope.newBuilder().setInput(Input.newBuilder().setEpoch(epoch.get()).setButtons(input.buttons()).setTouchX(input.touchX()).setTouchY(input.touchY()))));
     }
     private CompletableFuture<Void> command(int kind) {
         synchronized (workerAdmission) {
@@ -253,7 +256,9 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             if (kind == STOP) stopRequest = id;
             var future = new CompletableFuture<Void>();
             pending.put(id, new Pending(kind, System.nanoTime() + TimeUnit.SECONDS.toNanos(5), future));
-            enqueue(new Packet(kind, id, new byte[0]));
+            var envelope = Envelope.newBuilder().setRequest(id);
+            switch (kind) { case START -> envelope.setStart(EMPTY); case PAUSE -> envelope.setPause(EMPTY); case RESUME -> envelope.setResume(EMPTY); case STOP -> envelope.setStop(EMPTY); default -> throw new IllegalArgumentException("Unknown command"); }
+            enqueue(new Packet(envelope));
             return future;
         }
     }
@@ -262,46 +267,45 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         try{while(!closing.get()&&!failed.get()){
             Packet p=outgoing.poll(10,TimeUnit.MILLISECONDS);
             if(p==null) p=logOutgoing.getAndSet(null);
-            if(p!=null)writer.send(p.kind(),p.request(),p.payload());
+            if(p!=null)writer.send(p.envelope());
         }}catch(InterruptedException e){Thread.currentThread().interrupt();if(!closing.get())fail(e);}
         catch(IOException e){if(!closing.get()&&!expectedEnd)fail(e);}
     }
     private void controlLoop(){
         try{while(!closing.get()){
-            Message m=controlReader.receive();lastControl=System.nanoTime();
-            switch(m.header().kind()){
+            Envelope m=controlReader.receive();lastControl=System.nanoTime();
+            switch(m.getPayloadCase()){
                 case RESULT->result(m);
                 case DEBUG_RESPONSE->debugResponse(m);
                 case DEBUG_STOPPED, DEBUG_FRAME_STOPPED, DEBUG_STEP_FAILED, DEBUG_SOURCE_STOPPED->{
-                    int kind=m.header().kind();boolean failedStep=kind==DEBUG_STEP_FAILED;
-                    if(m.header().request()!=0||m.payload().length!=(failedStep?8:16)||state.get()!=1
-                            ||(kind!=DEBUG_STOPPED&&!debugStepping))
+                    var kind=m.getPayloadCase(); boolean failedStep=kind==Envelope.PayloadCase.DEBUG_STEP_FAILED;
+                    if(m.getRequest()!=0||opaque(m).length!=(failedStep?8:16)||state.get()!=1
+                            ||(kind!=Envelope.PayloadCase.DEBUG_STOPPED&&!debugStepping))
                         throw new IOException("Invalid debugger stop notification");
-                    var b=ByteBuffer.wrap(m.payload()).order(ByteOrder.LITTLE_ENDIAN);
+                    var b=ByteBuffer.wrap(opaque(m)).order(ByteOrder.LITTLE_ENDIAN);
                     long next=b.getLong(), pc=failedStep?-1:b.getLong();
                     if(next==0||Long.compareUnsigned(next,epoch.get())<=0||(!failedStep&&pc<0))
                         throw new IOException("Invalid debugger stop identity");
                     epoch.set(next);state.set(2);debugStepping=false;
                     var reason=failedStep?RuntimeConnection.DebugStopReason.STEP_FAILED
-                            :kind==DEBUG_FRAME_STOPPED?RuntimeConnection.DebugStopReason.FRAME_COMPLETE
-                            :kind==DEBUG_SOURCE_STOPPED?RuntimeConnection.DebugStopReason.SOURCE_COMPLETE:RuntimeConnection.DebugStopReason.BREAKPOINT;
+                            :kind==Envelope.PayloadCase.DEBUG_FRAME_STOPPED?RuntimeConnection.DebugStopReason.FRAME_COMPLETE
+                            :kind==Envelope.PayloadCase.DEBUG_SOURCE_STOPPED?RuntimeConnection.DebugStopReason.SOURCE_COMPLETE:RuntimeConnection.DebugStopReason.BREAKPOINT;
                     debugStop.accept(new RuntimeConnection.DebugStop(next,pc,reason));
                 }
                 case PONG->{
-                    if(m.payload().length!=20||m.header().request()!=0)throw new IOException("Invalid PONG");
-                    var p=ByteBuffer.wrap(m.payload()).order(ByteOrder.LITTLE_ENDIAN);
-                    long e=p.getLong();p.getLong();int s=p.getInt();
+                    if(m.getRequest()!=0)throw new IOException("Invalid PONG");
+                    var p=m.getPong(); long e=p.getEpoch(); int s=p.getState();
                     if(e==0||s<0||s>2)throw new IOException("Invalid PONG state");
                 }
                 case ERROR->{
-                    if(m.header().request()!=0)throw new IOException("Unsolicited error has request correlation");
-                    var diagnostic=StudioFaults.decodeHost(m.payload(),session,programSha256);
+                    if(m.getRequest()!=0)throw new IOException("Unsolicited error has request correlation");
+                    var diagnostic=StudioFaults.decodeHost(opaque(m),session,programSha256);
                     fail(new IOException(diagnostic.message()), diagnostic.kind(), diagnostic);
                     terminalControl.complete(null);return;
                 }
                 case FAULT->{
-                    if(m.header().request()!=0)throw new IOException("Unsolicited fault has request correlation");
-                    var diagnostic=StudioFaults.decode(m.payload(),session,programSha256);
+                    if(m.getRequest()!=0)throw new IOException("Unsolicited fault has request correlation");
+                    var diagnostic=StudioFaults.decode(opaque(m),session,programSha256);
                     if (diagnostic.facts().get("finalLogSequence") instanceof String watermark) {
                         terminalDiagnostics = CompletableFuture.runAsync(() -> publishTerminalDiagnostic(diagnostic), executor);
                         failure = new IOException(diagnostic.message());
@@ -313,14 +317,14 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                     }
                 }
                 case STOPPED->{
-                    if(m.payload().length!=9||m.header().request()!=stopRequest||stopRequest==0)
+                    if(m.getRequest()!=stopRequest||stopRequest==0)
                         throw new IOException("Unexpected STOPPED");
-                    sealLogs(decodeCursor(ByteBuffer.wrap(m.payload()).order(ByteOrder.LITTLE_ENDIAN)));
+                    sealLogs(decodeCursor(m.getStopped()));
                 }
                 case LOG_PAGE->{
                     synchronized (logMonitor) {
                         if (logFinished) continue;
-                        if (logReadRequest == 0 || logReadRequest != m.header().request() || logResponseQueued)
+                        if (logReadRequest == 0 || logReadRequest != m.getRequest() || logResponseQueued)
                             throw new IOException("Uncorrelated LOG_PAGE");
                         logResponseQueued = true;
                     }
@@ -349,16 +353,25 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         executor.execute(this::pollLogs);
     }
 
-    private static BigInteger decodeCursor(ByteBuffer bytes) throws IOException {
-        int present = bytes.get();
-        long value = bytes.getLong();
-        if (present == 1) return new BigInteger(Long.toUnsignedString(value));
-        if (present == 0 && value == 0) return null;
-        throw new IOException("Invalid final log cursor");
+    private static BigInteger decodeCursor(Cursor cursor) {
+        return cursor.hasSequence() ? new BigInteger(Long.toUnsignedString(cursor.getSequence())) : null;
+    }
+    private static Cursor cursor(BigInteger value) {
+        var result=Cursor.newBuilder(); if(value!=null) result.setSequence(value.longValue()); return result.build();
+    }
+    private static byte[] opaque(Envelope m) throws IOException {
+        var value = switch(m.getPayloadCase()) {
+            case ERROR -> m.getError(); case FAULT -> m.getFault(); case LOG_PAGE -> m.getLogPage();
+            case DEBUG_RESPONSE -> m.getDebugResponse(); case DEBUG_STOPPED -> m.getDebugStopped();
+            case DEBUG_FRAME_STOPPED -> m.getDebugFrameStopped(); case DEBUG_STEP_FAILED -> m.getDebugStepFailed();
+            case DEBUG_SOURCE_STOPPED -> m.getDebugSourceStopped(); default -> throw new IOException("Expected opaque payload");
+        };
+        if (m.hasLogPage() && value.getValue().size() > 16 * 1024) throw new IOException("Log page exceeds limit");
+        return value.getValue().toByteArray();
     }
 
-    private static ByteBuffer encodeCursor(int size, BigInteger cursor) {
-        return little(size).put((byte) (cursor == null ? 0 : 1)).putLong(cursor == null ? 0 : cursor.longValue());
+    private static LogDrained logDrained(BigInteger value, int outcome) {
+        var result=LogDrained.newBuilder().setOutcome(outcome); if(value!=null) result.setSequence(value.longValue()); return result.build();
     }
 
     private void pollLogs() {
@@ -379,15 +392,14 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                         case KNOWN_LOSS -> 1;
                         default -> 2;
                     };
-                    logOutgoing.set(new Packet(LOG_DRAINED, requestSequence.incrementAndGet(),
-                            encodeCursor(10, logCursor).put(outcome).array()));
+                    logOutgoing.set(new Packet(Envelope.newBuilder().setRequest(requestSequence.incrementAndGet()).setLogDrained(logDrained(logCursor, outcome))));
                 }
             } else if (!closing.get() && logReadRequest == 0 && logOutgoing.get() == null && now >= nextLogRead) {
                 nextLogRead += LOG_POLL_NANOS;
                 if (nextLogRead <= now) nextLogRead = now + LOG_POLL_NANOS;
                 logReadRequest = requestSequence.incrementAndGet();
                 postSealRead = drainDeadline != 0;
-                logOutgoing.set(new Packet(LOG_READ, logReadRequest, encodeCursor(9, logCursor).array()));
+                logOutgoing.set(new Packet(Envelope.newBuilder().setRequest(logReadRequest).setLogRead(cursor(logCursor))));
             }
         }
         if (finalHealth != null) {
@@ -407,17 +419,17 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         }
     }
 
-    private void receiveLogPage(Message message) {
+    private void receiveLogPage(Envelope message) {
         final BigInteger after;
         synchronized (logMonitor) {
-            if (logFinished || logReadRequest != message.header().request()) return;
+            if (logFinished || logReadRequest != message.getRequest()) return;
             after = logCursor;
         }
         try {
-            var page = HeadlessWire.logs(LOG_JSON.readTree(text(message.payload(), 0)),
+            var page = HeadlessWire.logs(LOG_JSON.readTree(text(opaque(message), 0)),
                     HexFormat.of().formatHex(session), after, 32, runtimeLogContext);
             synchronized (logMonitor) {
-                if (logFinished || logReadRequest != message.header().request()) return;
+                if (logFinished || logReadRequest != message.getRequest()) return;
                 if (logEpoch != null && !logEpoch.equals(page.logEpoch()))
                     throw new IOException("Runtime log epoch changed");
                 if (drainDeadline != 0 && page.newestSequence() != null
@@ -432,7 +444,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             LogHealth health = null;
             boolean deliver = false;
             synchronized (logMonitor) {
-                if (logFinished || logReadRequest != message.header().request()) return;
+                if (logFinished || logReadRequest != message.getRequest()) return;
                 if (!failed.get() && (drainDeadline == 0 || System.nanoTime() < drainDeadline)) {
                     health = new LogHealth(update.filtered(), update.rejectedPayload(), update.quota(), update.eviction(),
                             update.transport(), 0, logGap || page.gap(), update.overflow(), LogHealth.Tail.OPEN,
@@ -492,30 +504,32 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                 logHealth.transport(), 0, logGap, logHealth.overflow(), tail, finalWatermark, logCursor);
     }
 
-    private void result(Message message)throws IOException {
-        byte[] p=message.payload();if(p.length<20)throw new IOException("Invalid command result");
-        var b=ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN);
-        int kind=Short.toUnsignedInt(b.getShort()),status=Short.toUnsignedInt(b.getShort());
-        long nextEpoch=b.getLong(), frame=b.getLong();String text=text(p,20);
-        Pending request=pending.remove(message.header().request());
-        if(request==null||request.kind()!=kind||status>2||nextEpoch==0)throw new IOException("Uncorrelated runtime result");
+    private void result(Envelope message)throws IOException {
+        var result=message.getResult(); int kind=result.getCommand(), status=result.getStatus();
+        long nextEpoch=result.getEpoch(), frame=result.getTick(); String text=result.getDiagnostic();
+        Pending request;
+        synchronized (workerAdmission) {
+            request=pending.get(message.getRequest());
+            if(request==null||request.kind()!=kind||status<0||status>2||nextEpoch==0)throw new IOException("Uncorrelated runtime result");
+            pending.remove(message.getRequest());
+        }
         epoch.set(nextEpoch);
         if(status==0){switch(kind){
             case START->state.compareAndSet(0,1);case RESUME->state.set(1);case PAUSE,STOP->state.set(2);default->{}}
             request.result().complete(null);
-            if (kind == PAUSE) publishPauseAcknowledgement(message.header().request(), nextEpoch, frame);
+            if (kind == PAUSE) publishPauseAcknowledgement(message.getRequest(), nextEpoch, frame);
         }else if(status==2&&kind==STOP){state.set(2);stopRequest=0;request.result().completeExceptionally(new RuntimeStopRefusedException(text));}
         else request.result().completeExceptionally(new IllegalStateException(text));
     }
-    private void debugResponse(Message message)throws IOException {
-        PendingDebug request=pendingDebug.get(message.header().request());
+    private void debugResponse(Envelope message)throws IOException {
+        PendingDebug request=pendingDebug.get(message.getRequest());
         if(request==null)throw new IOException("Uncorrelated debug response");
-        var object=LOG_JSON.readTree(message.payload());
+        var object=LOG_JSON.readTree(opaque(message));
         var observed=object==null?null:object.get("epoch");
         if(object==null||!object.isObject()||observed==null||!observed.isIntegralNumber()
                 ||observed.bigIntegerValue().signum()<=0||observed.bigIntegerValue().bitLength()>64)
             throw new IOException("Invalid debug response epoch");
-        if(!pendingDebug.remove(message.header().request(),request))return;
+        if(!pendingDebug.remove(message.getRequest(),request))return;
         long responseEpoch=observed.bigIntegerValue().longValue();
         if(responseEpoch!=request.epoch()||epoch.get()!=request.epoch()){
             request.result().completeExceptionally(new IllegalStateException("Stale debug response"));return;
@@ -525,7 +539,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             request.result().completeExceptionally(new IllegalStateException("Invalid frame step acknowledgement"));
         else {
             if(request.step()){debugStepping=true;state.set(1);}
-            request.result().complete(message.payload().clone());
+            request.result().complete(opaque(message).clone());
         }
     }
     private void publishPauseAcknowledgement(long request, long epoch, long frame) {
@@ -550,55 +564,36 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     }
 
     private void videoLoop(){
-        byte[] metadata=new byte[FRAME_METADATA_BYTES];
-        byte[] timings=new byte[15 * Long.BYTES];
-        try{while(!closing.get()){
-            Header h=videoReader.nextHeader();
-            if(h.kind()!=FRAME||h.length()<FRAME_METADATA_BYTES||h.request()!=0)throw new IOException("Invalid frame envelope");
-            videoReader.readFully(metadata,0,metadata.length);
-            if(!Arrays.equals(session,Arrays.copyOfRange(metadata,0,16)))throw new IOException("Frame belongs to another session");
-            var b=ByteBuffer.wrap(metadata).order(ByteOrder.LITTLE_ENDIAN);b.position(16);
-            long frameEpoch=b.getLong(),id=b.getLong();int w=b.getInt(),height=b.getInt(),stride=b.getInt(),format=b.getInt();
-            int bytes=frameBytes(w,height,stride);
-            int extra = h.length() - FRAME_METADATA_BYTES - bytes;
-            boolean hasSprites = extra >= 64;
-            int timingBytes = hasSprites ? extra - 64 : extra;
-            if(w!=width||height!=this.height||format!=RGBA8||frameEpoch==0||(timingBytes!=0 && timingBytes!=3*Long.BYTES && timingBytes!=7*Long.BYTES))
-                throw new IOException("Frame metadata changed or mismatches payload");
-            byte[] pixels=frames.receive();boolean published=false;
-            try{
-                videoReader.readFully(pixels,0,pixels.length);
-                GameplayFrameTiming timing = null;
-                p.studio.api.execution.GameplaySpriteMetrics sprites = null;
-                if (extra != 0) {
-                    videoReader.readFully(timings,0,extra);
-                    var sample = ByteBuffer.wrap(timings).order(ByteOrder.LITTLE_ENDIAN);
-                    if (timingBytes != 0) {
-                        long total = sample.getLong(), preparation = sample.getLong(), blit = sample.getLong();
-                        var audio = timingBytes == 7 * Long.BYTES ? new GameplayFrameTiming.Audio(
-                                sample.getLong(), sample.getLong(), sample.getLong(), sample.getLong()) : null;
-                        timing = new GameplayFrameTiming(total, preparation, blit, audio);
-                    }
-                    if (hasSprites) {
-                        byte[] tag = new byte[8]; sample.get(tag);
-                        if (!Arrays.equals(tag, new byte[]{'S','P','R','M','E','T','0','1'}))
-                            throw new IOException("Invalid sprite metrics tag");
-                        sprites = new p.studio.api.execution.GameplaySpriteMetrics(sample.getLong(), sample.getLong(), sample.getLong(), sample.getLong(), sample.getLong(), sample.getLong(), sample.getLong());
-                    }
+        try { while(!closing.get()) {
+            byte[] pixels=frames.receive(); boolean published=false;
+            try {
+                Envelope envelope=videoReader.receive(true);
+                if (!envelope.hasFrame() || envelope.getRequest()!=0) throw new IOException("Invalid frame envelope");
+                var frame=envelope.getFrame();
+                if (!frame.getSession().equals(ByteString.copyFrom(session))) throw new IOException("Frame belongs to another session");
+                int bytes=frameBytes(frame.getWidth(),frame.getHeight(),frame.getStride());
+                if(frame.getWidth()!=width||frame.getHeight()!=height||frame.getFormat()!=RGBA8||frame.getEpoch()==0||frame.getPixels().size()!=bytes||frame.hasAudio()&&!frame.hasGraphics())
+                    throw new IOException("Frame metadata changed or mismatches payload");
+                frame.getPixels().copyTo(pixels,0);
+                GameplayFrameTiming timing=null;
+                if(frame.hasGraphics()) {
+                    var graphics=frame.getGraphics();
+                    var audio=frame.hasAudio() ? new GameplayFrameTiming.Audio(frame.getAudio().getOverlap(),frame.getAudio().getWork(),frame.getAudio().getDuration(),frame.getAudio().getVoices()) : null;
+                    timing=new GameplayFrameTiming(graphics.getWall(),graphics.getComposer(),graphics.getComposition(),audio);
                 }
+                p.studio.api.execution.GameplaySpriteMetrics sprites=null;
+                if(frame.hasSpriteMetrics()) { var m=frame.getSpriteMetrics(); sprites=new p.studio.api.execution.GameplaySpriteMetrics(m.getSubmitted(),m.getInvalid(),m.getCandidateOverflow(),m.getCulled(),m.getVisible(),m.getAdmitted(),m.getVisibleOverflow()); }
+                long frameEpoch=frame.getEpoch(),id=frame.getFrameId();
                 if(Long.compareUnsigned(frameEpoch,epoch.get())>=0){
                     long receivedAt=frames.recordTiming(frameEpoch,timing);
                     LatestFramePool.rgbaToBgraPre(pixels);frames.publishRecorded(pixels,id,frameEpoch,receivedAt,timing,sprites);published=true;
                 }
-                enqueue(new Packet(FRAME_RECEIVED,0,little(16).putLong(frameEpoch).putLong(id).array()));
-            }finally{if(!published)frames.recycle(pixels);}
+                enqueue(new Packet(Envelope.newBuilder().setFrameReceived(FrameReceived.newBuilder().setEpoch(frameEpoch).setFrameId(id))));
+            } finally { if(!published)frames.recycle(pixels); }
         }}catch(IOException|RuntimeException e){
             if(!closing.get()&&!expectedEnd){
-                if(stopRequest!=0){
-                    try{stopped.get(2,TimeUnit.SECONDS);}catch(Exception incomplete){if(!closing.get()&&!expectedEnd)fail(e);}
-                }else {
-                    try{terminalControl.get(2,TimeUnit.SECONDS);}catch(Exception incomplete){if(!closing.get()&&!failed.get())fail(e);}
-                }
+                if(stopRequest!=0){ try{stopped.get(2,TimeUnit.SECONDS);}catch(Exception incomplete){if(!closing.get()&&!expectedEnd)fail(e);} }
+                else { try{terminalControl.get(2,TimeUnit.SECONDS);}catch(Exception incomplete){if(!closing.get()&&!failed.get())fail(e);} }
             }
         }
     }
@@ -608,7 +603,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         if(now-lastControl>TimeUnit.SECONDS.toNanos(5)){fail(new IOException("Runtime control heartbeat expired"),"watchdog");return;}
         for(Pending p:pending.values())if(now-p.deadline()>0){fail(new IOException("Runtime command timed out"),"watchdog");return;}
         for(PendingDebug p:pendingDebug.values())if(now-p.deadline()>0){fail(new IOException("Runtime debug command timed out"),"watchdog");return;}
-        enqueue(new Packet(PING,0,new byte[0]));
+        enqueue(new Packet(Envelope.newBuilder().setPing(EMPTY)));
     }
     private void fail(Throwable why){
         fail(why,"transport");

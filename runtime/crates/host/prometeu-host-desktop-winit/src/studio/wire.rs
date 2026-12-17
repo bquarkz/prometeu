@@ -1,4 +1,9 @@
-//! Bounded, explicitly little-endian Studio Play messages.
+//! Bounded, length-prefixed Studio Play protobuf messages.
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/wire/mod.rs"));
+}
+pub use generated::play as pb;
+use protobuf::Message as _;
 use std::io::{self, Read, Write};
 #[derive(Clone, Copy)]
 pub(crate) struct FrameTiming {
@@ -6,10 +11,10 @@ pub(crate) struct FrameTiming {
     pub audio: Option<[u64; 4]>,
 }
 
-pub const HEADER_BYTES: usize = 32;
 pub const CONTROL_LIMIT: usize = 64 * 1024;
 pub const FRAME_LIMIT: usize = 16 * 1024 * 1024;
-pub const FRAME_METADATA_BYTES: usize = 48;
+// Reserve room for protobuf envelope and frame metadata at the largest pixel size.
+pub const FRAME_METADATA_BYTES: usize = 512;
 pub const HELLO: u16 = 1;
 pub const READY: u16 = 2;
 pub const START: u16 = 3;
@@ -106,84 +111,11 @@ impl DebugRequest {
     }
 }
 
-pub fn encode_log_cursor(sequence: Option<u64>) -> [u8; 9] {
-    let mut bytes = [0; 9];
-    if let Some(sequence) = sequence {
-        bytes[0] = 1;
-        bytes[1..].copy_from_slice(&sequence.to_le_bytes());
-    }
-    bytes
-}
-
-pub fn decode_log_cursor(bytes: &[u8]) -> io::Result<Option<u64>> {
-    match bytes {
-        [0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(None),
-        [1, sequence @ ..] if sequence.len() == 8 => {
-            Ok(Some(u64::from_le_bytes(sequence.try_into().unwrap())))
-        }
-        _ => Err(invalid("Invalid Studio log cursor")),
-    }
-}
 pub const RGBA8: u32 = 1;
 pub fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Header {
-    pub kind: u16,
-    pub length: usize,
-    pub sequence: u64,
-    pub request: u64,
-}
-impl Header {
-    fn validate(self) -> io::Result<()> {
-        if !(HELLO..=DEBUG_SOURCE_STOPPED).contains(&self.kind) || self.sequence == 0 {
-            return Err(invalid("invalid Studio message type/sequence"));
-        }
-        if self.length
-            > match self.kind {
-                FRAME => FRAME_LIMIT,
-                LOG_PAGE => LOG_PAGE_LIMIT - HEADER_BYTES,
-                _ => CONTROL_LIMIT,
-            }
-        {
-            return Err(invalid("Studio payload exceeds limit"));
-        }
-        Ok(())
-    }
-    pub fn encode(self) -> io::Result<[u8; HEADER_BYTES]> {
-        self.validate()?;
-        let mut b = [0; HEADER_BYTES];
-        b[..4].copy_from_slice(b"PST1");
-        b[4..6].copy_from_slice(&4u16.to_le_bytes());
-        b[8..10].copy_from_slice(&self.kind.to_le_bytes());
-        b[12..16].copy_from_slice(&(self.length as u32).to_le_bytes());
-        b[16..24].copy_from_slice(&self.sequence.to_le_bytes());
-        b[24..32].copy_from_slice(&self.request.to_le_bytes());
-        Ok(b)
-    }
-    pub fn decode(b: &[u8; HEADER_BYTES]) -> io::Result<Self> {
-        if &b[..4] != b"PST1" || b[4..8] != [4, 0, 0, 0] || b[10..12] != [0, 0] {
-            return Err(invalid(
-                "incompatible Studio Play protocol: required 4.0, or invalid magic/flags",
-            ));
-        }
-        let h = Self {
-            kind: u16::from_le_bytes(b[8..10].try_into().unwrap()),
-            length: u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize,
-            sequence: u64::from_le_bytes(b[16..24].try_into().unwrap()),
-            request: u64::from_le_bytes(b[24..32].try_into().unwrap()),
-        };
-        h.validate()?;
-        Ok(h)
-    }
-}
-#[derive(Debug)]
-pub struct Message {
-    pub header: Header,
-    pub payload: Vec<u8>,
-}
 pub struct Reader<R> {
     input: R,
     sequence: u64,
@@ -192,27 +124,46 @@ impl<R: Read> Reader<R> {
     pub fn new(input: R) -> Self {
         Self { input, sequence: 0 }
     }
-    pub fn receive(&mut self) -> io::Result<Message> {
+    pub fn receive(&mut self) -> io::Result<pb::Envelope> {
         self.receive_bounded(FRAME_LIMIT)
     }
-    pub fn receive_control(&mut self) -> io::Result<Message> {
+    pub fn receive_control(&mut self) -> io::Result<pb::Envelope> {
         self.receive_bounded(CONTROL_LIMIT)
     }
-    fn receive_bounded(&mut self, limit: usize) -> io::Result<Message> {
-        let mut bytes = [0; HEADER_BYTES];
-        self.input.read_exact(&mut bytes)?;
-        let header = Header::decode(&bytes)?;
-        if header.length > limit {
+    fn receive_bounded(&mut self, limit: usize) -> io::Result<pb::Envelope> {
+        let mut length = [0; 4];
+        self.input.read_exact(&mut length)?;
+        let length = u32::from_le_bytes(length) as usize;
+        if length == 0 || length > limit {
             return Err(invalid("payload exceeds channel limit"));
         }
-        if header.sequence <= self.sequence {
-            return Err(invalid("non-monotonic Studio sequence"));
+        let mut bytes = vec![0; length];
+        self.input.read_exact(&mut bytes)?;
+        let envelope = pb::Envelope::parse_from_bytes(&bytes)
+            .map_err(|_| invalid("invalid Studio protobuf"))?;
+        if envelope.version != 1
+            || envelope.sequence == 0
+            || envelope.sequence <= self.sequence
+            || envelope.payload.is_none()
+        {
+            return Err(invalid("invalid Studio version, sequence or payload"));
         }
-        self.sequence = header.sequence;
-        let mut payload = vec![0; header.length];
-        self.input.read_exact(&mut payload)?;
-        Ok(Message { header, payload })
+        validate_payload(envelope.payload.as_ref().unwrap(), length)?;
+        self.sequence = envelope.sequence;
+        Ok(envelope)
     }
+}
+fn validate_payload(payload: &pb::envelope::Payload, length: usize) -> io::Result<()> {
+    use pb::envelope::Payload;
+    let limit = match payload {
+        Payload::Frame(_) => FRAME_LIMIT,
+        Payload::LogPage(_) => LOG_PAGE_LIMIT,
+        _ => CONTROL_LIMIT,
+    };
+    if length > limit {
+        return Err(invalid("Studio payload exceeds limit"));
+    }
+    Ok(())
 }
 pub struct Writer<W> {
     output: W,
@@ -222,14 +173,28 @@ impl<W: Write> Writer<W> {
     pub fn new(output: W) -> Self {
         Self { output, sequence: 0 }
     }
-    pub fn send(&mut self, kind: u16, request: u64, payload: &[u8]) -> io::Result<()> {
-        self.sequence =
-            self.sequence.checked_add(1).ok_or_else(|| invalid("sequence exhausted"))?;
-        self.output.write_all(
-            &Header { kind, request, sequence: self.sequence, length: payload.len() }.encode()?,
-        )?;
-        self.output.write_all(payload)?;
-        self.output.flush()
+    pub fn send(&mut self, request: u64, payload: pb::envelope::Payload) -> io::Result<()> {
+        self.send_recover(request, payload).map(|_| ())
+    }
+    pub fn send_recover(
+        &mut self,
+        request: u64,
+        payload: pb::envelope::Payload,
+    ) -> io::Result<pb::envelope::Payload> {
+        let sequence = self.sequence.checked_add(1).ok_or_else(|| invalid("sequence exhausted"))?;
+        let mut envelope = pb::Envelope::new();
+        envelope.version = 1;
+        envelope.sequence = sequence;
+        envelope.request = request;
+        envelope.payload = Some(payload);
+        let length = usize::try_from(envelope.compute_size())
+            .map_err(|_| invalid("Studio payload exceeds limit"))?;
+        validate_payload(envelope.payload.as_ref().unwrap(), length)?;
+        self.sequence = sequence;
+        self.output.write_all(&(length as u32).to_le_bytes())?;
+        envelope.write_to_writer(&mut self.output).map_err(|e| io::Error::other(e))?;
+        self.output.flush()?;
+        Ok(envelope.payload.take().unwrap())
     }
 }
 #[derive(Debug)]
@@ -243,30 +208,36 @@ pub struct Bootstrap {
 }
 impl Bootstrap {
     pub fn read(input: impl Read) -> io::Result<Self> {
-        let m = Reader::new(input).receive()?;
-        let p = &m.payload;
-        if m.header.kind != BOOTSTRAP || m.header.request != 0 || p.len() != 85 || p[52] > 1 {
+        let message = Reader::new(input).receive_control()?;
+        if message.request != 0 {
             return Err(invalid("invalid Studio bootstrap"));
         }
+        let Some(pb::envelope::Payload::Bootstrap(p)) = message.payload else {
+            return Err(invalid("invalid Studio bootstrap"));
+        };
         let b = Self {
-            session: p[..16].try_into().unwrap(),
-            token: p[16..48].try_into().unwrap(),
-            control_port: u16::from_le_bytes(p[48..50].try_into().unwrap()),
-            video_port: u16::from_le_bytes(p[50..52].try_into().unwrap()),
-            disposable: p[52] != 0,
-            program_sha256: p[53..85].try_into().unwrap(),
+            session: p.session.try_into().map_err(|_| invalid("invalid Studio session"))?,
+            token: p.token.try_into().map_err(|_| invalid("invalid Studio token"))?,
+            control_port: u16::try_from(p.control_port)
+                .map_err(|_| invalid("invalid Studio ports"))?,
+            video_port: u16::try_from(p.video_port).map_err(|_| invalid("invalid Studio ports"))?,
+            disposable: p.disposable,
+            program_sha256: p
+                .program_sha256
+                .try_into()
+                .map_err(|_| invalid("invalid Studio hash"))?,
         };
         if b.control_port == 0 || b.video_port == 0 || b.control_port == b.video_port {
             return Err(invalid("invalid Studio ports"));
         }
         Ok(b)
     }
-    pub fn hello(&self, role: u8) -> Vec<u8> {
-        let mut p = Vec::with_capacity(49);
-        p.extend_from_slice(&self.session);
-        p.extend_from_slice(&self.token);
-        p.push(role);
-        p
+    pub fn hello(&self, role: u8) -> pb::envelope::Payload {
+        let mut hello = pb::Hello::new();
+        hello.session = self.session.to_vec();
+        hello.token = self.token.to_vec();
+        hello.role = role.into();
+        pb::envelope::Payload::Hello(hello)
     }
 }
 pub fn frame_bytes(width: u32, height: u32, stride: u32) -> io::Result<usize> {
@@ -283,22 +254,6 @@ pub fn frame_bytes(width: u32, height: u32, stride: u32) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> Vec<u8> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../devtools/studio-protocol/fixtures/pause.hex");
-        std::fs::read_to_string(root)
-            .unwrap()
-            .split_whitespace()
-            .map(|s| u8::from_str_radix(s, 16).unwrap())
-            .collect()
-    }
-    #[test]
-    fn header_matches_shared_fixture() {
-        let expected = fixture();
-        let actual = Header { kind: PAUSE, length: 0, sequence: 1, request: 42 }.encode().unwrap();
-        assert_eq!(actual.as_slice(), expected);
-        assert_eq!(Header::decode(&actual).unwrap().request, 42);
-    }
     #[test]
     fn debug_requests_reject_bad_epochs_and_unbounded_pages() {
         let mut bytes = vec![5];
@@ -323,52 +278,21 @@ mod tests {
         assert_eq!(DebugRequest::decode(&frame).unwrap(), DebugRequest::StepFrame { epoch: 9 });
     }
     #[test]
-    fn truncation_replay_and_invalid_header_fail() {
-        let bytes = fixture();
-        assert!(Reader::new(&bytes[..31]).receive().is_err());
-        let repeated = [bytes.as_slice(), bytes.as_slice()].concat();
-        let mut r = Reader::new(repeated.as_slice());
-        assert!(r.receive().is_ok());
-        assert!(r.receive().is_err());
-        for offset in [0, 4, 6, 8, 10] {
-            let mut bad: [u8; 32] = bytes.clone().try_into().unwrap();
-            bad[offset] = 255;
-            assert!(Header::decode(&bad).is_err());
-        }
-        assert!(
-            Header { kind: INPUT, length: CONTROL_LIMIT + 1, sequence: 1, request: 0 }
-                .encode()
-                .is_err()
-        );
-        assert!(frame_bytes(u32::MAX, u32::MAX, u32::MAX).is_err());
+    fn frame_dimensions_respect_envelope_reserve() {
+        let pixels = (FRAME_LIMIT - FRAME_METADATA_BYTES) / 4;
+        assert_eq!(frame_bytes(pixels as u32, 1, pixels as u32).unwrap(), pixels * 4);
+        assert!(frame_bytes((pixels + 1) as u32, 1, (pixels + 1) as u32).is_err());
         assert!(frame_bytes(640, 360, 641).is_err());
-        assert_eq!(frame_bytes(640, 360, 640).unwrap(), 921600);
     }
     #[test]
-    fn cursor_presence_preserves_zero_and_u64_max() {
-        for sequence in [None, Some(0), Some(u64::MAX)] {
-            assert_eq!(decode_log_cursor(&encode_log_cursor(sequence)).unwrap(), sequence);
-        }
-        let mut malformed = encode_log_cursor(Some(42));
-        malformed[0] = 0;
-        assert!(decode_log_cursor(&malformed).is_err());
-    }
-    #[test]
-    fn fragmented_reads_and_writes_preserve_messages() {
-        struct Short<'a>(&'a [u8]);
-        impl Read for Short<'_> {
-            fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-                let n = b.len().min(3).min(self.0.len());
-                b[..n].copy_from_slice(&self.0[..n]);
-                self.0 = &self.0[n..];
-                Ok(n)
-            }
-        }
+    fn framing_rejects_replay_and_truncation() {
         let mut bytes = Vec::new();
-        Writer::new(&mut bytes).send(INPUT, 9, &[1, 2, 3]).unwrap();
-        let m = Reader::new(Short(&bytes)).receive().unwrap();
-        assert_eq!(m.payload, [1, 2, 3]);
-        assert_eq!(m.header.request, 9);
+        Writer::new(&mut bytes).send(42, pb::envelope::Payload::Pause(pb::Empty::new())).unwrap();
+        let repeated = [bytes.as_slice(), bytes.as_slice()].concat();
+        let mut reader = Reader::new(repeated.as_slice());
+        assert_eq!(reader.receive().unwrap().request, 42);
+        assert!(reader.receive().is_err());
         assert!(Reader::new(&bytes[..bytes.len() - 1]).receive().is_err());
+        assert!(Reader::new(&(u32::MAX.to_le_bytes())[..]).receive().is_err());
     }
 }

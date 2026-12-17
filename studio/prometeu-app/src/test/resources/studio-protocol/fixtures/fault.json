@@ -1,0 +1,1 @@
+{"schemaVersion":1,"sessionId":"03030303030303030303030303030303","programSha256":"abababababababababababababababababababababababababababababababab","tick":7,"truncated":false,"fault":{"kind":"vm_trap","pc":4294967295,"summary":"division by zero — ação","trap":{"pc":4294967295,"code":2,"opcode":14,"span":{"file_id":7,"start":18,"end":23},"message":"division by zero — ação"}}}

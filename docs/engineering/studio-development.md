@@ -314,8 +314,9 @@ artifact that cannot be reproduced on the qualification machine.
 Requires a desktop environment and an installed native runtime:
 
 ```bash
-./gradlew :prometeu-app:studioPlayProcessTest -PstudioRuntimeInstall=/absolute/runtime-install
+../integration-tests/run.sh -PruntimeInstall=/absolute/runtime-install --tests p.studio.app.runtime.studio.PlayProcessSpec
 ./gradlew :prometeu-app:studioPlayDesktopTest -PstudioRuntimeInstall=/absolute/runtime-install
+../integration-tests/run.sh -PruntimeInstall=/absolute/runtime-install -Pprometeu.desktop=true --tests p.studio.app.DesktopPlaySpec
 ```
 
 Add `-PstudioPlayStress=true` for the 30-second presentation/FX-delay/20-cycle

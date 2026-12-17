@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package prometeu.runtime.play;
+option java_package = "p.studio.runtime.play";
+option java_outer_classname = "PlayProtocol";
+
+// Every envelope is preceded by a four-byte little-endian length. Version 1
+// identifies this protobuf protocol independently of the former binary wire.
+message Envelope {
+  uint32 version = 1;
+  uint64 sequence = 2;
+  uint64 request = 3;
+  oneof payload {
+    Hello hello = 10;
+    Ready ready = 11;
+    Empty start = 12;
+    Empty pause = 13;
+    Empty resume = 14;
+    Empty stop = 15;
+    Result result = 16;
+    Input input = 17;
+    Frame frame = 18;
+    FrameReceived frame_received = 19;
+    Empty ping = 20;
+    Pong pong = 21;
+    Bytes error = 22;
+    Cursor stopped = 23;
+    Bootstrap bootstrap = 24;
+    Bytes fault = 25;
+    Cursor log_read = 26;
+    Bytes log_page = 27;
+    LogDrained log_drained = 28;
+    Bytes debug_request = 29;
+    Bytes debug_response = 30;
+    Bytes debug_stopped = 31;
+    Bytes debug_frame_stopped = 32;
+    Bytes debug_step_failed = 33;
+    Bytes debug_source_stopped = 34;
+  }
+}
+message Empty {}
+message Bytes { bytes value = 1; }
+message Bootstrap {
+  bytes session = 1;
+  bytes token = 2;
+  uint32 control_port = 3;
+  uint32 video_port = 4;
+  bool disposable = 5;
+  bytes program_sha256 = 6;
+}
+// Role: control = 1, video = 2.
+message Hello { bytes session = 1; bytes token = 2; uint32 role = 3; }
+message Ready {
+  uint32 width = 1; uint32 height = 2; uint32 fps = 3; uint32 format = 4;
+  bytes program_sha256 = 5; bool structured_logs = 6; string runtime_version = 7;
+}
+message Result {
+  // Command: start = 3, pause = 4, resume = 5, stop = 6.
+  // Status: success = 0, invalid state = 1, save blocked = 2.
+  uint32 command = 1; uint32 status = 2; uint64 epoch = 3; uint64 tick = 4;
+  string diagnostic = 5;
+}
+message Input { uint64 epoch = 1; uint32 buttons = 2; sint32 touch_x = 3; sint32 touch_y = 4; }
+message Frame {
+  bytes session = 1; uint64 epoch = 2; uint64 frame_id = 3;
+  uint32 width = 4; uint32 height = 5; uint32 stride = 6; uint32 format = 7;
+  bytes pixels = 8; GraphicsTiming graphics = 9; AudioTiming audio = 10;
+  SpriteMetrics sprite_metrics = 11;
+}
+// All timing values are nanoseconds. Audio timing is present only with graphics.
+message GraphicsTiming { uint64 wall = 1; uint64 composer = 2; uint64 composition = 3; }
+message AudioTiming { uint64 overlap = 1; uint64 work = 2; uint64 duration = 3; uint64 voices = 4; }
+message SpriteMetrics {
+  uint64 submitted = 1; uint64 invalid = 2; uint64 candidate_overflow = 3;
+  uint64 culled = 4; uint64 visible = 5; uint64 admitted = 6; uint64 visible_overflow = 7;
+}
+message FrameReceived { uint64 epoch = 1; uint64 frame_id = 2; }
+// State: ready = 0, running = 1, paused = 2.
+message Pong { uint64 epoch = 1; uint64 tick = 2; uint32 state = 3; }
+message Cursor { optional uint64 sequence = 1; }
+// Outcome: complete = 0, known loss = 1, unknown tail = 2.
+message LogDrained { optional uint64 sequence = 1; uint32 outcome = 2; }

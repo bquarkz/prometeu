@@ -36,11 +36,13 @@ HEADLESS_PROCESS_SUITES = (
     "p.studio.app.animation.BeaconWorkshopInstalledRuntimeTest",
     "p.studio.app.packer.NativePackInstalledTest",
 )
-HEADLESS_TASKS = ("memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest")
+HEADLESS_TASKS = ("memcardProcessTest", "assetCapacityProcessTest", "sceneAbiQualificationTest")
 HEADLESS_SUITES = tuple("p.studio.app.runtime." + name for name in (
-    "MemcardInstalledRuntimeTest", "AssetCapacityInstalledRuntimeTest", "AssetManagedBuildInstalledRuntimeTest",
-    "StudioPlayInstalledRuntimeTest", "studio.StudioPlayProcessTest"))
-TARGETS = ("build", "build-runtime", "build-studio", "qualify-runtime", "verify", "unit-tests-runtime", "unit-tests-studio", "unit-tests", "integration-tests", "tests", "coverage")
+    "MemcardInstalledRuntimeTest", "AssetCapacityInstalledRuntimeTest", "AssetManagedBuildInstalledRuntimeTest", "SceneAbiQualificationTest",
+    ))
+PLAY_SUITES = ("p.integration.PlaySpec", "p.integration.ScenePlaySpec", "p.integration.PlayScenariosSpec",
+               "p.studio.app.runtime.studio.PlayProcessSpec")
+TARGETS = ("build", "build-runtime", "build-studio", "qualify-runtime", "verify", "unit-tests-runtime", "unit-tests-studio", "unit-tests", "integration-tests", "integration-tests-project", "desktop-tests", "tests", "coverage")
 
 
 class Failure(RuntimeError):
@@ -318,7 +320,7 @@ class Runner:
                 raise Failure(f"Producer checkout missing: {path}")
         if os.name != "posix":
             raise Failure("This first runner supports POSIX hosts (producer build scripts require bash)")
-        for tool in (("bash", "make", "cargo", "rustc", "java") if self.target in ("verify", "integration-tests", "tests", "coverage") else ("bash", "make", "cargo", "rustc", "dist", "java")):
+        for tool in (("bash", "make", "cargo", "rustc", "java") if self.target in ("verify", "integration-tests", "integration-tests-project", "desktop-tests", "tests", "coverage") else ("bash", "make", "cargo", "rustc", "dist", "java")):
             if not shutil.which(tool, path=self.c.env.get("PATH")):
                 raise Failure(f"Missing required tool: {tool}")
         def probe(argv):
@@ -463,11 +465,16 @@ class Runner:
                 shutil.copyfile(source, evidence_dir / name)
             self.manifest["artifacts"]["sceneQualification"] = (dict(tree_identity(evidence_dir), path=str(evidence_dir))
                                                                   if self.target == "qualify-runtime" else {"path": str(evidence_dir)})
-        self.step("admit-sceneplay", [str(self.c.studio / "gradlew"), ":prometeu-app:studioPlayProcessTest",
-                  "--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle",
-                  "--tests", "p.studio.app.runtime.StudioPlayInstalledRuntimeTest.generatedScenePlayUsesOnlyAnExplicitlyPairedNativeTarget",
-                  f"-PstudioRuntimeInstall={self.runtime_install}", "--no-daemon", "--console=plain", "--rerun-tasks"],
-                  self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "PROMETEU_TEST_NATIVE_SCENE_REQUIRED": "1"})
+        self.step("prepare-play-classpath", [self.c.studio / "gradlew", ":prometeu-app:prepareDevClasspath",
+                  "-PprometeuDevVersion=true", "--no-daemon", "--console=plain"], self.c.studio)
+        project = self.c.studio.parent / "integration-tests"
+        self.step("admit-sceneplay", [self.c.studio / "gradlew", "-p", project, "test",
+                  "--tests", "p.integration.PlayScenariosSpec.generated scene uses only an explicitly paired native target",
+                  f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                  "--no-daemon", "--console=plain", "--rerun-tasks"], project,
+                  {"JAVA_TOOL_OPTIONS": self.java_options(True), "PROMETEU_TEST_NATIVE_SCENE_REQUIRED": "1"})
+        if not self.c.dry:
+            junit_summary(project / "build/test-results/test", ["p.integration.PlayScenariosSpec"])
         if not self.c.dry:
             self.save()
 
@@ -776,6 +783,16 @@ class Runner:
         self.run_pbx_conformance()
         self.irbackend_contract()
         self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
+        project = self.c.studio.parent / "integration-tests"
+        args = [self.c.studio / "gradlew", "-p", project, "test"]
+        for suite in PLAY_SUITES:
+            args.extend(["--tests", suite])
+        args.extend([f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                     "--no-daemon", "--console=plain", "--rerun-tasks"])
+        record = self.step("play-headless", args, project, {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        if not self.c.dry:
+            record["junit"] = junit_summary(project / "build/test-results/test", PLAY_SUITES)
+            self.save()
         self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--features", "studio-frame-profile,dev-version", "--test", "automation_process", "--", "--include-ignored"], integration_target)
         self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"], integration_target)
 
@@ -822,6 +839,31 @@ class Runner:
             if self.target in ("unit-tests-runtime", "unit-tests-studio", "unit-tests"):
                 names = ("runtime",) if self.target == "unit-tests-runtime" else (("studio",) if self.target == "unit-tests-studio" else ("runtime", "studio"))
                 self.local_unit_tests(runtime="runtime" in names, studio="studio" in names)
+                self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
+                return
+            if self.target == "desktop-tests":
+                self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
+                self.prepare_development()
+                self.gradle_tests("studio-desktop", [":prometeu-app:studioPlayDesktopTest"], False,
+                                  ["p.studio.app.StudioPlayDesktopTest"])
+                project = self.c.studio.parent / "integration-tests"
+                record = self.step("play-desktop", [self.c.studio / "gradlew", "-p", project, "test",
+                          "--tests", "p.studio.app.DesktopPlaySpec", "-Pprometeu.desktop=true",
+                          f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                          "--no-daemon", "--console=plain", "--rerun-tasks"], project,
+                          {"JAVA_TOOL_OPTIONS": self.java_options(False)})
+                if not self.c.dry:
+                    record["junit"] = junit_summary(project / "build/test-results/test", ["p.studio.app.DesktopPlaySpec"])
+                    self.save()
+                self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
+                return
+            if self.target == "integration-tests-project":
+                self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
+                self.prepare_development()
+                project = self.c.studio.parent / "integration-tests"
+                self.step("cross-component-tests", [self.c.studio / "gradlew", "-p", project,
+                          "test", f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                          "--no-daemon", "--console=plain"], project)
                 self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
                 return
             if self.target in ("integration-tests", "tests", "coverage"):

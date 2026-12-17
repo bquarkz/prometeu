@@ -144,10 +144,13 @@ every integration-tagged test in the workspace.
   cases consume the recorded release candidate. Counts from these invocations
   may overlap and must not be added as unique scenarios.
 * Studio headless calls `headlessProcessTest`, `memcardProcessTest`,
-  `assetCapacityProcessTest`, and `studioPlayProcessTest` with explicit release
+  `assetCapacityProcessTest`, and `sceneAbiQualificationTest` with explicit release
   installation and native host paths. Its visual evidence pilot uses a disposable
   copy of Studio's `test-projects/pong`; no external game or port checkout is required.
-* Desktop calls `studioPlayDesktopTest`, `headlessMcpDesktopTest` and
+  Play process and scenario specifications run from the separate `integration-tests`
+  Gradle project against the same runtime installation; ScenePlay admission requires
+  its explicitly paired native target.
+* Desktop calls `headlessMcpDesktopTest` and
   `installedConnectorTest`. The connector consumes the recorded Studio candidate.
 
 Editor desktop checks, legacy authoring windows, physical audio, performance/soak and
@@ -211,3 +214,7 @@ The manifest status is authoritative; a successful compile alone is not a passin
 integration run.
 
 Read the workspace [engineering instructions](../AGENTS.md) before making changes.
+
+Run `make desktop-tests` in a graphical session to execute the remaining Studio Play
+UI tests and the migrated desktop Play specifications against the development Runtime.
+Both suites must produce passing JUnit evidence.

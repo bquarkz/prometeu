@@ -13,12 +13,9 @@ class StudioFaultsTest {
     private static final byte[] SESSION = HexFormat.of().parseHex("03".repeat(16));
     private static final String PROGRAM = "ab".repeat(32);
     private static byte[] fixture() throws IOException {
-        try(var in=StudioFaultsTest.class.getResourceAsStream("/studio-protocol/fixtures/fault.hex")) {
+        try(var in=StudioFaultsTest.class.getResourceAsStream("/studio-protocol/fixtures/fault.json")) {
             assertNotNull(in);
-            var bytes=HexFormat.of().parseHex(new String(in.readAllBytes(),StandardCharsets.US_ASCII).replaceAll("\\s+",""));
-            var message=new StudioWire.Reader(new ByteArrayInputStream(bytes)).receive();
-            assertEquals(StudioWire.FAULT,message.header().kind());
-            return message.payload();
+            return in.readAllBytes();
         }
     }
     @Test void sharedRustFixtureKeepsUnsignedPcSpanAndUnicode() throws Exception {

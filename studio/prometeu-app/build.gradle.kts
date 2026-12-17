@@ -1,11 +1,16 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.nio.file.Files
+import com.google.protobuf.gradle.proto
 
 plugins {
     id("gradle.java-application-conventions")
     alias(libs.plugins.javafx)
+    id("com.google.protobuf") version "0.10.0"
 }
+
+protobuf { protoc { artifact = "com.google.protobuf:protoc:4.29.3" } }
+sourceSets.main { proto { srcDir("../../contracts/runtime") } }
 
 val productVersionResource = tasks.register("productVersionResource") {
     val versionFile = rootProject.file("../product-version.txt")
@@ -27,11 +32,17 @@ tasks.processResources {
 
 sourceSets.main { resources.exclude("asset-capacity/**") }
 
+tasks.named<JacocoReport>("jacocoTestReport") {
+    dependsOn(tasks.named("compileJava"), tasks.named("generateProto"))
+    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude("p/studio/runtime/play/**") } }))
+}
+
 // Configure the application-capable UI module before lazy classpath queries configure it.
 evaluationDependsOn(":prometeu-compiler:prometeu-irbackend-protobuf")
 evaluationDependsOn(":prometeu-studio-ui-javafx")
 
 dependencies {
+    implementation("com.google.protobuf:protobuf-java:4.29.3")
     implementation(libs.tomlj)
     implementation(project(":prometeu-infra"))
     implementation(project(":prometeu-lsp:prometeu-lsp-api"))
@@ -98,7 +109,7 @@ tasks.named<JavaExec>("run") {
     doLast { launchClasspath?.deleteRecursively() }
 }
 
-val studioJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+val studioJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(providers.gradleProperty("prometeuJavaVersion").get().toInt()) }
 // Development consumers need product JARs and their dependencies, but no bundled JDK.
 val prepareDevClasspath by tasks.registering(Sync::class) {
     group = "application"
@@ -254,7 +265,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("studio.test.studioCartridge", rootProject.file("../runtime/test-cartridges/dummy-boy").absolutePath)
 }
 
-tasks.named<Test>("test") { exclude("**/StudioPlayProcessTest.class") }
 tasks.named<Test>("test") { exclude("**/StudioPlayDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/DebugRealWindowTest.class") }
 tasks.named<Test>("test") { exclude("**/StudioProjectsDesktopTest.class") }
@@ -313,20 +323,6 @@ tasks.register<Test>("debugRealWindowTest") {
     systemProperty("java.awt.headless", "false")
     outputs.upToDateWhen { false }
 }
-tasks.register<Test>("studioPlayProcessTest") {
-    group = "verification"
-    description = "Qualifies real interactive binary IPC (requires the Studio host binary, no display)."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/StudioPlayProcessTest.class")
-    include("**/StudioPlayInstalledRuntimeTest.class")
-    include("**/SceneAbiQualificationTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.workshop", rootProject.file("test-projects/beacon-workshop").absolutePath)
-    outputs.upToDateWhen { false }
-}
-tasks.named<Test>("test") { exclude("**/StudioPlayInstalledRuntimeTest.class") }
 tasks.named<Test>("test") { exclude("**/SceneAbiQualificationTest.class") }
 
 tasks.register<Test>("sceneAbiQualificationTest") {

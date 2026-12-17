@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 import static p.studio.app.runtime.studio.StudioWire.*;
 import p.studio.app.runtime.studio.StudioWire.Reader;
 import p.studio.app.runtime.studio.StudioWire.Writer;
+import p.studio.runtime.play.PlayProtocol.*;
+import com.google.protobuf.ByteString;
 
 /** Owns a direct child runtime and two private loopback channels. */
 public final class StudioRuntimeGateway implements RuntimeGateway {
@@ -81,37 +83,37 @@ public final class StudioRuntimeGateway implements RuntimeGateway {
             process = launcher.start();
             drain(process.getInputStream(),false,logs,io);
             drain(process.getErrorStream(),true,logs,io);
-            byte[] bootstrap=little(85).put(session).put(token).putShort((short)controls.getLocalPort())
-                    .putShort((short)videos.getLocalPort()).put((byte)(options.disposableSave()?1:0)).put(HexFormat.of().parseHex(expected)).array();
-            try(OutputStream input=process.getOutputStream()){new Writer(input).send(BOOTSTRAP,0,bootstrap);}
+            var bootstrap=Bootstrap.newBuilder().setSession(ByteString.copyFrom(session)).setToken(ByteString.copyFrom(token))
+                    .setControlPort(controls.getLocalPort()).setVideoPort(videos.getLocalPort())
+                    .setDisposable(options.disposableSave()).setProgramSha256(ByteString.copyFrom(HexFormat.of().parseHex(expected)));
+            try(OutputStream input=process.getOutputStream()){new Writer(input).send(Envelope.newBuilder().setBootstrap(bootstrap));}
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
             Accepted c=accept(controls,session,token,1,process,deadline);control=c.socket();
             Accepted v=accept(videos,session,token,2,process,deadline);video=v.socket();
             control.setSoTimeout(remaining(deadline));
-            Message ready=c.reader().receive();
-            if(ready.header().kind()==FAULT&&ready.header().request()==0){
-                var fault=StudioFaults.decode(ready.payload(),session,expected);diagnostics.accept(fault);
+            Envelope ready=c.reader().receive();
+            if(ready.hasFault()&&ready.getRequest()==0){
+                var fault=StudioFaults.decode(ready.getFault().getValue().toByteArray(),session,expected);diagnostics.accept(fault);
                 throw new IOException(fault.message());
             }
-            if(ready.header().kind()==ERROR&&ready.header().request()==0){
-                var fault=StudioFaults.decodeHost(ready.payload(),session,expected);diagnostics.accept(fault);
+            if(ready.hasError()&&ready.getRequest()==0){
+                var fault=StudioFaults.decodeHost(ready.getError().getValue().toByteArray(),session,expected);diagnostics.accept(fault);
                 throw new IOException(fault.message());
             }
-            if(ready.header().kind()!=READY||ready.header().request()!=0||ready.payload().length<50)throw new IOException("Interactive runtime did not become ready with Play 3.0 identity");
-            var fields=java.nio.ByteBuffer.wrap(ready.payload()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-            int width=fields.getInt(),height=fields.getInt(),fps=fields.getInt(),format=fields.getInt();
-            byte[] loaded=new byte[32];fields.get(loaded);
-            if(!java.security.MessageDigest.isEqual(loaded,HexFormat.of().parseHex(expected)))
+            if(!ready.hasReady()||ready.getRequest()!=0)throw new IOException("Interactive runtime did not become ready");
+            var fields=ready.getReady();
+            int width=fields.getWidth(),height=fields.getHeight(),fps=fields.getFps(),format=fields.getFormat();
+            if(!java.security.MessageDigest.isEqual(fields.getProgramSha256().toByteArray(),HexFormat.of().parseHex(expected)))
                 throw new IOException("Loaded program does not match prepared compilation");
             frameBytes(width,height,width);
             if(fps!=60||format!=RGBA8)throw new IOException("Unsupported interactive display format");
-            if (fields.get() != 1) throw new IOException("Interactive runtime lacks the structured_logs_v1 capability");
-            String version=text(ready.payload(),49);
+            if (!fields.getStructuredLogs()) throw new IOException("Interactive runtime lacks the structured_logs_v1 capability");
+            String version=fields.getRuntimeVersion();
             if (version.isBlank() || version.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256)
                 throw new IOException("Invalid interactive runtime version");
             logs.accept(RuntimeLogEntry.named(ExecutionLogSeverity.INFO, "studio.play_connected",
                     "Studio Play protocol {major}.{minor} with runtime {runtimeVersion}",
-                    Map.of("major", new LogValue("int32", 4), "minor", new LogValue("int32", 0), "runtimeVersion", LogValue.text(version))));
+                    Map.of("major", new LogValue("int32", 1), "minor", new LogValue("int32", 0), "runtimeVersion", LogValue.text(version))));
             control.setSoTimeout(0);video.setSoTimeout(0);
             var connection=new StudioRuntimeConnection(process,control,video,c.reader(),v.reader(),session,width,height,expected,version,diagnostics,logs,io);
             return connection;
@@ -134,26 +136,25 @@ public final class StudioRuntimeGateway implements RuntimeGateway {
         listener.setSoTimeout(100);
         while(System.nanoTime()<deadline){
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Runtime startup cancelled");
-            if(!process.isAlive())throw new IOException("Studio requires Play 3.0; runtime exited during startup with code "+process.exitValue()+". Verify the selected installation.");
+            if(!process.isAlive())throw new IOException("Studio requires Play protobuf 1; runtime exited during startup with code "+process.exitValue()+". Verify the selected installation.");
             Socket socket;
             try{socket=listener.accept();}catch(SocketTimeoutException wait){continue;}
             boolean admitted=false;
             try{
                 socket.setSoTimeout(Math.min(1000,remaining(deadline)));socket.setTcpNoDelay(true);
-                Reader reader=new Reader(socket.getInputStream());Message hello=reader.receive();
-                byte[] p=hello.payload();
-                if(hello.header().kind()!=HELLO||hello.header().request()!=0||p.length!=49||p[48]!=(byte)role
-                        ||!Arrays.equals(session,Arrays.copyOfRange(p,0,16))
-                        ||!java.security.MessageDigest.isEqual(token,Arrays.copyOfRange(p,16,48)))continue;
+                Reader reader=new Reader(socket.getInputStream()); Envelope hello=reader.receive();
+                if(!hello.hasHello()||hello.getRequest()!=0||hello.getHello().getRole()!=role
+                        ||!hello.getHello().getSession().equals(ByteString.copyFrom(session))
+                        ||!java.security.MessageDigest.isEqual(token,hello.getHello().getToken().toByteArray()))continue;
                 admitted=true;return new Accepted(socket,reader);
             }catch(IOException invalid){/* Reject an unrelated/malformed peer within the startup deadline. */}
             finally{if(!admitted)close(socket);}
         }
-        throw new SocketTimeoutException("Studio requires Play 3.0; runtime handshake timed out");
+        throw new SocketTimeoutException("Studio requires Play protobuf 1; runtime handshake timed out");
     }
     private static int remaining(long deadline)throws SocketTimeoutException {
         long ms=TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime());
-        if(ms<=0)throw new SocketTimeoutException("Studio requires Play 3.0; runtime handshake timed out");return (int)Math.min(ms,Integer.MAX_VALUE);
+        if(ms<=0)throw new SocketTimeoutException("Studio requires Play protobuf 1; runtime handshake timed out");return (int)Math.min(ms,Integer.MAX_VALUE);
     }
     static void destroyOwnedProcess(Process process) {
         try {

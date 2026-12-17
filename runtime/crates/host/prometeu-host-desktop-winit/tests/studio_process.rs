@@ -1,4 +1,5 @@
 //! Real process qualification: no window, slow consumer, pause and broken IPC.
+use prometeu_host_desktop_winit::studio::wire::pb::{self, envelope::Payload};
 use prometeu_host_desktop_winit::studio::wire::*;
 use prometeu_test_support::log_workload::LogCartridge;
 use sha2::{Digest, Sha256};
@@ -60,13 +61,16 @@ impl Session {
                 }
             });
         }
-        let mut p = vec![3; 16];
-        p.extend_from_slice(&[7; 32]);
-        p.extend_from_slice(&control.local_addr().unwrap().port().to_le_bytes());
-        p.extend_from_slice(&video.local_addr().unwrap().port().to_le_bytes());
-        p.push(1);
-        p.extend_from_slice(&program_sha256);
-        Writer::new(session_child.stdin.take().unwrap()).send(BOOTSTRAP, 0, &p).unwrap();
+        let p = pb::Bootstrap {
+            session: vec![3; 16],
+            token: vec![7; 32],
+            control_port: control.local_addr().unwrap().port().into(),
+            video_port: video.local_addr().unwrap().port().into(),
+            disposable: true,
+            program_sha256: program_sha256.to_vec(),
+            ..Default::default()
+        };
+        Writer::new(session_child.stdin.take().unwrap()).send(0, Payload::Bootstrap(p)).unwrap();
         fn accept(listener: TcpListener) -> TcpStream {
             listener.set_nonblocking(true).unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -90,10 +94,10 @@ impl Session {
         let mut c = Reader::new(control.try_clone().unwrap());
         let mut v = Reader::new(video.try_clone().unwrap());
         for (message, role) in [(c.receive().unwrap(), 1), (v.receive().unwrap(), 2)] {
-            assert_eq!(message.header.kind, HELLO);
-            assert_eq!(&message.payload[..16], &[3; 16]);
-            assert_eq!(&message.payload[16..48], &[7; 32]);
-            assert_eq!(message.payload[48], role);
+            let Some(Payload::Hello(hello)) = message.payload else { panic!("expected hello") };
+            assert_eq!(hello.session, [3; 16]);
+            assert_eq!(hello.token, [7; 32]);
+            assert_eq!(hello.role, role);
         }
         let control_socket = control.try_clone().unwrap();
         let mut session = Self {
@@ -106,50 +110,65 @@ impl Session {
             logs,
         };
         let ready = session.control.receive().unwrap();
-        assert_eq!(ready.header.kind, READY, "{:?}", session.logs.lock().unwrap());
-        assert!(ready.payload.len() > 49);
-        assert_eq!(ready.payload[48], 1);
-        assert_eq!(u32::from_le_bytes(ready.payload[..4].try_into().unwrap()), 640);
-        assert_eq!(&ready.payload[16..48], &program_sha256);
+        let Some(Payload::Ready(ready)) = ready.payload else {
+            panic!("expected ready: {:?}", session.logs.lock().unwrap())
+        };
+        assert!(ready.structured_logs);
+        assert_eq!(ready.width, 640);
+        assert_eq!(ready.program_sha256, program_sha256);
         session
     }
-    fn command(&mut self, kind: u16, request: u64) -> Message {
-        self.writer.send(kind, request, &[]).unwrap();
+    fn command(&mut self, kind: u16, request: u64) {
+        let payload = match kind {
+            START => Payload::Start(pb::Empty::new()),
+            PAUSE => Payload::Pause(pb::Empty::new()),
+            RESUME => Payload::Resume(pb::Empty::new()),
+            STOP => Payload::Stop(pb::Empty::new()),
+            _ => panic!("invalid command"),
+        };
+        self.writer.send(request, payload).unwrap();
         let r = self.control.receive().unwrap();
-        assert_eq!(r.header.kind, RESULT, "{:?}", self.logs.lock().unwrap());
-        assert_eq!(r.header.request, request);
-        assert_eq!(u16::from_le_bytes(r.payload[2..4].try_into().unwrap()), 0, "{:?}", r.payload);
-        r
+        assert_eq!(r.request, request);
+        let Some(Payload::Result(result)) = r.payload else {
+            panic!("expected result: {:?}", self.logs.lock().unwrap())
+        };
+        assert_eq!(result.status, 0, "{result:?}");
     }
     fn ping(&mut self) -> (u64, u64, u32) {
-        self.writer.send(PING, 0, &[]).unwrap();
+        self.writer.send(0, Payload::Ping(pb::Empty::new())).unwrap();
         let m = self.control.receive().unwrap();
-        assert_eq!(m.header.kind, PONG);
-        (
-            u64::from_le_bytes(m.payload[..8].try_into().unwrap()),
-            u64::from_le_bytes(m.payload[8..16].try_into().unwrap()),
-            u32::from_le_bytes(m.payload[16..20].try_into().unwrap()),
-        )
+        let Some(Payload::Pong(pong)) = m.payload else { panic!("expected pong") };
+        (pong.epoch, pong.tick, pong.state)
     }
     fn log_page(&mut self, request: u64, cursor: Option<u64>) -> serde_json::Value {
-        self.writer.send(LOG_READ, request, &encode_log_cursor(cursor)).unwrap();
+        self.writer
+            .send(request, Payload::LogRead(pb::Cursor { sequence: cursor, ..Default::default() }))
+            .unwrap();
         let reply = self.control.receive().unwrap();
-        assert_eq!(reply.header.kind, LOG_PAGE);
-        assert_eq!(reply.header.request, request);
-        assert!(reply.payload.len() + HEADER_BYTES <= LOG_PAGE_LIMIT);
-        serde_json::from_slice(&reply.payload).unwrap()
+        assert_eq!(reply.request, request);
+        let Some(Payload::LogPage(page)) = reply.payload else { panic!("expected log page") };
+        serde_json::from_slice(&page.value).unwrap()
     }
-    fn frame(&mut self) -> Message {
+    fn frame(&mut self) -> pb::Frame {
         let m = self
             .video
             .receive()
             .unwrap_or_else(|e| panic!("video: {e}; logs: {:?}", self.logs.lock().unwrap()));
-        assert_eq!(m.header.kind, FRAME);
-        assert_eq!(frame_timing_trailer(&m).len(), 0);
-        m
+        let Some(Payload::Frame(frame)) = m.payload else { panic!("expected frame") };
+        assert!(frame.graphics.is_none());
+        frame
     }
-    fn ack(&mut self, frame: &Message) {
-        self.writer.send(FRAME_RECEIVED, 0, &frame.payload[16..32]).unwrap();
+    fn ack(&mut self, frame: &pb::Frame) {
+        self.writer
+            .send(
+                0,
+                Payload::FrameReceived(pb::FrameReceived {
+                    epoch: frame.epoch,
+                    frame_id: frame.frame_id,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
     }
     fn exit(&mut self) -> ExitStatus {
         let deadline = Instant::now() + Duration::from_secs(4);
@@ -173,16 +192,10 @@ impl Drop for Session {
     }
 }
 
-fn frame_timing_trailer(frame: &Message) -> &[u8] {
-    let trailer = &frame.payload[FRAME_METADATA_BYTES + 640 * 360 * 4..];
-    assert!(trailer.len() >= 64);
-    let (timing, metrics) = trailer.split_at(trailer.len() - 64);
-    assert_eq!(&metrics[..8], b"SPRMET01");
-    let values: Vec<_> =
-        metrics[8..].as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect();
-    assert_eq!(values[0], values[1] + values[2] + values[3] + values[4]);
-    assert_eq!(values[4], values[5] + values[6]);
-    timing
+fn frame_metrics(frame: &pb::Frame) {
+    let m = frame.sprite_metrics.as_ref().unwrap();
+    assert_eq!(m.submitted, m.invalid + m.candidate_overflow + m.culled + m.visible);
+    assert_eq!(m.visible, m.admitted + m.visible_overflow);
 }
 
 #[test]
@@ -192,21 +205,25 @@ fn frame_timing_opt_in_matches_the_compiled_host_and_video_credit() {
     let mut s = Session::start_for_profile(&cart, true, false);
     s.command(START, 1);
     for _ in 0..3 {
-        let frame = s.video.receive().unwrap();
-        assert_eq!(frame.header.kind, FRAME);
+        let Some(Payload::Frame(frame)) = s.video.receive().unwrap().payload else {
+            panic!("expected frame")
+        };
+        frame_metrics(&frame);
         if cfg!(feature = "studio-frame-profile") {
-            let trailer = frame_timing_trailer(&frame);
-            assert_eq!(trailer.len(), 24);
-            let ns: Vec<_> =
-                trailer.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect();
-            assert!(ns[1] > 0 && ns[2] > 0 && ns[0] >= ns[1] + ns[2], "{ns:?}");
+            let timing = frame.graphics.as_ref().unwrap();
+            assert!(
+                timing.composer > 0
+                    && timing.composition > 0
+                    && timing.wall >= timing.composer + timing.composition,
+                "{timing:?}"
+            );
         } else {
-            assert!(frame_timing_trailer(&frame).is_empty());
+            assert!(frame.graphics.is_none());
         }
         s.ack(&frame);
     }
     s.command(STOP, 2);
-    assert_eq!(s.control.receive().unwrap().header.kind, STOPPED);
+    assert!(matches!(s.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
     assert!(s.exit().success());
 }
 
@@ -217,23 +234,22 @@ fn audio_timing_opt_in_preserves_frames_with_or_without_a_device() {
     let mut s = Session::start_for_profile(&cart, true, true);
     s.command(START, 1);
     for _ in 0..3 {
-        let frame = s.video.receive().unwrap();
-        assert_eq!(frame.header.kind, FRAME);
-        let trailer = frame_timing_trailer(&frame);
+        let Some(Payload::Frame(frame)) = s.video.receive().unwrap().payload else {
+            panic!("expected frame")
+        };
+        frame_metrics(&frame);
         if cfg!(feature = "studio-frame-profile") {
-            assert!(matches!(trailer.len(), 24 | 56));
-            if trailer.len() == 56 {
-                let ns: Vec<_> =
-                    trailer.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect();
-                assert!(ns[3] <= ns[0] && ns[5] > 0);
+            let graphics = frame.graphics.as_ref().unwrap();
+            if let Some(audio) = frame.audio.as_ref() {
+                assert!(audio.overlap <= graphics.wall && audio.duration > 0);
             }
         } else {
-            assert!(trailer.is_empty());
+            assert!(frame.graphics.is_none() && frame.audio.is_none());
         }
         s.ack(&frame);
     }
     s.command(STOP, 2);
-    assert_eq!(s.control.receive().unwrap().header.kind, STOPPED);
+    assert!(matches!(s.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
     assert!(s.exit().success());
 }
 
@@ -250,10 +266,7 @@ fn slow_video_does_not_stop_ticks_and_pause_resumes_same_process() {
     // No credit was returned while the runtime kept publishing. The next frame skips old presentations.
     s.ack(&first);
     let recent = s.frame();
-    assert!(
-        u64::from_le_bytes(recent.payload[24..32].try_into().unwrap())
-            > u64::from_le_bytes(first.payload[24..32].try_into().unwrap()) + 1
-    );
+    assert!(recent.frame_id > first.frame_id + 1);
     s.command(PAUSE, 2);
     let paused = s.ping();
     assert_eq!(paused.2, 2);
@@ -264,7 +277,7 @@ fn slow_video_does_not_stop_ticks_and_pause_resumes_same_process() {
     assert!(s.ping().1 > paused.1);
     assert_eq!(s.child.id(), pid);
     s.command(STOP, 4);
-    assert_eq!(s.control.receive().unwrap().header.kind, STOPPED);
+    assert!(matches!(s.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
     assert!(s.exit().success());
 }
 
@@ -285,15 +298,22 @@ fn paused_reads_preserve_cursor_and_stop_seals_a_nondestructive_tail() {
 
     s.command(STOP, 5);
     let stop = s.control.receive().unwrap();
-    assert_eq!(stop.header.kind, STOPPED);
-    let watermark = decode_log_cursor(&stop.payload).unwrap();
+    let Some(Payload::Stopped(stop)) = stop.payload else { panic!("expected stopped") };
+    let watermark = stop.sequence;
     let tail = s.log_page(6, startup["nextAfterSequence"].as_u64());
     assert_eq!(tail["newestSequence"].as_u64(), watermark);
     let cursor = tail["nextAfterSequence"].as_u64();
     assert_eq!(cursor, watermark);
-    let mut drained = encode_log_cursor(cursor).to_vec();
-    drained.push(0);
-    s.writer.send(LOG_DRAINED, 7, &drained).unwrap();
+    s.writer
+        .send(
+            7,
+            Payload::LogDrained(pb::LogDrained {
+                sequence: cursor,
+                outcome: 0,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
     assert!(s.exit().success());
 }
 
@@ -302,8 +322,10 @@ fn invalid_stop_drain_closes_without_a_second_terminal_message() {
     let mut s = Session::start();
     s.command(STOP, 1);
     let stopped = s.control.receive().unwrap();
-    assert_eq!(stopped.header.kind, STOPPED);
-    s.writer.send(LOG_DRAINED, 2, &[]).unwrap();
+    assert!(matches!(stopped.payload, Some(Payload::Stopped(_))));
+    s.writer
+        .send(2, Payload::LogDrained(pb::LogDrained { outcome: 3, ..Default::default() }))
+        .unwrap();
     assert_eq!(s.control.receive().unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
     assert!(!s.exit().success());
 }
@@ -314,8 +336,8 @@ fn vm_fault_publishes_sealed_log_watermark_and_allows_drain() {
     let mut s = Session::start_for(cart.path());
     s.command(START, 1);
     let fault = s.control.receive().unwrap();
-    assert_eq!(fault.header.kind, FAULT);
-    let diagnostic: serde_json::Value = serde_json::from_slice(&fault.payload).unwrap();
+    let Some(Payload::Fault(fault)) = fault.payload else { panic!("expected fault") };
+    let diagnostic: serde_json::Value = serde_json::from_slice(&fault.value).unwrap();
     let watermark = diagnostic["finalLogSequence"].as_u64().unwrap();
     let page = s.log_page(2, None);
     assert_eq!(page["newestSequence"], watermark);
@@ -323,9 +345,16 @@ fn vm_fault_publishes_sealed_log_watermark_and_allows_drain() {
     let events = page["events"].as_array().unwrap();
     assert!(events.iter().any(|event| event["name"] == "qualification.sample"));
     assert!(events.iter().any(|event| event["name"] == "vm.fault"));
-    let mut drained = encode_log_cursor(Some(watermark)).to_vec();
-    drained.push(0);
-    s.writer.send(LOG_DRAINED, 3, &drained).unwrap();
+    s.writer
+        .send(
+            3,
+            Payload::LogDrained(pb::LogDrained {
+                sequence: Some(watermark),
+                outcome: 0,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
     assert!(!s.exit().success());
 }
 
@@ -352,7 +381,7 @@ fn startup_focus_loss_arms_game_without_advancing_until_manual_resume() {
     let _ = s.frame();
     assert!(s.ping().1 > initial);
     s.command(STOP, 4);
-    assert_eq!(s.control.receive().unwrap().header.kind, STOPPED);
+    assert!(matches!(s.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
     assert!(s.exit().success());
 }
 

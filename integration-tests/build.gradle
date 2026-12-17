@@ -1,0 +1,28 @@
+plugins { id 'groovy' }
+
+def studioRoot = file(providers.gradleProperty('studioRoot').getOrElse('../studio'))
+def studioProperties = new Properties()
+studioRoot.toPath().resolve('gradle.properties').withInputStream { studioProperties.load(it) }
+
+repositories { mavenCentral() }
+
+dependencies {
+    testImplementation fileTree(dir: new File(studioRoot, 'prometeu-app/build/dev-classpath/lib'), include: '*.jar')
+    testImplementation 'org.apache.groovy:groovy:4.0.27'
+    testImplementation 'org.spockframework:spock-core:2.4-groovy-4.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.12.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(studioProperties.getProperty('prometeuJavaVersion').toInteger()) } }
+test {
+    useJUnitPlatform()
+    def runtimeInstall = file(providers.gradleProperty('runtimeInstall').getOrElse('../runtime/target/release')).absolutePath
+    systemProperty 'prometeu.runtime', runtimeInstall
+    systemProperty 'studio.test.runtimeInstall', runtimeInstall
+    systemProperty 'studio.test.studioHost', new File(runtimeInstall, System.getProperty('os.name').startsWith('Windows') ? 'prometeu-runtime.exe' : 'prometeu-runtime').absolutePath
+    systemProperty 'studio.test.studioCartridge', file('../runtime/test-cartridges/dummy-boy').absolutePath
+    systemProperty 'studio.test.pong', file('../studio/test-projects/pong').absolutePath
+    systemProperty 'prometeu.desktop', providers.gradleProperty('prometeu.desktop').getOrElse(System.getProperty('prometeu.desktop', 'false'))
+    outputs.upToDateWhen { false }
+}

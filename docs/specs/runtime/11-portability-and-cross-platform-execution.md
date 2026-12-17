@@ -278,7 +278,7 @@ PROMETEU promises:
 ## 13 Deterministic Headless Control
 
 The interactive desktop host also supports Studio-owned realtime execution without
-a native game window, specified by [Studio Play Protocol v1](11b-studio-play-protocol.md).
+a native game window, specified by [Studio Play Protocol](11b-studio-play-protocol.md).
 This mode retains interactive pacing, native audio and the existing firmware/VM;
 it is not the deterministic automation host. Its frame transport workers must not
 block machine advancement on UI/video consumption. This addition does not change

@@ -11,3 +11,8 @@ for licenses.
 The independent [Rust consumer](../runtime/crates/tools/prometeu-irbackend/README.md)
 is a compiler tool in the runtime Cargo workspace. It does not participate in
 the PVM execution path.
+
+`runtime/play.proto` defines the Studio Play protobuf envelope and messages. The
+Java Studio adapter and Rust desktop host generate their respective codecs from
+this shared schema. See the [Play protocol specification](../docs/specs/runtime/11b-studio-play-protocol.md)
+for framing, limits and session semantics.

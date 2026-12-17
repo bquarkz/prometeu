@@ -1,3 +1,4 @@
+use super::wire::pb::{self, envelope::Payload};
 use super::wire::*;
 use prometeu_hal::OwnedRgba8888Frame;
 use std::io::{self, Read};
@@ -26,7 +27,7 @@ struct Shared {
     closed: AtomicBool,
     failure: Mutex<Option<String>>,
     activity: Mutex<Instant>,
-    log_request: Mutex<Option<Message>>,
+    log_request: Mutex<Option<pb::Envelope>>,
     log_reply: Mutex<Option<Outbound>>,
     log_in_flight: AtomicBool,
     log_drops: AtomicU64,
@@ -47,9 +48,8 @@ impl Shared {
     }
 }
 struct Outbound {
-    kind: u16,
+    payload: Payload,
     request: u64,
-    payload: Vec<u8>,
     flushed: Option<(SyncSender<()>, Instant)>,
 }
 
@@ -58,15 +58,15 @@ struct Outbound {
 fn write_outbound(
     log_in_flight: &AtomicBool,
     out: Outbound,
-    send: impl FnOnce(u16, u64, &[u8]) -> io::Result<()>,
+    send: impl FnOnce(u64, Payload) -> io::Result<()>,
 ) -> io::Result<()> {
     if out.flushed.as_ref().is_some_and(|(_, deadline)| Instant::now() >= *deadline) {
         return Ok(());
     }
-    if out.kind == LOG_PAGE {
+    if matches!(out.payload, Payload::LogPage(_)) {
         log_in_flight.store(false, Ordering::Release);
     }
-    send(out.kind, out.request, &out.payload)?;
+    send(out.request, out.payload)?;
     if let Some((done, _)) = out.flushed {
         let _ = done.send(());
     }
@@ -75,9 +75,8 @@ fn write_outbound(
 
 fn enqueue_flushed_until(
     outgoing: &SyncSender<Outbound>,
-    kind: u16,
     request: u64,
-    payload: Vec<u8>,
+    payload: Payload,
     deadline: Instant,
 ) -> io::Result<()> {
     let expired = || io::Error::new(io::ErrorKind::TimedOut, "Studio terminal deadline expired");
@@ -86,7 +85,7 @@ fn enqueue_flushed_until(
     }
     let (tx, rx) = mpsc::sync_channel(1);
     outgoing
-        .try_send(Outbound { kind, request, payload, flushed: Some((tx, deadline)) })
+        .try_send(Outbound { request, payload, flushed: Some((tx, deadline)) })
         .map_err(|_| invalid("Studio output queue unavailable"))?;
     rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|error| match error
     {
@@ -98,7 +97,7 @@ fn enqueue_flushed_until(
 pub(super) struct Transport {
     shared: Arc<Shared>,
     outgoing: SyncSender<Outbound>,
-    incoming: Receiver<Message>,
+    incoming: Receiver<pb::Envelope>,
     control: TcpStream,
     video: TcpStream,
     workers: Vec<JoinHandle<()>>,
@@ -117,9 +116,9 @@ impl Transport {
         let control = connect(boot.control_port)?;
         let video = connect(boot.video_port)?;
         let mut writer = Writer::new(control.try_clone()?);
-        writer.send(HELLO, 0, &boot.hello(1))?;
+        writer.send(0, boot.hello(1))?;
         let mut video_writer = Writer::new(video.try_clone()?);
-        video_writer.send(HELLO, 0, &boot.hello(2))?;
+        video_writer.send(0, boot.hello(2))?;
         let shared = Arc::new(Shared {
             video: Mutex::new(Video::default()),
             wake: Condvar::new(),
@@ -151,8 +150,8 @@ impl Transport {
                         Err(_) => break,
                     };
                     if let Err(error) =
-                        write_outbound(&state.log_in_flight, out, |kind, request, payload| {
-                            writer.send(kind, request, payload)
+                        write_outbound(&state.log_in_flight, out, |request, payload| {
+                            writer.send(request, payload)
                         })
                     {
                         state.fail(error);
@@ -175,16 +174,12 @@ impl Transport {
                         }
                     };
                     *state.activity.lock().unwrap() = Instant::now();
-                    if message.header.kind == FRAME_RECEIVED {
-                        if message.payload.len() != 16 || message.header.request != 0 {
+                    if let Some(Payload::FrameReceived(ack)) = &message.payload {
+                        if message.request != 0 {
                             state.fail("Invalid frame acknowledgement");
                             break;
                         }
-                        let p = &message.payload;
-                        let ack = (
-                            u64::from_le_bytes(p[..8].try_into().unwrap()),
-                            u64::from_le_bytes(p[8..].try_into().unwrap()),
-                        );
+                        let ack = (ack.epoch, ack.frame_id);
                         let mut frames = state.video.lock().unwrap();
                         if frames.flight != Some(ack) {
                             drop(frames);
@@ -193,10 +188,8 @@ impl Transport {
                         }
                         frames.flight = None;
                         state.wake.notify_all();
-                    } else if message.header.kind == LOG_READ {
-                        if decode_log_cursor(&message.payload).is_err()
-                            || message.header.request == 0
-                        {
+                    } else if matches!(message.payload, Some(Payload::LogRead(_))) {
+                        if message.request == 0 {
                             state.fail("Invalid Studio log read");
                             break;
                         }
@@ -217,7 +210,7 @@ impl Transport {
         workers.push(std::thread::Builder::new().name("studio-video-write".into()).spawn(
             move || {
                 let mut previous = None;
-                let mut payload = Vec::new();
+                let mut pixels = Vec::new();
                 while !state.stopped() {
                     let (epoch, frame, times) = {
                         let mut frames = state.video.lock().unwrap();
@@ -254,52 +247,65 @@ impl Transport {
                             break;
                         }
                     };
-                    payload.clear();
-                    payload.reserve(FRAME_METADATA_BYTES + size);
-                    payload.extend_from_slice(&session);
-                    payload.extend_from_slice(&epoch.to_le_bytes());
-                    payload.extend_from_slice(&frame.frame_id.get().to_le_bytes());
-                    for n in [frame.width as u32, frame.height as u32, frame.width as u32, RGBA8] {
-                        payload.extend_from_slice(&n.to_le_bytes());
-                    }
+                    pixels.clear();
+                    pixels.reserve(size);
                     for y in 0..frame.height {
                         for pixel in &frame.pixels
                             [y * frame.stride_pixels..y * frame.stride_pixels + frame.width]
                         {
-                            payload.extend_from_slice(&pixel.to_be_bytes());
+                            pixels.extend_from_slice(&pixel.to_be_bytes());
                         }
                     }
-                    if let Some(times) = times.filter(|_| payload.len() <= FRAME_LIMIT - 24) {
-                        for value in times.graphics {
-                            payload.extend_from_slice(&value.to_le_bytes());
-                        }
-                        if let Some(audio) =
-                            times.audio.filter(|_| payload.len() <= FRAME_LIMIT - 32)
-                        {
-                            for value in audio {
-                                payload.extend_from_slice(&value.to_le_bytes());
-                            }
+                    let mut packet = pb::Frame {
+                        session: session.to_vec(),
+                        epoch,
+                        frame_id: frame.frame_id.get(),
+                        width: frame.width as u32,
+                        height: frame.height as u32,
+                        stride: frame.width as u32,
+                        format: RGBA8,
+                        pixels,
+                        ..Default::default()
+                    };
+                    if let Some(times) = times {
+                        packet.graphics = Some(pb::GraphicsTiming {
+                            wall: times.graphics[0],
+                            composer: times.graphics[1],
+                            composition: times.graphics[2],
+                            ..Default::default()
+                        })
+                        .into();
+                        if let Some(audio) = times.audio {
+                            packet.audio = Some(pb::AudioTiming {
+                                overlap: audio[0],
+                                work: audio[1],
+                                duration: audio[2],
+                                voices: audio[3],
+                                ..Default::default()
+                            })
+                            .into();
                         }
                     }
-                    if let Some(m) =
-                        frame.sprite_metrics.filter(|_| payload.len() <= FRAME_LIMIT - 64)
-                    {
-                        payload.extend_from_slice(b"SPRMET01");
-                        for value in [
-                            m.submitted,
-                            m.invalid,
-                            m.candidate_overflow,
-                            m.culled,
-                            m.visible,
-                            m.admitted,
-                            m.visible_overflow,
-                        ] {
-                            payload.extend_from_slice(&value.to_le_bytes());
-                        }
+                    if let Some(m) = frame.sprite_metrics {
+                        packet.sprite_metrics = Some(pb::SpriteMetrics {
+                            submitted: m.submitted,
+                            invalid: m.invalid,
+                            candidate_overflow: m.candidate_overflow,
+                            culled: m.culled,
+                            visible: m.visible,
+                            admitted: m.admitted,
+                            visible_overflow: m.visible_overflow,
+                            ..Default::default()
+                        })
+                        .into();
                     }
-                    if let Err(e) = video_writer.send(FRAME, 0, &payload) {
-                        state.fail(format!("Studio video lost: {e}"));
-                        break;
+                    match video_writer.send_recover(0, Payload::Frame(packet)) {
+                        Ok(Payload::Frame(frame)) => pixels = frame.pixels,
+                        Ok(_) => unreachable!(),
+                        Err(e) => {
+                            state.fail(format!("Studio video lost: {e}"));
+                            break;
+                        }
                     }
                 }
             },
@@ -318,18 +324,21 @@ impl Transport {
         )?);
         Ok(Self { shared, outgoing: tx, incoming, control, video, workers })
     }
-    pub fn send(&self, kind: u16, request: u64, payload: Vec<u8>) -> io::Result<()> {
+    pub fn send(&self, request: u64, payload: Payload) -> io::Result<()> {
         self.outgoing
-            .try_send(Outbound { kind, request, payload, flushed: None })
+            .try_send(Outbound { request, payload, flushed: None })
             .map_err(|_| invalid("Studio output queue unavailable"))
     }
-    pub fn log_request(&self) -> Option<Message> {
+    pub fn log_request(&self) -> Option<pb::Envelope> {
         self.shared.log_request.lock().unwrap().take()
     }
 
     pub fn reply_log(&self, request: u64, payload: Vec<u8>) {
-        *self.shared.log_reply.lock().unwrap() =
-            Some(Outbound { kind: LOG_PAGE, request, payload, flushed: None });
+        *self.shared.log_reply.lock().unwrap() = Some(Outbound {
+            request,
+            payload: Payload::LogPage(pb::Bytes { value: payload, ..Default::default() }),
+            flushed: None,
+        });
     }
 
     pub fn take_log_drops(&self) -> u64 {
@@ -338,15 +347,14 @@ impl Transport {
 
     pub fn send_flushed_until(
         &self,
-        kind: u16,
         request: u64,
-        payload: Vec<u8>,
+        payload: Payload,
         deadline: Instant,
     ) -> io::Result<()> {
-        enqueue_flushed_until(&self.outgoing, kind, request, payload, deadline)
+        enqueue_flushed_until(&self.outgoing, request, payload, deadline)
     }
 
-    pub fn next(&self) -> Option<Message> {
+    pub fn next(&self) -> Option<pb::Envelope> {
         self.incoming.try_recv().ok()
     }
     pub fn failure(&self) -> Option<String> {
@@ -381,20 +389,24 @@ mod tests {
     fn successor_can_arrive_before_the_previous_socket_write_returns() {
         let in_flight = AtomicBool::new(true);
         let queued = Mutex::new(Some(Outbound {
-            kind: LOG_PAGE,
             request: 1,
-            payload: vec![],
+            payload: Payload::LogPage(pb::Bytes::new()),
             flushed: None,
         }));
         let reply = queued.lock().unwrap().take().unwrap();
-        write_outbound(&in_flight, reply, |kind, request, _| {
-            assert_eq!((kind, request), (LOG_PAGE, 1));
+        write_outbound(&in_flight, reply, |request, payload| {
+            assert_eq!(request, 1);
+            assert!(matches!(payload, Payload::LogPage(_)));
             // Model the reader receiving a new request as soon as the peer
             // sees the current page, while the writer is inside send.
             assert!(!in_flight.swap(true, Ordering::AcqRel));
             let mut slot = queued.lock().unwrap();
             assert!(slot.is_none());
-            *slot = Some(Outbound { kind: LOG_PAGE, request: 2, payload: vec![], flushed: None });
+            *slot = Some(Outbound {
+                request: 2,
+                payload: Payload::LogPage(pb::Bytes::new()),
+                flushed: None,
+            });
             Ok(())
         })
         .unwrap();
@@ -407,13 +419,11 @@ mod tests {
         let in_flight = AtomicBool::new(false);
         let (sender, receiver) = mpsc::sync_channel(1);
         let reply = Outbound {
-            kind: STOPPED,
             request: 1,
-            payload: vec![],
+            payload: Payload::Stopped(pb::Cursor::new()),
             flushed: Some((sender, Instant::now())),
         };
-        write_outbound(&in_flight, reply, |_, _, _| panic!("expired packet reached socket"))
-            .unwrap();
+        write_outbound(&in_flight, reply, |_, _| panic!("expired packet reached socket")).unwrap();
         assert_eq!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     }
 
@@ -421,12 +431,14 @@ mod tests {
     fn expired_budget_cannot_queue_a_fallback_after_failed_terminal_flush() {
         let (outgoing, receiver) = mpsc::sync_channel(2);
         let deadline = Instant::now() + Duration::from_millis(20);
-        let stop = enqueue_flushed_until(&outgoing, STOPPED, 1, vec![], deadline);
+        let stop =
+            enqueue_flushed_until(&outgoing, 1, Payload::Stopped(pb::Cursor::new()), deadline);
         assert_eq!(stop.unwrap_err().kind(), io::ErrorKind::TimedOut);
         if let Ok(queued) = receiver.try_recv() {
-            assert_eq!(queued.kind, STOPPED);
+            assert!(matches!(queued.payload, Payload::Stopped(_)));
         }
-        let fallback = enqueue_flushed_until(&outgoing, ERROR, 0, vec![], deadline);
+        let fallback =
+            enqueue_flushed_until(&outgoing, 0, Payload::Error(pb::Bytes::new()), deadline);
         assert_eq!(fallback.unwrap_err().kind(), io::ErrorKind::TimedOut);
         assert!(receiver.try_recv().is_err());
     }

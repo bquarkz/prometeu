@@ -1,6 +1,8 @@
 package p.studio.app.runtime.studio;
 
 import org.junit.jupiter.api.Test;
+import p.studio.runtime.play.PlayProtocol.*;
+import com.google.protobuf.ByteString;
 import p.studio.api.execution.LogHealth;
 import p.studio.api.runtime.RuntimeLogEntry;
 import p.studio.core.runtime.RuntimeLogSink;
@@ -21,16 +23,24 @@ import static org.junit.jupiter.api.Assertions.*;
 import static p.studio.app.runtime.studio.StudioWire.*;
 
 class StudioRuntimeLogDrainTest {
+    private static final Envelope.PayloadCase START=Envelope.PayloadCase.START, PAUSE=Envelope.PayloadCase.PAUSE, RESUME=Envelope.PayloadCase.RESUME, STOP=Envelope.PayloadCase.STOP, LOG_READ=Envelope.PayloadCase.LOG_READ, LOG_DRAINED=Envelope.PayloadCase.LOG_DRAINED, DEBUG_REQUEST=Envelope.PayloadCase.DEBUG_REQUEST;
+    @Test void malformedCorrelatedResultFailsThePendingCommand() throws Exception {
+        try (var peer = new Peer(entry -> {})) {
+            var start=peer.connection.startExecution();
+            var request=peer.nextDebugControl(START);
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setResult(Result.newBuilder().setCommand(4).setEpoch(1)));
+            assertThrows(ExecutionException.class, () -> start.get(2, TimeUnit.SECONDS));
+        }
+    }
     @Test void breakpointStopCarriesTheNewEpochAndInstructionAddress() throws Exception {
         try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
             var observed = new CompletableFuture<p.studio.core.runtime.RuntimeConnection.DebugStop>();
             peer.connection.onDebugStop(observed::complete);
             var start = peer.connection.startExecution();
             var request = peer.nextDebugControl(START);
-            peer.writer.send(RESULT, request.header().request(), little(20)
-                    .putShort((short) START).putShort((short) 0).putLong(1).putLong(0).array());
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setResult(Result.newBuilder().setCommand(3).setEpoch(1)));
             start.get(2, TimeUnit.SECONDS);
-            peer.writer.send(DEBUG_STOPPED, 0, little(16).putLong(2).putLong(42).array());
+            peer.writer.send(Envelope.newBuilder().setDebugStopped(Bytes.newBuilder().setValue(ByteString.copyFrom(little(16).putLong(2).putLong(42).array()))));
             assertEquals(new p.studio.core.runtime.RuntimeConnection.DebugStop(2, 42),
                     observed.get(2, TimeUnit.SECONDS));
         }
@@ -39,9 +49,9 @@ class StudioRuntimeLogDrainTest {
         try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
             var install = peer.connection.debugBreakpoint(42, true);
             var request = peer.nextDebugControl(DEBUG_REQUEST);
-            assertArrayEquals(StudioDebugWire.breakpoint(1, 42, true), request.payload());
+            assertArrayEquals(StudioDebugWire.breakpoint(1, 42, true), request.getDebugRequest().getValue().toByteArray());
             byte[] result = "{\"epoch\":1,\"pc\":42,\"enabled\":true}".getBytes(StandardCharsets.UTF_8);
-            peer.writer.send(DEBUG_RESPONSE, request.header().request(), result);
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(Bytes.newBuilder().setValue(ByteString.copyFrom(result))));
             assertArrayEquals(result, install.get(2, TimeUnit.SECONDS));
         }
     }
@@ -49,14 +59,12 @@ class StudioRuntimeLogDrainTest {
         try (var peer = new Peer(entry -> {}, "fixture+studio-debug-wire-v1")) {
             var read = peer.connection.debugFrames(0, 1);
             var request = peer.nextDebugControl(DEBUG_REQUEST);
-            assertArrayEquals(StudioDebugWire.frames(1, 0, 1), request.payload());
+            assertArrayEquals(StudioDebugWire.frames(1, 0, 1), request.getDebugRequest().getValue().toByteArray());
             var pause = peer.connection.pause();
             var pauseRequest = peer.nextDebugControl(PAUSE);
-            peer.writer.send(RESULT, pauseRequest.header().request(), little(20)
-                    .putShort((short) PAUSE).putShort((short) 0).putLong(2).putLong(0).array());
+            peer.writer.send(Envelope.newBuilder().setRequest(pauseRequest.getRequest()).setResult(Result.newBuilder().setCommand(4).setEpoch(2)));
             pause.get(2, TimeUnit.SECONDS);
-            peer.writer.send(DEBUG_RESPONSE, request.header().request(),
-                    "{\"epoch\":1,\"frames\":[]}".getBytes(StandardCharsets.UTF_8));
+            peer.writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setDebugResponse(Bytes.newBuilder().setValue(ByteString.copyFromUtf8("{\"epoch\":1,\"frames\":[]}"))));
             assertThrows(ExecutionException.class, () -> read.get(2, TimeUnit.SECONDS));
         }
     }
@@ -98,6 +106,14 @@ class StudioRuntimeLogDrainTest {
             try {
                 peer.page(peer.next(LOG_READ), true, 0);
                 assertTrue(admitted.await(2, TimeUnit.SECONDS));
+                var pause=peer.connection.pause();
+                var pauseRequest=peer.nextDebugControl(PAUSE);
+                peer.writer.send(Envelope.newBuilder().setRequest(pauseRequest.getRequest()).setResult(Result.newBuilder().setCommand(4).setEpoch(1)));
+                pause.get(2, TimeUnit.SECONDS);
+                var resume=peer.connection.resume();
+                var resumeRequest=peer.nextDebugControl(RESUME);
+                peer.writer.send(Envelope.newBuilder().setRequest(resumeRequest.getRequest()).setResult(Result.newBuilder().setCommand(5).setEpoch(1)));
+                resume.get(2, TimeUnit.SECONDS);
                 var stop = peer.connection.stopAsync();
                 peer.seal(peer.next(STOP), 1);
                 // The callback has accepted a record but has not returned the
@@ -305,12 +321,9 @@ class StudioRuntimeLogDrainTest {
         };
     }
 
-    private static void assertCursor(Message message, long cursor, int outcome) {
-        var body = ByteBuffer.wrap(message.payload()).order(ByteOrder.LITTLE_ENDIAN);
-        assertEquals(1, body.get());
-        assertEquals(cursor, body.getLong());
-        if (outcome != -1) assertEquals(outcome, body.get());
-        assertFalse(body.hasRemaining());
+    private static void assertCursor(Envelope message, long cursor, int outcome) {
+        if (outcome == -1) { assertTrue(message.getLogRead().hasSequence()); assertEquals(cursor,message.getLogRead().getSequence()); }
+        else { assertTrue(message.getLogDrained().hasSequence()); assertEquals(cursor,message.getLogDrained().getSequence()); assertEquals(outcome,message.getLogDrained().getOutcome()); }
     }
 
     private static final class Peer implements AutoCloseable {
@@ -351,46 +364,46 @@ class StudioRuntimeLogDrainTest {
                     new byte[16], 1, 1, "ab".repeat(32), version, diagnostic -> { }, sink, io);
         }
 
-        Message nextDebugControl(int expected) throws Exception {
+        Envelope nextDebugControl(Envelope.PayloadCase expected) throws Exception {
             for (;;) {
                 var message = reader.receive();
-                if (message.header().kind() == LOG_READ) { page(message, false, 0); continue; }
-                if (message.header().kind() == PING) {
-                    writer.send(PONG, 0, little(20).putLong(1).putLong(0).putInt(2).array());
+                if (message.getPayloadCase() == LOG_READ) { page(message, false, 0); continue; }
+                if (message.getPayloadCase() == Envelope.PayloadCase.PING) {
+                    writer.send(Envelope.newBuilder().setPong(Pong.newBuilder().setEpoch(1).setState(2)));
                     continue;
                 }
-                assertEquals(expected, message.header().kind());
+                assertEquals(expected, message.getPayloadCase());
                 return message;
             }
         }
 
-        Message next(int expected) throws Exception {
+        Envelope next(Envelope.PayloadCase expected) throws Exception {
             for (;;) {
                 var message = reader.receive();
-                if (message.header().kind() == PING) {
-                    writer.send(PONG, 0, little(20).putLong(1).putLong(0).putInt(2).array());
+                if (message.getPayloadCase() == Envelope.PayloadCase.PING) {
+                    writer.send(Envelope.newBuilder().setPong(Pong.newBuilder().setEpoch(1).setState(2)));
                     continue;
                 }
-                assertEquals(expected, message.header().kind());
+                assertEquals(expected, message.getPayloadCase());
                 return message;
             }
         }
 
-        void seal(Message stop, long watermark) throws Exception {
-            long request = stop.header().request();
-            writer.send(RESULT, request, little(20).putShort((short) STOP).putShort((short) 0).putLong(1).putLong(0).array());
-            writer.send(STOPPED, request, little(9).put((byte) 1).putLong(watermark).array());
+        void seal(Envelope stop, long watermark) throws Exception {
+            long request = stop.getRequest();
+            writer.send(Envelope.newBuilder().setRequest(request).setResult(Result.newBuilder().setCommand(6).setEpoch(1)));
+            writer.send(Envelope.newBuilder().setRequest(request).setStopped(Cursor.newBuilder().setSequence(watermark)));
         }
 
-        void page(Message request, boolean record, long rejected) throws Exception {
+        void page(Envelope request, boolean record, long rejected) throws Exception {
             page(request, record ? 1 : 0, rejected);
         }
 
-        void page(Message request, int count, long rejected) throws Exception {
+        void page(Envelope request, int count, long rejected) throws Exception {
             page(request, 0, count, Math.max(0, count - 1), rejected);
         }
 
-        void page(Message request, int first, int count, int newest, long rejected) throws Exception {
+        void page(Envelope request, int first, int count, int newest, long rejected) throws Exception {
             String event = """
                     {"sequence":%d,"timestampMs":0,"frame":0,"level":"info","source":"vm","appId":null,"tag":0,
                     "name":"test.one","category":"test","template":"event","properties":{},"message":"event"}
@@ -403,7 +416,7 @@ class StudioRuntimeLogDrainTest {
                     "oldestSequence":0,"newestSequence":%d,"nextAfterSequence":%d,"gap":false,"overflow":false,
                     "health":{"filtered":0,"rejectedPayload":%d,"quota":0,"eviction":0,"transport":0}}
                     """.formatted(events, newest, cursor, rejected);
-            writer.send(LOG_PAGE, request.header().request(), page.getBytes(StandardCharsets.UTF_8));
+            writer.send(Envelope.newBuilder().setRequest(request.getRequest()).setLogPage(Bytes.newBuilder().setValue(ByteString.copyFromUtf8(page))));
         }
 
         @Override public void close() {

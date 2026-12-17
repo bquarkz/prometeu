@@ -2052,4 +2052,55 @@ mod log_tests {
             assert_eq!(event.source, LogSource::App { app_id: apps[index % 4] });
         }
     }
+
+    #[test]
+    fn structured_log_quota_admits_sustained_and_limits_bursts_per_frame() {
+        let mut runtime = VirtualMachineRuntime::new(None);
+        let mut logs = LogService::new(1_048_576);
+        let mut fs = VirtualFS::new();
+        let mut fs_state = FsState::Unmounted;
+        let mut memcard = MemcardService::new();
+        let mut open_files = HashMap::new();
+        let mut next_handle = 1;
+        let mut platform = TestPlatform::new();
+        let mut stack = Vec::new();
+        let mut strings = NoStrings;
+        let mut ret = HostReturn::new(&mut stack, 0, &mut strings);
+        let mut host = VmRuntimeHost {
+            runtime: &mut runtime,
+            log_service: &mut logs,
+            fs: &mut fs,
+            fs_state: &mut fs_state,
+            memcard: &mut memcard,
+            open_files: &mut open_files,
+            next_handle: &mut next_handle,
+        };
+        let args = [
+            Value::Int32(2),
+            Value::string(
+                r#"{"name":"test.quota","category":"test","template":"event","properties":{}}"#,
+            ),
+        ];
+        let mut sustained = 0;
+        let mut burst = 0;
+        for frame in 0..90 {
+            host.logical_frame_index = frame;
+            host.begin_logical_frame(&InputSignals::default(), &mut platform);
+            for _ in 0..if frame < 60 { 10 } else { 20 } {
+                if host.syscall_log_emit(&args, &mut ret) {
+                    if frame < 60 {
+                        sustained += 1;
+                    } else {
+                        burst += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!((sustained, burst), (600, 300));
+        assert_eq!(logs.health.quota, 300);
+        assert_eq!(logs.health.rejected_payload, 0);
+        let events = logs.get_page(None, 1_000);
+        assert_eq!(events.len(), 900);
+        assert!(events.iter().enumerate().all(|(i, event)| event.seq == i as u64));
+    }
 }

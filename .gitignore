@@ -5,6 +5,9 @@
 !/tooling/
 !/docs/
 !/contracts/
+!/integration-tests/
+/integration-tests/.gradle/
+/integration-tests/build/
 
 .DS_Store
 

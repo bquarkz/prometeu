@@ -396,9 +396,22 @@ class DispatchTest(unittest.TestCase):
         later = next(step for step in result["steps"] if step["name"] == "studio-headless")
         self.assertIn(":prometeu-app:headlessProcessTest", early["argv"])
         self.assertNotIn(":prometeu-app:headlessProcessTest", later["argv"])
-        for task in ("memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest"):
+        for task in ("memcardProcessTest", "assetCapacityProcessTest", "sceneAbiQualificationTest"):
             self.assertIn(":prometeu-app:" + task, later["argv"])
+        play = next(step for step in result["steps"] if step["name"] == "play-headless")
+        for suite in runner.PLAY_SUITES:
+            self.assertIn(suite, play["argv"])
         self.assertFalse(any("zelda" in arg.lower() or "ports/nes" in arg for arg in args))
+
+    def test_desktop_plan_runs_both_play_suites(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "desktop-tests")
+        with patch.object(run, "doctor"):
+            run.execute()
+        steps = {step["name"]: step for step in self.manifest(run)["steps"]}
+        self.assertIn(":prometeu-app:studioPlayDesktopTest", steps["studio-desktop"]["argv"])
+        self.assertIn("p.studio.app.DesktopPlaySpec", steps["play-desktop"]["argv"])
+        self.assertIn("-Pprometeu.desktop=true", steps["play-desktop"]["argv"])
 
     def test_installed_producers_require_each_suite_in_its_own_task_reports(self):
         run = runner.Runner(self.config, "verify")
@@ -851,6 +864,10 @@ class DispatchTest(unittest.TestCase):
         for suffix, key in ((".pbx", "programSha256"), (".xml", "junitSha256"), ("-manifest.json", "manifestSha256")):
             record[key] = runner.digest(Path(str(scene.with_suffix("")) + suffix))
         scene.write_text(json.dumps(record))
+        reports = self.config.studio.parent / "integration-tests/build/test-results/test"
+        reports.mkdir(parents=True)
+        (reports / "TEST-p.integration.PlayScenariosSpec.xml").write_text(
+            '<testsuite name="p.integration.PlayScenariosSpec" tests="1" failures="0" errors="0" skipped="0"/>')
         with patch.object(run, "step"):
             run.qualify()
         retained = run.run / "scene-qualification/record.json"

@@ -2192,6 +2192,8 @@ dependencies = [
  "prometeu-host-raster",
  "prometeu-system",
  "prometeu-test-support",
+ "protobuf",
+ "protobuf-codegen",
  "ringbuf",
  "serde_json",
  "sha2",

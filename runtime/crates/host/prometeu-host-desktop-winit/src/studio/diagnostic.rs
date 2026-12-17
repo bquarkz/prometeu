@@ -3,6 +3,9 @@ use prometeu_system::CrashReport;
 use serde_json::{Value, json};
 use std::io;
 
+// Account for the length-delimited protobuf payload, sequence, and request fields.
+const JSON_LIMIT: usize = CONTROL_LIMIT - 64;
+
 pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -42,7 +45,7 @@ pub(super) fn payload(
     };
     let mut bytes =
         serde_json::to_vec(&envelope(&fault, truncated)).map_err(|e| invalid(&e.to_string()))?;
-    if bytes.len() > CONTROL_LIMIT {
+    if bytes.len() > JSON_LIMIT {
         // Preserve machine identity and location even when rich init detail is too large.
         fault = json!({"kind":fault["kind"],"pc":fault["pc"],"summary":fault["summary"],
             "trap":fault["trap"],"message":fault["message"],
@@ -53,7 +56,7 @@ pub(super) fn payload(
         bytes = serde_json::to_vec(&envelope(&fault, truncated))
             .map_err(|e| invalid(&e.to_string()))?;
     }
-    if bytes.len() > CONTROL_LIMIT {
+    if bytes.len() > JSON_LIMIT {
         return Err(invalid("Studio fault exceeds control limit"));
     }
     Ok(bytes)
@@ -75,7 +78,7 @@ mod tests {
     fn unicode_is_bounded_and_machine_location_is_preserved() {
         let report = CrashReport::VmPanic { message: "😀".repeat(20_000), pc: Some(42) };
         let bytes = payload(&report, &[1; 16], Some([2; 32]), 7, Some(8)).unwrap();
-        assert!(bytes.len() <= CONTROL_LIMIT);
+        assert!(bytes.len() <= JSON_LIMIT);
         let value: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(value["fault"]["pc"], 42);
         assert_eq!(value["truncated"], true);
@@ -87,10 +90,25 @@ mod tests {
     fn escaped_text_also_fits_the_wire_budget() {
         let report = CrashReport::VmPanic { message: "\u{1}".repeat(30_000), pc: None };
         let bytes = payload(&report, &[1; 16], None, u64::MAX, None).unwrap();
-        assert!(bytes.len() <= CONTROL_LIMIT);
+        assert!(bytes.len() <= JSON_LIMIT);
         let value: Value = serde_json::from_slice(&bytes).unwrap();
         assert!(value["fault"]["pc"].is_null());
         assert!(value["programSha256"].is_null());
         assert_eq!(value["truncated"], true);
+    }
+
+    #[test]
+    fn fault_fits_protobuf_envelope_with_largest_correlation_id() {
+        use super::super::wire::{
+            Writer,
+            pb::{self, envelope::Payload},
+        };
+        let report = CrashReport::VmPanic { message: "\u{1}".repeat(30_000), pc: Some(42) };
+        let value = payload(&report, &[1; 16], Some([2; 32]), u64::MAX, Some(u64::MAX)).unwrap();
+        let mut encoded = Vec::new();
+        Writer::new(&mut encoded)
+            .send(u64::MAX, Payload::Fault(pb::Bytes { value, ..Default::default() }))
+            .unwrap();
+        assert!(encoded.len() - 4 <= CONTROL_LIMIT);
     }
 }

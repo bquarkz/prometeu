@@ -625,7 +625,8 @@ impl HostRunner {
             session,
             after,
             32,
-            crate::studio::wire::LOG_PAGE_LIMIT - crate::studio::wire::HEADER_BYTES,
+            // Reserve room for protobuf envelope and length-delimited fields.
+            crate::studio::wire::LOG_PAGE_LIMIT - 64,
         )
     }
 

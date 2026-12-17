@@ -1,7 +1,7 @@
 PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
 
-.PHONY: help venv dev studio os build build-runtime build-studio qualify-runtime verify clean nuke unit-tests-runtime unit-tests-studio unit-tests integration-tests tests coverage
+.PHONY: help venv dev studio os build build-runtime build-studio qualify-runtime verify clean nuke unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 
@@ -19,7 +19,7 @@ dev:
 studio os:
 	@"$(PYTHON)" scripts/dev.py $@
 
-build build-runtime build-studio qualify-runtime verify unit-tests-runtime unit-tests-studio unit-tests integration-tests tests coverage: venv
+build build-runtime build-studio qualify-runtime verify unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage: venv
 	@"$(VENV_PYTHON)" scripts/run.py $@
 
 clean:
