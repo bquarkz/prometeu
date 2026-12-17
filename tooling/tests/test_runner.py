@@ -409,7 +409,7 @@ class DispatchTest(unittest.TestCase):
         with patch.object(run, "doctor"):
             run.execute()
         steps = {step["name"]: step for step in self.manifest(run)["steps"]}
-        self.assertIn(":prometeu-app:studioPlayDesktopTest", steps["studio-desktop"]["argv"])
+        self.assertIn(":prometeu-studio-ui-javafx:playComponentsDesktopTest", steps["studio-desktop"]["argv"])
         self.assertIn("p.studio.app.DesktopPlaySpec", steps["play-desktop"]["argv"])
         self.assertIn("-Pprometeu.desktop=true", steps["play-desktop"]["argv"])
 

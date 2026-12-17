@@ -17,24 +17,26 @@ dependencies {
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(studioProperties.getProperty('prometeuJavaVersion').toInteger()) } }
-sourceSets.test.resources.srcDir new File(studioRoot, 'prometeu-architecture-tests/src/test/resources')
-// Reuse the local desktop harness as test support without copying its test suite.
+sourceSets.test.java.srcDir new File(studioRoot, 'prometeu-app/src/sharedTest/java')
 tasks.named('compileTestJava') {
-    source files(['StudioProjectsDesktopTest.java', 'StudioPlayDesktopTest.java', 'StudioCodeDocumentScenarios.java',
-                  'StudioCodeSourcePumpScenarios.java', 'acp/AcpFixture.java'].collect {
-        new File(studioRoot, 'prometeu-app/src/test/java/p/studio/app/' + it)
-    })
+    source fileTree(dir: new File(studioRoot, 'prometeu-app/src/test/java'), includes: [
+    '**/acp/AcpFixture.java'
+    ])
 }
+sourceSets.test.resources.srcDir new File(studioRoot, 'prometeu-architecture-tests/src/test/resources')
 test {
     useJUnitPlatform()
-    exclude '**/StudioProjectsDesktopTest.class', '**/StudioPlayDesktopTest.class'
-    if (!providers.gradleProperty('prometeu.desktop').getOrElse('false').toBoolean()) {
-        exclude '**/DebugRealWindowTest.class', '**/GuestTestsDesktopTest.class', '**/HeadlessMcpDesktopTest.class'
+    exclude '**/IntegratedAiLiveTest.class'
+    def desktopEnabled = providers.gradleProperty('prometeu.desktop').getOrElse(System.getProperty('prometeu.desktop', 'false')).toBoolean()
+    def excludeDesktop = providers.gradleProperty('excludeDesktop').getOrElse('false').toBoolean()
+    desktopEnabled = desktopEnabled && !excludeDesktop
+    if (!desktopEnabled) {
+        exclude '**/GlyphBanksIntegrationDesktopTest.class', '**/GlyphScaleDesktopTest.class', '**/AssetAuthoringDesktopTest.class', '**/Studio*DesktopTest.class', '**/DebugRealWindowTest.class', '**/GuestTestsDesktopTest.class', '**/HeadlessMcpDesktopTest.class'
     }
     if (!providers.gradleProperty('studioGuestPilotProject').isPresent()) {
         exclude '**/GuestTestPilotTest.class'
     }
-    if (providers.gradleProperty('excludeDesktop').getOrElse('false').toBoolean()) {
+    if (excludeDesktop) {
         filter { excludeTestsMatching 'p.studio.app.DesktopPlaySpec' }
     }
     def runtimeInstall = file(providers.gradleProperty('runtimeInstall').getOrElse('../runtime/target/release')).absolutePath
@@ -52,15 +54,32 @@ test {
     systemProperty 'studio.test.studioCartridge', file('../runtime/test-cartridges/dummy-boy').absolutePath
     systemProperty 'studio.test.pong', file('../studio/test-projects/pong').absolutePath
     systemProperty 'studio.test.workshop', new File(studioRoot, 'test-projects/beacon-workshop').absolutePath
+    systemProperty 'studio.test.classpath', sourceSets.test.runtimeClasspath.asPath
+    systemProperty 'studio.test.scaleGenerator', file('src/test/resources/probes/glyph-scale-generator.py').absolutePath
+    systemProperty 'studio.test.projectsCaptures', layout.buildDirectory.dir('projects-desktop-captures').get().asFile.absolutePath
     systemProperty 'studio.test.studioRoot', studioRoot.absolutePath
     systemProperty 'studio.test.protocolFixtures', providers.gradleProperty('protocolFixtures').getOrElse(file('../runtime/devtools/studio-protocol/fixtures').absolutePath)
     systemProperty 'studio.test.guestPilotProject', providers.gradleProperty('studioGuestPilotProject').getOrElse('')
     systemProperty 'studio.test.distribution', providers.gradleProperty('studioDistribution').getOrElse(new File(studioRoot, 'prometeu-app/build/dev-classpath').absolutePath)
     systemProperty 'studio.test.java', providers.gradleProperty('studioJava').getOrElse(new File(System.getProperty('java.home'), 'bin/java').absolutePath)
-    systemProperty 'prometeu.desktop', providers.gradleProperty('prometeu.desktop').getOrElse(System.getProperty('prometeu.desktop', 'false'))
-    if (providers.gradleProperty('prometeu.desktop').getOrElse('false').toBoolean()) {
+    systemProperty 'prometeu.desktop', desktopEnabled.toString()
+    if (desktopEnabled) {
         systemProperty 'java.awt.headless', 'false'
+        forkEvery = 1
+        maxParallelForks = 1
     }
+    outputs.upToDateWhen { false }
+}
+
+tasks.register('integratedAiLiveTest', Test) {
+    group = 'verification'
+    description = 'Runs the Studio MCP scenario with the configured ACP model and existing login.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    include '**/IntegratedAiLiveTest.class'
+    systemProperty 'studio.test.distribution', providers.gradleProperty('studioDistribution').getOrElse(new File(studioRoot, 'prometeu-app/build/install/prometeu-app').absolutePath)
+    systemProperty 'studio.test.codexAcp', providers.gradleProperty('studioCodexAcp').getOrElse('')
     outputs.upToDateWhen { false }
 }
 

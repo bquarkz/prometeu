@@ -16,11 +16,11 @@ import p.studio.core.project.preferences.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebugRealWindowTest {
-    @BeforeAll static void start() throws Exception { StudioProjectsDesktopTest.start(); }
+    @BeforeAll static void start() throws Exception { DebugDesktopSupport.start(); }
     @AfterAll static void stop() { javafx.application.Platform.exit(); }
-    private static <T> T fx(java.util.concurrent.Callable<T> action) throws Exception { return StudioProjectsDesktopTest.fx(action); }
-    private static void await(java.util.concurrent.Callable<Boolean> condition) throws Exception { StudioProjectsDesktopTest.await(condition); }
-    private static void fire(javafx.stage.Stage stage, String id) throws Exception { StudioProjectsDesktopTest.fire(stage,id); }
+    private static <T> T fx(java.util.concurrent.Callable<T> action) throws Exception { return DebugDesktopSupport.fx(action); }
+    private static void await(java.util.concurrent.Callable<Boolean> condition) throws Exception { DebugDesktopSupport.await(condition); }
+    private static void fire(javafx.stage.Stage stage, String id) throws Exception { DebugDesktopSupport.fire(stage,id); }
     @TempDir Path root;
     private static String source(javafx.stage.Stage stage) { var node=stage.getScene().lookup("#debug-compiled-source"); return node instanceof Label label ? label.getText() : ""; }
     @Test void playReopensClosedSourceAtTheBreakpoint() throws Exception { exercise(false); }
@@ -56,9 +56,9 @@ class DebugRealWindowTest {
                     realHost,
                     app.getBean(p.studio.api.operation.OperationExecutor.class),
                     app.getBean(ProjectAccessRegistry.class));
-            try (var h = new StudioProjectsDesktopTest().launch(catalog, known, setups, windows, runtimes,
+            try (var h = DebugDesktopSupport.launch(catalog, known, setups, windows, runtimes,
                     executions, app.getBean(ProjectSessionFactory.class))) {
-                StudioProjectsDesktopTest.openCode(h, ref);
+                DebugDesktopSupport.openCode(h, ref);
                 fx(() -> {
                     var debug = h.stage().getScene().lookup("#play-debug");
                     var play = h.stage().getScene().lookup("#play");
@@ -67,10 +67,8 @@ class DebugRealWindowTest {
                     assertTrue(row.getChildren().indexOf(debug) < row.getChildren().indexOf(play));
                     return null;
                 });
-                var tree = StudioProjectsDesktopTest.showFilesForOpening(h);
-                var openLeaf = StudioProjectsDesktopTest.class.getDeclaredMethod("openDocumentLeaf", TreeView.class, String.class);
-                openLeaf.setAccessible(true);
-                openLeaf.invoke(null, tree, "main.pbs");
+                var tree = DebugDesktopSupport.showFilesForOpening(h);
+                DebugDesktopSupport.openDocumentLeaf(tree, "main.pbs");
                 await(() -> fx(() -> h.stage().getScene().lookup(".code-editor") instanceof org.fxmisc.richtext.CodeArea));
                 fx(() -> { var area=(org.fxmisc.richtext.CodeArea)h.stage().getScene().lookup(".code-editor"); area.moveTo(firstBreakpoint - 1,0);area.requestFollowCaret();return null; });
                 await(() -> fx(() -> h.stage().getScene().lookup("#code-breakpoint-" + firstBreakpoint) instanceof Button button && !button.isDisabled()));
@@ -82,10 +80,8 @@ class DebugRealWindowTest {
                 await(() -> fx(() -> h.stage().getScene().lookup(".code-editor")==null));
                 if (openFromSolution) {
                     fire(h.stage(), "code-show-solution");
-                    var awaitTree=StudioProjectsDesktopTest.class.getDeclaredMethod("awaitDocumentTree", StudioProjectsDesktopTest.Harness.class, String.class, String.class);
-                    awaitTree.setAccessible(true);
-                    var solution=(TreeView<?>)awaitTree.invoke(null,h,"code-sources-tree","solution");
-                    openLeaf.invoke(null,solution,"main.pbs");
+                    var solution=DebugDesktopSupport.awaitDocumentTree(h,"code-sources-tree","solution");
+                    DebugDesktopSupport.openDocumentLeaf(solution,"main.pbs");
                     await(() -> fx(() -> h.stage().getScene().lookup(".code-editor") != null));
                 }
                 fire(h.stage(), "play-debug");
@@ -122,7 +118,7 @@ class DebugRealWindowTest {
                 await(() -> fx(() -> area.getParagraph(callBreakpoint - 1).getParagraphStyle().contains("debug-execution-line")));
                 await(() -> fx(() -> h.stage().getScene().lookup("#code-breakpoint-" + callBreakpoint) instanceof Button button
                         && button.getStyleClass().contains("breakpoint-hit") && button.getGraphic()!=null));
-                StudioPlayDesktopTest.capture(h.stage(),"debug-breakpoint-pixel.png");
+                DebugDesktopSupport.capture(h.stage(),"debug-breakpoint-pixel.png");
                 String before=fx(area::getText);
                 fx(() -> { assertFalse(area.isEditable()); area.requestFocus(); area.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_TYPED,"x","x",javafx.scene.input.KeyCode.UNDEFINED,false,false,false,false)); return null; });
                 assertEquals(before,fx(area::getText));

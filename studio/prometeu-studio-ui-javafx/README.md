@@ -43,7 +43,8 @@ foundation with the explicit module command above (or from that module directory
 ./gradlew :prometeu-studio-ui-javafx:test
 ./gradlew :prometeu-studio-ui-javafx:desktopTest
 ./gradlew :prometeu-studio-ui-javafx:installDist
-./gradlew :prometeu-app:studioProjectsDesktopTest
+./gradlew :prometeu-app:prepareDevClasspath
+./gradlew -p ../integration-tests test -Pprometeu.desktop=true --tests p.studio.app.StudioArenasDesktopTest
 ```
 
 `desktopTest` requires a desktop session and opens temporary windows. It exercises actual JavaFX behavior and writes PNG captures with environment metadata under `build/desktop-captures`. Normal unit tests do not require a display. Clipboard testing replaces clipboard content with a test string. Preference tests use an isolated disposable node rather than application preferences.

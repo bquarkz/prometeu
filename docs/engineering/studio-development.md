@@ -73,10 +73,11 @@ code and location stay the same. The focused automated checks can be run with:
 ```sh
 ./gradlew :prometeu-compiler:frontends:prometeu-frontend-pbs:test \
   --tests p.studio.compiler.pbs.PbsDiagnosticsContractTest
-./gradlew :prometeu-app:test \
+./gradlew :prometeu-app:prepareDevClasspath
+./gradlew -p ../integration-tests test \
   --tests p.studio.app.lsp.InProcessLanguageWorkspaceTest
-./gradlew :prometeu-app:studioProjectsDesktopTest \
-  --tests 'p.studio.app.StudioProjectsDesktopTest.builtinDocumentationHoverFollowsStudioLanguage'
+./gradlew -p ../integration-tests test -Pprometeu.desktop=true \
+  --tests 'p.studio.app.StudioLanguageDocumentationDesktopTest.builtinDocumentationHoverFollowsStudioLanguage'
 ```
 
 ## Native Runtime Installation and Qualification
@@ -154,6 +155,13 @@ The current frontend has no DEV workspace or manual external grant/reclaim butto
 Integrated AI activity uses project authority as described in the
 [AI workspace contract](../specs/studio/15.%20AI%20Workspace%20Presentation%20Specification.md)
 and [ACP integration contract](../specs/studio/16.%20Codex%20ACP%20Integration%20Specification.md).
+
+Run the integrated agent scenario with its controlled MCP peer from `studio/` using
+`./gradlew :prometeu-app:prepareDevClasspath`, then
+`./gradlew -p ../integration-tests test --tests p.studio.app.mcp.IntegratedAiMcpTest`.
+The explicit `./gradlew :prometeu-app:integratedAiLiveTest` task stages Studio and
+runs the same scenario with the configured ACP adapter and an existing login.
+Pass `-PstudioCodexAcp=/path/to/adapter` to select an adapter for that run.
 The external task protocol retains its explicit authorization requirements; opening
 a project or connecting a client alone does not grant access. Task identities and
 operation receipts do not survive desktop restart.
@@ -290,23 +298,31 @@ Qualify these windows without a native runtime using disposable projects and
 isolated presentation storage:
 
 ```bash
-./gradlew :prometeu-app:studioProjectsDesktopTest
+./gradlew :prometeu-app:prepareDevClasspath
+./gradlew -p ../integration-tests test -Pprometeu.desktop=true --tests 'p.studio.app.Studio*DesktopTest'
 ```
 
 Scene captures and environment metadata are written to
-`prometeu-app/build/projects-desktop-captures`. This gate covers the catalogue,
+`../integration-tests/build/projects-desktop-captures`. These checks cover the catalogue,
 wizard, appearance, geometry, failure feedback and late-session cleanup; the
 separate Play gates below exercise the native process and game lifecycle.
+
+Measure the large Assets and Banks desktop fixture with Python 3 and a display:
+
+```bash
+./gradlew :prometeu-app:prepareDevClasspath
+./gradlew -p ../integration-tests test -Pprometeu.desktop=true --tests p.studio.app.assets.GlyphScaleDesktopTest
+```
 
 Check command position and painting with real Robot mouse events, screen captures
 and a repaint reference across themes, locales and text scales:
 
 ```bash
-./gradlew :prometeu-app:studioControlsDesktopTest
+./gradlew :prometeu-studio-ui-javafx:studioControlsDesktopTest
 ```
 
 Captures and pixel comparisons are written to
-`prometeu-app/build/controls-desktop-captures`. The diagnostic fixture retains the
+`prometeu-studio-ui-javafx/build/controls-desktop-captures`. The diagnostic fixture retains the
 old wrapping layout to measure displacement; the stable-layout gate exercises the
 current execution bar. These checks do not replace human confirmation of a reported
 artifact that cannot be reproduced on the qualification machine.
@@ -315,7 +331,7 @@ Requires a desktop environment and an installed native runtime:
 
 ```bash
 ../integration-tests/run.sh -PruntimeInstall=/absolute/runtime-install --tests p.studio.app.runtime.studio.PlayProcessSpec
-./gradlew :prometeu-app:studioPlayDesktopTest -PstudioRuntimeInstall=/absolute/runtime-install
+./gradlew :prometeu-studio-ui-javafx:playComponentsDesktopTest
 ../integration-tests/run.sh -PruntimeInstall=/absolute/runtime-install -Pprometeu.desktop=true --tests p.studio.app.DesktopPlaySpec
 ```
 

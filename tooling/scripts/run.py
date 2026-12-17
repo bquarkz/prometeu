@@ -788,6 +788,17 @@ class Runner:
                   "--fixtures", self.run / "typed-rom-fixtures/cartridges"], self.c.root,
                   {"CARGO_TARGET_DIR": str(integration_target)})
         self.clear_pbx_fixtures()
+        studio_integration_suites = (
+            "p.studio.app.animation.AnimationIntegrationTest",
+            "p.studio.app.animation.AssetBatchIntegrationTest",
+            "p.studio.app.assets.GlyphBanksIntegrationTest",
+            "p.studio.app.evidence.EvidenceIntegrationTest",
+            "p.studio.app.lsp.AutomationLspQueriesTest",
+            "p.studio.app.lsp.InProcessLanguageWorkspaceTest",
+            "p.studio.app.lsp.LanguageFailureContractTest",
+            "p.studio.app.mcp.IntegratedAiMcpTest",
+            "p.studio.app.mcp.McpTaskToolsTest",
+        )
         compiler_suites = ["p.packer.services.PackerAssetContractTestNativeIntegration",
                            "p.packer.services.FileSystemPackerWorkspaceServiceTestNativeIntegration",
                            "p.studio.architecture.CommonBackendPbsPrefixScanTest",
@@ -812,6 +823,7 @@ class Runner:
                            "p.studio.compiler.backend.registry.IdentityHashingPipelineTestNativeIntegration",
                            "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
                            "p.studio.compiler.backend.registry.TypedCommonPipelineTest"]
+        compiler_suites.extend(studio_integration_suites)
         compiler_suites.extend("p.studio.compiler.backend.irvm." + name for name in (
             "PbsClosuresTest", "PbsGenericContractsTest", "PbsGenericStructsTest", "PbsGuestLifecycleTest",
             "PbsIdentityHashingTest", "PbsLinkedTest", "PbsListCursorTest", "PbsMapKeyvalTest",
@@ -819,7 +831,7 @@ class Runner:
             "PbsRuntimeRandomTest", "PbsSceneReferenceTest", "PbsSetTest", "PbsSpriteAnimationTest",
             "PbsStackQueueTest", "PbsStructuredValuesTest"))
         args = [self.c.studio / "gradlew", "-p", project, "test", "-PexcludeDesktop=true"]
-        for pattern in ("p.studio.compiler.*", "p.studio.test.*", "p.studio.architecture.CommonBackendPbsPrefixScanTest", "p.packer.services.*NativeIntegration",
+        for pattern in (*studio_integration_suites, "p.studio.compiler.*", "p.studio.test.*", "p.studio.architecture.CommonBackendPbsPrefixScanTest", "p.packer.services.*NativeIntegration",
                         "p.studio.app.animation.BeaconDenseGlyphBuildTest", "p.studio.app.animation.AnimationIntegrationTestNativeIntegration",
                         "p.studio.app.assets.SoundAssetPublicationTest",
                         "p.studio.app.assets.GlyphAssetPublicationTest", "p.studio.app.assets.ProjectDataTest",
@@ -909,8 +921,8 @@ class Runner:
             if self.target == "desktop-tests":
                 self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
                 self.prepare_development()
-                self.gradle_tests("studio-desktop", [":prometeu-app:studioPlayDesktopTest"], False,
-                                  ["p.studio.app.StudioPlayDesktopTest"])
+                self.gradle_tests("studio-desktop", [":prometeu-studio-ui-javafx:playComponentsDesktopTest"], False,
+                                  ["p.studio.ui.javafx.play.PlayComponentsDesktopTest"])
                 project = self.c.studio.parent / "integration-tests"
                 record = self.step("play-desktop", [self.c.studio / "gradlew", "-p", project, "test",
                           "--tests", "p.studio.app.DesktopPlaySpec", "-Pprometeu.desktop=true",

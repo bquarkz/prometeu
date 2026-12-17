@@ -30,6 +30,7 @@ tasks.processResources {
     from(productVersionResource)
 }
 
+sourceSets.test { java.srcDir("src/sharedTest/java") }
 sourceSets.main { resources.exclude("asset-capacity/**") }
 
 tasks.named<JacocoReport>("jacocoTestReport") {
@@ -171,17 +172,8 @@ tasks.processTestResources {
 }
 
 tasks.named<Test>("test") {
-    exclude("**/GlyphBanksDesktopTest.class", "**/GuestTestsInstalledRuntimeTest.class", "**/AssetAuthoringDesktopTest.class", "**/AnimationInstalledRuntimeTest.class", "**/InstalledKnowledgeTest.class", "**/HeadlessInstalledRuntimeTest.class", "**/HeadlessTaskIntegrationTest.class", "**/HeadlessMcpDesktopTest.class", "**/MemcardInstalledRuntimeTest.class", "**/NativePackInstalledTest.class")
+    exclude("**/GlyphBanksDesktopTest.class", "**/GuestTestsInstalledRuntimeTest.class", "**/AnimationInstalledRuntimeTest.class", "**/InstalledKnowledgeTest.class", "**/HeadlessInstalledRuntimeTest.class", "**/HeadlessTaskIntegrationTest.class", "**/HeadlessMcpDesktopTest.class", "**/MemcardInstalledRuntimeTest.class", "**/NativePackInstalledTest.class")
     providers.gradleProperty("studioRuntimeInstall").orNull?.let { systemProperty("studio.test.runtimeInstall", it) }
-}
-tasks.register<Test>("assetAuthoringDesktopTest") {
-    group = "verification"
-    description = "Inspects and qualifies the actual Assets authoring workspace (requires a display)."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/AssetAuthoringDesktopTest.class")
-    systemProperty("java.awt.headless", "false")
 }
 tasks.register<Exec>("installedKnowledgeTest") {
     group = "verification"
@@ -233,10 +225,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("studio.test.studioCartridge", rootProject.file("../runtime/test-cartridges/dummy-boy").absolutePath)
 }
 
-tasks.named<Test>("test") { exclude("**/StudioPlayDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/DebugRealWindowTest.class") }
-tasks.named<Test>("test") { exclude("**/StudioProjectsDesktopTest.class") }
-tasks.named<Test>("test") { exclude("**/StudioArenasDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/CodexAcpSmokeTest.class") }
 tasks.register<Test>("codexAcpSmoke") {
     group = "verification"
@@ -247,35 +236,6 @@ tasks.register<Test>("codexAcpSmoke") {
     include("**/CodexAcpSmokeTest.class")
     systemProperty("studio.test.codexAcp", providers.gradleProperty("studioCodexAcp").getOrElse(""))
     systemProperty("studio.test.codexProject", providers.gradleProperty("studioCodexProject").getOrElse(""))
-    outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
-}
-tasks.register<Test>("studioProjectsDesktopTest") {
-    group = "verification"
-    description = "Qualifies launcher, new-project wizard, loading shield and window lifecycle on a desktop."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/StudioProjectsDesktopTest.class", "**/StudioArenasDesktopTest.class")
-    // JavaFX cannot be restarted after Platform.exit(); keep each class in its own serial JVM.
-    forkEvery = 1
-    maxParallelForks = 1
-    systemProperty("java.awt.headless", "false")
-    systemProperty("studio.test.projectsCaptures", layout.buildDirectory.dir("projects-desktop-captures").get().asFile.absolutePath)
-    outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
-}
-tasks.register<Test>("studioPlayDesktopTest") {
-    group = "verification"
-    description = "Qualifies the default Play frontend with an installed native runtime and a desktop."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/StudioPlayDesktopTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.pong", rootProject.file("test-projects/pong").absolutePath)
-    systemProperty("studio.test.playStress", providers.gradleProperty("studioPlayStress").getOrElse("false"))
-    systemProperty("java.awt.headless", "false")
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }
@@ -340,32 +300,14 @@ tasks.register<Exec>("assetCapacityProcessTest") {
         "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
-tasks.register<Test>("studioControlsDesktopTest") {
-    group = "verification"
-    description = "Checks native mouse rendering and the Studio shell in isolated JavaFX windows."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/StudioControlsDesktopTest.class")
-    systemProperty("java.awt.headless", "false")
-    systemProperty("studio.test.controlsCaptures", layout.buildDirectory.dir("controls-desktop-captures").get().asFile.absolutePath)
-    outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
-}
-
-
-// Explicit full-path real-model qualification; excluded from ordinary unit tests by integration tag.
-tasks.register<Test>("integratedAiLiveTest") {
+tasks.register<Exec>("integratedAiLiveTest") {
     group = "verification"
     description = "Qualifies integrated ACP discovery, project MCP references and internal language with an existing login."
-    dependsOn(tasks.named("installDist"))
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/IntegratedAiLiveTest.class")
-    systemProperty("studio.test.distribution", layout.buildDirectory.dir("install/prometeu-app").get().asFile.absolutePath)
-    systemProperty("studio.test.codexAcp", providers.gradleProperty("studioCodexAcp").getOrElse(""))
-    outputs.upToDateWhen { false }
+    dependsOn(prepareDevClasspath, tasks.named("installDist"))
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "integratedAiLiveTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PstudioDistribution=${layout.buildDirectory.dir("install/prometeu-app").get().asFile.absolutePath}")
+    providers.gradleProperty("studioCodexAcp").orNull?.let { args("-PstudioCodexAcp=$it") }
 }
 
 tasks.named<Test>("test") { exclude("**/InstalledEditorQualificationTest.class") }
@@ -384,14 +326,17 @@ tasks.register<Test>("installedEditorTest") {
     testLogging.showStandardStreams = true
 }
 
-tasks.register<Test>("glyphBanksTest") {
+tasks.register<Exec>("glyphBanksTest") {
     group = "verification"
     description = "Checks image library and GlyphBank transactions against the real Packer."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    dependsOn("glyphBankRelocationIntegrationTest")
-    include("**/GlyphBanksIntegrationTest.class", "**/AssetBatchIntegrationTest.class")
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test",
+        "--tests", "p.studio.app.assets.GlyphBanksIntegrationTest",
+        "--tests", "p.studio.app.animation.AssetBatchIntegrationTest",
+        "--tests", "p.studio.app.assets.GlyphBankRelocationIntegrationTest",
+        "--tests", "p.studio.app.assets.GlyphBanksIntegrationTestNativeIntegration",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}")
+    providers.gradleProperty("studioRuntimeInstall").orNull?.let { args("-PruntimeInstall=$it") }
 }
 
 tasks.register<Exec>("glyphBankRelocationIntegrationTest") {
@@ -400,8 +345,8 @@ tasks.register<Exec>("glyphBankRelocationIntegrationTest") {
     commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test",
         "--tests", "p.studio.app.assets.GlyphBankRelocationIntegrationTest",
         "--tests", "p.studio.app.assets.GlyphBanksIntegrationTestNativeIntegration",
-        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
-        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}")
+    providers.gradleProperty("studioRuntimeInstall").orNull?.let { args("-PruntimeInstall=$it") }
 }
 
 tasks.register<Test>("pixelboltIntegrationTest") {
@@ -413,21 +358,9 @@ tasks.register<Test>("pixelboltIntegrationTest") {
     include("**/McpImageAuthoringToolsTest.class")
 }
 
-tasks.register<Test>("glyphScaleDesktopTest") {
-    group = "verification"
-    description = "Measures Assets and Banks on a disposable large Pong-based asset fixture (requires a display and Python 3)."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/GlyphScaleDesktopTest.class")
-    systemProperty("studio.test.scaleGenerator", file("src/test/resources/probes/glyph-scale-generator.py").absolutePath)
-    outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
-}
-
 tasks.register<Test>("glyphBanksDesktopTest") {
     group = "verification"
-    description = "Checks the new Assets and Banks views against the real Packer (requires a display)."
+    description = "Checks the Studio classpath does not resolve JavaFX Swing."
     testClassesDirs = sourceSets["test"].output.classesDirs
     // The Studio launcher does not resolve javafx.swing; exercise the same constraint here.
     classpath = sourceSets["test"].runtimeClasspath.filter { !it.name.startsWith("javafx-swing-") }

@@ -1,39 +1,15 @@
 package p.studio.app.assets;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.assets.*;
-import p.studio.api.session.ProjectSession;
 import p.studio.core.assets.*;
 import p.studio.core.project.*;
-import p.studio.core.session.DefaultAutomationSession;
-import p.studio.app.operation.ExecutorOperationExecutor;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Tag("integration")
-class GlyphBanksIntegrationTestNativeIntegration {
-    @TempDir Path temp;
-    SmallAssetProject fixture;DefaultAutomationSession automation;ExecutorService workers;ImageLibrary images;ProjectGlyphBanks banks;AssetAuthoringService authoring;
-    @BeforeEach void open()throws Exception {
-        fixture=new SmallAssetProject(temp.resolve("game"));workers=Executors.newFixedThreadPool(3);
-        var operations=new ExecutorOperationExecutor(workers);automation=new DefaultAutomationSession(fixture.root,operations);
-        var access=new ProjectAccessRegistry();access.register(fixture.root,automation::enterManual,()->true,automation);
-        images=new FileImageLibrary(fixture.root,access);
-        var disk=new FileAssetBatchWorkspace(fixture.json,fixture.packer.workspaceService(),new AssetBudgetInspection(fixture.json,fixture.packer.workspaceService(),ignored->p.studio.api.project.ProjectLocalStudioSetup.defaults())::inspect);
-        var service=new DefaultAssetAuthoringService(access,new ProjectCatalogService(temp,fixture.json,new ProjectLocalStudioSetupStore(fixture.json)),disk,operations);authoring=service;
-        var session=(ProjectSession)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{ProjectSession.class},(proxy,method,args)->switch(method.getName()){
-            case "projectReference" -> fixture.project;case "automation" -> automation;case "images" -> Optional.of(images);default -> throw new UnsupportedOperationException(method.getName());});
-        banks=new ProjectGlyphBanks(session,service);
-    }
-    @AfterEach void close(){if(automation!=null)automation.closeAsync().toCompletableFuture().join();if(workers!=null)workers.shutdownNow();if(fixture!=null)fixture.close();}
-    ImageLibrary.Source source()throws Exception {
-        var image=new java.awt.image.BufferedImage(32,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        for(int y=0;y<32;y++)for(int x=0;x<32;x++)image.setRGB(x,y,x<16?0xff207040:0xffa07030);
-        var path=temp.resolve("floresta.png");javax.imageio.ImageIO.write(image,"png",path.toFile());
-        var s=images.importPng(path,16);return images.saveCrops(s.id(),List.of(new ImageLibrary.Crop(UUID.randomUUID().toString(),0,0),new ImageLibrary.Crop(UUID.randomUUID().toString(),1,0),new ImageLibrary.Crop(UUID.randomUUID().toString(),0,1),new ImageLibrary.Crop(UUID.randomUUID().toString(),1,1)));
-    }
+class GlyphBanksIntegrationTestNativeIntegration extends GlyphBankAuthoringFixture {
     @Test void lastGroupCanBeRemovedInStudioAndRestoredBeforeBuilding() throws Exception {
         var source = source();
         var bank = banks.create("last_group", source.id(), List.of(source.crops().getFirst().id()),p.studio.api.assets.metadata.AssetStudioGlyphSpecialization.SPRITES);
@@ -105,13 +81,6 @@ class GlyphBanksIntegrationTestNativeIntegration {
         assertTrue(build.success(), build.diagnostics().toString());
     }
 
-    private GlyphBanks.Bank filled(String name,int count)throws Exception {
-        var reference=fixture.glyph(name,false);var paths=new ArrayList<String>();
-        var folder=fixture.root.resolve("assets").resolve(name);
-        for(int i=0;i<count;i++){String path="tile"+i+".png";Files.copy(folder.resolve("red.png"),folder.resolve(path));paths.add(path);}
-        fixture.catalog.list(fixture.project,false);assertTrue(fixture.commands.applyBankComposition(fixture.project,reference,paths).success());
-        return banks.list().stream().filter(b->b.reference().equals(reference)).findFirst().orElseThrow();
-    }
     @Test void variantPreviewStorageAndPublicationAreIndependentAndPackerKeepsExactIndices()throws Exception {
         var s=source();var bank=banks.create("forest",s.id(),s.crops().stream().map(ImageLibrary.Crop::id).toList(),p.studio.api.assets.metadata.AssetStudioGlyphSpecialization.SPRITES);
         var original=banks.palettes(bank.reference()).getFirst();var autumn=new ArrayList<>(original.colors());autumn.set(0,0xCC7733FFL);String id=UUID.randomUUID().toString();

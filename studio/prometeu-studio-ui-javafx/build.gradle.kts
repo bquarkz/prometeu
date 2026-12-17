@@ -26,6 +26,7 @@ tasks.named<JavaExec>("run") {
 dependencies {
     implementation(project(":prometeu-studio-api"))
     testImplementation(project(":prometeu-studio-core"))
+    testImplementation(libs.jackson.databind)
     implementation(libs.richtextfx)
     implementation(libs.slf4j.api)
     implementation(libs.commonmark)
@@ -50,8 +51,19 @@ tasks.register<JavaExec>("gallery") {
     args("--gallery")
 }
 
-tasks.named<Test>("test") { exclude("**/FoundationDesktopTest.class") }
+tasks.named<Test>("test") { exclude("**/FoundationDesktopTest.class", "**/BankSheetsDesktopTest.class") }
+tasks.named<Test>("test") { exclude("**/PlayComponentsDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/DebugInspectionViewDesktopTest.class") }
+tasks.register<Test>("playComponentsDesktopTest") {
+    group = "verification"
+    description = "Checks JavaFX playback and execution console components on a desktop."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/PlayComponentsDesktopTest.class")
+    systemProperty("java.awt.headless", "false")
+    outputs.upToDateWhen { false }
+}
 tasks.register<Test>("debugInspectionDesktopTest") {
     group = "verification"
     description = "Checks paused debugger inspection and stale responses in a JavaFX window."
@@ -68,12 +80,25 @@ tasks.register<Test>("desktopTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    include("**/FoundationDesktopTest.class")
+    include("**/FoundationDesktopTest.class", "**/BankSheetsDesktopTest.class")
     include("**/SpritePivotDialogDesktopTest.class")
     // JavaFX cannot restart after Platform.exit(); each class owns its toolkit.
     forkEvery = 1
     systemProperty("java.awt.headless", "false")
     systemProperty("studio.ui.captureDir", layout.buildDirectory.dir("desktop-captures").get().asFile.absolutePath)
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
+}
+
+tasks.register<Test>("studioControlsDesktopTest") {
+    group = "verification"
+    description = "Checks native mouse rendering and the Studio shell in isolated JavaFX windows."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/StudioControlsDesktopTest.class")
+    systemProperty("java.awt.headless", "false")
+    systemProperty("studio.test.controlsCaptures", layout.buildDirectory.dir("controls-desktop-captures").get().asFile.absolutePath)
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }
