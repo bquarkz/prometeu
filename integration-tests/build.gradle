@@ -17,7 +17,6 @@ dependencies {
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(studioProperties.getProperty('prometeuJavaVersion').toInteger()) } }
-sourceSets.test.java.srcDir new File(studioRoot, 'prometeu-app/src/sharedTest/java')
 tasks.named('compileTestJava') {
     source fileTree(dir: new File(studioRoot, 'prometeu-app/src/test/java'), includes: [
     '**/acp/AcpFixture.java'
@@ -31,7 +30,7 @@ test {
     def excludeDesktop = providers.gradleProperty('excludeDesktop').getOrElse('false').toBoolean()
     desktopEnabled = desktopEnabled && !excludeDesktop
     if (!desktopEnabled) {
-        exclude '**/GlyphBanksIntegrationDesktopTest.class', '**/GlyphScaleDesktopTest.class', '**/AssetAuthoringDesktopTest.class', '**/Studio*DesktopTest.class', '**/DebugRealWindowTest.class', '**/GuestTestsDesktopTest.class', '**/HeadlessMcpDesktopTest.class'
+        exclude '**/GlyphBanksIntegrationDesktopTest.class', '**/AssetAuthoringDesktopTest.class', '**/Studio*DesktopTest.class', '**/DebugRealWindowTest.class', '**/GuestTestsDesktopTest.class', '**/HeadlessMcpDesktopTest.class'
     }
     if (!providers.gradleProperty('studioGuestPilotProject').isPresent()) {
         exclude '**/GuestTestPilotTest.class'
@@ -55,7 +54,6 @@ test {
     systemProperty 'studio.test.pong', file('../studio/test-projects/pong').absolutePath
     systemProperty 'studio.test.workshop', new File(studioRoot, 'test-projects/beacon-workshop').absolutePath
     systemProperty 'studio.test.classpath', sourceSets.test.runtimeClasspath.asPath
-    systemProperty 'studio.test.scaleGenerator', file('src/test/resources/probes/glyph-scale-generator.py').absolutePath
     systemProperty 'studio.test.projectsCaptures', layout.buildDirectory.dir('projects-desktop-captures').get().asFile.absolutePath
     systemProperty 'studio.test.studioRoot', studioRoot.absolutePath
     systemProperty 'studio.test.protocolFixtures', providers.gradleProperty('protocolFixtures').getOrElse(file('../runtime/devtools/studio-protocol/fixtures').absolutePath)

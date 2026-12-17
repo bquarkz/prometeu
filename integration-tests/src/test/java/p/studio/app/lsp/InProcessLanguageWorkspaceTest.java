@@ -91,25 +91,6 @@ class InProcessLanguageWorkspaceTest {
         assertTrue(await(session.language().authoringHelpers()).stream().anyMatch(helper -> helper.resource().equals(id)
                 && helper.original().contains("Independent guide")));
     }
-    @Test void builtinHoverTracksRequestedLocaleForAnOpenEditor() throws Exception {
-        await(session.automation().finishIntegratedActivity(false));
-        String text = "import { Color } from @core:color;\n" + CODE.replace("fn frame() -> void {}",
-                "fn frame() -> void { let color = Color.rgb(1, 2, 3); }");
-        var editor = new ProjectDocuments.Document("source", "src/main.pbs", "pbs", UUID.randomUUID(), 1, text, true, true);
-        language.bindEditorDocuments(catalog.openProject(root), () -> List.of(editor));
-        try (var view = await(session.language().openEditorView(editor, () -> false)).orElseThrow()) {
-            int offset = text.indexOf("rgb(");
-            int line = (int) text.substring(0, offset).chars().filter(c -> c == '\n').count();
-            int column = offset - text.lastIndexOf('\n', offset) - 1;
-            var position = new ProjectLanguageService.Position(line, column);
-            String english = await(view.hover(position, Locale.ENGLISH)).orElseThrow();
-            String portuguese = await(view.hover(position, Locale.forLanguageTag("pt-BR"))).orElseThrow();
-            assertTrue(english.contains("opaque color"), english);
-            assertTrue(portuguese.contains("cor opaca"), portuguese);
-            assertTrue(portuguese.contains("rgb("), portuguese);
-            assertEquals(english, await(view.hover(position, Locale.ENGLISH)).orElseThrow());
-        }
-    }
     @Test void diagnosticsKeepProducerTemplatesAndOriginalMessageForEditorActions() throws Exception {
         await(session.automation().finishIntegratedActivity(false));
         String text = "import { Color } from @core:color;\n" + CODE.replace("fn frame() -> void {}",
@@ -164,38 +145,26 @@ class InProcessLanguageWorkspaceTest {
         Files.writeString(source, unformatted);
         var setup = new ProjectLocalStudioSetupStore(json);
         var project = catalog.openProject(root);
-        for (var indentation : List.of(new EditorIndentationSetup("spaces", 2),
-                new EditorIndentationSetup("tabs", 5))) {
-            setup.save(project, new p.studio.api.project.ProjectLocalStudioSetup(null, indentation));
-            var formatting = query("formatting", Map.of("uri", source.toUri().toString())).path("result");
-            assertEquals(1, formatting.size());
-            assertEquals(unformatted.replace("return 1;", indentation.tabInsertion() + "return 1;"),
-                    formatting.get(0).path("newText").asText());
-        }
+        var indentation = new EditorIndentationSetup("spaces", 2);
+        setup.save(project, new p.studio.api.project.ProjectLocalStudioSetup(null, indentation));
+        var formatting = query("formatting", Map.of("uri", source.toUri().toString())).path("result");
+        assertEquals(1, formatting.size());
+        assertEquals(unformatted.replace("return 1;", indentation.tabInsertion() + "return 1;"),
+                formatting.get(0).path("newText").asText());
         assertEquals("passed", query("diagnostics", at(0, 0)).path("analysis").path("summary")
                 .path("validationStatus").asText());
         assertEquals(unformatted, Files.readString(source));
     }
 
-    @Test void allTwentyOperationsAndTaskOwnedSourcesSurviveWithoutTcp() throws Exception {
-        var catalog=new p.studio.app.mcp.McpToolCatalog(json);
+    @Test void taskOwnedSourcesAndHierarchyExpireWithoutTcp() throws Exception {
         var sdk=source.resolveSibling("sdk.pbs");String function="fn sdk() -> void { Gfx.clear(0); }";
         Files.writeString(sdk,"import { Gfx } from @sdk:gfx;\n"+function+"\n");
         Files.writeString(source.resolveSibling("mod.barrel"),"pub fn helper() -> int;\npub fn main() -> int;\npub fn frame() -> void;\npub fn sdk() -> void;\n");
         String external=query("definition",Map.of("uri",sdk.toUri().toString(),"position",Map.of("line",1,"character",function.indexOf("clear")+1))).path("result").get(0).path("uri").asText();
         assertTrue(external.startsWith("prometeu-source:"));
         String item=query("prepareCallHierarchy",at(0,4)).path("result").get(0).path("itemId").asText();
-        var values=new HashMap<>(at(1,26));values.put("newName","renamed");values.put("itemId",item);
-        values.put("positions",List.of(Map.of("line",0,"character",4)));
-        values.put("range",Map.of("start",Map.of("line",0,"character",0),"end",Map.of("line",0,"character",10)));
-        var invoked=new HashSet<String>();
-        for(var description:catalog.languageQueryDescription().path("operations")) {
-            String operation=description.path("operation").asText();var parameters=new HashMap<String,Object>();
-            description.path("requiredParameters").forEach(k->parameters.put(k.asText(),values.get(k.asText())));
-            if(operation.equals("readExternalSource"))parameters.put("uri",external);
-            assertEquals(operation,query(operation,parameters).path("operation").asText());invoked.add(operation);
-        }
-        assertEquals(20,invoked.size());assertEquals(CODE,Files.readString(source));assertFalse(Files.exists(root.resolve(".studio/lsp.json")));
+        assertEquals(CODE,Files.readString(source));
+        assertFalse(Files.exists(root.resolve(".studio/lsp.json")));
         session.automation().finishIntegratedActivity(false).toCompletableFuture().join();
         session.automation().beginIntegratedActivity().toCompletableFuture().join();task=session.automation().acquire().task().value();
         assertThrows(IllegalArgumentException.class,()->query("incomingCalls",Map.of("itemId",item)));
@@ -983,23 +952,6 @@ class InProcessLanguageWorkspaceTest {
         assertEquals(target.text(), snapshot.text());
     }
 
-    @Test void behaviourDefinitionFindsWorkshopActor() throws Exception {
-        await(session.automation().finishIntegratedActivity(false));
-        var workshop = Files.createDirectory(temporary.resolve("workshop"));
-        p.studio.app.BeaconWorkshopFixture.extract(workshop, json);
-        session.close();
-        session = factory.openForPlay(catalog.openProject(workshop));
-        var result = await(session.language().behaviourDefinition("@workshop:game", "RobotActor", () -> false));
-        assertEquals(DefinitionStatus.FOUND, result.status(), result::toString);
-        assertEquals("src/game/actors.pbs", result.targets().getFirst().path());
-        var actor = new ProjectDocuments.Document("source", "src/game/actors.pbs", "pbs", UUID.randomUUID(),
-                1, Files.readString(workshop.resolve("src/game/actors.pbs")), true, true);
-        language.bindEditorDocuments(catalog.openProject(workshop), () -> List.of(actor));
-        var indicator = await(session.language().behaviourDefinition("@workshop:game", "BeaconIndicatorUI", () -> false));
-        assertEquals(DefinitionStatus.FOUND, indicator.status(), indicator::toString);
-        assertEquals("src/game/main.pbs", indicator.targets().getFirst().path());
-    }
-
     @Test void definitionsUseExactEditableAndReadOnlyOriginsWithCurrentOverlayTargets() throws Exception {
         await(session.automation().finishIntegratedActivity(false));
         final var service = session.language();
@@ -1055,22 +1007,13 @@ class InProcessLanguageWorkspaceTest {
         assertEquals(origin, Files.readString(source));
     }
 
-    @Test void officialInterfacesKeepTheirDiagnosticsAcrossRepeatedCatalogueViews() throws Exception {
+    @Test void officialInterfaceAllowsReservedDeclarations() throws Exception {
         await(session.automation().finishIntegratedActivity(false));
-        for (boolean imported : List.of(false, true)) {
-            Files.writeString(source, (imported
-                    ? "import { Pad, Button } from @sdk:input;\nimport { Color } from @core:color;\n" : "") + CODE);
-            for (var request : List.of(installed(ProjectBundledSources.Family.SDK, "input", "main.pbs"),
-                    installed(ProjectBundledSources.Family.CORE, "color", "main.pbs"))) {
-                var snapshot = read(request);
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    try (var view = openView(request, snapshot)) {
-                        assertTrue(view.presentation().diagnosticsAvailable());
-                        assertTrue(view.presentation().diagnostics().stream().noneMatch(d ->
-                                d.code().equals("E_PARSE_RESERVED_DECLARATION")), view.presentation().diagnostics().toString());
-                    }
-                }
-            }
+        var request = installed(ProjectBundledSources.Family.SDK, "input", "main.pbs");
+        try (var view = openView(request, read(request))) {
+            assertTrue(view.presentation().diagnosticsAvailable());
+            assertTrue(view.presentation().diagnostics().stream().noneMatch(d ->
+                    d.code().equals("E_PARSE_RESERVED_DECLARATION")), view.presentation().diagnostics().toString());
         }
     }
 

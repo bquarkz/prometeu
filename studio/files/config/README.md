@@ -71,7 +71,7 @@ test runs are useful diagnostics, not a passing quality gate.
 
 ## Contract and manual verification boundary
 
-See the packer fixture [provenance and coverage](../../prometeu-packer/prometeu-packer-v1/src/test/resources/fixtures/contracts/README.md).
+See the packer fixture [provenance and coverage](../../../integration-tests/src/test/resources/fixtures/contracts/README.md).
 The retained integration contract suite checks producer bytes and metadata against
 independent expectations. It is excluded from this unit pipeline. Runtime gameplay
 and installed-process verification remain separate integration/desktop checks for

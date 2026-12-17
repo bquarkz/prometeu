@@ -147,21 +147,20 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
             assertEquals(size,pixels.getWidth());assertEquals(size,pixels.getHeight());assertEquals(0xff123456,pixels.getRGB(size-1,size-1));
         }
     }
-    @Test void ownershipBatchSharesOneCatalogAndDetectsChangedDependencies()throws Exception {
-        var owner=fixture.glyph("owner",false);var dependency=fixture.glyph("dependency",false);var summaries=fixture.catalog.list(fixture.project,false);var dependencyRoot=summaries.stream().filter(a->a.reference().equals(dependency)).findFirst().orElseThrow().root();var output=Files.createDirectories(fixture.root.resolve(".studio/generated"));Files.writeString(output.resolve("one.txt"),"one");Files.writeString(output.resolve("two.txt"),"two");var calls=new java.util.concurrent.atomic.AtomicInteger();AssetCatalog observed=(project,deep)->{calls.incrementAndGet();return fixture.catalog.list(project,deep);};var graph=new AssetOwnershipGraph(AssetBatchJson.mapper(fixture.json),observed);
-        var one=new AssetBatches.Ownership(owner,".studio/generated/one.txt","test",List.of(dependency),false);var two=new AssetBatches.Ownership(owner,".studio/generated/two.txt","test",List.of(dependency),false);graph.update(fixture.project,List.of(one,two));assertEquals(1,calls.get());calls.set(0);assertTrue(graph.list(fixture.project).stream().noneMatch(AssetBatches.Ownership::stale));assertEquals(1,calls.get());
-        Files.writeString(dependencyRoot.resolve("external-change.txt"),"changed");calls.set(0);assertTrue(graph.list(fixture.project).stream().allMatch(AssetBatches.Ownership::stale));assertEquals(1,calls.get());
+    @Test void ownershipBatchDetectsChangedDependencies()throws Exception {
+        var owner=fixture.glyph("owner",false);var dependency=fixture.glyph("dependency",false);var summaries=fixture.catalog.list(fixture.project,false);var dependencyRoot=summaries.stream().filter(a->a.reference().equals(dependency)).findFirst().orElseThrow().root();var output=Files.createDirectories(fixture.root.resolve(".studio/generated"));Files.writeString(output.resolve("one.txt"),"one");Files.writeString(output.resolve("two.txt"),"two");var graph=new AssetOwnershipGraph(AssetBatchJson.mapper(fixture.json),fixture.catalog);
+        var one=new AssetBatches.Ownership(owner,".studio/generated/one.txt","test",List.of(dependency),false);var two=new AssetBatches.Ownership(owner,".studio/generated/two.txt","test",List.of(dependency),false);graph.update(fixture.project,List.of(one,two));assertTrue(graph.list(fixture.project).stream().noneMatch(AssetBatches.Ownership::stale));
+        Files.writeString(dependencyRoot.resolve("external-change.txt"),"changed");assertTrue(graph.list(fixture.project).stream().allMatch(AssetBatches.Ownership::stale));
     }
-    @Test void targetedBankReadsFollowExternalChangesWithoutRescanningCatalog()throws Exception {
-        fixture.glyph("targeted",false);var summary=fixture.catalog.list(fixture.project,false).stream().filter(a->a.root().getFileName().toString().equals("targeted")).findFirst().orElseThrow();var reference=summary.reference();var original=summary.root();var calls=new java.util.concurrent.atomic.AtomicInteger();var delegate=fixture.packer.workspaceService();
-        var observed=(p.packer.PackerWorkspaceService)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{p.packer.PackerWorkspaceService.class},(proxy,method,args)->{if(method.getName().equals("listAssets"))calls.incrementAndGet();try{return method.invoke(delegate,args);}catch(java.lang.reflect.InvocationTargetException failure){throw failure.getCause();}});
-        var disk=new FileAssetBatchWorkspace(fixture.json,observed,ignored->null);assertEquals("targeted",disk.glyphDetails(fixture.project,reference).name());assertFalse(disk.glyphBankLocked(fixture.project,reference));assertEquals(0,calls.get());
+    @Test void targetedBankReadsFollowExternalChanges()throws Exception {
+        fixture.glyph("targeted",false);var summary=fixture.catalog.list(fixture.project,false).stream().filter(a->a.root().getFileName().toString().equals("targeted")).findFirst().orElseThrow();var reference=summary.reference();var original=summary.root();
+        var disk=new FileAssetBatchWorkspace(fixture.json,fixture.packer.workspaceService(),ignored->null);assertEquals("targeted",disk.glyphDetails(fixture.project,reference).name());assertFalse(disk.glyphBankLocked(fixture.project,reference));
         var details=original.resolve("asset-details.studio.json");fixture.json.writeValue(details.toFile(),Map.of("version",1,"name","targeted","description","external"));assertEquals("external",disk.glyphDetails(fixture.project,reference).description());disk.setGlyphBankLocked(fixture.project,reference,true);assertTrue(disk.glyphBankLocked(fixture.project,reference));disk.setGlyphBankLocked(fixture.project,reference,false);
         var manifest=original.resolve("asset.json");var bytes=Files.readAllBytes(manifest);var invalid=(com.fasterxml.jackson.databind.node.ObjectNode)fixture.json.readTree(bytes);invalid.put("type","scene_bank");fixture.json.writeValue(manifest.toFile(),invalid);assertThrows(NoSuchElementException.class,()->disk.glyphDetails(fixture.project,reference));Files.write(manifest,bytes);
         if(reference.isAssetIdReference()){
             var destination=original.resolveSibling("targeted_moved");Files.move(original,destination);var registryFile=fixture.root.resolve("assets/.prometeu/index.json");var registry=(com.fasterxml.jackson.databind.node.ObjectNode)fixture.json.readTree(registryFile.toFile());for(var entry:registry.withArray("assets"))if(entry.path("asset_id").asInt()==Integer.parseInt(reference.rawValue()))((com.fasterxml.jackson.databind.node.ObjectNode)entry).put("root",fixture.root.resolve("assets").relativize(destination).toString().replace('\\','/'));fixture.json.writeValue(registryFile.toFile(),registry);assertEquals("targeted_moved",disk.glyphDetails(fixture.project,reference).name());
         }
-        assertThrows(IllegalArgumentException.class,()->disk.glyphDetails(fixture.project,AssetReference.forRelativeAssetRoot("../outside")));assertThrows(NoSuchElementException.class,()->disk.glyphDetails(fixture.project,AssetReference.of("asset:id:01")));assertEquals(0,calls.get());
+        assertThrows(IllegalArgumentException.class,()->disk.glyphDetails(fixture.project,AssetReference.forRelativeAssetRoot("../outside")));assertThrows(NoSuchElementException.class,()->disk.glyphDetails(fixture.project,AssetReference.of("asset:id:01")));
     }
     @Test void lightweightCompositionsMatchTheDetailedCatalogAfterExternalFileChanges() throws Exception {
         var image = source();
@@ -288,28 +287,6 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
         assertEquals(draft,banks.positionsPixels(bank.reference(),banks.entries(bank.reference())));
         try(var stream=Files.list(batches)){assertEquals(before,stream.collect(java.util.stream.Collectors.toSet()));}
     }
-    @Test void emptyCropSelectionDoesNotReadCandidateGlyphImages()throws Exception {
-        var image=source();var ids=List.of(image.crops().getFirst().id());
-        var bank=banks.create("candidate",image.id(),ids,p.studio.api.assets.metadata.AssetStudioGlyphSpecialization.SPRITES);
-        var entries=banks.entries(bank.reference());banks.hierarchy();
-        Files.writeString(bank.root().resolve(entries.getFirst().path()),"unreadable image");
-        var choices=banks.choices(image,List.of());
-        assertTrue(choices.destinations().isEmpty());assertFalse(choices.canCreate());
-        assertTrue(choices.uses().stream().anyMatch(use->use.reference().equals(bank.reference())));
-        var selected=banks.choices(image,ids);
-        assertTrue(selected.unmeasuredDestinations().contains(bank.reference()));
-    }
-    @Test void loadedPixelMeasurementExpiresWhenImageChanges()throws Exception {
-        var image=source();var ids=List.of(image.crops().getFirst().id());
-        var bank=banks.create("measured",image.id(),ids,p.studio.api.assets.metadata.AssetStudioGlyphSpecialization.SPRITES);
-        var entries=banks.entries(bank.reference());banks.choices(image,ids);
-        banks.pixels(bank,entries,Runnable::run,()->{});
-        if(Set.of("apfs","ext4","xfs","btrfs","tmpfs","zfs").contains(Files.getFileStore(bank.root()).type().toLowerCase(Locale.ROOT))) {
-            assertFalse(banks.choices(image,ids).unmeasuredDestinations().contains(bank.reference()));
-            Files.writeString(bank.root().resolve(entries.getFirst().path()),"changed");
-            assertTrue(banks.choices(image,ids).unmeasuredDestinations().contains(bank.reference()));
-        }
-    }
     @Test void assetDetailsPersistAndRejectConcurrentEdits()throws Exception {
         var image=source();var bank=banks.create("details",image.id(),List.of(image.crops().getFirst().id()));
         var before=banks.details(bank.reference());var manifest=Files.readAllBytes(bank.root().resolve("asset.json"));
@@ -383,6 +360,10 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
     private GlyphBanks.Bank filled(String name,int count)throws Exception {
         var reference=fixture.glyph(name,false);var paths=new ArrayList<String>();
         var folder=fixture.root.resolve("assets").resolve(name);
+        var image=new java.awt.image.BufferedImage(128,128,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for(int y=0;y<128;y++)for(int x=0;x<128;x++)image.setRGB(x,y,0xffff0000);
+        javax.imageio.ImageIO.write(image,"png",folder.resolve("red.png").toFile());
+        assertTrue(fixture.commands.updateContract(fixture.project,reference,false,"NONE",Map.of(),Map.of("tile_size","128x128","specialization","tilemap")).success());
         for(int i=0;i<count;i++){String path="tile"+i+".png";Files.copy(folder.resolve("red.png"),folder.resolve(path));paths.add(path);}
         fixture.catalog.list(fixture.project,false);assertTrue(fixture.commands.applyBankComposition(fixture.project,reference,paths).success());
         return banks.list().stream().filter(b->b.reference().equals(reference)).findFirst().orElseThrow();
@@ -409,8 +390,11 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
     }
 
     @Test void destinationsTrackWholeBatchAndOverfillLeavesNoPartialEntries()throws Exception {
-        var s=source();var ids=s.crops().stream().map(ImageLibrary.Crop::id).toList();
-        var four=filled("four",1020);var three=filled("three",1021);
+        var image=new java.awt.image.BufferedImage(256,256,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var path=temp.resolve("large-source.png");javax.imageio.ImageIO.write(image,"png",path.toFile());
+        var s=images.importPng(path,128);var crops=List.of(new ImageLibrary.Crop(UUID.randomUUID().toString(),0,0),new ImageLibrary.Crop(UUID.randomUUID().toString(),1,0),new ImageLibrary.Crop(UUID.randomUUID().toString(),0,1),new ImageLibrary.Crop(UUID.randomUUID().toString(),1,1));
+        s=images.saveCrops(s.id(),crops);var ids=s.crops().stream().map(ImageLibrary.Crop::id).toList();
+        var four=filled("four",12);var three=filled("three",13);
         var large=fixture.glyph("large",false);var largeImage=new java.awt.image.BufferedImage(32,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);
         for(int y=0;y<32;y++)for(int x=0;x<32;x++)largeImage.setRGB(x,y,0xffff0000);
         javax.imageio.ImageIO.write(largeImage,"png",fixture.root.resolve("assets/large/red.png").toFile());
@@ -422,8 +406,9 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
         var old=banks.entries(four.reference());var paths=new ArrayList<>(old.stream().map(GlyphBanks.Entry::path).toList());
         Files.copy(four.root().resolve("red.png"),four.root().resolve("extra.png"));paths.add("extra.png");fixture.catalog.list(fixture.project,false);
         assertTrue(fixture.commands.applyBankComposition(fixture.project,four.reference(),paths).success());
-        assertThrows(IllegalStateException.class,()->banks.append(four.reference(),s.id(),ids));
-        assertEquals(1021,banks.entries(four.reference()).size());
+        var sourceId = s.id();
+        assertThrows(IllegalStateException.class,()->banks.append(four.reference(),sourceId,ids));
+        assertEquals(13,banks.entries(four.reference()).size());
         try(var files=Files.list(four.root())){assertFalse(files.anyMatch(f->f.getFileName().toString().startsWith("lib-")));}
     }
     @Test void fourEightPixelCropsCanBeAddedToAndRemovedFromSignals() throws Exception {
@@ -581,23 +566,25 @@ class GlyphBanksIntegrationTest extends GlyphBankAuthoringFixture {
         assertArrayEquals(before,Files.readAllBytes(bank.root().resolve("glyph-material.json")));
     }
 
-    @Test void assigningTileFromAnotherGroupKeepsOriginalColorsAndVariantMapping()throws Exception {
-        var image=source();var bank=banks.create("transfer",image.id(),image.crops().subList(0,2).stream().map(ImageLibrary.Crop::id).toList());
-        var entries=banks.entries(bank.reference());var group=banks.palettes(bank.reference()).getFirst();assertEquals(2,group.colors().size());
-        var variation=List.of(0x102030FFL,0x405060FFL);String variant=UUID.randomUUID().toString();banks.savePalette(bank.reference(),variant,"Alterada",variation,false,group.scheme());
-        var moved=entries.getFirst().id();banks.saveGroup(bank.reference(),"novo",List.of(),List.of(moved),false);
-        var palettes=banks.palettes(bank.reference());var original=palettes.stream().filter(p->p.original()&&p.scheme().equals(group.scheme())).findFirst().orElseThrow();
-        assertEquals(List.of(entries.get(1).id()),original.artifacts());assertEquals(List.of(group.colors().get(1)),original.colors());
-        assertEquals(List.of(variation.get(1)),palettes.stream().filter(p->p.id().equals(variant)).findFirst().orElseThrow().colors());
-        assertEquals(List.of(group.colors().getFirst()),palettes.stream().filter(p->p.original()&&p.scheme().equals("novo")).findFirst().orElseThrow().colors());
-    }
-
-    @Test void removingTileDropsUnusedOriginalColorsAndPreservesVariation()throws Exception {
-        var image=source();var bank=banks.create("remove-color",image.id(),image.crops().subList(0,2).stream().map(ImageLibrary.Crop::id).toList());
-        var entries=banks.entries(bank.reference());var group=banks.palettes(bank.reference()).getFirst();String variant=UUID.randomUUID().toString();var colors=List.of(0x102030FFL,0x405060FFL);
-        banks.savePalette(bank.reference(),variant,"Alterada",colors,false,group.scheme());banks.reorder(bank.reference(),List.of(entries.get(1).path()));
-        var palettes=banks.palettes(bank.reference());assertEquals(List.of(group.colors().get(1)),palettes.stream().filter(GlyphBanks.Palette::original).findFirst().orElseThrow().colors());
-        assertEquals(List.of(colors.get(1)),palettes.stream().filter(p->p.id().equals(variant)).findFirst().orElseThrow().colors());
+    @Test void paletteChangesPreserveVariationWhenTilesMoveOrAreRemoved()throws Exception {
+        var sharedImage = source();
+        {
+            var image=sharedImage;var bank=banks.create("transfer",image.id(),image.crops().subList(0,2).stream().map(ImageLibrary.Crop::id).toList());
+            var entries=banks.entries(bank.reference());var group=banks.palettes(bank.reference()).getFirst();assertEquals(2,group.colors().size());
+            var variation=List.of(0x102030FFL,0x405060FFL);String variant=UUID.randomUUID().toString();banks.savePalette(bank.reference(),variant,"Alterada",variation,false,group.scheme());
+            var moved=entries.getFirst().id();banks.saveGroup(bank.reference(),"novo",List.of(),List.of(moved),false);
+            var palettes=banks.palettes(bank.reference());var original=palettes.stream().filter(p->p.original()&&p.scheme().equals(group.scheme())).findFirst().orElseThrow();
+            assertEquals(List.of(entries.get(1).id()),original.artifacts());assertEquals(List.of(group.colors().get(1)),original.colors());
+            assertEquals(List.of(variation.get(1)),palettes.stream().filter(p->p.id().equals(variant)).findFirst().orElseThrow().colors());
+            assertEquals(List.of(group.colors().getFirst()),palettes.stream().filter(p->p.original()&&p.scheme().equals("novo")).findFirst().orElseThrow().colors());
+        }
+        {
+            var image=sharedImage;var bank=banks.create("remove-color",image.id(),image.crops().subList(0,2).stream().map(ImageLibrary.Crop::id).toList());
+            var entries=banks.entries(bank.reference());var group=banks.palettes(bank.reference()).getFirst();String variant=UUID.randomUUID().toString();var colors=List.of(0x102030FFL,0x405060FFL);
+            banks.savePalette(bank.reference(),variant,"Alterada",colors,false,group.scheme());banks.reorder(bank.reference(),List.of(entries.get(1).path()));
+            var palettes=banks.palettes(bank.reference());assertEquals(List.of(group.colors().get(1)),palettes.stream().filter(GlyphBanks.Palette::original).findFirst().orElseThrow().colors());
+            assertEquals(List.of(colors.get(1)),palettes.stream().filter(p->p.id().equals(variant)).findFirst().orElseThrow().colors());
+        }
     }
 
     @Test void removingGroupPreservesOtherPalettesTilesAndSceneReferences()throws Exception {

@@ -34,11 +34,22 @@ class IsolatedBuildTargetsTest {
     }
     @Test void twoTargetsAndDefaultProductionUseSameResolverWithoutChangingSourcesOrMachineIdentity()throws Exception {
         var before=hashes();
+        final var query = ProjectSourceQuery.inspectAll(root, () -> {});
+        assertEquals(ProjectSourceQuery.State.COMPLETE, query.state(), query.targets()::toString);
+        assertEquals(Set.of("life", "shop-save", "production"),
+                query.targets().stream().map(ProjectSourceQuery.TargetSources::targetId).collect(java.util.stream.Collectors.toSet()));
         for(var target:List.of("life","shop-save","production")) {
             var ctx=context(target);p.studio.compiler.models.CompileResult compiled;
             try {compiled=p.studio.test.RustBackendPipeline.create().compile(ctx,LogAggregator.empty());}
             catch(p.studio.compiler.exceptions.BuildException failure){throw new AssertionError(target+": "+failure.getDiagnostics().stream().map(i->i.getCode()+": "+i.getMessage()).toList(),failure);}
             assertTrue(compiled.diagnostics().stream().noneMatch(BuildingIssue::isError),compiled.diagnostics().toString());
+            final var inspected = query.targets().stream().filter(item -> item.targetId().equals(target)).findFirst().orElseThrow();
+            final var handles = ctx.fileTable.getFiles(ctx.resolvedWorkspace.mainProjectId()).stream()
+                    .map(ctx.fileTable::get).filter(handle -> !handle.getRelativePath().startsWith("@generated")).toList();
+            assertEquals(handles.stream().map(SourceHandle::getCanonPath).toList(),
+                    inspected.files().stream().map(file -> file.location().canonicalPath()).toList());
+            assertEquals(ProjectOrganization.fromAdmittedSources(ctx.resolvedWorkspace.mainProject(), handles),
+                    inspected.inventory().orElseThrow());
             assertEquals(target,ctx.resolvedWorkspace.buildTargetId());assertEquals(p.studio.AppMode.Game,ctx.resolvedWorkspace.target());
             var paths=paths(ctx);assertTrue(paths.contains("src/domain/main.pbs"));assertTrue(paths.contains("src/mod.barrel"));
             if(target.equals("production")) {
@@ -55,26 +66,6 @@ class IsolatedBuildTargetsTest {
         p.studio.test.RustBackendPipeline.create().compile(omitted,LogAggregator.empty());assertEquals("production",omitted.resolvedWorkspace.buildTargetId());
         assertFalse(Files.exists(root.resolve("build")),"Compile-only target validation must not publish output");
     }
-    @Test
-    void queryAndCompilerAdmitTheSameEffectiveSources() throws Exception {
-        final var query = ProjectSourceQuery.inspectAll(root, () -> {});
-        assertEquals(ProjectSourceQuery.State.COMPLETE, query.state(), query.targets()::toString);
-
-        for (final var target : query.targets()) {
-            final var ctx = context(target.targetId());
-            p.studio.test.RustBackendPipeline.create().compile(ctx, LogAggregator.empty());
-            final var projectId = ctx.resolvedWorkspace.mainProjectId();
-            final var descriptor = ctx.resolvedWorkspace.mainProject();
-            final var handles = ctx.fileTable.getFiles(projectId).stream()
-                    .map(ctx.fileTable::get)
-                    .filter(handle -> !handle.getRelativePath().startsWith("@generated"))
-                    .toList();
-            assertEquals(handles.stream().map(SourceHandle::getCanonPath).toList(),
-                    target.files().stream().map(file -> file.location().canonicalPath()).toList());
-            assertEquals(ProjectOrganization.fromAdmittedSources(descriptor, handles), target.inventory().orElseThrow());
-        }
-    }
-
     @Test void includedBadSourceIsDiagnosedAtItsOriginalPathAndDoesNotAffectSiblingOrProduction()throws Exception {
         write("tests/life/bad.pbs","fn broken( this is invalid\n");var before=hashes();var ctx=context("life");
         var analysis=BuilderPipelineService.INSTANCE.analyze(ctx,LogAggregator.empty());

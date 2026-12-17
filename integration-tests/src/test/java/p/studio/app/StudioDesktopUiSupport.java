@@ -1,58 +1,26 @@
 package p.studio.app;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import javafx.application.Platform;
-import javafx.geometry.Bounds;
-import javafx.geometry.Orientation;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.SnapshotParameters;
-import javafx.scene.canvas.Canvas;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.HBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Polygon;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
-import javafx.scene.shape.SVGPath;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
-import javafx.stage.Screen;
 import javafx.stage.Window;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.ai.*;
 import p.studio.api.automation.*;
 import p.studio.api.execution.*;
 import p.studio.api.preferences.*;
-import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.api.project.*;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentsState;
-import p.studio.api.project.ProjectLocalStudioState.CodeEditorState;
 import p.studio.api.session.*;
-import p.studio.app.compiler.CompilerProjectBundledSources;
-import p.studio.app.compiler.CompilerProjectSolution;
-import p.studio.app.operation.ExecutorOperationExecutor;
-import p.studio.core.execution.DefaultExecutionSession;
 import p.studio.core.project.*;
-import p.studio.core.session.DefaultProjectSessionFactory;
-import p.studio.core.session.LspLifecyclePort;
-import p.studio.core.session.ProjectAgentConnection;
 import p.studio.ui.javafx.appearance.*;
-import p.studio.ui.javafx.i18n.StudioLanguage;
-import p.studio.ui.javafx.preferences.SettingsStore;
 import p.studio.ui.javafx.window.*;
 
-import java.lang.reflect.Proxy;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.function.*;
-import java.util.stream.Stream;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 import static p.studio.app.StudioDesktopWindowSupport.*;
@@ -96,12 +64,7 @@ class StudioDesktopUiSupport {
         Files.writeString(menu.resolve("main.pbs"), "[Behaviour(name=\"TitleMenu\")] rom TitleMenuDef {}");
     }
 
-    static ProjectReference copyPongForConsultation(ProjectCatalogService catalog) throws Exception {
-        var sample = GameProjectFixture.sample("pong");
-        var copy = catalog.projectsRoot().resolve("pong");
-        GameProjectFixture.copy(sample, copy);
-        return catalog.openProject(copy);
-    }
+
 
     static boolean visibleInWindow(Node node) {
         if (node == null || node.getScene() == null || node.getScene().getWindow() == null

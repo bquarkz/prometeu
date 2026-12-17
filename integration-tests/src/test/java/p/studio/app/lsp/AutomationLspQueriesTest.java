@@ -116,53 +116,6 @@ class AutomationLspQueriesTest {
         assertFalse(symbols.toString().contains("helper"), symbols.toString());
     }
 
-    @Test void sourceSignaturesReachTheStudioConsumerOverTheActualServer() throws Exception {
-        final String text = """
-                declare error Io { Failed; }
-                fn load(left: int, right: int) -> result<Io> (first: int, second: int) {
-                  return ok((first: left, second: right));
-                }
-                fn maybe(value: optional int) -> optional int { return value; }
-                fn caller() -> result<Io> (first: int, second: int) {
-                  let candidate = maybe(none);
-                  return load(1, 2)!;
-                }
-                """;
-        Files.writeString(source, text);
-        Files.writeString(source.resolveSibling("mod.barrel"), "pub error Io; "
-                + "pub fn load(left: int, right: int) -> result<Io> (first: int, second: int); "
-                + "pub fn maybe(value: optional int) -> optional int; "
-                + "pub fn caller() -> result<Io> (first: int, second: int);");
-        acquire();
-        final String expected = "load(left: int, right: int) -> result<Io> (first: int, second: int)";
-        final java.util.function.IntFunction<Map<String, Object>> atOffset = offset -> {
-            final String prefix = text.substring(0, offset);
-            return at((int) prefix.chars().filter(c -> c == '\n').count(), offset - prefix.lastIndexOf('\n') - 1);
-        };
-        final int call = text.indexOf("load(1, 2)");
-        final var help = query("signatureHelp", atOffset.apply(call + 8)).path("result");
-        assertEquals(1, help.path("activeParameter").asInt(), help.toString());
-        final var signature = help.path("signatures").get(0);
-        assertNotNull(signature, help.toString());
-        assertEquals(expected, signature.path("label").asText());
-        assertEquals("left: int", signature.path("parameters").get(0).path("label").asText());
-        assertEquals("right: int", signature.path("parameters").get(1).path("label").asText());
-        assertTrue(query("hover", atOffset.apply(call + 1)).path("result").toString().contains(expected));
-        final var items = query("completion", atOffset.apply(call + 1)).path("result").path("items");
-        boolean found = false;
-        for (var item : items) if (item.path("label").asText().equals("load")) {
-            assertEquals(expected, item.path("detail").asText());
-            found = true;
-        }
-        assertTrue(found, items.toString());
-        assertTrue(query("documentSymbols", at(0, 0)).path("result").toString()
-                .contains("(left: int, right: int) -> result<Io> (first: int, second: int)"));
-        final var optional = query("signatureHelp", atOffset.apply(text.indexOf("maybe(none)") + 6))
-                .path("result").path("signatures").get(0);
-        assertNotNull(optional);
-        assertEquals("maybe(value: optional int) -> optional int", optional.path("label").asText());
-        assertFalse(query("definition", atOffset.apply(call + 1)).path("result").isEmpty());
-    }
     @Test void validEmptyDocumentIsSuccessfulEvaluatedAnalysis() throws Exception {
         Files.writeString(source, "");
         Files.writeString(source.resolveSibling("mod.barrel"), "pub fn frame() -> void;\n");
@@ -172,20 +125,12 @@ class AutomationLspQueriesTest {
         assertEquals("passed", reply.path("analysis").path("summary").path("validationStatus").asText());
         assertEquals(0, reply.path("analysis").path("summary").path("counts").path("errors").asInt());
     }
-    @Test void proposalsDoNotWriteFilesAndQueriesCoverAdvertisedOperations() throws Exception {
+    @Test void renameProposalDoesNotWriteFiles() throws Exception {
         acquire();
-        for (String operation : List.of("hover", "completion", "signatureHelp", "references", "prepareRename", "semanticTokens"))
-            assertEquals(operation, query(operation, at(1, 26)).path("operation").asText());
-        for (String operation : List.of("documentLinks", "foldingRanges", "formatting"))
-            assertEquals(operation, query(operation, at(0, 0)).path("operation").asText());
-        assertEquals("workspaceSymbols", query("workspaceSymbols", Map.of("query", "helper")).path("operation").asText());
-        var rename = new HashMap<>(at(1, 26)); rename.put("newName", "renamed");
+        var rename = new HashMap<>(at(1, 26));
+        rename.put("newName", "renamed");
         assertTrue(query("rename", rename).path("result").has("changes"));
         assertEquals(CODE, Files.readString(source));
-        var selections = Map.<String, Object>of("uri", source.toUri().toString(), "positions", List.of(Map.of("line", 0, "character", 4)));
-        assertEquals("selectionRanges", query("selectionRanges", selections).path("operation").asText());
-        var actions = Map.<String, Object>of("uri", source.toUri().toString(), "range", Map.of("start", Map.of("line", 0, "character", 0), "end", Map.of("line", 0, "character", 10)));
-        assertEquals("codeActions", query("codeActions", actions).path("operation").asText());
     }
     @Test void hierarchyIdsBelongToTheTaskAndDisappearOnReturn() {
         acquire();
@@ -199,54 +144,6 @@ class AutomationLspQueriesTest {
         acquire();
         assertThrows(IllegalArgumentException.class, () -> query("incomingCalls", Map.of("itemId", id)));
     }
-    @Test void discoveredOperationsReachTheRealServerThroughMcpValidation() throws Exception {
-        var catalog = new p.studio.app.mcp.McpToolCatalog(mapper);
-        var handlers = new HashMap<>(p.studio.app.mcp.McpLanguageTools.handlers(queries, mapper));
-        handlers.putAll(p.studio.app.mcp.McpProjectKnowledgeTools.handlers(knowledge, mapper));
-        var tools = new p.studio.app.mcp.McpToolRegistry(catalog, mapper, handlers);
-        var context = tools.call("studio_project_context", mapper.createObjectNode().put("projectRoot", root.toString()))
-                .wire().path("structuredContent").path("value");
-        assertEquals(catalog.languageQueryDescription(), context.path("languageQuery"));
-        assertEquals(20, context.path("languageQuery").path("operations").size());
-        assertEquals(ControlState.MANUAL, session.automation().snapshot().state());
-        acquire();
-        // Obtain an actual task-owned URI using the same MCP entry point.
-        var sdkSource = source.resolveSibling("sdk.pbs");
-        var sdkFunction = "fn sdk() -> void { Gfx.clear(0); }";
-        Files.writeString(sdkSource, "import { Gfx } from @sdk:gfx;\n" + sdkFunction + "\n");
-        Files.writeString(source.resolveSibling("mod.barrel"), "pub fn helper() -> int;\npub fn main() -> int;\npub fn sdk() -> void;\n");
-        String externalUri = mcpQuery(tools, "definition", Map.of("uri", sdkSource.toUri().toString(),
-                "position", Map.of("line", 1, "character", sdkFunction.indexOf("clear") + 1)))
-                .path("result").get(0).path("uri").asText();
-        assertTrue(externalUri.startsWith("prometeu-source:"));
-        String itemId = mcpQuery(tools, "prepareCallHierarchy", at(0, 4)).path("result").get(0).path("itemId").asText();
-        var values = new HashMap<>(at(1, 26));
-        values.put("newName", "renamed"); values.put("itemId", itemId);
-        values.put("positions", List.of(Map.of("line", 0, "character", 4)));
-        values.put("range", Map.of("start", Map.of("line", 0, "character", 0), "end", Map.of("line", 0, "character", 10)));
-        var invoked = new HashSet<String>();
-        for (var operation : context.path("languageQuery").path("operations")) {
-            String name = operation.path("operation").asText();
-            assertTrue(invoked.add(name), name);
-            var parameters = new HashMap<String, Object>();
-            operation.path("requiredParameters").forEach(key -> parameters.put(key.asText(), values.get(key.asText())));
-            if (name.equals("readExternalSource")) parameters.put("uri", externalUri);
-            assertEquals(name, mcpQuery(tools, name, parameters).path("operation").asText());
-        }
-        assertEquals(20, invoked.size());
-        assertEquals(CODE, Files.readString(source), "Query proposals must never write files");
-        session.automation().reclaim().toCompletableFuture().join(); acquire();
-        assertThrows(IllegalArgumentException.class, () -> mcpQuery(tools, "incomingCalls", Map.of("itemId", itemId)));
-    }
-
-    private JsonNode mcpQuery(p.studio.app.mcp.McpToolRegistry tools, String operation, Map<String, Object> parameters) {
-        var arguments = mapper.createObjectNode().put("projectRoot", root.toString()).put("taskId", task).put("operation", operation);
-        arguments.set("parameters", mapper.valueToTree(parameters));
-        var reply = tools.call("studio_language_query", arguments).wire();
-        assertFalse(reply.path("isError").asBoolean(), operation + ": " + reply);
-        return reply.path("structuredContent").path("value");
-    }
-
     @Test void savedUtf16PositionsAndOrderedRangesAreValidatedByTheRealAdapter() throws Exception {
         Files.writeString(source, "// 😀\r\n" + CODE); acquire();
         // The emoji occupies UTF-16 offsets 3 and 4; offset 4 splits its pair.

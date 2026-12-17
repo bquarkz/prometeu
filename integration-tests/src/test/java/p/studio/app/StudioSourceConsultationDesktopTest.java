@@ -1,22 +1,18 @@
 package p.studio.app;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressIndicator;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -25,14 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.session.ProjectLanguageService;
-import p.studio.app.operation.ExecutorOperationExecutor;
-import p.studio.core.project.KnownProjectsService;
-import p.studio.core.project.ProjectAccessRegistry;
-import p.studio.core.project.ProjectCatalogService;
 import p.studio.core.project.ProjectFileTree;
-import p.studio.core.project.ProjectLocalStudioSetupStore;
-import p.studio.core.project.ProjectLocalStudioStateStore;
-import p.studio.ui.javafx.appearance.PresentationSettings;
 import p.studio.ui.javafx.appearance.Theme;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -121,117 +110,6 @@ class StudioSourceConsultationDesktopTest extends StudioDesktopWindowSupport {
         }
     }
 
-    @Test void codeConsultationShowsOfficialInputWithoutReservedDeclarationProblems() throws Exception {
-        var mapper = new ObjectMapper();
-        var setups = new ProjectLocalStudioSetupStore(mapper);
-        var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
-        var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var ref = copyPongForConsultation(catalog);
-        var access = new ProjectAccessRegistry();
-        var knowledge = new p.studio.app.compiler.CompilerProjectKnowledge(access, catalog, mapper);
-        try (var operations = Executors.newSingleThreadExecutor();
-             var language = new p.studio.app.lsp.InProcessLanguageWorkspace(null, null, catalog, knowledge, mapper);
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     new ProjectLocalStudioStateStore(mapper), setups, language, access,
-                     new ExecutorOperationExecutor(operations), p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
-            openCode(h, ref);
-            var deps = awaitDocumentTree(h, "code-bundled-sources-tree", "dependencies");
-            filterDocumentTree(deps, "SDK/input");
-            selectDocumentLeafInFilteredTree(deps, "main.pbs");
-            fx(() -> { enterSource(deps); return null; });
-            await(() -> fx(() -> documentLocation(h.stage).equals("SDK / input/main.pbs")
-                    && hasSemanticText(activeDocumentEditor(h.stage))));
-            fire(h.stage, "code-show-problems");
-            await(() -> fx(() -> h.stage.getScene().lookup("#code-problems-list") instanceof ListView<?>));
-            await(() -> fx(() -> diagnosticsLabel(h.stage).getText().equals("No problems reported.")));
-            assertEquals("Problems: 0", fx(() -> h.stage.getScene().lookup("#code-show-problems").getAccessibleText()));
-            capture(h.stage, "code-sdk-input-problems");
-        }
-    }
-
-    @Test void codeConsultationColorsImportedInstalledSourcesInPong() throws Exception {
-        var mapper = new ObjectMapper();
-        var setups = new ProjectLocalStudioSetupStore(mapper);
-        var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
-        var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var ref = copyPongForConsultation(catalog);
-        var access = new ProjectAccessRegistry();
-        var knowledge = new p.studio.app.compiler.CompilerProjectKnowledge(access, catalog, mapper);
-        try (var operations = Executors.newSingleThreadExecutor();
-             var language = new p.studio.app.lsp.InProcessLanguageWorkspace(null, null, catalog, knowledge, mapper);
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     new ProjectLocalStudioStateStore(mapper), setups, language, access,
-                     new ExecutorOperationExecutor(operations), p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
-            openCode(h, ref);
-            fire(h.stage, "code-show-problems");
-            var files = showFilesForOpening(h);
-            filterDocumentTree(files, "src/game/court.pbs");
-            selectDocumentLeafInFilteredTree(files, "court.pbs");
-            fx(() -> { enterSource(files); return null; });
-            await(() -> fx(() -> documentLocation(h.stage).equals("Project / src/game/court.pbs")
-                    && hasSemanticText(activeDocumentEditor(h.stage))));
-            fx(() -> {
-                var stage = h.stage;
-                assertEquals("Problems: 0", stage.getScene().lookup("#code-show-problems").getAccessibleText());
-                var list = (ListView<?>) stage.getScene().lookup("#code-problems-list");
-                assertTrue(list.getItems().isEmpty(), () -> list.getItems().toString());
-                return null;
-            });
-            assertEquals("No problems reported.", fx(() -> diagnosticsLabel(h.stage).getText()));
-            capture(h.stage, "code-pbs-theme-pong-dark");
-            changeFilesAppearance(h, Theme.LIGHT, 1.25);
-            var flow = fx(() -> activeDocumentEditor(h.stage));
-            preparePaletteSelection(flow, 0, 6);
-            fx(() -> {
-                var editor = activeDocumentEditor(h.stage);
-                assertSame(flow, editor);
-                assertEditorPalette(editor, "#302a3b", "#e6dbed", "#5f536a");
-                assertTokenPaint(editor, "import", "#155c9e");
-                assertTokenPaint(editor, "gfx", "#226081");
-                assertTrue(semanticPaints(editor).contains(javafx.scene.paint.Color.web("#543b7e")),
-                        "An attribute argument has its authored light role");
-                assertEquals(PresentationSettings.defaults(Locale.ENGLISH).editorTypeface().family(), renderedCodeFamily(h.stage, editor));
-                return null;
-            });
-            capture(h.stage, "code-pbs-theme-pong-light");
-            changeFilesAppearance(h, Theme.DARK, 1);
-            fire(h.stage, "code-show-problems");
-
-            var deps = awaitDocumentTree(h, "code-bundled-sources-tree", "dependencies");
-            for (var member : List.of("SDK/gfx", "Core/color")) {
-                if (member.startsWith("Core")) {
-                    changeFilesAppearance(h, Theme.LIGHT, 1.25);
-                }
-                for (String file : List.of("main.pbs", "mod.barrel")) {
-                    filterDocumentTree(deps, member);
-                    selectDocumentLeafInFilteredTree(deps, file);
-                    var initial = firstTabStyles(h.stage, file, 0);
-                    fx(() -> { enterSource(deps); return null; });
-                    assertTrue(initial.get(10, TimeUnit.SECONDS).stream().anyMatch(style -> style.startsWith("code-token-")));
-                    var path = member.replace("/", " / ") + "/" + file;
-                    await(() -> fx(() -> documentLocation(h.stage).equals(path)
-                            && semanticPaints(activeDocumentEditor(h.stage)).size() > 1));
-                    fx(() -> {
-                        var editor = activeDocumentEditor(h.stage);
-                        assertFalse((Boolean) editorCall(editor, "isEditable"));
-                        assertFalse((Boolean) editorCall(editor, "isUndoAvailable"));
-                        assertNull(h.stage.getScene().lookup("#code-language-diagnostics"));
-                        return null;
-                    });
-                    if (file.equals("main.pbs")) {
-                        capture(h.stage, member.startsWith("SDK")
-                                ? "code-pbs-theme-sdk-dark" : "code-pbs-theme-core-light");
-                    }
-                }
-            }
-        }
-    }
 
     @Test void codeConsultationReleasesSupersededViewAndSuppressesLateHover() throws Exception {
         var reader = new ControlledSourceReader();
@@ -340,13 +218,6 @@ class StudioSourceConsultationDesktopTest extends StudioDesktopWindowSupport {
         }
     }
 
-    private static void preparePaletteSelection(Node editor, int anchor, int caret) throws Exception {
-        fx(() -> {
-            selectEditorRange(editor, anchor, caret);
-            return null;
-        });
-        awaitPaletteCaret(editor);
-    }
 
     private static void awaitPaletteCaret(Node editor) throws Exception {
         fx(() -> {

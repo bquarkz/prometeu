@@ -6,8 +6,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import p.packer.messages.*;
 import p.packer.repositories.*;
 
@@ -30,26 +28,6 @@ final class PackerAssetContractTestNativeIntegration {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int[] COLORS = {0x123456ff, 0xabcdef80, 0x34567800, 0x876543ff};
     @TempDir Path projectRoot;
-
-    @ParameterizedTest
-    @CsvSource({"8,1", "16,3", "32,64"})
-    void glyphPayloadMatchesDirectoryPixelsAndRgba(int tileSize, int paletteCount) throws Exception {
-        glyph(7, tileSize, paletteCount, true);
-        registry(7);
-        final Envelope packed = pack();
-        final JsonNode entry = packed.header().path("asset_table").get(0);
-        assertEquals("GLYPH", entry.path("bank_type").asText());
-        assertEquals("NONE", entry.path("codec").asText());
-        assertEquals(tileSize, entry.path("metadata").path("tile_size").asInt());
-        assertEquals(1, entry.path("metadata").path("version").asInt());
-        assertEquals("tilemap", entry.path("metadata").path("specialization").asText());
-        assertEquals(1, entry.path("metadata").path("glyph_count").asInt());
-        assertEquals(tileSize * tileSize, entry.path("metadata").path("pixel_count").asInt());
-        assertEquals(paletteCount, entry.path("metadata").path("palette_count").asInt());
-        assertEquals(12 + tileSize * tileSize + paletteCount * 96, entry.path("size").asInt());
-        assertEquals(12 + tileSize * tileSize + paletteCount * 96, entry.path("decoded_size").asInt());
-        assertArrayEquals(expectedGlyph(tileSize, paletteCount), packed.slice(entry));
-    }
 
     @Test
     void embeddedHeaderAddressesMultipleAssetsAndPreloadsByBankIdentity() throws Exception {

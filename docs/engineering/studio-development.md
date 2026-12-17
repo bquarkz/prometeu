@@ -307,13 +307,6 @@ Scene captures and environment metadata are written to
 wizard, appearance, geometry, failure feedback and late-session cleanup; the
 separate Play gates below exercise the native process and game lifecycle.
 
-Measure the large Assets and Banks desktop fixture with Python 3 and a display:
-
-```bash
-./gradlew :prometeu-app:prepareDevClasspath
-./gradlew -p ../integration-tests test -Pprometeu.desktop=true --tests p.studio.app.assets.GlyphScaleDesktopTest
-```
-
 Check command position and painting with real Robot mouse events, screen captures
 and a repaint reference across themes, locales and text scales:
 

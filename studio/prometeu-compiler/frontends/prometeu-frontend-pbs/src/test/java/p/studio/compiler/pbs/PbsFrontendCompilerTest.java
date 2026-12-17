@@ -31,6 +31,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PbsFrontendCompilerTest {
 
     @Test
+    void romFieldsAndTablesRejectInvalidOperations() {
+        var samples = Map.of(
+                "rom Enemy { hp: int } fn change(enemy: Enemy) -> void { enemy.hp = 1; }", "read-only",
+                "rom Enemy { hp: int } fn read(enemy: Enemy) -> int { return enemy.speed; }", "Unknown ROM field",
+                "rom Enemy { hp: bool }", "Unsupported ROM field type bool",
+                "rom Enemy { hp: int } rom Chest { data: rom_table } fn probe(c: Chest) -> void { let e = c.data[\"Enemy\"]; }", "Expected a nominal ROM type",
+                "rom Enemy { hp: int } rom Chest { data: rom_table } fn probe(c: Chest) -> void { let e = c.data[int]; }", "Expected a nominal ROM type",
+                "rom Enemy { hp: int } rom Chest { data: rom_table } fn probe(c: Chest) -> void { c.data[Enemy] = none; }", "read-only",
+                "rom Enemy { hp: int } rom Chest { data: rom_table } fn probe(c: Chest) -> void { if let e = c.data[Enemy] { let x = e.absent; } }", "Unknown ROM field");
+        samples.forEach((source, expected) -> {
+            var diagnostics = DiagnosticSink.empty();
+            new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
+            assertTrue(diagnostics.hasErrors(), source);
+            assertTrue(diagnostics.asCollection().stream().anyMatch(d -> d.toString().contains(expected)), diagnostics.toString());
+        });
+    }
+
+    @Test
     void shouldLowerFunctionsToIr() {
         final var source = """
                 fn a() -> int {

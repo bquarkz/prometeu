@@ -33,17 +33,6 @@ class AssetBatchIntegrationTest {
     @AfterEach void close(){try{if(session!=null)session.closeAsync().toCompletableFuture().join();}finally{if(workers!=null)workers.shutdownNow();if(fixture!=null)fixture.close();}}
     Request request(List<Mutation> changes,List<Rebind> rebinds){return new Request(service.revision(root,null),changes,rebinds,List.of());}
     String hash(Path path)throws Exception{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));}
-    @Test void previousTilemapRequestsReopenWithTheCurrentOperationName() throws Exception {
-        var mapper = p.studio.app.assets.AssetBatchJson.mapper(new com.fasterxml.jackson.databind.ObjectMapper());
-        var empty = new SceneTile(false, null, 0, false, false);
-        var layer = new SceneLayer(false, null, 0, 1, 1, 1, 1, List.of(empty));
-        var request = new ComposeTilemap("paint", AssetReference.forAssetId(2), java.util.Collections.nCopies(4, layer));
-        var encoded = mapper.readTree(mapper.writerFor(Mutation.class).writeValueAsBytes(request));
-        assertEquals("compose_tilemap", encoded.path("kind").asText());
-        ((com.fasterxml.jackson.databind.node.ObjectNode) encoded).put("kind", "compose_scene");
-        assertEquals(request, mapper.treeToValue(encoded, Mutation.class));
-    }
-
     @Test void identicalReimportIsNoOpAndDurableCommitQueriesSurviveAReopenedAdapter()throws Exception {
         fixture.manual.execute(p.studio.api.assets.animation.AnimationService.Request.save(fixture.project,fixture.uuid,null,fixture.document()));
         byte[] source=Files.readAllBytes(fixture.bankRoot.resolve("asset.json")),animation=Files.readAllBytes(fixture.bankRoot.resolve("animations.studio.json"));

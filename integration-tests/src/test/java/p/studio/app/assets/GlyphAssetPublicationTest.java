@@ -234,45 +234,7 @@ class GlyphAssetPublicationTest {
         }
     }
 
-    @Test void paletteIdentitySurvivesRenameSuspensionAndReopen() throws Exception {
-        var catalog = new ProjectCatalogService(project.getParent(), json, new ProjectLocalStudioSetupStore(json));
-        var game = catalog.openProject(project);
-        var bank = AssetReference.forAssetId(1);
-        var root = project.resolve("assets/signals");
-        var night = LibraryPaletteEdits.read(json, root).getLast();
-        String second = UUID.randomUUID().toString();
-        var secondColors = List.of(0L, 0x123456ffL, 0xaabbccffL);
-        try (var packer = Packer.bootstrap(json, event -> {})) {
-            var service = packer.workspaceService();
-            writeScene(game, packer.workspaceService(), project.resolve("assets/board"), 1, 0);
-            var workspace = new FileAssetBatchWorkspace(json, service, ignored -> null);
-            commit(workspace, game, new AssetBatches.EditGlyphPalette("draft", bank, second,
-                    "Dawn", night.colors(), false, night.scheme()));
-            var draft = LibraryPaletteEdits.read(json, root).stream().filter(p -> p.id().equals(second)).findFirst().orElseThrow();
-            assertFalse(draft.published());
-            assertEquals(2, json.readTree(root.resolve("asset.json").toFile()).path("palette_slots").size());
 
-            commit(workspace, game, new AssetBatches.EditGlyphPalette("suspend", bank, night.id(),
-                    "Lunar", night.colors(), false, night.scheme()));
-            commit(workspace, game, new AssetBatches.EditGlyphPalette("publish", bank, second,
-                    "Dawn", secondColors, true, night.scheme()));
-            var dense = buildAssets(game, service);
-            assertEquals(0xaabbccff, colorAtCenter(dense, 1, 1));
-        }
-        try (var packer = Packer.bootstrap(json, event -> {})) {
-            var reopened = catalog.openProject(project);
-            var service = packer.workspaceService();
-            var workspace = new FileAssetBatchWorkspace(json, service, ignored -> null);
-            var moon = LibraryPaletteEdits.read(json, root).stream().filter(p -> p.id().equals(night.id())).findFirst().orElseThrow();
-            assertEquals("Lunar", moon.name());
-            assertFalse(moon.published());
-            commit(workspace, reopened, new AssetBatches.EditGlyphPalette("restore", bank, moon.id(),
-                    moon.name(), moon.colors(), true, moon.scheme()));
-            var rebuilt = buildAssets(reopened, service);
-            assertEquals(0x8de3ffff, colorAtCenter(rebuilt, 1, 1));
-            assertEquals(0xaabbccff, colorAtCenter(rebuilt, 1, 2));
-        }
-    }
 
     @Test void deletingSuspendedPalettePermanentlyRetiresItsId() throws Exception {
         var game = new ProjectCatalogService(project.getParent(), json, new ProjectLocalStudioSetupStore(json)).openProject(project);

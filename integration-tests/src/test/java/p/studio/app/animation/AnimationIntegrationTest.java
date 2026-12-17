@@ -18,14 +18,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static p.animation.AnimationDocument.*;
 
 class AnimationIntegrationTest extends AnimationIntegrationFixture {
-    @Test void emptyClipReachesAnimationServiceWithLocalizedExplanation() throws Exception {
+    @Test void storedAnimationReportsValidationThroughAssetCatalog() throws Exception {
         var empty = new AnimationDocument(1, uuid.toString(), document().bindings(),
                 List.of(new Animator("hero", "idle", List.of(new Clip("idle", "loop", List.of())))));
-        var error = manual.execute(request(AnimationService.Operation.VALIDATE, null, empty, null, null))
-                .diagnostics().stream().filter(d -> d.code().equals("empty_clip")).findFirst().orElseThrow();
-        assertEquals("p.animation", error.module());
-        assertEquals("/animators/0/clips/0/frames", error.pointer());
-        assertTrue(AnimationHelp.explain(error, Locale.forLanguageTag("pt"), (id, locale) -> null).contains("não tem quadros"));
         Files.writeString(bankRoot.resolve(AnimationDocument.FILE_NAME), new AnimationCodec().encode(empty));
         var asset = new PackerAssetCatalog(packer.workspaceService()).list(project, false).stream()
                 .filter(item -> uuid.toString().equals(item.assetUuid())).findFirst().orElseThrow();

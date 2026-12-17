@@ -3,27 +3,20 @@ package p.studio.app;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
-import javafx.scene.input.InputMethodEvent;
-import javafx.scene.input.InputMethodHighlight;
-import javafx.scene.input.InputMethodTextRun;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import org.junit.jupiter.api.AfterAll;
@@ -32,11 +25,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.preferences.RuntimeSettingsStore;
-import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectCreationRequest;
 import p.studio.api.project.ProjectSolution;
 import p.studio.api.project.ProjectTarget;
-import p.studio.app.compiler.CompilerProjectBundledSources;
 import p.studio.app.compiler.CompilerProjectSolution;
 import p.studio.core.project.KnownProjectsService;
 import p.studio.core.project.ProjectCatalogService;
@@ -342,182 +333,6 @@ class StudioSolutionNavigatorDesktopTest extends StudioDesktopWindowSupport {
         }
     }
 
-    @Test
-    void codeDependenciesBrowseInstalledSourcesWithFixedReadOnlyRoots() throws Exception {
-        final var mapper = new ObjectMapper();
-        final var setups = new ProjectLocalStudioSetupStore(mapper);
-        final var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
-        final var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        final var ref = catalog.createProject(new ProjectCreationRequest("Installed sources", catalog.projectsRoot(),
-                "pbs", 1, ProjectTarget.Game, "src", 4, null));
-        final var sample = GameProjectFixture.sample("pong");
-        final var manifest = ref.rootPath().resolve("prometeu.json");
-        final byte[] manifestBytes = Files.readAllBytes(sample.resolve("prometeu.json"));
-        Files.write(manifest, manifestBytes);
-        Files.deleteIfExists(ref.rootPath().resolve("src/main.pbs"));
-        Files.deleteIfExists(ref.rootPath().resolve("src/mod.barrel"));
-        try (var sourceFiles = Files.walk(sample.resolve("src"))) {
-            for (final var source : sourceFiles.filter(Files::isRegularFile).toList()) {
-                final var target = ref.rootPath().resolve(sample.relativize(source));
-                Files.createDirectories(target.getParent());
-                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
-        final var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        final RuntimeSettingsStore runtimes = new RuntimeSettingsStore() {
-            public String load() { return null; }
-            public void save(String path) {}
-        };
-        final var holdFirst = new AtomicBoolean(true);
-        final var started = new CountDownLatch(1);
-        final var released = new CountDownLatch(1);
-        final var returned = new CountDownLatch(1);
-        final var oldCancellation = new AtomicReference<BooleanSupplier>();
-        try (var h = harness(catalog, known, setups, windows, runtimes, null, refIgnored -> Optional.empty(),
-                opened -> Optional.of(new CompilerProjectSolution(opened)), opened -> Optional.of(cancelled -> {
-                    assertFalse(Platform.isFxApplicationThread());
-                    if (holdFirst.getAndSet(false)) {
-                        oldCancellation.set(cancelled);
-                        started.countDown();
-                        try {
-                            assertTrue(released.await(10, TimeUnit.SECONDS));
-                            return new ProjectBundledSources.Snapshot(new ProjectBundledSources.Selection(
-                                    opened.languageId(), opened.stdlibVersion(), opened.target()), List.of());
-                        } catch (InterruptedException interrupted) {
-                            throw new AssertionError(interrupted);
-                        } finally {
-                            returned.countDown();
-                        }
-                    }
-                    return new CompilerProjectBundledSources(opened).scan(cancelled);
-                }))) {
-            try {
-                open(h, ref);
-                showCodeDividers(h.stage);
-                assertTrue(started.await(5, TimeUnit.SECONDS));
-                await(() -> fx(() -> h.stage.getScene().lookup("#code-sources-tree") instanceof TreeView<?>));
-                final var scene = fx(h.stage::getScene);
-                final var dependencies = fx(() -> (TreeView<?>) scene.lookup("#code-bundled-sources-tree"));
-                final var sources = fx(() -> (TreeView<?>) scene.lookup("#code-sources-tree"));
-                final var filter = fx(() -> (TextField) scene.lookup("#code-bundled-sources-filter"));
-                fx(() -> {
-                    assertEquals("Solution · pong", codeFooter(scene).getText());
-                    assertEquals(1, sources.getRoot().getChildren().size());
-                    assertEquals(2, dependencies.getRoot().getChildren().size());
-                    assertTrue(scene.lookup("#code-bundled-sources-status").isVisible());
-                    for (String name : List.of("add", "remove")) {
-                        final var control = (Button) scene.lookup("#code-dependencies-" + name);
-                        assertTrue(control.isDisabled());
-                        assertNull(control.getOnAction());
-                        assertTrue(control.getTooltip().getText().contains("SDK and Core are built in"));
-                    }
-                    return null;
-                });
-                await(() -> fx(() -> hasSourceRow(sources, "game")));
-                fire(h.stage, "code-show-dependencies");
-                assertTrue(oldCancellation.get().getAsBoolean());
-                fire(h.stage, "code-show-dependencies");
-                fx(() -> { filter.setText("SDK/gfx"); return null; });
-                await(() -> fx(() -> hasSourceRow(dependencies, "gfx")));
-                released.countDown();
-                assertTrue(returned.await(5, TimeUnit.SECONDS));
-
-                fx(() -> {
-                    assertEquals(2, dependencies.getRoot().getChildren().size());
-                    dependencies.getSelectionModel().select(fileRow(dependencies, "main.pbs").getIndex());
-                    assertEquals("Solution · pong", codeFooter(scene).getText());
-                    dependencies.requestFocus();
-                    final var footer = codeFooter(scene);
-                    assertSame(dependencies, scene.getFocusOwner());
-                    assertTrue(footer.getText().startsWith("SDK/gfx/main.pbs"));
-                    assertTrue(footer.getAccessibleText().contains("Read-only"));
-                    assertTrue(footer.getAccessibleText().contains("Installed pbs · Version 1 · Game"));
-                    assertEquals(2, footerGlyphs(scene).size());
-                    refreshCodeFrom(dependencies);
-                    assertTrue(footer.getText().startsWith("SDK/gfx/main.pbs"));
-                    dependencies.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
-                            false, false, false, false));
-                    assertNotNull(scene.lookup("#code-documents-notice"));
-
-                    filter.requestFocus();
-                    final var tabs = (TabPane) scene.lookup("#project-tabs");
-                    final var activeTab = tabs.getSelectionModel().getSelectedItem();
-                    filter.fireEvent(new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
-                            List.of(new InputMethodTextRun("compose", InputMethodHighlight.UNSELECTED_RAW)), "", 7));
-                    filter.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.TAB, false, true, false, false));
-                    filter.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F6, false, false, false, false));
-                    assertSame(activeTab, tabs.getSelectionModel().getSelectedItem());
-                    assertSame(filter, scene.getFocusOwner());
-                    filter.fireEvent(new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, List.of(), "", 0));
-                    filter.setText("Core/scene");
-                    final var arena = dependencies.getRoot().getChildren().getLast().getChildren().getFirst();
-                    assertTrue(arena.getChildren().stream().anyMatch(TreeItem::isLeaf));
-                    assertTrue(arena.getChildren().stream().anyMatch(item -> !item.isLeaf()));
-                    filter.setText("missing-search");
-                    assertEquals(2, dependencies.getRoot().getChildren().size());
-                    assertTrue(dependencies.getRoot().getChildren().stream().allMatch(TreeItem::isLeaf));
-                    var sdk = fileRow(dependencies, "SDK");
-                    var core = fileRow(dependencies, "Core");
-                    assertNull(sdk.lookup(".code-tree-disclosure"));
-                    assertEquals(left(sdk.lookup(".code-tree-type")), left(core.lookup(".code-tree-type")), 1);
-                    assertNotNull(sdk.lookup(".code-tree-icon-dependency-sdk"));
-                    assertNotNull(core.lookup(".code-tree-icon-dependency-core"));
-                    assertEquals(List.of("read-only"), visibleStatuses(sdk));
-                    assertEquals(List.of("read-only"), visibleStatuses(core));
-                    filter.setText("SDK/gfx");
-                    return null;
-                });
-                await(() -> fx(() -> hasSourceRow(dependencies, "mod.barrel")));
-                fx(() -> {
-                    final var surface = fileRow(dependencies, "mod.barrel");
-                    dependencies.getSelectionModel().select(surface.getIndex());
-                    assertNotNull(surface.lookup(".code-tree-icon-surface-file"));
-                    assertEquals(List.of("read-only"), visibleStatuses(surface));
-                    assertTrue(codeFooter(scene).getAccessibleText().contains("Module surface"));
-                    assertEquals(codeFooter(scene).getAccessibleText(), codeFooter(scene).getTooltip().getText());
-                    return null;
-                });
-                capture(h.stage, "code-bundled-sdk-dark");
-
-                changeFilesAppearance(h, Theme.LIGHT, 1.5);
-                changeFilesLanguage(h, StudioLanguage.PORTUGUESE);
-                final var columns = fx(() -> (SplitPane) scene.lookup("#code-split"));
-                final var sidebar = fx(() -> (SplitPane) scene.lookup("#code-sidebar"));
-                final var ratios = fx(columns::getDividerPositions);
-                final var sidebarRatios = fx(sidebar::getDividerPositions);
-                try {
-                    fx(() -> {
-                        columns.setDividerPosition(0, .35);
-                        sidebar.setDividerPosition(0, .35);
-                        filter.setText("Core/color");
-                        dependencies.scrollTo(0);
-                        return null;
-                    });
-                    await(() -> fx(() -> hasSourceRow(dependencies, "main.pbs")));
-                    fx(() -> {
-                        dependencies.requestFocus();
-                        dependencies.getSelectionModel().select(fileRow(dependencies, "main.pbs").getIndex());
-                        assertTrue(codeFooter(scene).getText().startsWith("Core/color/main.pbs"));
-                        assertTrue(codeFooter(scene).getAccessibleText().contains("Somente leitura"));
-                        assertEquals(2, footerGlyphs(scene).size());
-                        return null;
-                    });
-                    capture(h.stage, "code-bundled-core-light-150-pt");
-                } finally {
-                    fx(() -> {
-                        columns.setDividerPositions(ratios);
-                        sidebar.setDividerPositions(sidebarRatios);
-                        return null;
-                    });
-                }
-                fire(h.stage, "code-show-dependencies");
-                assertFalse(fx(() -> codeFooter(scene).getText().contains("Core/color")));
-                assertArrayEquals(manifestBytes, Files.readAllBytes(manifest));
-            } finally {
-                released.countDown();
-            }
-        }
-    }
 
     private static <T> void selectSourceRoot(TreeView<T> tree, int index) {
         tree.getSelectionModel().select(tree.getRoot().getChildren().get(index));

@@ -1,27 +1,18 @@
 package p.packer.services;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import p.packer.messages.*;
 import p.packer.repositories.*;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.List;
-import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -57,47 +48,6 @@ final class PackerAssetContractTest {
         var result = p.packer.testing.PackerPreflightTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
-    }
-
-    private Envelope pack() throws Exception {
-        final var result = p.packer.testing.PackerPreflightTestSupport.pack(service(), new PackWorkspaceRequest(project()));
-        assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.toString());
-        final byte[] bytes = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
-        final ByteBuffer prelude = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        assertArrayEquals(new byte[]{'A', 'S', 'P', 'A'}, Arrays.copyOf(bytes, 4));
-        assertEquals(1, prelude.getInt(4));
-        int headerLength = prelude.getInt(8);
-        assertTrue(headerLength > 0);
-        assertEquals(32L + headerLength, prelude.getLong(12));
-        assertArrayEquals(new byte[12], Arrays.copyOfRange(bytes, 20, 32));
-        int payloadOffset = Math.toIntExact(prelude.getLong(12));
-        JsonNode header = JSON.readTree(Arrays.copyOfRange(bytes, 32, payloadOffset));
-        assertEquals(JSON.readTree(projectRoot.resolve("build/asset_table.json").toFile()), header.path("asset_table"));
-        assertEquals(JSON.readTree(projectRoot.resolve("build/preload.json").toFile()), header.path("preload"));
-        return new Envelope(bytes, header, payloadOffset);
-    }
-
-    private record Envelope(byte[] bytes, JsonNode header, int payloadOffset) {
-        byte[] slice(JsonNode entry) {
-            int start = payloadOffset + entry.path("offset").asInt();
-            int end = start + entry.path("size").asInt();
-            assertTrue(start >= payloadOffset && end <= bytes.length);
-            return Arrays.copyOfRange(bytes, start, end);
-        }
-    }
-
-    private byte[] expectedGlyph(int tileSize, int palettes) throws Exception {
-        byte[] expected = new byte[12 + tileSize * tileSize + palettes * 96];
-        expected[2] = (byte) tileSize;
-        expected[4] = (byte) tileSize;
-        for (int y = 0; y < tileSize; y++) {
-            for (int x = 0; x < tileSize; x++) expected[12 + y * tileSize + x] = (byte) (x % 4);
-        }
-        byte[] colors = hex("glyph-colors.hex");
-        for (int palette = 0; palette < palettes; palette++) {
-            System.arraycopy(colors, 0, expected, 12 + tileSize * tileSize + palette * 96, colors.length);
-        }
-        return expected;
     }
 
     private void glyph(int id, int tileSize, int palettes, boolean preload) throws Exception {
@@ -158,12 +108,6 @@ final class PackerAssetContractTest {
 
     private Path asset(int id) { return projectRoot.resolve("assets/asset-" + id); }
     private PackerProjectContext project() { return new PackerProjectContext("contract", projectRoot); }
-    private byte[] hex(String name) throws Exception {
-        try (var input = Objects.requireNonNull(getClass().getResourceAsStream("/fixtures/contracts/" + name))) {
-            return HexFormat.of().parseHex(new String(input.readAllBytes(), StandardCharsets.UTF_8).replaceAll("\\s", ""));
-        }
-    }
-
     private FileSystemPackerWorkspaceService service() {
         var foundation = new PackerWorkspaceFoundation(JSON);
         var parser = new PackerAssetDeclarationParser(JSON);

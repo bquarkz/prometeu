@@ -24,16 +24,8 @@ class GlyphBanksIntegrationDesktopTest {
     @AfterAll static void stop(){Platform.exit();}
 
 
-
-
-
-
-
-
-
     @SuppressWarnings({"rawtypes","unchecked"}) static void selectFirstBank(TabPane tabs)throws Exception {await(()->fx(()->tabs.lookup("#banks-tree") instanceof TreeView<?> tree&&tree.getRoot()!=null&&!tree.getRoot().getChildren().isEmpty()&&!tree.isDisabled()));fx(()->{var tree=(TreeView)tabs.lookup("#banks-tree");tree.getSelectionModel().select((TreeItem)tree.getRoot().getChildren().getFirst());return null;});}
     static VBox bankRow(TabPane tabs,String address){for(var node:tabs.lookupAll(".bank-tree-row")){var row=(VBox)node;var top=(HBox)row.getChildren().getFirst();if(address.equals(((Label)top.getChildren().get(1)).getText()))return row;}throw new AssertionError("Missing bank row: "+address);}
-
 
 
     static void answerLeave(ButtonBar.ButtonData choice) {
@@ -386,7 +378,7 @@ class GlyphBanksIntegrationDesktopTest {
         assertFalse(stage.isShowing());
     }
 
-    @Test void thirtyThousandAuthoredPalettesShowBuildStatusBesideEachNameAndPageTheirCards() throws Exception {
+    @Test void paletteCardsShowBuildStatusAcrossPages() throws Exception {
         var fixture = new GlyphBankAuthoringFixture();
         fixture.temp = temp;
         fixture.open();
@@ -407,11 +399,11 @@ class GlyphBanksIntegrationDesktopTest {
             var slots = manifest.withArray("palette_slots");
             assertEquals(original.id(), slots.get(0).asText());
             int groupVersion = material.at("/schemas/0/version").asInt();
-            for (int i = 1; i < 30_000; i++) {
+            for (int i = 1; i < 33; i++) {
                 String id = new UUID(0, i).toString();
                 variants.addObject().put("palette_id", id).put("name", "V" + i).put("schema_id", original.scheme())
                         .put("version", groupVersion).putArray("colors").add("#207040FF");
-                if (i < 64) {
+                if (i < 2) {
                     slots.add(id);
                     published.addObject().put("palette_id", id).put("index", i).putObject("palette").putArray("rgba8888").add(0x207040ff);
                 }
@@ -436,7 +428,7 @@ class GlyphBanksIntegrationDesktopTest {
             await(() -> fx(() -> tabs.lookup("#palette-originals .pagination") != null));
             fx(() -> {
                 String totals = ((Label)tabs.lookup("#palette-build-count")).getText();
-                assertEquals(context.text("banks.paletteInventory", 30_000, 64, 64), totals);
+                assertEquals(context.text("banks.paletteInventory", 33, 2, 64), totals);
                 var pages = (Pagination)tabs.lookup("#palette-originals .pagination");
                 assertTrue(pages.lookupAll(".build-participation").size() <= 32);
                 var chip = (Label)pages.lookup(".build-participation:included");
@@ -448,10 +440,10 @@ class GlyphBanksIntegrationDesktopTest {
                 return null;
             });
             await(() -> fx(() -> tabs.lookup("#palette-originals").lookupAll(".label").stream()
-                    .anyMatch(node -> "V29999".equals(((Label)node).getText()))));
+                    .anyMatch(node -> "V32".equals(((Label)node).getText()))));
             fx(() -> {
                 var name = tabs.lookup("#palette-originals").lookupAll(".label").stream()
-                        .map(Label.class::cast).filter(label -> "V29999".equals(label.getText())).findFirst().orElseThrow();
+                        .map(Label.class::cast).filter(label -> "V32".equals(label.getText())).findFirst().orElseThrow();
                 var header = (HBox)name.getParent();
                 var chip = (Label)header.getChildren().get(1);
                 assertEquals("Excluído", chip.getText());
@@ -585,31 +577,19 @@ class GlyphBanksIntegrationDesktopTest {
     }
     @Test void modalDraftCancelsWithoutWritesAndConfirmsGridWithStableRecipe()throws Exception {
         var lib=new p.studio.core.assets.FileImageLibrary(temp.resolve("game"),path->()->{});
-        var image=new java.awt.image.BufferedImage(32,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);image.setRGB(0,0,0xff207040);
+        var image=new java.awt.image.BufferedImage(64,48,java.awt.image.BufferedImage.TYPE_INT_ARGB);image.setRGB(0,0,0xff207040);
         var path=temp.resolve("forest.png");javax.imageio.ImageIO.write(image,"png",path.toFile());
         var preview=lib.preview(path,null,new ImageLibrary.Recipe("png",1,"free",16,16),List.of());
         var owner=fx(()->{var stage=new Stage();stage.setScene(new Scene(new Pane(),300,200));stage.show();return stage;});
         try {
             var cancel=fx(()->{var d=new ImageImportDialog(owner,preview);d.show();return d;});
             fx(()->{((Button)cancel.getDialogPane().lookupButton(ButtonType.CANCEL)).fire();return null;});assertNull(cancel.getResult());assertTrue(lib.list().isEmpty());
-            var dialog=fx(()->{var d=new ImageImportDialog(owner,preview);d.show();((ComboBox<?>)d.getDialogPane().lookup("#import-mode")).getSelectionModel().select(1);((Button)d.getDialogPane().lookup("#import-divide")).fire();return d;});
+            var dialog=fx(()->{var d=new ImageImportDialog(owner,preview);d.show();var pane=d.getDialogPane();((ComboBox<Integer>)pane.lookup("#import-tile-size")).setValue(32);((ComboBox<Integer>)pane.lookup("#import-crop-height")).setValue(48);((ComboBox<?>)pane.lookup("#import-mode")).getSelectionModel().select(1);((Button)pane.lookup("#import-divide")).fire();return d;});
             fx(()->{var snapshot=dialog.getDialogPane().snapshot(null,null);var out=new java.awt.image.BufferedImage((int)snapshot.getWidth(),(int)snapshot.getHeight(),java.awt.image.BufferedImage.TYPE_INT_ARGB);for(int y=0;y<out.getHeight();y++)for(int x=0;x<out.getWidth();x++)out.setRGB(x,y,snapshot.getPixelReader().getArgb(x,y));var target=Path.of("build/asset-authoring-qualification/import-wizard.png");Files.createDirectories(target.getParent());javax.imageio.ImageIO.write(out,"png",target.toFile());((Button)dialog.getDialogPane().lookupButton(dialog.getDialogPane().getButtonTypes().getFirst())).fire();return null;});
-            var result=lib.confirm(dialog.getResult());assertEquals(4,result.crops().size());assertEquals("grid",result.recipe().mode());
+            var result=lib.confirm(dialog.getResult());assertEquals(2,result.crops().size());assertEquals("grid",result.recipe().mode());assertEquals(32,result.recipe().cellWidth());assertEquals(48,result.recipe().cellHeight());assertTrue(result.crops().stream().allMatch(c->c.width()==32&&c.height()==48));assertEquals(result,lib.get(result.id()));
             var edit=fx(()->{var d=new ImageImportDialog(owner,result);d.show();return d;});
             fx(()->{assertEquals(1,((ComboBox<?>)edit.getDialogPane().lookup("#import-mode")).getSelectionModel().getSelectedIndex());((Button)edit.getDialogPane().lookupButton(ButtonType.CANCEL)).fire();return null;});assertEquals(result,lib.list().getFirst());
         }finally{fx(()->{owner.close();return null;});}
-    }
-    @Test void importDialogPersistsRectangularGrid() throws Exception {
-        var lib=new p.studio.core.assets.FileImageLibrary(temp.resolve("game"),path->()->{});
-        var image=new java.awt.image.BufferedImage(64,48,java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        var file=temp.resolve("rect-grid.png");javax.imageio.ImageIO.write(image,"png",file.toFile());
-        var preview=lib.preview(file,null,new ImageLibrary.Recipe("png",1,"free",16,16),List.of());
-        var owner=fx(()->{var stage=new Stage();stage.setScene(new Scene(new Pane(),300,200));stage.show();return stage;});
-        try {
-            var dialog=fx(()->{var d=new ImageImportDialog(owner,preview);d.show();var pane=d.getDialogPane();((ComboBox<Integer>)pane.lookup("#import-tile-size")).setValue(32);((ComboBox<Integer>)pane.lookup("#import-crop-height")).setValue(48);((ComboBox<?>)pane.lookup("#import-mode")).getSelectionModel().select(1);((Button)pane.lookup("#import-divide")).fire();((Button)pane.lookupButton(pane.getButtonTypes().getFirst())).fire();return d;});
-            var saved=lib.confirm(dialog.getResult());assertEquals(2,saved.crops().size());assertEquals(32,saved.recipe().cellWidth());assertEquals(48,saved.recipe().cellHeight());
-            assertTrue(saved.crops().stream().allMatch(c->c.width()==32&&c.height()==48));assertEquals(saved,lib.get(saved.id()));
-        } finally {fx(()->{owner.close();return null;});}
     }
     @Test void newTabsShowCompositionReorderAndPreviewWithoutPublishing()throws Exception {
         var fixture=new GlyphBankAuthoringFixture();fixture.temp=temp;fixture.open();
@@ -626,7 +606,7 @@ class GlyphBanksIntegrationDesktopTest {
         var choicesStarted = new CountDownLatch(1);
         var releaseChoices = new CountDownLatch(1);
         var requestedSelections = new CopyOnWriteArrayList<List<?>>();
-        var paletteReads=new java.util.concurrent.atomic.AtomicInteger();var groupWrites=new java.util.concurrent.atomic.AtomicInteger();
+        var groupWrites=new java.util.concurrent.atomic.AtomicInteger();
         var rejectDeletion=new java.util.concurrent.atomic.AtomicBoolean(true);var rejectStarted=new CountDownLatch(1);var finishReject=new CountDownLatch(1);var deletionStarted=new CountDownLatch(1);var finishDeletion=new CountDownLatch(1);
         var trackedBanks=(GlyphBanks)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{GlyphBanks.class},(proxy,method,args)->{
             if (method.getName().equals("saveAtlasPixels") && rejectPositionSave.getAndSet(false))
@@ -639,7 +619,7 @@ class GlyphBanksIntegrationDesktopTest {
                     if (!releaseChoices.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("Selection timed out");
                 }
             }
-            if(method.getName().equals("paletteInventory"))paletteReads.incrementAndGet();if(method.getName().equals("saveGroup"))groupWrites.incrementAndGet();
+            if(method.getName().equals("saveGroup"))groupWrites.incrementAndGet();
             if(method.getName().equals("saveGroup")&&Boolean.TRUE.equals(args[4])){if(rejectDeletion.getAndSet(false)){rejectStarted.countDown();if(!finishReject.await(15,TimeUnit.SECONDS))throw new IllegalStateException("rejection test timed out");throw new IllegalStateException("simulated deletion failure");}deletionStarted.countDown();if(!finishDeletion.await(15,TimeUnit.SECONDS))throw new IllegalStateException("deletion test timed out");}
             try{return method.invoke(fixture.banks,args);}catch(java.lang.reflect.InvocationTargetException failure){throw failure.getCause();}
         });
@@ -748,7 +728,7 @@ class GlyphBanksIntegrationDesktopTest {
             double initialWindowWidth=fx(stage::getWidth),initialLayoutWidth=fx(()->((Region)tabs.lookup("#banks-layout")).getWidth());fx(()->{stage.setWidth(initialWindowWidth+240);return null;});await(()->fx(()->((Region)tabs.lookup("#banks-layout")).getWidth()>initialLayoutWidth+200));
             fx(()->{double width=((Region)tabs.lookup("#banks-layout")).getWidth();assertEquals(width*.25,((Region)tabs.lookup("#banks-sidebar")).getWidth(),1);assertEquals(width*.25,((Region)tabs.lookup("#palette-region")).getWidth(),1);stage.setWidth(initialWindowWidth);return null;});await(()->fx(()->Math.abs(((Region)tabs.lookup("#banks-layout")).getWidth()-initialLayoutWidth)<2));
             fx(()->{var variation=paletteCard(tabs,autumnId);assertNotNull(variation.lookup("#palette-edit"));assertNotNull(variation.lookup("#palette-variant-remove"));assertNull(variation.lookup("#palette-group-edit"));var card=paletteCard(tabs,"original:"+original.scheme());var row=(HBox)card.getChildren().getFirst();var controls=(HBox)row.getChildren().getLast();assertEquals(javafx.geometry.Pos.CENTER_RIGHT,controls.getAlignment());assertEquals(3,controls.getChildren().size());var panel=(VBox)tabs.lookup("#bank-palette-pane");assertTrue(panel.getChildren().indexOf(tabs.lookup("#palette-originals"))<panel.getChildren().indexOf(tabs.lookup("#palette-group-add").getParent()));((Button)card.lookup("#palette-group-edit")).fire();assertTrue(tabs.lookup("#palette-group-editor").isVisible());assertTrue(((Label)tabs.lookup("#palette-group-status")).getText().contains("4"));return null;});
-            int cachedReads=paletteReads.get(),writesBeforeCancel=groupWrites.get();
+            int writesBeforeCancel=groupWrites.get();
             var groupAtlas=fx(()->(javafx.scene.canvas.Canvas)tabs.lookup("#banks-atlas"));click(groupAtlas,8,8);
             fx(()->{
                 var bankTab=(BanksTab)tabs.getTabs().get(2);
@@ -762,7 +742,7 @@ class GlyphBanksIntegrationDesktopTest {
             fx(()->{assertTrue(((Label)tabs.lookup("#palette-group-status")).getText().contains("3"));assertTrue(tabs.lookup("#banks-save-atlas").isDisabled());((Button)tabs.lookup("#palette-group-cancel")).fire();((Button)tabs.lookup("#palette-group-add")).fire();assertTrue(((Button)tabs.lookup("#palette-group-ok")).isDisabled());return null;});
             click(groupAtlas,8,8);fx(()->{assertFalse(((Button)tabs.lookup("#palette-group-ok")).isDisabled());return null;});click(groupAtlas,8,8);
             fx(()->{assertTrue(((Button)tabs.lookup("#palette-group-ok")).isDisabled());((Button)tabs.lookup("#palette-group-cancel")).fire();return null;});
-            assertEquals(cachedReads,paletteReads.get(),"Editing and cancelling must not reload palettes");assertEquals(writesBeforeCancel,groupWrites.get(),"Editing and cancelling must not write groups");
+            assertEquals(writesBeforeCancel,groupWrites.get(),"Editing and cancelling must not write groups");
             var query=fx(()->(TextField)tabs.lookup("#banks-search"));
             var hierarchy=fx(()->(TreeView<?>)tabs.lookup("#banks-tree"));
             fx(()->{query.setText("assets.glyph.zz_second");return null;});

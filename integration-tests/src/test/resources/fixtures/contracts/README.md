@@ -13,17 +13,14 @@ Reference snapshot: runtime `f7d7c167531bb662a1af9d73fc326bb476bf8aa7`:
 
 The Studio producer's fixed 256×256 sheet and asset envelope are documented in
 `docs/specs/packer/4. Build Artifacts and Deterministic Packing Specification.md`.
-No runtime checkout, executable or decoder is needed to execute these tests.
+The integration checks invoke the native Packer; its format tests live in the runtime workspace.
 
 ## Fixture interpretation
 
-- `glyph-row.hex`: eight indexed pixels `0,1,2,3,0,1,2,3`, high nibble first.
-  The test repeats this row within the first 8/16/32-pixel tile and leaves the
-  rest of the 256×256 sheet at index zero.
 - `glyph-colors.hex`: four independent RGBA colors, including opaque index zero,
   partial alpha at index one, transparent index two and distinct channel values.
-  Each palette has these four colors followed by twelve zero entries. Tests
-  exercise 1, 3 and 64 palettes and compare the entire serialized bank.
+  Each palette has these four colors followed by twenty zero entries. The integration
+  check compares a serialized bank; the native Packer tests exercise palette counts.
 - `tilemap-v1.hex`: a 12-byte TMAP/version-1/four-layer header followed by four
   32-byte layer headers and one four-byte tile per layer. All layers are active,
   use glyph AssetId `0x01020304` (16909060, not its preload slot 1), tile size 8,

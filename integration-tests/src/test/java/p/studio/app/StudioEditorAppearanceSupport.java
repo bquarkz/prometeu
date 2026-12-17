@@ -1,13 +1,8 @@
 package p.studio.app;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import javafx.scene.Node;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.Tab;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import p.studio.ui.javafx.appearance.EditorTypeface;
@@ -18,33 +13,7 @@ import static p.studio.app.StudioDesktopUiSupport.*;
 import static p.studio.app.StudioDesktopWindowSupport.*;
 
 final class StudioEditorAppearanceSupport {
-    static CompletableFuture<List<String>> firstTabStyles(Stage stage, String name, int offset)
-            throws Exception {
-        var styles = new CompletableFuture<List<String>>();
-        fx(() -> {
-            var tabs = openDocumentTabs(stage).getTabs();
-            tabs.addListener(new javafx.collections.ListChangeListener<Tab>() {
-                @Override public void onChanged(Change<? extends Tab> change) {
-                    while (change.next()) {
-                        for (var tab : change.getAddedSubList()) {
-                            if (name.equals(tab.getText())) {
-                                try {
-                                    var editor = tab.getContent().lookup(".code-editor");
-                                    styles.complete(codeStylesAt(editor, offset));
-                                } catch (Exception failure) {
-                                    styles.completeExceptionally(failure);
-                                }
-                                tabs.removeListener(this);
-                                return;
-                            }
-                        }
-                    }
-                }
-            });
-            return null;
-        });
-        return styles;
-    }
+
 
     static void captureNaturalScene(Stage stage, String name) throws Exception {
         Thread.sleep(120);
@@ -115,19 +84,7 @@ final class StudioEditorAppearanceSupport {
         assertEquals(expectedNumber, glyph.getFill(), "Paint used by the rendered line number");
     }
 
-    static Set<javafx.scene.paint.Paint> semanticPaints(Node editor) {
-        if (!semanticCurrent(editor)) {
-            return Set.of();
-        }
-        var result = new HashSet<javafx.scene.paint.Paint>();
-        for (var node : editor.lookupAll(".paragraph-text .text")) {
-            if (node instanceof Text text && node.getStyleClass().stream()
-                    .anyMatch(style -> style.startsWith("code-token-"))) {
-                result.add(text.getFill());
-            }
-        }
-        return result;
-    }
+
 
     static String renderedCodeFamily(Stage stage, Node editor) {
         stage.getScene().getRoot().applyCss();

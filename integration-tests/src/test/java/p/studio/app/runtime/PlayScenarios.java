@@ -40,8 +40,8 @@ public class PlayScenarios {
     }
     private static void copySoundFixture(Path root) throws Exception {
         copyTree(Path.of("../studio/test-projects/pong"), root);
-        copyTree(Path.of("../studio/prometeu-app/src/test/resources/fixtures/sound-bank"), root);
-        copyTree(Path.of("../studio/prometeu-app/src/test/resources/fixtures/sound-input"), root);
+        p.studio.app.assets.PongAssetFixture.copyResource("fixtures/sound-bank", root);
+        p.studio.app.assets.PongAssetFixture.copyResource("fixtures/sound-input", root);
         Files.writeString(root.resolve("src/mod.barrel"), "");
         Files.writeString(root.resolve("src/main.pbs"), "");
     }

@@ -30,7 +30,6 @@ tasks.processResources {
     from(productVersionResource)
 }
 
-sourceSets.test { java.srcDir("src/sharedTest/java") }
 sourceSets.main { resources.exclude("asset-capacity/**") }
 
 tasks.named<JacocoReport>("jacocoTestReport") {
@@ -160,15 +159,6 @@ tasks.register<JavaExec>("stageStudioInstallation") {
 javafx {
     version = libs.versions.javafx.get()
     modules("javafx.controls", "javafx.fxml")
-}
-
-// Opt-in desktop gate: real JavaFX toolkit and windows, no display required by normal unit tests.
-tasks.processTestResources {
-    from(rootProject.file("test-projects/pong")) {
-        into("fixtures/pong")
-        include("prometeu.json", "src/**", "scenes/**", "prefabs/**", "assets/**", "sources/**", "i18n/**")
-        exclude("assets/.prometeu/cache.json")
-    }
 }
 
 tasks.named<Test>("test") {

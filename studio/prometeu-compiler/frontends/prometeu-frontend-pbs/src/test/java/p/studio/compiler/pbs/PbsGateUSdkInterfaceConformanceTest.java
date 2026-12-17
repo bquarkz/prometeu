@@ -41,6 +41,33 @@ class PbsGateUSdkInterfaceConformanceTest {
     @TempDir
     Path tempDir;
 
+    @Test void romCollectionsRejectMutationAndIncompatibleRamTypes() throws IOException {
+        String map = "import {map} from @sdk:collections; fn takesRam(m: map<str, int>) -> void {} ";
+        var control = compileWorkspaceModule(tempDir.resolve("rom-map-control"),
+                map + "[Frame] fn frame() -> void {}", "pub fn frame() -> void;", 1, null);
+        assertFalse(control.diagnostics().hasErrors(), control.diagnostics().toString());
+        var statements = List.of("v[\"x\"] = 4;", "v.put(\"x\", 4);", "v.remove(\"x\");",
+                "v.clear();", "let copy = new rom_map<str, int>();", "takesRam(v);", "let bad = v[1];");
+        for (int i = 0; i < statements.size(); i++) {
+            var source = map + "fn probe(v: rom_map<str, int>) -> void { " + statements.get(i)
+                    + " } [Frame] fn frame() -> void {}";
+            var result = compileWorkspaceModule(tempDir.resolve("rom-map-" + i), source, "pub fn frame() -> void;", 1, null);
+            assertTrue(result.diagnostics().hasErrors(), statements.get(i));
+            assertTrue(result.diagnostics().stream().filter(d -> d.getSeverity().isError())
+                    .noneMatch(d -> d.getPhase() == DiagnosticPhase.MANIFEST_IMPORT_RESOLUTION), result.diagnostics().toString());
+        }
+        var arrays = List.of("v[0] = 4;", "v.clear(0);", "let a = new rom_array<int>(2);",
+                "let a: array<int> = v;", "takesRam(v);", "let a: rom_array<int> = [1];");
+        for (int i = 0; i < arrays.size(); i++) {
+            var source = "fn takesRam(a: array<int>) -> void {} fn probe(v: rom_array<int>) -> void { "
+                    + arrays.get(i) + " } [Frame] fn frame() -> void {}";
+            var result = compileWorkspaceModule(tempDir.resolve("rom-array-" + i), source, "pub fn frame() -> void;", 1, null);
+            assertTrue(result.diagnostics().hasErrors(), arrays.get(i));
+            assertTrue(result.diagnostics().stream().filter(d -> d.getSeverity().isError())
+                    .noneMatch(d -> d.getPhase() == DiagnosticPhase.MANIFEST_IMPORT_RESOLUTION), result.diagnostics().toString());
+        }
+    }
+
     @Test void iterateWorksInsideGenericFunctions() throws IOException {
         var result = compileWorkspaceModule(tempDir.resolve("iterate-generic"), """
                 import { list } from @sdk:collections;

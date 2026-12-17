@@ -243,11 +243,9 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
         var root = ref.rootPath();
         Files.writeString(root.resolve("src/main.pbs"), "fn main() -> int { return 0; }\n[Frame] fn frame() -> void {}\n");
         var nested = Files.createDirectories(root.resolve("src/nested"));
-        var empty = Files.createDirectories(root.resolve("src/empty"));
         var protectedFolder = Files.createDirectories(root.resolve("nested-project"));
         Files.writeString(protectedFolder.resolve("prometeu.json"), "{}");
         var source = nested.resolve("created.pbs");
-        var service = empty.resolve("system.pbs");
         var lsp = new LspLifecyclePort() {
             public void boot(ProjectReference project) {}
             public void shutdown(ProjectReference project) {}
@@ -320,41 +318,10 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                         .projectLocalStudioState().codeDocumentsState().ordered().isEmpty()));
                 await(() -> fx(() -> !hasSourceRow(files, "created.pbs")));
 
-                fire(h.stage, "code-show-solution");
-                var solution = awaitDocumentTree(h, "code-sources-tree", "solution");
-                fileHierarchyCommand(() -> fileRow(solution, hasSourceRow(solution, "src/main.pbs")
-                        ? "src/main.pbs" : "main.pbs"), "code-file-create-service");
-                var picker = fileActionDialog("folder");
-                capture(picker, "code-hierarchy-create-folder-picker");
-                fx(() -> {
-                    @SuppressWarnings("unchecked")
-                    var tree = (TreeView<Object>) picker.getScene().lookup("#code-file-destination-tree");
-                    var project = tree.getRoot();
-                    assertTrue(project.getChildren().stream().noneMatch(branch -> branch.getValue().toString().contains("nested-project")));
-                    var src = project.getChildren().stream().filter(branch -> branch.getValue().toString().contains("path=src]"))
-                            .findFirst().orElseThrow();
-                    src.setExpanded(true);
-                    var destination = src.getChildren().stream()
-                            .filter(branch -> branch.getValue().toString().contains("path=src/empty]")).findFirst().orElseThrow();
-                    tree.getSelectionModel().select(tree.getRow(destination));
-                    return null;
-                });
-                fire(picker, "code-file-folder-confirm");
-                answerFileName("system", true);
-                await(() -> Files.isRegularFile(service) && fx(() -> activeDocumentIs(h.stage, "system.pbs", "Project /")));
-                assertTrue(Files.readString(service).contains("declare service Service_system"));
-
                 var pickerFiles = showFilesForOpening(h);
-                Files.writeString(source, "external occupant");
-                restoreFile(() -> fileRow(pickerFiles, "nested"), "src/nested/created.pbs");
-                await(() -> fx(() -> ((Label) h.stage.getScene().lookup("#studio-notice")).getText()
-                        .startsWith("The file action could not be completed.")));
-                assertEquals("external occupant", Files.readString(source));
-                Files.delete(source);
                 restoreFile(() -> fileRow(pickerFiles, "nested"), "src/nested/created.pbs");
                 await(() -> Files.exists(source) && fx(() -> hasSourceRow(pickerFiles, "created.pbs")));
                 assertArrayEquals(original, Files.readAllBytes(source));
-                assertTrue(Files.isRegularFile(service));
             } finally {
                 for (String purpose : List.of("delete", "name", "folder")) {
                     var dialog = fx(() -> findFileActionDialog(purpose));

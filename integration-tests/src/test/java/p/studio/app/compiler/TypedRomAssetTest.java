@@ -153,36 +153,9 @@ class TypedRomAssetTest {
         }
     }
 
-    @Test void rejectsWritesUnknownFieldsAndUnsupportedFieldTypes() throws Exception {
-        try (var fixture = new SmallAssetProject(project)) {
-            for (var test : java.util.Map.of(
-                    "rom Enemy { hp: int } fn change(enemy: Enemy) -> void { enemy.hp = 1; }", "read-only",
-                    "rom Enemy { hp: int } fn read(enemy: Enemy) -> int { return enemy.speed; }", "Unknown ROM field",
-                    "rom Enemy { hp: bool }", "Unsupported ROM field type bool").entrySet()) {
-                Files.writeString(project.resolve("src/main.pbs"), test.getKey() + "\n[Frame] fn frame() -> void {}");
-                var result = fixture.build();
-                assertFalse(result.success());
-                assertTrue(result.toString().contains(test.getValue()), result.toString());
-            }
-        }
-    }
 
-    @Test void romTableRequiresNominalKeysAndPreservesTheResultType() throws Exception {
-        try (var fixture = new SmallAssetProject(project)) {
-            String types = "rom Enemy { hp: int } rom Chest { data: rom_table } ";
-            for (var sample : java.util.Map.of(
-                    "let e = c.data[\"Enemy\"];", "Expected a nominal ROM type",
-                    "let e = c.data[int];", "Expected a nominal ROM type",
-                    "c.data[Enemy] = none;", "read-only",
-                    "if let e = c.data[Enemy] { let x = e.absent; }", "Unknown ROM field").entrySet()) {
-                Files.writeString(project.resolve("src/main.pbs"), types + "fn probe(c: Chest) -> void { "
-                        + sample.getKey() + " } [Frame] fn frame() -> void {}");
-                var result = fixture.build();
-                assertFalse(result.success());
-                assertTrue(result.toString().contains(sample.getValue()), result.toString());
-            }
-        }
-    }
+
+
 
     @Test void romTableValidatesTargetModelsAndResolvesLookupAliases() throws Exception {
         try (var fixture = new SmallAssetProject(project)) {
@@ -683,22 +656,7 @@ class TypedRomAssetTest {
         }
     }
 
-    @Test void rejectsMutableOperationsAndIncompatibleMapTypes() throws Exception {
-        try (var fixture = new SmallAssetProject(project)) {
-            String preamble = "import {map} from @sdk:collections; fn takesRam(m: map<str, int>) -> void {} ";
-            Files.writeString(project.resolve("src/main.pbs"), preamble + "[Frame] fn frame() -> void {}");
-            var control = fixture.build();
-            assertTrue(control.success(), control::toString);
-            for (String statement : new String[]{"v[\"x\"] = 4;", "v.put(\"x\", 4);", "v.remove(\"x\");",
-                    "v.clear();", "let copy = new rom_map<str, int>();", "takesRam(v);",
-                    "let bad = v[1];"}) {
-                Files.writeString(project.resolve("src/main.pbs"), preamble + "fn probe(v: rom_map<str, int>) -> void { "
-                        + statement + " } [Frame] fn frame() -> void {}");
-                var result = fixture.build();
-                assertFalse(result.success(), statement);
-            }
-        }
-    }
+
 
     @Test void compileRomArrayCartridges() throws Exception {
         try (var fixture = new SmallAssetProject(project)) {
@@ -763,17 +721,7 @@ class TypedRomAssetTest {
         }
     }
 
-    @Test void rejectsMutableOperationsAndIncompatibleArrayTypes() throws Exception {
-        try (var fixture = new SmallAssetProject(project)) {
-            for (String statement : new String[]{"v[0] = 4;", "v.clear(0);", "let a = new rom_array<int>(2);",
-                    "let a: array<int> = v;", "takesRam(v);", "let a: rom_array<int> = [1];"}) {
-                Files.writeString(project.resolve("src/main.pbs"), "fn takesRam(a: array<int>) -> void {}"
-                        + " fn probe(v: rom_array<int>) -> void { " + statement + " } [Frame] fn frame() -> void {}");
-                var result = fixture.build();
-                assertFalse(result.success(), statement);
-            }
-        }
-    }
+
 
     @Test void includedUnreferencedAssetRequiresReadableManifest() throws Exception {
         try (var fixture = new SmallAssetProject(project)) {

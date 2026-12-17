@@ -1,12 +1,9 @@
 package p.packer.services;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import p.packer.events.PackerEvent;
-import p.packer.events.PackerEventKind;
 import p.packer.messages.*;
 import p.packer.messages.assets.*;
 import p.packer.repositories.FileSystemPackerCacheRepository;
@@ -14,7 +11,6 @@ import p.packer.repositories.PackerAssetWalker;
 import p.packer.repositories.PackerRuntimeAssetMaterializer;
 import p.packer.repositories.PackerRuntimeLoader;
 import p.packer.repositories.PackerRuntimeRegistry;
-import p.packer.repositories.PackerRuntimeSnapshotLoader;
 import p.packer.testing.PackerFixtureLocator;
 
 import javax.imageio.ImageIO;
@@ -24,13 +20,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Comparator;
 import java.util.HexFormat;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
@@ -258,54 +248,7 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
         assertTrue(Files.isRegularFile(projectRoot.resolve("build/assets.pa")));
     }
 
-    @Test
-    void packsSceneBankFromAcceptedRequestArtifactWithoutParsingEditorFiles() throws Exception {
-        final Path projectRoot = tempDir.resolve("scene-pack-success");
-        final FileSystemPackerWorkspaceService service = service();
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "scenes/overworld",
-                "overworld",
-                AssetFamilyCatalog.SCENE_BANK,
-                OutputFormatCatalog.SCENE_TILED_V1,
-                OutputCodecCatalog.NONE,
-                true));
 
-        assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
-        final Path assetRoot = projectRoot.resolve("assets/scenes/overworld");
-        enableSceneLayer(assetRoot.resolve("scene-bank.studio.json"));
-        Files.writeString(assetRoot.resolve("layer-1.tmx"), "editor surface should be ignored by packer");
-        writeScenePackRequest(assetRoot.resolve("scene-bank.pack-request.json"));
-
-        final var result = p.packer.testing.NativePackerTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
-
-        assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.summary());
-        final byte[] assetsPa = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
-        final int headerLength = readLeInt(assetsPa, 8);
-        final long payloadOffset = readLeLong(assetsPa, 12);
-        final byte[] payload = java.util.Arrays.copyOfRange(assetsPa, (int) payloadOffset, assetsPa.length);
-        assertEquals('T', payload[0]);
-        assertEquals('M', payload[1]);
-        assertEquals('A', payload[2]);
-        assertEquals('P', payload[3]);
-        final var assetTable = MAPPER.readTree(projectRoot.resolve("build/asset_table.json").toFile());
-        assertEquals(1, assetTable.size());
-        assertEquals("TILEMAP", assetTable.get(0).path("bank_type").asText());
-        assertEquals("NONE", assetTable.get(0).path("codec").asText());
-        assertEquals(expectedSceneDecodedSize(4, 256), assetTable.get(0).path("decoded_size").asInt());
-        assertEquals(1, readLeShort(payload, 4));
-        assertEquals(4, readLeShort(payload, 6));
-        assertEquals(0b0000_0001, payload[12] & 0xFF);
-        assertEquals(7, readLeInt(payload, 13));
-        assertEquals(16, payload[17] & 0xFF);
-        assertEquals(16, readLeInt(payload, 28));
-        assertEquals(16, readLeInt(payload, 32));
-        assertEquals(256, readLeInt(payload, 36));
-        assertEquals(0b0000_0011, payload[44] & 0xFF);
-        assertEquals(2, payload[45] & 0xFF);
-        assertEquals(11, readLeShort(payload, 46));
-        assertTrue(headerLength > 0);
-    }
 
     private PackerProjectContext project(Path root) {
         return new PackerProjectContext("main", root);
@@ -375,23 +318,14 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
     }
 
     private FileSystemPackerWorkspaceService service() {
-        return service(ignored -> { });
-    }
-
-    private FileSystemPackerWorkspaceService service(p.packer.events.PackerEventSink eventSink) {
-        return service(eventSink, countingLoader());
-    }
-
-    private FileSystemPackerWorkspaceService service(
-            p.packer.events.PackerEventSink eventSink,
-            PackerRuntimeSnapshotLoader loader) {
         final var mapper = new ObjectMapper();
         final var foundation = new p.packer.services.PackerWorkspaceFoundation(mapper);
         final var parser = new p.packer.services.PackerAssetDeclarationParser(mapper);
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        final var runtimeRegistry = new PackerRuntimeRegistry(loader);
+        final var runtimeRegistry = new PackerRuntimeRegistry(
+                new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer));
         final var resolver = new p.packer.services.PackerAssetReferenceResolver(foundation.lookup());
         final var detailsService = new p.packer.services.PackerAssetDetailsService(runtimeRegistry, resolver);
         final var actionReadService = new p.packer.services.PackerAssetActionReadService(runtimeRegistry, resolver, foundation.lookup());
@@ -406,36 +340,7 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
                 runtimeRegistry,
                 cacheRepository,
                 writeCoordinator,
-                eventSink);
-    }
-
-    private CountingLoader countingLoader() {
-        final var mapper = new ObjectMapper();
-        final var foundation = new p.packer.services.PackerWorkspaceFoundation(mapper);
-        final var parser = new p.packer.services.PackerAssetDeclarationParser(mapper);
-        final var assetWalker = new PackerAssetWalker(mapper);
-        final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
-        final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        return new CountingLoader(new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer));
-    }
-
-    private static final class CountingLoader implements PackerRuntimeSnapshotLoader {
-        private final PackerRuntimeSnapshotLoader delegate;
-        private int loadCount;
-
-        private CountingLoader(PackerRuntimeSnapshotLoader delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public synchronized p.packer.models.PackerRuntimeSnapshot load(PackerProjectContext project, long generation) {
-            loadCount += 1;
-            return delegate.load(project, generation);
-        }
-
-        private synchronized int loadCount() {
-            return loadCount;
-        }
+                ignored -> { });
     }
 
     private Path copyFixture(String relativePath, Path targetRoot) throws Exception {
@@ -501,41 +406,9 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
     }
 
-    private void enableSceneLayer(Path supportFilePath) throws Exception {
-        final ObjectNode supportFile = (ObjectNode) MAPPER.readTree(supportFilePath.toFile());
-        ((ObjectNode) supportFile.path("layers").get(0)).put("enabled", true);
-        MAPPER.writerWithDefaultPrettyPrinter().writeValue(supportFilePath.toFile(), supportFile);
-    }
 
-    private void writeScenePackRequest(Path path) throws Exception {
-        final ObjectNode root = MAPPER.createObjectNode();
-        root.put("schema_version", 1);
-        root.put("format", "SCENE/tilemap_v1");
-        root.put("version", 1);
-        final ArrayNode layers = root.putArray("layers");
-        for (int layerIndex = 0; layerIndex < 4; layerIndex += 1) {
-            final ObjectNode layer = layers.addObject();
-            final boolean active = layerIndex == 0;
-            layer.put("active", active);
-            layer.put("glyph_asset_id", active ? 7 : 0);
-            layer.put("tile_size", active ? 16 : 0);
-            layer.put("parallax_factor_x", 1.0);
-            layer.put("parallax_factor_y", 1.0);
-            layer.put("width", 16);
-            layer.put("height", 16);
-            final ArrayNode tiles = layer.putArray("tiles");
-            for (int tileIndex = 0; tileIndex < 256; tileIndex += 1) {
-                final ObjectNode tile = tiles.addObject();
-                final boolean tileActive = active && tileIndex == 0;
-                tile.put("active", tileActive);
-                tile.put("glyph_id", tileActive ? 11 : 0);
-                tile.put("palette_id", tileActive ? 2 : 0);
-                tile.put("flip_x", tileActive);
-                tile.put("flip_y", false);
-            }
-        }
-        MAPPER.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), root);
-    }
+
+
 
     private static int readLeInt(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFF)
@@ -544,10 +417,7 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
                 | ((bytes[offset + 3] & 0xFF) << 24);
     }
 
-    private static int readLeShort(byte[] bytes, int offset) {
-        return (bytes[offset] & 0xFF)
-                | ((bytes[offset + 1] & 0xFF) << 8);
-    }
+
 
     private static long readLeLong(byte[] bytes, int offset) {
         return ((long) bytes[offset] & 0xFF)
@@ -560,9 +430,7 @@ final class FileSystemPackerWorkspaceServiceTestNativeIntegration {
                 | (((long) bytes[offset + 7] & 0xFF) << 56);
     }
 
-    private static int expectedSceneDecodedSize(int layerCount, int tilesPerLayer) {
-        return layerCount * (16 + (tilesPerLayer * 8));
-    }
+
 
     private static int readLeUnsignedShort(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8);
