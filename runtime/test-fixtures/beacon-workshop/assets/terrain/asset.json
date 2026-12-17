@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "asset_uuid": "baec0001-2026-4000-8000-000000000004",
+  "name": "Workshop terrain",
+  "type": "glyph_bank",
+  "preload": {
+    "enabled": true
+  },
+  "output": {
+    "format": "GLYPH/indexed_v1",
+    "codec": "NONE",
+    "metadata": {
+      "tile_size": "32x32",
+      "specialization": "tilemap"
+    },
+    "pipeline": {
+      "palettes": [
+        {
+          "index": 0,
+          "palette_id": "original:workshop",
+          "palette": {
+            "rgba8888": [
+              0,
+              270281471,
+              590694911,
+              961899263,
+              1890500863,
+              -907153153,
+              1306768895,
+              647135743,
+              -4232705,
+              -495429377,
+              -1185451265,
+              1734053887,
+              -102050817,
+              405222911,
+              -2032604929,
+              -1
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "artifacts": [
+    {
+      "artifact_id": "floor",
+      "file": "floor.png",
+      "index": 0,
+      "fingerprint": "df8ae257d47bf17efbe92f03760f90249956db4e8cbb7b6459e32179c01aaf18"
+    },
+    {
+      "artifact_id": "wall",
+      "file": "wall.png",
+      "index": 1,
+      "fingerprint": "55b0d913422dbaa870e06d4228293d7bb3ac231fb99baa69eaed85d1d96b7534"
+    }
+  ],
+  "glyph_slots": [
+    "floor",
+    "wall"
+  ],
+  "palette_slots": [
+    "original:workshop"
+  ]
+}

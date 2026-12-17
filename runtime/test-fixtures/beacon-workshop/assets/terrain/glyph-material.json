@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "schemas": [
+    {
+      "schema_id": "workshop",
+      "status": "ok",
+      "version": 1,
+      "material_indices": {
+        "0": "#00000000",
+        "1": "#101C2AFF",
+        "2": "#233549FF",
+        "3": "#39556AFF",
+        "4": "#70AEC0FF",
+        "5": "#C9EDF0FF",
+        "6": "#4DE3B5FF",
+        "7": "#269281FF",
+        "8": "#FFBF69FF",
+        "9": "#E27858FF",
+        "10": "#B95772FF",
+        "11": "#675B8FFF",
+        "12": "#F9EAD3FF",
+        "13": "#182735FF",
+        "14": "#86D8E8FF",
+        "15": "#FFFFFFFF"
+      },
+      "artifact_bindings": [
+        {
+          "artifact_id": "floor",
+          "fingerprint": "df8ae257d47bf17efbe92f03760f90249956db4e8cbb7b6459e32179c01aaf18"
+        },
+        {
+          "artifact_id": "wall",
+          "fingerprint": "55b0d913422dbaa870e06d4228293d7bb3ac231fb99baa69eaed85d1d96b7534"
+        }
+      ]
+    }
+  ],
+  "palettes": []
+}

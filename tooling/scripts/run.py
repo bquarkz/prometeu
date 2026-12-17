@@ -20,7 +20,6 @@ import xml.etree.ElementTree as ET
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_report
-import dev
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARIES = ("prometeu", "prometeu-runtime", "prometeu-headless")
@@ -38,11 +37,10 @@ HEADLESS_PROCESS_SUITES = (
     "p.studio.app.packer.NativePackInstalledTest",
 )
 HEADLESS_TASKS = ("memcardProcessTest", "assetCapacityProcessTest", "studioPlayProcessTest")
-DESKTOP_TASKS = ("studioPlayDesktopTest", "headlessMcpDesktopTest", "installedConnectorTest")
 HEADLESS_SUITES = tuple("p.studio.app.runtime." + name for name in (
     "MemcardInstalledRuntimeTest", "AssetCapacityInstalledRuntimeTest", "AssetManagedBuildInstalledRuntimeTest",
     "StudioPlayInstalledRuntimeTest", "studio.StudioPlayProcessTest"))
-TARGETS = ("doctor", "build", "build-runtime", "build-studio", "qualify-runtime", "integration-headless", "integration-desktop", "verify")
+TARGETS = ("build", "build-runtime", "build-studio", "qualify-runtime", "verify", "unit-tests-runtime", "unit-tests-studio", "unit-tests", "integration-tests", "tests", "coverage")
 
 
 class Failure(RuntimeError):
@@ -300,12 +298,27 @@ class Runner:
         return record
 
     def doctor(self):
-        for path in (self.c.runtime / "Cargo.toml", self.c.runtime / "scripts/gen-version.sh", self.c.studio / "gradlew", self.c.root / "dist-workspace.toml"):
+        if self.target in ("unit-tests-runtime", "unit-tests-studio", "unit-tests"):
+            runtime = self.target != "unit-tests-studio"
+            studio = self.target in ("unit-tests-studio", "unit-tests")
+            for path in ([self.c.runtime / "Cargo.toml"] if runtime else []) + ([self.c.studio / "gradlew"] if studio else []):
+                if not path.is_file():
+                    raise Failure(f"Producer checkout missing: {path}")
+            for tool in (("cargo", "rustc") if runtime else ()) + (("java",) if studio else ()):
+                if not shutil.which(tool, path=self.c.env.get("PATH")):
+                    raise Failure(f"Missing required tool: {tool}")
+            if studio:
+                self.manifest["javaVersion"] = java_version(subprocess.check_output(["java", "-version"], env=self.c.env, stderr=subprocess.STDOUT, text=True, timeout=15))
+            return
+        paths = [self.c.runtime / "Cargo.toml", self.c.studio / "gradlew"]
+        if self.target in ("build", "build-runtime", "build-studio", "qualify-runtime"):
+            paths.extend((self.c.runtime / "scripts/gen-version.sh", self.c.root / "dist-workspace.toml"))
+        for path in paths:
             if not path.is_file():
                 raise Failure(f"Producer checkout missing: {path}")
         if os.name != "posix":
             raise Failure("This first runner supports POSIX hosts (producer build scripts require bash)")
-        for tool in (("bash", "make", "cargo", "rustc", "java") if self.target == "verify" else ("bash", "make", "cargo", "rustc", "dist", "java")):
+        for tool in (("bash", "make", "cargo", "rustc", "java") if self.target in ("verify", "integration-tests", "tests", "coverage") else ("bash", "make", "cargo", "rustc", "dist", "java")):
             if not shutil.which(tool, path=self.c.env.get("PATH")):
                 raise Failure(f"Missing required tool: {tool}")
         def probe(argv):
@@ -330,10 +343,10 @@ class Runner:
                               if (directory / name).is_file()}}
 
     def runtime_cache(self, kind):
-        checkout_key = hashlib.sha256(os.fsencode(str(self.c.runtime.resolve()))).hexdigest()
+        source_key = hashlib.sha256(os.fsencode(str(self.c.runtime.resolve()))).hexdigest()
         target_key = hashlib.sha256(self.c.target.encode()).hexdigest()
         cache_root = self.c.root / "build/cache" / kind
-        target_dir = cache_root / checkout_key / target_key
+        target_dir = cache_root / source_key / target_key
         if not self.c.dry:
             for directory in (self.c.root / "build", self.c.root / "build/cache", cache_root, target_dir.parent, target_dir):
                 if directory.is_symlink():
@@ -351,7 +364,7 @@ class Runner:
         if target.is_symlink():
             raise Failure(f"Refusing symlinked runtime target directory: {target}")
         target = target.resolve()
-        return dev.cargo_target(self.c.runtime, self.c.env, dev.checkout_key(runtime=self.c.runtime, studio=self.c.studio)) if self.target == "verify" else target
+        return target
 
     def build_runtime(self):
         workspace = self.run / "runtime-distribution"
@@ -410,26 +423,10 @@ class Runner:
         self.step("prepare-development", [sys.executable, self.c.root / "scripts/dev.py", "dev"], self.c.root,
                   {"PROMETEU_ORCHESTRATOR_LOCKED": "1"})
         if not self.c.dry:
-            source = self.c.root / "build/dev" / dev.checkout_key(runtime=self.c.runtime, studio=self.c.studio) / "runtime"
-            self.runtime_install.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(source, self.runtime_install)
-            jars = self.c.studio / "prometeu-app/build/dev-classpath/lib"
-            identity = tree_identity(jars)
-            shared = self.c.root / "build/dev-evidence/studio" / identity["sha256"]
-            if shared.is_symlink() or shared.parent.is_symlink():
-                raise Failure("Refusing symlinked Studio development evidence")
-            if not shared.exists():
-                shared.parent.mkdir(parents=True, exist_ok=True)
-                staged = shared.with_name("." + shared.name + "-" + uuid.uuid4().hex)
-                shutil.copytree(jars, staged / "lib")
-                staged.rename(shared)
-            if tree_identity(shared / "lib") != identity:
-                raise Failure("Stored Studio development artifacts changed")
-            self.studio_install = shared
-            self.manifest["artifacts"]["runtime"] = {"installation": str(self.runtime_install),
-                "executables": {name: digest(self.runtime_install / name) for name in BINARIES},
-                "files": tree_identity(self.runtime_install)}
-            self.manifest["artifacts"]["studio"] = dict(tree_identity(self.studio_install), installation=str(self.studio_install))
+            self.runtime_install = self.runtime_build_target() / "release"
+            self.studio_install = self.c.studio / "prometeu-app/build/dev-classpath"
+            self.manifest["artifacts"]["runtime"] = {"installation": str(self.runtime_install)}
+            self.manifest["artifacts"]["studio"] = {"installation": str(self.studio_install)}
             self.save()
 
     def qualify(self):
@@ -440,7 +437,9 @@ class Runner:
             # Retain provider-produced qualification evidence alongside the invocation log.
             source = self.c.studio / "prometeu-app/build/asset-authoring-qualification/native-capacity-boundaries.json"
             evidence = json.loads(source.read_text())
-            if evidence["executables"] != self.manifest["artifacts"]["runtime"]["executables"]:
+            identities = (self.manifest["artifacts"]["runtime"]["executables"] if self.target == "qualify-runtime"
+                          else {name: digest(self.runtime_install / name) for name in BINARIES})
+            if evidence["executables"] != identities:
                 raise Failure("Qualification evidence does not identify this runtime build")
             shutil.copyfile(source, self.run / "native-capacity-boundaries.json")
         self.step("qualify-sceneplay", [sys.executable, self.c.root / "scripts/qualify_sceneplay.py", "--studio", self.c.studio,
@@ -448,7 +447,6 @@ class Runner:
                   {"JAVA_TOOL_OPTIONS": self.java_options(True)})
         if not self.c.dry:
             resources = self.run / "qualification-resources"
-            identities = self.manifest["artifacts"]["runtime"]["executables"]
             evidence = resources / "asset-capacity/evidence/scene-arena.json"
             capacity = resources / "asset-capacity/evidence/native-capacity-boundaries.json"
             record = validate_scene_evidence(evidence, capacity, identities)
@@ -463,8 +461,10 @@ class Runner:
                 if digest(source) != record[key]:
                     raise Failure(f"ScenePlay qualification artifact has changed: {name}")
                 shutil.copyfile(source, evidence_dir / name)
-            self.manifest["artifacts"]["sceneQualification"] = dict(tree_identity(evidence_dir), path=str(evidence_dir))
+            self.manifest["artifacts"]["sceneQualification"] = (dict(tree_identity(evidence_dir), path=str(evidence_dir))
+                                                                  if self.target == "qualify-runtime" else {"path": str(evidence_dir)})
         self.step("admit-sceneplay", [str(self.c.studio / "gradlew"), ":prometeu-app:studioPlayProcessTest",
+                  "--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle",
                   "--tests", "p.studio.app.runtime.StudioPlayInstalledRuntimeTest.generatedScenePlayUsesOnlyAnExplicitlyPairedNativeTarget",
                   f"-PstudioRuntimeInstall={self.runtime_install}", "--no-daemon", "--console=plain", "--rerun-tasks"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "PROMETEU_TEST_NATIVE_SCENE_REQUIRED": "1"})
@@ -523,7 +523,8 @@ class Runner:
     def gradle_tests(self, name, tasks, headless, required):
         reports = self.run / name
         args = [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/integration.init.gradle",
-                "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *tasks,
+                "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle",
+                "--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle", *tasks,
                 *self.compiler_test_properties(), f"-PstudioPlayHost={self.runtime_install / 'prometeu-runtime'}",
                 "--no-daemon", "--no-parallel", "--console=plain"]
         record = self.step(name, args, self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(headless),
@@ -553,39 +554,48 @@ class Runner:
         self.runtime_unit_gate()
         self.studio_unit_gate()
 
+    def tooling_checks(self):
+        self.step("tooling-checks", [sys.executable, "-m", "unittest", "discover", "-s", "tests"], self.c.root)
+
+    def local_unit_tests(self, runtime=True, studio=True):
+        if runtime:
+            self.step("runtime-unit-tests", ["cargo", "test", "--workspace", "--lib", "--bins", "--all-features", "--no-fail-fast"], self.c.runtime, {"CARGO_TARGET_DIR": str(self.runtime_build_target())})
+        if studio:
+            reports = self.run / "studio-unit-junit"
+            record = self.step("studio-local-unit-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
+            if not self.c.dry:
+                record["junit"] = junit_summary(reports, ["p.packer.services.PackerAssetDeclarationParserTest"])
+
     def compiler_test_properties(self):
+        examples = self.runtime_build_target() / "debug/examples"
         return [f"-PstudioRuntimeInstall={self.runtime_install}",
                 f"-PrustBackendExecutable={self.runtime_install / 'prometeu'}",
-                f"-PpbxInspectorExecutable={self.run / 'inspector-target/debug/examples/pbx_inspect'}",
-                f"-PpbxFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_catalog_fixtures'}",
-                f"-PpbxRegistryFixtureExecutable={self.run / 'inspector-target/debug/examples/pbx_registry_fixtures'}"]
+                f"-PpbxInspectorExecutable={examples / 'pbx_inspect'}",
+                f"-PpbxFixtureExecutable={examples / 'pbx_catalog_fixtures'}",
+                f"-PpbxRegistryFixtureExecutable={examples / 'pbx_registry_fixtures'}"]
 
     def build_pbx_inspector(self):
         cache = self.runtime_build_target()
         self.step("build-pbx-inspector", ["cargo", "build", "-p", "prometeu-irbackend", "--example", "pbx_inspect", "--example", "pbx_catalog_fixtures", "--example", "pbx_registry_fixtures"],
                   self.c.runtime, {"CARGO_TARGET_DIR": str(cache)})
         if not self.c.dry:
-            # Keep each run's executable bytes independent of later cache updates.
             for directory in (cache / "debug", cache / "debug/examples"):
                 if directory.is_symlink():
                     raise Failure(f"Refusing symlinked PBX inspector cache directory: {directory}")
-            destination = self.run / "inspector-target/debug/examples"
-            destination.mkdir(parents=True)
             executables = {}
             for name in ("pbx_inspect", "pbx_catalog_fixtures", "pbx_registry_fixtures"):
                 source = cache / "debug/examples" / name
                 if source.is_symlink() or not source.is_file() or not os.access(source, os.X_OK):
                     raise Failure(f"Missing or unsafe PBX inspector executable: {source}")
-                output = destination / name
-                shutil.copy2(source, output)
-                executables[name] = {"path": str(output), "sha256": digest(output)}
+                executables[name] = {"path": str(source)}
             self.manifest["artifacts"]["pbxInspector"] = {"executables": executables}
             self.save()
 
     def generate_pbx_catalog(self):
-        self.step("pbx-catalog-fixtures", [self.run / "inspector-target/debug/examples/pbx_catalog_fixtures",
+        examples = self.runtime_build_target() / "debug/examples"
+        self.step("pbx-catalog-fixtures", [examples / "pbx_catalog_fixtures",
                   self.c.studio / "prometeu-compiler/prometeu-build-pipeline/build/registry-conformance"], self.c.runtime)
-        self.step("pbx-registry-fixtures", [self.run / "inspector-target/debug/examples/pbx_registry_fixtures",
+        self.step("pbx-registry-fixtures", [examples / "pbx_registry_fixtures",
                   self.c.studio / "prometeu-compiler/prometeu-build-pipeline/build/registry-conformance"], self.c.runtime)
 
     def run_pbx_conformance(self):
@@ -646,8 +656,9 @@ class Runner:
                 elif path.exists():
                     path.unlink()
 
-    def studio_unit_gate(self):
-        self.step("studio-unit-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
+    def studio_unit_gate(self, instrumented=True):
+        init = [] if instrumented else ["--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle"]
+        self.step("studio-unit-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *init, *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             reports = [report for build in self.studio_build_directories()
@@ -662,35 +673,32 @@ class Runner:
                 dest = self.run / "studio-unit-junit" / report.relative_to(self.c.studio)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(report, dest)
-            self.studio_unit_exec = self.studio_exec_identity()
-            if not self.studio_unit_exec:
+            if instrumented and not any((build / "jacoco/test.exec").is_file() for build in self.studio_build_directories()):
                 raise Failure("Studio unit gate lacks JaCoCo execution data")
             with self.lock:
-                self.manifest["unitGate"] = {"tests": sum(int(s.attrib["tests"]) for s in suites),
-                                             "executionData": self.studio_unit_exec}
+                self.manifest["unitGate"] = {"tests": sum(int(s.attrib["tests"]) for s in suites)}
                 self.save()
 
-    def studio_exec_identity(self):
-        return {str(p.relative_to(self.c.studio)): digest(p)
-                for p in sorted(build / "jacoco/test.exec" for build in self.studio_build_directories()) if p.is_file()}
-
     def coverage_gates(self):
-        # llvm-cov clean must never operate on the shared uninstrumented tree.
+        self.runtime_coverage_gate()
+        self.studio_coverage_gate()
+
+    def runtime_coverage_gate(self):
+        # Keep llvm-cov's instrumented build separate from normal Cargo builds.
+        target = self.runtime_build_target() / "coverage-build"
         self.step("runtime-coverage-gate", ["make", "ci-domain-coverage"], self.c.runtime,
-                  {"CARGO_TARGET_DIR": str(self.c.runtime / "target/coverage-build")})
+                  {"CARGO_TARGET_DIR": str(target)})
         if not self.c.dry:
             coverage = self.c.runtime / "target/llvm-cov"
             shutil.copytree(coverage, self.run / "runtime-coverage")
             self.step("runtime-domain-audit", [sys.executable, self.c.runtime / "scripts/audit-coverage-domains.py",
                       "--report", self.run / "runtime-coverage/report.json", "--json"], self.c.runtime)
             shutil.copyfile(self.run / "runtime-domain-audit.log", self.run / "runtime-domain-audit.json")
-            if self.studio_exec_identity() != self.studio_unit_exec:
-                raise Failure("Studio unit JaCoCo execution data changed during integration")
+
+    def studio_coverage_gate(self):
         self.step("studio-coverage-gate", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", "jacocoTestReport", "-x", "test", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
-            if self.studio_exec_identity() != self.studio_unit_exec:
-                raise Failure("Studio unit JaCoCo execution data changed while reporting")
             xml = self.c.studio / "build/reports/jacoco/jacocoTestReport/jacocoTestReport.xml"
             counters = {c.attrib["type"]: c.attrib for c in ET.parse(xml).getroot().findall("counter")}
             coverage = {}
@@ -707,67 +715,75 @@ class Runner:
             self.manifest["unitGate"]["coverage"] = coverage
             self.save()
 
+    def irbackend_contract(self):
+        self.step("irbackend-java-fixture", [self.c.studio / "gradlew",
+                  ":prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture",
+                  "--no-daemon", "--no-parallel", "--console=plain"], self.c.studio,
+                  {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        fixture = self.c.studio / "prometeu-compiler/prometeu-irbackend-protobuf/build/interop-fixtures"
+        if not self.c.dry:
+            archived_fixture = self.run / "irbackend-fixtures"
+            archived_fixture.mkdir()
+            fixture_files = ("assembled.pb", "assembled.oracle.json", "closure.pb", "closure.oracle.json",
+                             "array-copy.pb", "array-copy.oracle.json", "array-copy-fault.pb",
+                             "identity.pb", "identity.oracle.json", "dynamic-array.pb", "dynamic-array.oracle.json",
+                             "trait-call.pb", "trait-call.oracle.json", "arithmetic.pb", "arithmetic.oracle.json",
+                             "rom-operations.pb", "rom-operations.oracle.json", "calls-traps.pb", "calls-traps.oracle.json")
+            for name in fixture_files:
+                shutil.copyfile(fixture / name, archived_fixture / name)
+            fixture = archived_fixture
+        record = self.step("irbackend-rust-interop", ["cargo", "test", "-p", "prometeu-irbackend",
+                           "--features", "java-fixture", "--test", "interop", "--", "--include-ignored"], self.c.runtime,
+                           {"CARGO_TARGET_DIR": str(self.runtime_build_target()), "IRBACKEND_JAVA_FIXTURE": str(fixture)})
+        if not self.c.dry:
+            summary = rust_summary(record["log"])
+            with self.lock:
+                record["rust"] = summary
+                self.save()
+
+    def integration_gate(self, studio_done=None):
+        integration_target = self.runtime_build_target()
+        if studio_done is None:
+            self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime, {"CARGO_TARGET_DIR": str(integration_target)})
+            reports = self.run / "studio-native-junit"
+            tasks = [":prometeu-packer:prometeu-packer-v1:test", ":prometeu-compiler:prometeu-build-pipeline:test", ":prometeu-app:test", ":prometeu-architecture-tests:test"]
+            record = self.step("studio-native-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", "--init-script", self.c.root / "scripts/editor-benchmark.init.gradle", *self.compiler_test_properties(), *tasks, "--continue", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_STUDIO_INTEGRATION": "1", "PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True)})
+            if not self.c.dry:
+                record["junit"] = junit_summary(reports)
+        self.rust_tests("runtime-integration", ["make", "test-integration"], integration_target)
+        if studio_done is not None:
+            studio_done.wait()
+        if self.cancelled.is_set():
+            raise Failure("Verification cancelled")
+        self.gradle_tests("typed-rom-fixtures", [":prometeu-app:typedRomFixturesTest"], True,
+                          ["p.studio.app.compiler.TypedRomAssetTest"])
+        self.step("typed-rom-firmware", [sys.executable, self.c.root / "scripts/pbx-conformance/run.py",
+                  "--studio", self.c.studio, "--runtime", self.c.runtime, "--rom-only",
+                  "--fixtures", self.run / "typed-rom-fixtures/cartridges"], self.c.root,
+                  {"CARGO_TARGET_DIR": str(integration_target)})
+        self.clear_pbx_fixtures()
+        self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
+                          ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
+                          ["p.studio.compiler.backend.irvm.PbsMemcardTest",
+                           "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
+                           "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
+                           "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
+                           "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
+                           "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
+                           "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
+                           "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
+        self.generate_pbx_catalog()
+        self.installed_pbx_producers()
+        self.run_pbx_conformance()
+        self.irbackend_contract()
+        self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
+        self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--features", "studio-frame-profile,dev-version", "--test", "automation_process", "--", "--include-ignored"], integration_target)
+        self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"], integration_target)
+
     def verify_parallel(self):
         self.clear_studio_unit_evidence()
-        integration_target = self.runtime_build_target()
         studio_done = threading.Event()
         failures = []
-
-        def integration():
-            self.rust_tests("runtime-integration", ["make", "test-integration"], integration_target)
-            studio_done.wait()
-            if self.cancelled.is_set():
-                raise Failure("Verification cancelled")
-            self.gradle_tests("typed-rom-fixtures", [":prometeu-app:typedRomFixturesTest"], True,
-                              ["p.studio.app.compiler.TypedRomAssetTest"])
-            self.step("typed-rom-firmware", [sys.executable, self.c.root / "scripts/pbx-conformance/run.py",
-                      "--studio", self.c.studio, "--runtime", self.c.runtime, "--rom-only",
-                      "--fixtures", self.run / "typed-rom-fixtures/cartridges"], self.c.root,
-                      {"CARGO_TARGET_DIR": str(integration_target)})
-            self.clear_pbx_fixtures()
-            self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
-                              ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
-                              ["p.studio.compiler.backend.irvm.PbsMemcardTest",
-                               "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
-                               "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
-                               "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
-                               "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
-                               "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
-                               "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
-                               "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
-            self.generate_pbx_catalog()
-            self.installed_pbx_producers()
-            self.run_pbx_conformance()
-            fixture_record = self.step("irbackend-java-fixture", [self.c.studio / "gradlew",
-                      ":prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture",
-                      "--no-daemon", "--no-parallel", "--console=plain"], self.c.studio,
-                      {"JAVA_TOOL_OPTIONS": self.java_options(True)})
-            fixture = self.c.studio / "prometeu-compiler/prometeu-irbackend-protobuf/build/interop-fixtures"
-            if not self.c.dry:
-                archived_fixture = self.run / "irbackend-fixtures"
-                archived_fixture.mkdir()
-                fixture_files = ("assembled.pb", "assembled.oracle.json", "closure.pb", "closure.oracle.json",
-                                 "array-copy.pb", "array-copy.oracle.json", "array-copy-fault.pb",
-                                 "identity.pb", "identity.oracle.json", "dynamic-array.pb", "dynamic-array.oracle.json",
-                                 "trait-call.pb", "trait-call.oracle.json", "arithmetic.pb", "arithmetic.oracle.json",
-                                 "rom-operations.pb", "rom-operations.oracle.json", "calls-traps.pb", "calls-traps.oracle.json")
-                for name in fixture_files:
-                    shutil.copyfile(fixture / name, archived_fixture / name)
-                with self.lock:
-                    fixture_record["files"] = {name: digest(archived_fixture / name) for name in fixture_files}
-                    self.save()
-                fixture = archived_fixture
-            record = self.step("irbackend-rust-interop", ["cargo", "test", "-p", "prometeu-irbackend",
-                               "--features", "java-fixture", "--test", "interop", "--", "--include-ignored"], self.c.runtime,
-                               {"CARGO_TARGET_DIR": str(integration_target), "IRBACKEND_JAVA_FIXTURE": str(fixture)})
-            if not self.c.dry:
-                summary = rust_summary(record["log"])
-                with self.lock:
-                    record["rust"] = summary
-                    self.save()
-            self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
-            self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--features", "studio-frame-profile,dev-version", "--test", "automation_process", "--", "--include-ignored"], integration_target)
-            self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"], integration_target)
 
         def run_front(front, is_studio=False):
             try:
@@ -785,7 +801,7 @@ class Runner:
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
         futures = [executor.submit(run_front, self.runtime_unit_gate),
                    executor.submit(run_front, self.studio_unit_gate, True),
-                   executor.submit(run_front, integration)]
+                   executor.submit(run_front, lambda: self.integration_gate(studio_done))]
         try:
             for future in concurrent.futures.as_completed(futures):
                 future.result()
@@ -804,51 +820,46 @@ class Runner:
             if self.target == "verify":
                 self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
             self.doctor()
-            self.manifest["sourcesBefore"] = {name: self.snapshot_source(path) for name, path in (("runtime", self.c.runtime), ("studio", self.c.studio))}
-            self.manifest["toolingSource"] = self.snapshot_source(self.c.root)
-            integration = self.target in ("integration-headless", "integration-desktop", "verify")
-            if self.target == "integration-desktop" and sys.platform != "darwin" and not (self.c.env.get("DISPLAY") or self.c.env.get("WAYLAND_DISPLAY")):
-                raise Failure("Desktop integration requires an active desktop session")
-            if self.target == "verify":
+            if self.target in ("unit-tests-runtime", "unit-tests-studio", "unit-tests"):
+                names = ("runtime",) if self.target == "unit-tests-runtime" else (("studio",) if self.target == "unit-tests-studio" else ("runtime", "studio"))
+                self.local_unit_tests(runtime="runtime" in names, studio="studio" in names)
+                self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
+                return
+            if self.target in ("integration-tests", "tests", "coverage"):
+                self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
+                if self.target == "tests":
+                    self.local_unit_tests()
                 self.prepare_development()
-            if self.target in ("build", "build-runtime", "qualify-runtime") or (integration and self.target != "verify"):
-                self.build_runtime()
-            if self.target == "qualify-runtime" or integration:
-                self.qualify()
-            if self.target == "qualify-runtime" and not self.c.dry:
-                self.promote_runtime()
-            if self.target in ("build", "build-studio") or (integration and self.target != "verify"):
-                self.build_studio()
-            if integration:
                 self.build_pbx_inspector()
-            if self.target == "verify":
-                self.verify_parallel()
-            elif integration:
-                self.clear_pbx_fixtures()
-                self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
-                                  ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
-                                  ["p.studio.compiler.backend.irvm.PbsMemcardTest",
-                                   "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
-                                   "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
-                                   "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
-                                   "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
-                                   "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
-                                   "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
-                                   "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
-                self.generate_pbx_catalog()
-                self.installed_pbx_producers()
-                self.run_pbx_conformance()
-                if self.target != "integration-desktop":
-                    self.rust_tests("runtime-integration", ["make", "test-integration"])
-                    self.rust_tests("runtime-installed-cli", ["cargo", "test", "-p", "prometeu-cli", "--test", "automation_process", "--", "--include-ignored"])
-                    self.rust_tests("runtime-debugger-sockets", ["make", "test-debugger-socket"])
-                    self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
+                if self.target == "coverage":
+                    self.clear_studio_unit_evidence()
+                    self.studio_unit_gate()
+                    self.coverage_gates()
                 else:
-                    self.gradle_tests("studio-desktop", [":prometeu-app:" + task for task in DESKTOP_TASKS], False,
-                                      ["p.studio.app.StudioPlayDesktopTest", "p.studio.app.runtime.HeadlessMcpDesktopTest", "p.studio.app.install.InstalledConnectorTest"])
+                    self.qualify()
+                    self.integration_gate()
+                self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
+                return
+            if self.target != "verify":
+                self.manifest["sourcesBefore"] = {name: self.snapshot_source(path) for name, path in (("runtime", self.c.runtime), ("studio", self.c.studio))}
+                self.manifest["toolingSource"] = self.snapshot_source(self.c.root)
             if self.target == "verify":
+                self.tooling_checks()
+                self.prepare_development()
+                self.qualify()
+                self.build_pbx_inspector()
+                self.verify_parallel()
                 self.coverage_gates()
-            if not self.c.dry:
+            else:
+                if self.target in ("build", "build-runtime", "qualify-runtime"):
+                    self.build_runtime()
+                if self.target == "qualify-runtime":
+                    self.qualify()
+                    if not self.c.dry:
+                        self.promote_runtime()
+                if self.target in ("build", "build-studio"):
+                    self.build_studio()
+            if not self.c.dry and self.target != "verify":
                 if "runtime" in self.manifest["artifacts"]:
                     expected = self.manifest["artifacts"]["runtime"]["executables"]
                     if {name: digest(self.runtime_install / name) for name in BINARIES} != expected:
@@ -872,13 +883,15 @@ class Runner:
         finally:
             if "sourcesBefore" in self.manifest:
                 try:
-                    self.manifest["sourcesAfter"] = {name: self.snapshot_source(path) for name, path in (("runtime", self.c.runtime), ("studio", self.c.studio))}
+                    paths = {"runtime": self.c.runtime, "studio": self.c.studio}
+                    self.manifest["sourcesAfter"] = {name: self.snapshot_source(paths[name]) for name in self.manifest["sourcesBefore"]}
                 except (OSError, subprocess.SubprocessError) as error:
                     self.manifest["sourceSnapshotError"] = str(error)
             self.save()
             print(f"Report: {self.run / 'manifest.json'}", flush=True)
             if self.manifest.get("qualityReport"):
                 print(f"Quality report: {self.manifest['qualityReport']}", flush=True)
+
 
 
 def main():

@@ -1,0 +1,9 @@
+// Ordinary test lanes do not collect coverage data.
+allprojects {
+    tasks.withType(Test).configureEach {
+        def jacoco = extensions.findByName('jacoco')
+        if (jacoco != null) jacoco.enabled = false
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('Contract tests must execute against this run') { true }
+    }
+}

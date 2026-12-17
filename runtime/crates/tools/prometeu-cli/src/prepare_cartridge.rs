@@ -190,11 +190,13 @@ pub fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    static NEXT_ROOT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     fn root() -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "prometeu-manifest-{}-{}",
+            "prometeu-manifest-{}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+            NEXT_ROOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("prometeu.json"), json!({"manifest_version":2,"app_id":"00000000-0000-4000-8000-0000000003e9","identity_sha256":"0".repeat(64)}).to_string()).unwrap();

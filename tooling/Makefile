@@ -1,7 +1,7 @@
 PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
 
-.PHONY: help venv dev doctor build build-runtime build-studio qualify-runtime integration integration-headless integration-desktop verify test clean
+.PHONY: help venv dev studio os build build-runtime build-studio qualify-runtime verify clean nuke unit-tests-runtime unit-tests-studio unit-tests integration-tests tests coverage
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 
@@ -19,13 +19,12 @@ dev:
 studio os:
 	@"$(PYTHON)" scripts/dev.py $@
 
-doctor build build-runtime build-studio qualify-runtime integration-headless integration-desktop verify: venv
+build build-runtime build-studio qualify-runtime verify unit-tests-runtime unit-tests-studio unit-tests integration-tests tests coverage: venv
 	@"$(VENV_PYTHON)" scripts/run.py $@
-
-integration: integration-headless
-
-test: venv
-	@PYTHONDONTWRITEBYTECODE=1 "$(VENV_PYTHON)" -m unittest discover -s tests -v
 
 clean:
 	@"$(PYTHON)" scripts/clean.py
+
+# Cleans Runtime and Studio builds and all tooling/build data, including reports.
+nuke:
+	@"$(PYTHON)" scripts/nuke.py

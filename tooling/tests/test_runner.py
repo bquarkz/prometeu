@@ -16,9 +16,41 @@ import zipfile
 SPEC = importlib.util.spec_from_file_location("tooling_runner", Path(__file__).resolve().parents[1] / "scripts/run.py")
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
+import dev
 
 
 class EnvironmentTest(unittest.TestCase):
+    def test_preparation_uses_development_artifacts_directly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            config = runner.Configuration(root, {'PROMETEU_STUDIO_DIR': 'studio', 'PROMETEU_RUNTIME_DIR': 'runtime'})
+            runtime = root / 'runtime/target/release'
+            runtime.mkdir(parents=True)
+            for name in runner.BINARIES:
+                (runtime / name).write_text('runtime')
+            classpath = config.studio / 'prometeu-app/build/dev-classpath'
+            (classpath / 'lib').mkdir(parents=True)
+            (classpath / 'lib/app.jar').write_text('jar')
+            run = runner.Runner(config, 'verify')
+            with patch.object(run, 'step'), patch.object(runner.shutil, 'copytree') as copy:
+                run.prepare_development()
+            copy.assert_not_called()
+            self.assertEqual(runtime, run.runtime_install)
+            self.assertEqual(classpath, run.studio_install)
+            self.assertEqual(str(runtime), run.manifest['artifacts']['runtime']['installation'])
+
+    def test_runtime_unit_doctor_does_not_require_java_or_studio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / 'runtime'
+            runtime.mkdir()
+            (runtime / 'Cargo.toml').touch()
+            config = runner.Configuration(root, {'PROMETEU_RUNTIME_DIR': str(runtime)})
+            instance = runner.Runner(config, 'unit-tests-runtime')
+            with patch.object(runner.shutil, 'which', side_effect=lambda tool, **kwargs: '/bin/' + tool) as which:
+                instance.doctor()
+            self.assertEqual(['cargo', 'rustc'], [call.args[0] for call in which.call_args_list])
+
     def make_protocol_fixture(self, root):
         protocol = root / 'runtime/devtools/headless-protocol'
         protocol.mkdir(parents=True, exist_ok=True)
@@ -33,57 +65,14 @@ class EnvironmentTest(unittest.TestCase):
             self.make_protocol_fixture(root)
             output = root / 'installation'
             output.mkdir()
-            runner.dev.prepare_protocol_files(root / 'runtime', output)
+            dev.prepare_protocol_files(root / 'runtime', output)
             self.assertEqual('request', (output / 'headless-protocol/request.schema.json').read_text())
             (root / 'runtime/devtools/headless-protocol/request.schema.json').write_text('changed')
-            runner.dev.prepare_protocol_files(root / 'runtime', output)
+            dev.prepare_protocol_files(root / 'runtime', output)
             self.assertEqual('changed', (output / 'headless-protocol/request.schema.json').read_text())
             self.assertEqual('protocol', (output / '11a-headless-automation-protocol.md').read_text())
 
-    def test_development_cache_key_uses_full_ref_and_checkout(self):
-        dev = runner.dev
-        with patch.object(dev.subprocess, "check_output", return_value="refs/heads/topic/one"), \
-             patch.object(dev, "root", Path("/tmp/checkout-one")):
-            first = dev.checkout_key()
-        with patch.object(dev.subprocess, "check_output", return_value="refs/heads/other/one"), \
-             patch.object(dev, "root", Path("/tmp/checkout-one")):
-            self.assertNotEqual(first, dev.checkout_key())
-        with patch.object(dev.subprocess, "check_output", return_value="refs/heads/topic/one"), \
-             patch.object(dev, "root", Path("/tmp/checkout-two")):
-            self.assertNotEqual(first, dev.checkout_key())
-
-    def test_dev_script_routes_cargo_to_runtime_target(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            script = root / "tooling/scripts/dev.py"
-            script.parent.mkdir(parents=True)
-            shutil.copyfile(runner.ROOT / "scripts/dev.py", script)
-            with patch.dict(os.environ, {"CARGO_TARGET_DIR": "custom"}), \
-                 patch.object(sys, "argv", [str(script)]), \
-                 patch("subprocess.check_output", return_value="refs/heads/test"), \
-                 patch("subprocess.run") as call, patch("shutil.copy2", side_effect=lambda src, dst: Path(dst).touch()):
-                runpy.run_path(str(script), run_name="__main__")
-            key = runner.dev.hashlib.sha256(os.fsencode('\0'.join([str(root), str(root / 'runtime'), str(root / 'studio'), 'refs/heads/test']))).hexdigest()
-            self.assertEqual(str(root / "runtime/custom/prometeu-dev" / key), call.call_args_list[0].kwargs["env"]["CARGO_TARGET_DIR"])
-
-    def test_cache_limit_requires_explicit_clean_and_preserves_existing_data(self):
-        dev = runner.dev
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            paths = []
-            for index in range(8):
-                path = root / f"{index:064x}"
-                path.mkdir()
-                (path / dev.MARKER).write_text('1\n')
-                os.utime(path, (index + 1, index + 1))
-                paths.append(path)
-            dev.check_cache_capacity(root, paths[-1])
-            with self.assertRaisesRegex(RuntimeError, 'make clean'):
-                dev.check_cache_capacity(root, root / ('f' * 64))
-            self.assertTrue(all(path.exists() for path in paths))
-
     def test_development_rebuilds_and_refreshes_changed_sources(self):
-        dev = runner.dev
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tooling = root / 'tooling'
@@ -103,11 +92,10 @@ class EnvironmentTest(unittest.TestCase):
                     for name in runner.BINARIES:
                         (output / name).write_text(revision.read_text())
             with patch.object(dev, 'root', root), patch.object(dev, 'tooling', tooling), \
-                 patch.object(dev, 'checkout_key', return_value='a' * 64), \
                  patch.object(sys, 'argv', ['dev.py', 'dev']), \
                  patch.dict(os.environ, {}, clear=True), patch.object(dev.subprocess, 'run', side_effect=build):
                 dev.main()
-                installed = tooling / 'build/dev' / ('a' * 64) / 'runtime/prometeu'
+                installed = source / 'target/release/prometeu'
                 self.assertEqual('one', installed.read_text())
                 revision.write_text('two')
                 dev.main()
@@ -116,11 +104,10 @@ class EnvironmentTest(unittest.TestCase):
             self.assertEqual('cargo', calls[0][0])
             self.assertIn(':prometeu-app:prepareDevClasspath', calls[1])
 
-    def test_clean_selects_branch_and_preserves_reports(self):
+    def test_clean_removes_legacy_caches_and_preserves_home_and_reports(self):
         spec = importlib.util.spec_from_file_location('tooling_clean', runner.ROOT / 'scripts/clean.py')
         clean = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(clean)
-        dev = runner.dev
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tooling = root / 'tooling'
@@ -129,23 +116,22 @@ class EnvironmentTest(unittest.TestCase):
             report = tooling / 'build/runs/evidence.json'
             report.parent.mkdir()
             report.write_text('keep')
-            with patch.object(dev, 'root', root), patch.object(clean, '__file__', str(tooling / 'scripts/clean.py')):
-                first, second = (dev.checkout_key('refs/heads/' + name) for name in ('one', 'two'))
-                for key in (first, second):
-                    path = cache / key
-                    path.mkdir()
-                    (path / dev.MARKER).write_text('1\n')
-                with patch.dict(os.environ, {'BRANCHES': 'one'}, clear=True):
-                    self.assertEqual(0, clean.main())
-                self.assertFalse((cache / first).exists())
-                self.assertTrue((cache / second).exists())
-                with patch.dict(os.environ, {}, clear=True):
-                    self.assertEqual(0, clean.main())
-                self.assertFalse((cache / second).exists())
-                self.assertEqual('keep', report.read_text())
+            home = cache / 'home'
+            home.mkdir()
+            (home / 'preferences').write_text('keep')
+            for name in ('one', 'two'):
+                path = cache / name
+                path.mkdir()
+                (path / '.prometeu-dev-cache').write_text('1\n')
+            with patch.object(clean, '__file__', str(tooling / 'scripts/clean.py')), patch.object(clean.subprocess, 'run') as cargo:
+                self.assertEqual(0, clean.main())
+            self.assertEqual(['cargo', 'clean'], cargo.call_args.args[0])
+            self.assertFalse((cache / 'one').exists())
+            self.assertFalse((cache / 'two').exists())
+            self.assertEqual('keep', report.read_text())
+            self.assertEqual('keep', (home / 'preferences').read_text())
 
     def test_launch_uses_dotenv_arguments_with_environment_override(self):
-        dev = runner.dev
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tooling = root / 'tooling'
@@ -162,19 +148,18 @@ class EnvironmentTest(unittest.TestCase):
                     output.mkdir(parents=True, exist_ok=True)
                     for name in runner.BINARIES:
                         (output / name).write_text('binary')
-                elif argv[0].endswith('/runtime/prometeu-runtime'):
+                elif argv[0].endswith('/target/release/prometeu-runtime'):
                     self.assertEqual(tooling, kwargs['cwd'])
             with patch.object(dev, 'root', root), patch.object(dev, 'tooling', tooling), \
-                 patch.object(dev, 'checkout_key', return_value='b' * 64), \
                  patch.object(sys, 'argv', ['dev.py', 'os']), \
                  patch.dict(os.environ, {'PROMETEU_OS_ARGS': '--file "from environment"'}, clear=True), \
                  patch.object(dev.subprocess, 'run', side_effect=invoke):
                 dev.main()
             self.assertEqual(['--file', 'from environment'], calls[-1][1:])
-            self.assertFalse(Path(calls[-1][0]).exists())
+            self.assertTrue(Path(calls[-1][0]).exists())
+            self.assertEqual(2, len(calls))
 
-    def test_studio_keeps_preferences_and_isolates_each_runtime(self):
-        dev = runner.dev
+    def test_studio_keeps_preferences_and_uses_direct_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tooling = root / 'tooling'
@@ -204,16 +189,15 @@ class EnvironmentTest(unittest.TestCase):
                     launches.append((pref, home, settings['runtimePath'], settings_path))
                     (pref / 'saved').write_text('persistent')
             with patch.object(dev, 'root', root), patch.object(dev, 'tooling', tooling), \
-                 patch.object(dev, 'checkout_key', return_value='c' * 64), \
                  patch.object(sys, 'argv', ['dev.py', 'studio']), \
                  patch.dict(os.environ, {'HOME': str(root / 'real-home')}, clear=True), patch.object(dev.subprocess, 'run', side_effect=invoke):
                 dev.main()
                 dev.main()
             self.assertEqual(launches[0][0], launches[1][0])
-            self.assertNotEqual(launches[0][2], launches[1][2])
+            self.assertEqual(launches[0][2], launches[1][2])
             self.assertEqual('persistent', (launches[0][0] / 'saved').read_text())
             self.assertEqual(launches[0][1], launches[1][1])
-            self.assertFalse(launches[0][3].exists())
+            self.assertTrue(launches[0][3].exists())
 
     def test_standalone_pbx_routes_cargo_from_selected_runtime(self):
         script = runner.ROOT / "scripts/pbx-conformance/run.py"
@@ -357,7 +341,7 @@ class DispatchTest(unittest.TestCase):
         return json.loads((run.run / "manifest.json").read_text())
 
     def test_failed_producer_aborts_pipeline_and_persists_logs(self):
-        run = runner.Runner(self.config, "integration-headless")
+        run = runner.Runner(self.config, "build")
         def failed_build():
             run.step("native-build", [sys.executable, "-c", "print('build failed');raise SystemExit(23)"], self.root)
         with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), patch.object(run, "build_runtime", side_effect=failed_build), patch.object(run, "build_studio") as studio:
@@ -400,7 +384,7 @@ class DispatchTest(unittest.TestCase):
 
     def test_headless_plan_needs_only_producer_checkouts(self):
         self.config.dry = True
-        run = runner.Runner(self.config, "integration-headless")
+        run = runner.Runner(self.config, "integration-tests")
         with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), patch.object(runner.subprocess, "Popen") as child:
             run.execute()
             child.assert_not_called()
@@ -467,6 +451,27 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("jacocoTestReport", steps[names.index("studio-unit-gate")]["argv"])
         self.assertIn("-x", steps[names.index("studio-unit-gate")]["argv"])
         self.assertIn("-x", steps[names.index("studio-coverage-gate")]["argv"])
+        no_coverage = str(self.config.root / "scripts/studio-no-coverage.init.gradle")
+        self.assertIn(no_coverage, steps[names.index("studio-headless")]["argv"])
+        self.assertNotIn(no_coverage, steps[names.index("studio-unit-gate")]["argv"])
+        for name in ("tooling-checks", "runtime-unit-gate", "studio-unit-gate",
+                     "native-packer-contract", "irbackend-rust-interop",
+                     "runtime-integration", "runtime-coverage-gate", "studio-coverage-gate"):
+            self.assertEqual(1, names.count(name), name)
+
+    def test_tests_route_combines_units_and_integration_once_without_coverage(self):
+        self.config.dry = True
+        run = runner.Runner(self.config, "tests")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}):
+            run.execute()
+        names = [step["name"] for step in run.manifest["steps"]]
+        for name in ("prepare-development", "runtime-unit-tests", "studio-local-unit-tests", "studio-native-tests",
+                     "native-packer-contract", "irbackend-rust-interop", "runtime-integration"):
+            self.assertEqual(1, names.count(name), name)
+        self.assertNotIn("runtime-coverage-gate", names)
+        self.assertNotIn("studio-coverage-gate", names)
+        studio = run.manifest["steps"][names.index("studio-native-tests")]
+        self.assertIn(str(self.config.root / "scripts/studio-unit.init.gradle"), studio["argv"])
 
     def test_verify_failure_before_coverage_stops_coverage_and_report(self):
         self.config.dry = True
@@ -479,25 +484,33 @@ class DispatchTest(unittest.TestCase):
         coverage.assert_not_called()
         self.assertEqual("FAILED", self.manifest(run)["status"])
 
-    def test_studio_coverage_rejects_changed_unit_execution_data(self):
-        run = runner.Runner(self.config, "verify")
-        data = self.config.studio / "module/build/jacoco/test.exec"
-        data.parent.mkdir(parents=True)
-        data.write_bytes(b"unit tests")
-        run.studio_unit_exec = run.studio_exec_identity()
-        data.write_bytes(b"integration overwrote data")
-        with patch.object(run, "step") as step, patch.object(runner.shutil, "copytree"), \
-             patch.object(runner.shutil, "copyfile"):
-            with self.assertRaisesRegex(runner.Failure, "changed during integration"):
-                run.coverage_gates()
-        self.assertNotIn("studio-coverage-gate", [call.args[0] for call in step.call_args_list])
-
     def test_runtime_coverage_failure_stops_studio_coverage(self):
         run = runner.Runner(self.config, "verify")
+        for name in ("runtime", "docs", "contracts"):
+            (self.root / name).mkdir()
+        (self.root / "product-version.txt").write_text("1")
         with patch.object(run, "step", side_effect=runner.Failure("coverage failed")) as step:
             with self.assertRaisesRegex(runner.Failure, "coverage failed"):
                 run.coverage_gates()
         self.assertEqual(["runtime-coverage-gate"], [call.args[0] for call in step.call_args_list])
+        self.assertEqual(self.config.runtime, step.call_args.args[2])
+
+    def test_integration_route_prepares_and_runs_integration(self):
+        run = runner.Runner(self.config, "integration-tests")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}), \
+             patch.object(run, "prepare_development") as prepare, patch.object(run, "build_pbx_inspector"), \
+             patch.object(run, "qualify"), patch.object(run, "integration_gate") as integration:
+            run.execute()
+        prepare.assert_called_once()
+        integration.assert_called_once()
+
+    def test_local_unit_route_uses_runtime_target_without_studio(self):
+        run = runner.Runner(self.config, "unit-tests-runtime")
+        with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}) as snapshot, \
+             patch.object(run, "step") as step:
+            run.execute()
+        snapshot.assert_not_called()
+        self.assertEqual(str(run.runtime_build_target()), step.call_args.args[3]["CARGO_TARGET_DIR"])
 
     def test_unit_junit_is_preserved_before_integration(self):
         run = runner.Runner(self.config, "verify")
@@ -542,12 +555,10 @@ class DispatchTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("stale")
         run = runner.Runner(self.config, "verify")
-        self.assertIn(str((build / "jacoco/test.exec").relative_to(studio)), run.studio_exec_identity())
         run.clear_studio_unit_evidence()
         self.assertFalse((build / "test-results/test").exists())
         self.assertFalse((build / "jacoco/test.exec").exists())
         self.assertTrue((build / "classes/java/main/Kept.class").exists())
-        self.assertEqual({}, run.studio_exec_identity())
 
     def test_parallel_verify_overlaps_rust_and_unit_but_waits_for_studio_gradle(self):
         self.config.dry = True
@@ -696,7 +707,7 @@ class DispatchTest(unittest.TestCase):
                 probe.build_runtime()
             self.assertNotEqual(str(targets[0]), step.call_args.args[3]["CARGO_TARGET_DIR"])
 
-    def test_inspector_cache_reuse_preserves_run_local_executables(self):
+    def test_inspector_uses_cargo_output(self):
         self.config.target = "host"
         targets = []
         names = ("pbx_inspect", "pbx_catalog_fixtures", "pbx_registry_fixtures")
@@ -713,15 +724,14 @@ class DispatchTest(unittest.TestCase):
         first = runner.Runner(self.config, "verify")
         with patch.object(first, "step", side_effect=fake_step):
             first.build_pbx_inspector()
-        original = first.run / "inspector-target/debug/examples/pbx_inspect"
+        original = targets[0] / "debug/examples/pbx_inspect"
         self.assertEqual("1", original.read_text())
         second = runner.Runner(self.config, "verify")
         with patch.object(second, "step", side_effect=fake_step):
             second.build_pbx_inspector()
         self.assertEqual(targets[0], targets[1])
-        self.assertEqual("1", original.read_text())
-        self.assertEqual("2", (second.run / "inspector-target/debug/examples/pbx_inspect").read_text())
-        self.assertEqual(runner.digest(original), first.manifest["artifacts"]["pbxInspector"]["executables"]["pbx_inspect"]["sha256"])
+        self.assertEqual("2", original.read_text())
+        self.assertEqual(str(original), second.manifest["artifacts"]["pbxInspector"]["executables"]["pbx_inspect"]["path"])
         self.config.dry = True
         for runtime, target in ((self.root / "other-checkout", "host"),):
             self.config.runtime, self.config.target = runtime, target
@@ -732,10 +742,9 @@ class DispatchTest(unittest.TestCase):
 
     def test_shared_runtime_target_and_override(self):
         run = runner.Runner(self.config, "verify")
-        key = runner.dev.checkout_key(runtime=self.config.runtime, studio=self.config.studio)
-        self.assertEqual(self.config.runtime / "target/prometeu-dev" / key, run.runtime_build_target())
+        self.assertEqual(self.config.runtime / "target", run.runtime_build_target())
         self.config.env["CARGO_TARGET_DIR"] = "custom target"
-        self.assertEqual(self.config.runtime / "custom target/prometeu-dev" / key, run.runtime_build_target())
+        self.assertEqual(self.config.runtime / "custom target", run.runtime_build_target())
         with patch.object(run, "step") as step:
             run.runtime_unit_gate()
             self.assertTrue(all(call.args[3]["CARGO_TARGET_DIR"] == str(run.runtime_build_target())
@@ -746,15 +755,16 @@ class DispatchTest(unittest.TestCase):
             run.rust_tests("integration", ["make", "test-integration"])
             self.assertEqual(str(run.runtime_build_target()), step.call_args.args[3]["CARGO_TARGET_DIR"])
         self.config.env["CARGO_TARGET_DIR"] = str(self.root / "absolute")
-        self.assertEqual((self.root / "absolute/prometeu-dev" / key).resolve(), run.runtime_build_target())
+        self.assertEqual((self.root / "absolute").resolve(), run.runtime_build_target())
         (self.root / "linked").symlink_to(self.root, target_is_directory=True)
         self.config.env["CARGO_TARGET_DIR"] = str(self.root / "linked")
         with self.assertRaises(runner.Failure):
             run.runtime_build_target()
+        self.config.env["CARGO_TARGET_DIR"] = str(self.root / "absolute")
         self.config.dry = True
         with patch.object(run, "step") as step:
             run.coverage_gates()
-            self.assertEqual(str(self.config.runtime / "target/coverage-build"),
+            self.assertEqual(str(run.runtime_build_target() / "coverage-build"),
                              step.call_args_list[0].args[3]["CARGO_TARGET_DIR"])
 
     def test_inspector_cache_rejects_symlinked_artifact(self):

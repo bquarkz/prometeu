@@ -47,8 +47,8 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 fn beacon() -> Project {
     let project = Project::new();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../studio/test-projects/beacon-workshop/assets");
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-fixtures/beacon-workshop/assets");
     copy_tree(&source, &project.0.join("assets"));
     project
 }

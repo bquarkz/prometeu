@@ -1,5 +1,10 @@
 # Prometeu Tooling
 
+`make -C tooling nuke` cleans the selected runtime's Cargo targets and the
+selected Studio's Gradle builds and local caches. It also removes **all** data
+under `tooling/build`, including run reports and development homes. It preserves
+the orchestrator lock and refuses to run while another tooling command holds it.
+
 The workspace entry point for preparing the environment and dispatching builds and
 integration tests. Runtime and Studio own their product tests and fixtures;
 Cargo and Gradle execute them there. This repository owns the dispatcher,
@@ -9,58 +14,60 @@ pipelines remain unit-only; this repository explicitly orchestrates integration.
 
 ## Quick start
 
+`make -C tooling unit-tests-runtime` runs the Rust workspace library and binary
+unit tests without requiring Java, Studio or coverage tools. Formatting, clippy,
+native contract tests and coverage remain part of the full verification gate.
+`unit-tests-studio` runs Studio's local JVM tests; native-dependent tests
+are listed in `scripts/studio-unit.init.gradle` and run in `integration-tests`.
+`unit-tests` runs both local suites; `tests` runs units and integration.
+`coverage` measures both producers and `verify` remains the delivery gate.
+Runtime coverage uses a separate instrumented target and runs in the runtime
+checkout; reports are retained per run.
+
 From this directory (or using `make -C /path/to/tooling`):
 
 ```sh
 cp .env.example .env
 # Set local paths / JAVA_HOME in .env when necessary.
-make venv
-make doctor
-make test
+make unit-tests
 make verify
 ```
 
-Python 3.9 or newer with the `venv` module is required. Except for `make clean`, Make commands create
-and uses this checkout's `.venv` automatically; manual activation is unnecessary.
+Python 3.9 or newer with the `venv` module is required. Test commands use this
+checkout's `.venv` automatically; manual activation is unnecessary.
 `make venv` can also prepare it explicitly. The runner and its tests use only the
 Python standard library, so setup does not download third-party dependencies.
 The environment is local and Git-ignored. Select its initial interpreter with
 `make venv PYTHON=/path/to/python3` before the first run. For direct Python commands,
 use `.venv/bin/python` or optionally run `source .venv/bin/activate`.
 
-`verify` runs the runtime `make ci-domains`, a separate successful Studio `clean`,
-then the Studio test/JaCoCo command. It validates the required packer unit
+`verify` runs the runtime checks and tests, Studio tests, integration and both
+coverage gates. It validates the required packer unit
 report, JUnit results, consolidated XML/HTML and the existing coverage floors
 (50% classes/methods/lines/instructions, 40% branches). It freezes unit coverage
 before building and running headless integration. Unit and integration coverage
 are kept separate.
 
-Development and verification builds share a Cargo target under
-`runtime/target/prometeu-dev/<key>`. The key hashes the checkout path and full
-branch ref and selected producer paths; detached HEAD uses the commit ID. Set `CARGO_TARGET_DIR` to change
-the base; relative paths resolve from the selected runtime checkout. Cargo and
-Gradle check source changes on every preparation. Up to eight recognized branch
-caches can coexist. Creating a ninth requires an explicit `make clean` for an
-unused branch. Unknown or symlinked data is never removed. Launches use independent
-temporary copies of the runtime and Studio JARs; Studio preferences and local
+Development and verification use the checkout's standard Cargo target. Set
+`CARGO_TARGET_DIR` to change it; relative paths resolve from the selected runtime
+checkout. Cargo and Gradle check source changes on preparation. Launches use
+the Cargo binaries and Studio classpath directly; Studio preferences and local
 settings persist under `build/dev/home` and are preserved by clean. The user's
 installed `codex-acp` is linked there if no adapter is already present. Qualification evidence and reports
 remain under `build/runs`.
 
 | Command | Behavior |
 | --- | --- |
-| `make venv` | Creates or reuses the local Python virtual environment. |
 | `make dev` | Prepares the local development runtime and Studio JARs without launching either application. |
-| `make studio` / `make os` | Prepares the development artifacts and launches Studio / the native runtime. |
-| `make doctor` | Checks producer checkouts, tools, Java 25 and native host target. |
-| `make test` | Tests this dispatcher, including failure and timeout behavior. |
-| `make clean` | Removes recognized development caches for all branches, preserving reports and qualification evidence. Refuses to run while the orchestrator is active. Use `make clean BRANCHES="main feature/example"` to select branches; full refs and detached commit IDs are also accepted. |
+| `make studio` / `make os` | Builds and launches Studio / the native runtime. `os` does not build Studio. |
+| `make unit-tests-runtime` / `make unit-tests-studio` / `make unit-tests` | Run local producer unit tests, separately or together. |
+| `make integration-tests` / `make tests` | Run native and cross-product integration, or units and integration together. |
+| `make coverage` | Run producer coverage gates. |
+| `make clean` | Runs Cargo clean and removes recognized legacy development caches, preserving home and reports. Refuses to run while the orchestrator is active. |
 | `make build-runtime` | Builds the local native distribution and extracts its umbrella ZIP into the current run. |
 | `make build-studio` | Runs `:prometeu-app:installDist`; snapshots the installation with bundled Java. |
 | `make build` | Builds both products; does not run integration tests. |
 | `make qualify-runtime` | Builds the runtime, then invokes the tooling native capacity qualifier against Studio's tests. |
-| `make integration-headless` / `make integration` | Builds, qualifies, prepares the compiler corpus, and runs the headless suites below. |
-| `make integration-desktop` | Builds, qualifies, prepares the corpus, and runs the selected desktop suites. Requires an active desktop session. |
 | `make verify` | Prepares development artifacts, then runs producer unit quality gates, typed ROM cartridge builds and firmware checks, and headless integration. |
 
 Dispatcher commands create their own run directory. Integration always prepares fresh
@@ -92,9 +99,9 @@ Existing environment values override the file, including assignments supplied to
 Make, for example:
 
 ```sh
-make integration-headless PROMETEU_STUDIO_DIR="/workspace/Prometeu Studio"
-PROMETEU_ENV_FILE=/workspace/integration.env make integration-desktop
-PROMETEU_DRY_RUN=1 make integration-headless
+make integration-tests PROMETEU_STUDIO_DIR="/workspace/Prometeu Studio"
+PROMETEU_ENV_FILE=/workspace/integration.env make integration-tests
+PROMETEU_DRY_RUN=1 make integration-tests
 ```
 
 | Variable | Default / meaning |

@@ -76,7 +76,7 @@ def main():
     output.unlink(missing_ok=True)
     junit.unlink(missing_ok=True)
     evidence.unlink(missing_ok=True)
-    subprocess.run([str(studio / "gradlew"), ":prometeu-app:assetCapacityProcessTest",
+    subprocess.run([str(studio / "gradlew"), "--init-script", str(Path(__file__).resolve().parent / "studio-no-coverage.init.gradle"), ":prometeu-app:assetCapacityProcessTest",
                     "--tests", TEST, f"-PstudioRuntimeInstall={installation}",
                     "--no-daemon", "--console=plain"], cwd=studio, check=True)
     suite = ET.parse(junit).getroot()

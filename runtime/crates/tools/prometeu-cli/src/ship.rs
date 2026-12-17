@@ -330,7 +330,7 @@ mod tests {
         ));
         fs::create_dir(&root).unwrap();
         let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../studio/test-projects/beacon-workshop/assets");
+            .join("../../../test-fixtures/beacon-workshop/assets");
         copy_tree(&assets, &root.join("assets"));
         fs::write(root.join("prometeu.json"), serde_json::json!({"manifest_version":2,"app_id":"00000000-0000-4000-8000-000000000001","identity_sha256":"0".repeat(64)}).to_string()).unwrap();
         let build = root.join("build");

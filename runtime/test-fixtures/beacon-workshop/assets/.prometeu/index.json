@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "next_asset_id": 5,
+  "assets": [
+    {
+      "asset_id": 1,
+      "asset_uuid": "baec0001-2026-4000-8000-000000000001",
+      "root": "workshop",
+      "included_in_build": true
+    },
+    {
+      "asset_id": 2,
+      "asset_uuid": "baec0001-2026-4000-8000-000000000002",
+      "root": "room",
+      "included_in_build": true
+    },
+    {
+      "asset_id": 3,
+      "asset_uuid": "baec0001-2026-4000-8000-000000000003",
+      "root": "arenas/workshop",
+      "included_in_build": true
+    },
+    {
+      "asset_id": 4,
+      "asset_uuid": "baec0001-2026-4000-8000-000000000004",
+      "root": "terrain",
+      "included_in_build": true
+    }
+  ]
+}

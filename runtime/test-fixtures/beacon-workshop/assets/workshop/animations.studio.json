@@ -1,0 +1,390 @@
+{
+  "schema_version": 1,
+  "bank_asset_uuid": "baec0001-2026-4000-8000-000000000001",
+  "bindings": [
+    {
+      "artifact_id": "robot_s_idle",
+      "glyph_id": 0,
+      "fingerprint": "a79530833295a16466fdda9e7d74e2faeaac4e3fd9119cb904273394414a24a7"
+    },
+    {
+      "artifact_id": "robot_s_step",
+      "glyph_id": 1,
+      "fingerprint": "4acb96336d804db47b83665a5eb118e606ba018c96a64955ede62e49ee545424"
+    },
+    {
+      "artifact_id": "robot_se_idle",
+      "glyph_id": 2,
+      "fingerprint": "17e7fb3c4c625730178d945da570bf1bd37e64f89682f7ee2dae61747ab862ac"
+    },
+    {
+      "artifact_id": "robot_se_step",
+      "glyph_id": 3,
+      "fingerprint": "a6aaefab936f6808e0e3db6fe2a4b8cbd1138220af78fb701cfc07fcd9883196"
+    },
+    {
+      "artifact_id": "robot_e_idle",
+      "glyph_id": 4,
+      "fingerprint": "3e5359ea5720daf836934e2bac96b622be538b81b856c7024512c59ea4751b61"
+    },
+    {
+      "artifact_id": "robot_e_step",
+      "glyph_id": 5,
+      "fingerprint": "c0dc7a0b196b8c596bb1d804fb4920317b47de0612e7d2875ae097a0e8076fa2"
+    },
+    {
+      "artifact_id": "robot_ne_idle",
+      "glyph_id": 6,
+      "fingerprint": "fb2ded15d069de71d43db94b7c6e57a3a9e3742695f07bae35ef3f0af3cbfc77"
+    },
+    {
+      "artifact_id": "robot_ne_step",
+      "glyph_id": 7,
+      "fingerprint": "143e5471f6786f10f9d5447b0ada2f823e466e946d097e158d7d44a633fedf65"
+    },
+    {
+      "artifact_id": "robot_n_idle",
+      "glyph_id": 8,
+      "fingerprint": "6cffeefe031f26a212bec0fe0c2d66ca37b2b1b9565c6a6e95a8012eb4b4209c"
+    },
+    {
+      "artifact_id": "robot_n_step",
+      "glyph_id": 9,
+      "fingerprint": "b4a571e9f4db6f620ddbccfd18f0808637f6715842dd53923dcaf612b6f5ae04"
+    },
+    {
+      "artifact_id": "robot_nw_idle",
+      "glyph_id": 10,
+      "fingerprint": "49cfdb3b59752adf077bfa5a0d88f3c02d2901264dc44421877934c8de073bd5"
+    },
+    {
+      "artifact_id": "robot_nw_step",
+      "glyph_id": 11,
+      "fingerprint": "1bb590382cc96626c826d83aab627211b5998822881848883eac8986dad1478e"
+    },
+    {
+      "artifact_id": "robot_w_idle",
+      "glyph_id": 12,
+      "fingerprint": "3c85ed48ea2ca69ca5f67aabcc9a59dc1badeb47d09561b55fe5f36a7af3008a"
+    },
+    {
+      "artifact_id": "robot_w_step",
+      "glyph_id": 13,
+      "fingerprint": "5f2cce5597c8df27a79bb24aec1305832e88726a2d7616105af908215795b682"
+    },
+    {
+      "artifact_id": "robot_sw_idle",
+      "glyph_id": 14,
+      "fingerprint": "fd8fcda1f50c13c2d63c376f0407a62378446c0b1347f79f7829972a48b8adf3"
+    },
+    {
+      "artifact_id": "robot_sw_step",
+      "glyph_id": 15,
+      "fingerprint": "63604f854feffeeb038208c3af2d72dcb1f719f3c8b8869d1ba78c12e3cfefeb"
+    },
+    {
+      "artifact_id": "drone_0",
+      "glyph_id": 16,
+      "fingerprint": "1030c3fddb834072ce349fb8fa8d2d8699365afc88be50b05ff326da7048b5de"
+    },
+    {
+      "artifact_id": "drone_1",
+      "glyph_id": 17,
+      "fingerprint": "fd4de1e9206c16462b2ddf207fead152e448d58e66e0a075c455b5c2b68f124c"
+    },
+    {
+      "artifact_id": "pulse_0",
+      "glyph_id": 18,
+      "fingerprint": "1af17d978522a920cbda8dc7382d0f1df7f35c41a12717d6376a6eb3922afbb2"
+    },
+    {
+      "artifact_id": "pulse_1",
+      "glyph_id": 19,
+      "fingerprint": "2c0ab61b034f51c6e2c5e1e6c9abe7e0613b2e7ad41780761ea99c7e5c50573d"
+    },
+    {
+      "artifact_id": "pulse_2",
+      "glyph_id": 20,
+      "fingerprint": "df80dcb9f25c6a2e1efbcb4bf72386b6b3441c445171032424b7cd253e7ed1b3"
+    },
+    {
+      "artifact_id": "beacon_off",
+      "glyph_id": 21,
+      "fingerprint": "4a4ac16daed8dce31ff51d83aa3fd0951e664736565035656cfebd94d57cfe92"
+    },
+    {
+      "artifact_id": "beacon_on",
+      "glyph_id": 22,
+      "fingerprint": "affb9acf288e37f576f2f4e51f6a3d9ca26181f4f0a0e3e4be1168ef8f86fa62"
+    },
+    {
+      "artifact_id": "floor",
+      "glyph_id": 23,
+      "fingerprint": "df8ae257d47bf17efbe92f03760f90249956db4e8cbb7b6459e32179c01aaf18"
+    },
+    {
+      "artifact_id": "wall",
+      "glyph_id": 24,
+      "fingerprint": "55b0d913422dbaa870e06d4228293d7bb3ac231fb99baa69eaed85d1d96b7534"
+    },
+    {
+      "artifact_id": "exit_closed",
+      "glyph_id": 25,
+      "fingerprint": "0287cd1e2b9022e45ec086051483063ab4fab95b3b42949380a122543eb12780"
+    },
+    {
+      "artifact_id": "exit_open",
+      "glyph_id": 26,
+      "fingerprint": "5481136bfc6a929bae8eba027dfb490ec3add4263331b700aed443b5a690c207"
+    },
+    {
+      "artifact_id": "equipment_rack",
+      "glyph_id": 27,
+      "fingerprint": "6fe423eae483b5440a88e84502abb7ab2cead0687e6fe9ea9897271aa0146630"
+    }
+  ],
+  "animators": [
+    {
+      "id": "robot",
+      "initial_clip": "idle_s",
+      "clips": [
+        {
+          "name": "idle_s",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_s_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_s",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_s_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_s_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_se",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_se_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_se",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_se_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_se_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_e",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_e_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_e",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_e_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_e_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_ne",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_ne_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_ne",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_ne_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_ne_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_n",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_n_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_n",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_n_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_n_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_nw",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_nw_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_nw",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_nw_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_nw_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_w",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_w_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_w",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_w_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_w_step",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "idle_sw",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_sw_idle",
+              "duration_ticks": 6
+            }
+          ]
+        },
+        {
+          "name": "move_sw",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "robot_sw_idle",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "robot_sw_step",
+              "duration_ticks": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drone",
+      "initial_clip": "fly",
+      "clips": [
+        {
+          "name": "fly",
+          "mode": "loop",
+          "frames": [
+            {
+              "artifact_id": "drone_0",
+              "duration_ticks": 6
+            },
+            {
+              "artifact_id": "drone_1",
+              "duration_ticks": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pulse",
+      "initial_clip": "pulse",
+      "clips": [
+        {
+          "name": "pulse",
+          "mode": "once",
+          "frames": [
+            {
+              "artifact_id": "pulse_0",
+              "duration_ticks": 4
+            },
+            {
+              "artifact_id": "pulse_1",
+              "duration_ticks": 4
+            },
+            {
+              "artifact_id": "pulse_2",
+              "duration_ticks": 4
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
