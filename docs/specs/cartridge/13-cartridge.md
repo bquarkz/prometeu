@@ -234,6 +234,17 @@ The JSON header carries:
 
 `asset_table` and `preload` are therefore no longer the primary runtime contract of `manifest.json`.
 
+Native preparation includes `assets_pa_sha256` when `assets.pa` exists: exactly
+64 lowercase hexadecimal digits containing the SHA-256 of the entire file.
+This optional field binds a prepared manifest to the asset bytes used by native
+shipping; it does not change the runtime asset format. Native shipping verifies
+the fingerprint against the bytes it packages and rejects missing or malformed
+identity for builds with packer sidecars. Independent cartridges without a
+fingerprint or sidecars remain supported. A lock file alone does not establish
+that a build is managed: shipping also creates it for independent builds. If
+all sidecars and the fingerprint are removed, the build cannot be distinguished
+from an independent cartridge.
+
 `preload` is structurally validated as part of `assets.pa` bootstrap:
 
 - each preload entry is `{ asset_id, slot }`;

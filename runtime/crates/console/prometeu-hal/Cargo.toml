@@ -12,3 +12,4 @@ prometeu-bytecode = { path = "../prometeu-bytecode" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.149", features = ["float_roundtrip"] }
 sha2 = "0.10"
+same-file = "1"

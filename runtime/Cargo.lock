@@ -2145,6 +2145,7 @@ dependencies = [
  "prometeu-test-support",
  "prometeu-vm",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2172,6 +2173,7 @@ name = "prometeu-hal"
 version = "0.1.0"
 dependencies = [
  "prometeu-bytecode",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
 mod prepare_cartridge;
+mod ship;
 mod verify;
 
 /// PROMETEU Dispatcher (CLI).
@@ -287,21 +288,14 @@ fn main() {
             description,
             cover_rgb,
         }) => {
-            let result = (|| -> std::io::Result<()> {
-                let cover = cover_rgb.map(std::fs::read).transpose()?;
-                let collection = match (&developer, &description, &cover) {
-                    (Some(developer), Some(description), Some(cover)) => {
-                        Some(prometeu_hal::pgc_writer::Collection {
-                            developer,
-                            description,
-                            cover_rgb: cover,
-                        })
-                    }
-                    (None, None, None) => None,
-                    _ => return Err(std::io::Error::other("incomplete collection metadata")),
-                };
-                prometeu_hal::pgc_writer::publish(&build, &output, machine_revision, collection)
-            })();
+            let result = ship::publish(
+                &build,
+                &output,
+                machine_revision,
+                developer.as_deref(),
+                description.as_deref(),
+                cover_rgb.as_deref(),
+            );
             if let Err(error) = result {
                 eprintln!("prometeu ship: {error}");
                 std::process::exit(1);

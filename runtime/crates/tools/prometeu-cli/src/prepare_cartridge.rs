@@ -1,7 +1,49 @@
 //! Materialize the existing directory-cartridge manifest from project inputs.
 use prometeu_hal::title_identity::{AppId, IdentityDigest};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, io, path::Path};
+
+fn read_array<T>(
+    root: &Path,
+    out: &Path,
+    name: &str,
+    parse: impl Fn(Value) -> Result<T, serde_json::Error>,
+) -> io::Result<(Value, Vec<T>)> {
+    let path = out.join(name);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((json!([]), Vec::new())),
+        Err(e) => return Err(io::Error::new(e.kind(), format!("{name}: {e}"))),
+    }
+    let resolved =
+        path.canonicalize().map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+    if !resolved.starts_with(root) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{name}: artifact escapes project"),
+        ));
+    }
+    let bytes = fs::read(resolved).map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {e}")))?;
+    let entries = value.as_array().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, format!("{name}: expected an array"))
+    })?;
+    let mut typed = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        if !entry.is_object() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{name}[{index}]: expected an object"),
+            ));
+        }
+        typed.push(parse(entry.clone()).map_err(|e| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("{name}[{index}]: {e}"))
+        })?);
+    }
+    Ok((value, typed))
+}
 
 pub fn prepare(
     project: &Path,
@@ -63,18 +105,59 @@ pub fn prepare(
     // all come from the same recovered generation.
     let _publication = prometeu_packer::acquire_output_guard(&root, &out)
         .map_err(|e| io::Error::other(e.message))?;
-    let array = |name: &str| -> io::Result<Value> {
-        let path = out.join(name);
-        if !path.exists() {
-            return Ok(json!([]));
+    let (assets, typed_assets) = read_array(
+        &root,
+        &out,
+        "asset_table.json",
+        serde_json::from_value::<prometeu_hal::asset::AssetEntry>,
+    )?;
+    let (preload, typed_preload) = read_array(
+        &root,
+        &out,
+        "preload.json",
+        serde_json::from_value::<prometeu_hal::asset::PreloadEntry>,
+    )?;
+    let mut claimed = HashSet::new();
+    for (index, item) in typed_preload.iter().enumerate() {
+        let asset =
+            typed_assets.iter().find(|asset| asset.asset_id == item.asset_id).ok_or_else(|| {
+                bad(&format!(
+                    "preload.json[{index}]: asset {} not found in asset_table.json",
+                    item.asset_id
+                ))
+            })?;
+        if !claimed.insert((asset.bank_type, item.slot)) {
+            return Err(bad(&format!(
+                "preload.json[{index}]: slot {} already claimed for {:?}",
+                item.slot, asset.bank_type
+            )));
         }
-        if !path.canonicalize()?.starts_with(&root) {
-            return Err(bad("artifact escapes project"));
+    }
+    let mut manifest = json!({"magic":"PMTU", "cartridge_version":2, "app_id":app_id, "identity_sha256":identity, "title":title, "app_version":version, "app_mode":mode, "capabilities":capabilities, "asset_table":assets, "preload":preload});
+    let asset_path = out.join("assets.pa");
+    match fs::symlink_metadata(&asset_path) {
+        Ok(_) => {
+            let resolved = asset_path
+                .canonicalize()
+                .map_err(|e| io::Error::new(e.kind(), format!("assets.pa: {e}")))?;
+            if !resolved.starts_with(&root) {
+                return Err(bad("assets.pa escapes project"));
+            }
+            let mut file = fs::File::open(resolved)?;
+            let mut hash = Sha256::new();
+            let mut buffer = [0; 16384];
+            loop {
+                let count = io::Read::read(&mut file, &mut buffer)?;
+                if count == 0 {
+                    break;
+                }
+                hash.update(&buffer[..count]);
+            }
+            manifest["assets_pa_sha256"] = json!(format!("{:x}", hash.finalize()));
         }
-        let value: Value = serde_json::from_slice(&fs::read(path)?)?;
-        Ok(if value.is_array() { value } else { json!([]) })
-    };
-    let mut manifest = json!({"magic":"PMTU", "cartridge_version":2, "app_id":app_id, "identity_sha256":identity, "title":title, "app_version":version, "app_mode":mode, "capabilities":capabilities, "asset_table":array("asset_table.json")?, "preload":array("preload.json")?});
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     if let Some(slots) = slots {
         manifest["memcard_slots"] = json!(slots);
     }
@@ -151,6 +234,19 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn broken_asset_link_does_not_replace_manifest() {
+        let root = root();
+        let out = root.join("build");
+        prepare(&root, &out, "Game", "1", "Game", &[]).unwrap();
+        let before = fs::read(out.join("manifest.json")).unwrap();
+        std::os::unix::fs::symlink("missing", out.join("assets.pa")).unwrap();
+        assert!(prepare(&root, &out, "Game", "1", "Game", &[]).is_err());
+        assert_eq!(fs::read(out.join("manifest.json")).unwrap(), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn manifest_recovers_incomplete_preparation() {
         for state in [".prometeu-packer-preparing", ".prometeu-packer-finished"] {
@@ -161,11 +257,14 @@ mod tests {
             if state.ends_with("preparing") {
                 fs::write(journal.join("owner"), b"prometeu").unwrap();
             }
-            fs::write(out.join("asset_table.json"), br#"["old"]"#).unwrap();
+            fs::write(out.join("asset_table.json"), br#"[{"asset_id":1,"asset_name":"old","bank_type":"GLYPH","offset":0,"size":1,"decoded_size":1,"codec":"NONE","metadata":{}}]"#).unwrap();
             prepare(&root, &out, "Game", "1.0", "Game", &[]).unwrap();
             let manifest: Value =
                 serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
-            assert_eq!(manifest["asset_table"], json!(["old"]));
+            assert_eq!(
+                manifest["asset_table"],
+                json!([{"asset_id":1,"asset_name":"old","bank_type":"GLYPH","offset":0,"size":1,"decoded_size":1,"codec":"NONE","metadata":{}}])
+            );
             assert!(!journal.exists());
             fs::remove_dir_all(root).unwrap();
         }
@@ -179,16 +278,19 @@ mod tests {
         fs::create_dir_all(&journal).unwrap();
         fs::write(journal.join("owner"), b"prometeu-packer-v1").unwrap();
         fs::write(journal.join("presence"), b"0110").unwrap();
-        fs::write(journal.join("previous-asset_table.json"), br#"["old"]"#).unwrap();
-        fs::write(journal.join("previous-preload.json"), br#"["old-preload"]"#).unwrap();
+        fs::write(journal.join("previous-asset_table.json"), br#"[{"asset_id":1,"asset_name":"old","bank_type":"GLYPH","offset":0,"size":1,"decoded_size":1,"codec":"NONE","metadata":{}}]"#).unwrap();
+        fs::write(journal.join("previous-preload.json"), br#"[{"asset_id":1,"slot":0}]"#).unwrap();
         fs::write(out.join("asset_table.json"), br#"["new"]"#).unwrap();
         fs::write(out.join("preload.json"), br#"["new-preload"]"#).unwrap();
 
         prepare(&root, &out, "Game", "1.0", "Game", &[]).unwrap();
         let manifest: Value =
             serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
-        assert_eq!(manifest["asset_table"], json!(["old"]));
-        assert_eq!(manifest["preload"], json!(["old-preload"]));
+        assert_eq!(
+            manifest["asset_table"],
+            json!([{"asset_id":1,"asset_name":"old","bank_type":"GLYPH","offset":0,"size":1,"decoded_size":1,"codec":"NONE","metadata":{}}])
+        );
+        assert_eq!(manifest["preload"], json!([{"asset_id":1,"slot":0}]));
         assert!(!journal.exists());
         fs::remove_dir_all(root).unwrap();
     }
@@ -247,17 +349,72 @@ mod integration_tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn invalid_artifacts_never_publish() {
+        for name in ["asset_table.json", "preload.json"] {
+            let root = root();
+            let out = root.join("build");
+            fs::create_dir_all(&out).unwrap();
+            // Historically non-array roots were silently changed to empty arrays;
+            // rejecting them is an intentional correction to that policy.
+            for invalid in [
+                "{}",
+                "\"text\"",
+                "42",
+                "true",
+                "null",
+                "[",
+                "[{}]",
+                "[[]]",
+                "[1]",
+                r#"[{"asset_id":"wrong","slot":0}]"#,
+            ] {
+                fs::write(out.join(name), invalid).unwrap();
+                let error = prepare(&root, &out, "T", "1", "Game", &[]).unwrap_err();
+                assert!(error.to_string().contains(name), "{name}: {invalid}: {error}");
+                assert!(!out.join("manifest.json").exists());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::symlink;
+                fs::remove_file(out.join(name)).unwrap();
+                symlink("missing.json", out.join(name)).unwrap();
+                assert!(
+                    prepare(&root, &out, "T", "1", "Game", &[])
+                        .unwrap_err()
+                        .to_string()
+                        .contains(name)
+                );
+                assert!(!out.join("manifest.json").exists());
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+    #[test]
     fn arrays_and_path_failures_preserve_previous_manifest() {
         let root = root();
         let out = root.join("build");
         fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("asset_table.json"), "{}").unwrap();
+        fs::write(out.join("asset_table.json"), "[]").unwrap();
         fs::write(out.join("preload.json"), "[]").unwrap();
         prepare(&root, &out, "T", "1", "Game", &[]).unwrap();
         let bytes = fs::read(out.join("manifest.json")).unwrap();
         let v: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["asset_table"], json!([]));
         assert!(prepare(&root, &root.join("../escape"), "T", "1", "Game", &[]).is_err());
+        for invalid in ["{}", "null", "[{}]", "[[]]", "[1]"] {
+            fs::write(out.join("asset_table.json"), invalid).unwrap();
+            let error = prepare(&root, &out, "T", "1", "Game", &[]).unwrap_err();
+            assert!(error.to_string().contains("asset_table.json"));
+            assert_eq!(fs::read(out.join("manifest.json")).unwrap(), bytes);
+        }
+        fs::write(out.join("asset_table.json"), "[]").unwrap();
+        fs::write(out.join("preload.json"), r#"[{"asset_id":3,"slot":0}]"#).unwrap();
+        assert!(
+            prepare(&root, &out, "T", "1", "Game", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("asset 3")
+        );
         fs::write(out.join("preload.json"), "[").unwrap();
         assert!(prepare(&root, &out, "T", "1", "Game", &[]).is_err());
         assert_eq!(fs::read(out.join("manifest.json")).unwrap(), bytes);
@@ -266,6 +423,10 @@ mod integration_tests {
             use std::os::unix::fs::symlink;
             fs::remove_file(out.join("preload.json")).unwrap();
             symlink("/etc/hosts", out.join("preload.json")).unwrap();
+            assert!(prepare(&root, &out, "T", "1", "Game", &[]).is_err());
+            assert_eq!(fs::read(out.join("manifest.json")).unwrap(), bytes);
+            fs::remove_file(out.join("preload.json")).unwrap();
+            symlink("missing.json", out.join("preload.json")).unwrap();
             assert!(prepare(&root, &out, "T", "1", "Game", &[]).is_err());
             assert_eq!(fs::read(out.join("manifest.json")).unwrap(), bytes);
         }
@@ -296,6 +457,32 @@ mod integration_tests {
         let actual: Value =
             serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
         assert_eq!(actual, expected);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn preserves_extensions_and_rejects_duplicate_bank_slots() {
+        let root = root();
+        let out = root.join("build");
+        fs::create_dir_all(&out).unwrap();
+        let asset = json!({"asset_id": 7, "asset_name": "tiles", "bank_type": "GLYPH", "offset": 0, "size": 1, "decoded_size": 1, "codec": "NONE", "metadata": {"custom": true}, "extension": 42});
+        fs::write(out.join("asset_table.json"), json!([asset]).to_string()).unwrap();
+        fs::write(out.join("preload.json"), r#"[{"asset_id":7,"slot":0,"extra":true}]"#).unwrap();
+        prepare(&root, &out, "T", "1", "Game", &[]).unwrap();
+        let before = fs::read(out.join("manifest.json")).unwrap();
+        let manifest: Value = serde_json::from_slice(&before).unwrap();
+        assert_eq!(manifest["asset_table"][0]["extension"], 42);
+        assert_eq!(manifest["preload"][0]["extra"], true);
+        prepare(&root, &out, "T", "1", "Game", &[]).unwrap();
+        assert_eq!(fs::read(out.join("manifest.json")).unwrap(), before);
+        fs::write(out.join("preload.json"), r#"[{"asset_id":7,"slot":0},{"asset_id":7,"slot":0}]"#)
+            .unwrap();
+        assert!(
+            prepare(&root, &out, "T", "1", "Game", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("already claimed")
+        );
+        assert_eq!(fs::read(out.join("manifest.json")).unwrap(), before);
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
