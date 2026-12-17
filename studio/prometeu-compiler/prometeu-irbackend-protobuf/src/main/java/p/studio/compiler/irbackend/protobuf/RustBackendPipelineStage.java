@@ -52,44 +52,12 @@ public final class RustBackendPipelineStage implements PipelineStage {
                 throw new NoSuchFileException(executable.toString());
             }
             phaseStart = System.nanoTime();
-            var process = new ProcessBuilder(executable.toString(), "compile", "--input", input.toString(), "--output", output.toString(), "--profile", ctx.config.vmProfile())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            var captured = new java.io.ByteArrayOutputStream();
-            var reader = Thread.ofVirtual().start(() -> {
-                try (var stream = process.getErrorStream()) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = stream.read(buffer)) != -1) {
-                        int remaining = 1024 * 1024 - captured.size();
-                        if (remaining > 0) captured.write(buffer, 0, Math.min(count, remaining));
-                    }
-                } catch (java.io.IOException ignored) {
-                    // The controlling thread closes the stream when abandoning the process.
-                }
-            });
-            int status;
-            try {
-                if (!process.waitFor(2, java.util.concurrent.TimeUnit.MINUTES)) {
-                    terminate(process);
-                    closeAsync(process.getErrorStream());
-                    throw new java.io.IOException("compiler timed out");
-                }
-                status = process.exitValue();
-                reader.join(1000);
-                if (reader.isAlive()) {
-                    terminate(process);
-                    closeAsync(process.getErrorStream());
-                    throw new java.io.IOException("compiler diagnostic stream did not close");
-                }
-            } catch (InterruptedException e) {
-                terminate(process);
-                closeAsync(process.getErrorStream());
-                Thread.currentThread().interrupt();
-                throw e;
-            }
+            var result = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable, java.util.List.of("compile", "--input", input.toString(), "--output", output.toString(), "--profile", ctx.config.vmProfile()), null, java.util.Map.of(), java.time.Duration.ofMinutes(2), 1024 * 1024));
+            int status = result.exitCode();
+            if (status != 0 && result.stderr().truncated()) throw new java.io.IOException("compiler diagnostic exceeded capture limit");
             timing.accept("process", System.nanoTime() - phaseStart);
             if (status != 0) {
-                var json = new ObjectMapper().readTree(captured.toByteArray());
+                var json = new ObjectMapper().readTree(result.stderr().bytes());
                 if (json == null || json.path("version").asInt() != 1 || !json.path("code").isTextual() || !json.path("message").isTextual()) throw new java.io.IOException("invalid compiler diagnostic");
                 var diagnostic = json.path("diagnostic");
                 var rawSpan = diagnostic.path("span");
@@ -172,16 +140,4 @@ public final class RustBackendPipelineStage implements PipelineStage {
             }
         }
     }
-    private static void terminate(Process process) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
-    }
-
-    private static void closeAsync(java.io.InputStream stream) {
-        // A concurrent read may hold the stream lock, so closing must not block the build.
-        Thread.ofVirtual().start(() -> {
-            try { stream.close(); } catch (java.io.IOException ignored) { }
-        });
-    }
-
 }

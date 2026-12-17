@@ -88,4 +88,17 @@ class NativePackInstalledTest {
             assertEquals("5879d4511e5280f0daf3d6442be260306b8cfd14b92d5a39a08edbfd3210a6ff", java.util.HexFormat.of().formatHex(digest));
         }
     }
+    @Test void nativeCompilerReturnsStructuredFailureThroughStudioAdapter() {
+        Path executable = Path.of(System.getProperty("studio.test.runtimeInstall"), "prometeu").toAbsolutePath();
+        var ctx = p.studio.compiler.models.BuilderPipelineContext.fromConfig(new p.studio.compiler.messages.BuilderPipelineConfig(false, root.toString()));
+        ctx.irBackend = p.studio.compiler.models.IRBackend.builder()
+                .entryPointModuleId(new p.studio.compiler.source.identifiers.ModuleId(0)).build();
+        var issues = new p.studio.compiler.irbackend.protobuf.RustBackendPipelineStage(executable).run(ctx, p.studio.utilities.logs.LogAggregator.with(s -> {}));
+        assertTrue(issues.hasErrors());
+        var issue = issues.asCollection().iterator().next();
+        assertNotEquals("RUST_BACKEND_OPERATION_FAILURE", issue.getCode());
+        assertNotNull(issue.getContext().parameters().get("path"));
+        assertNotEquals(0, issue.getContext().parameters().get("exitStatus"));
+        assertNull(ctx.bytecodeBytes);
+    }
 }

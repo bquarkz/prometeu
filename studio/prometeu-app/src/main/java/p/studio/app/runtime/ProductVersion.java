@@ -23,20 +23,18 @@ public final class ProductVersion {
             Path executable = Path.of(installation).resolve(name + suffix);
             if (!Files.isRegularFile(executable) || !Files.isExecutable(executable))
                 throw new IllegalArgumentException("Runtime executable not found: " + executable);
-            Process process = null;
             try {
-                process = new ProcessBuilder(executable.toString(), "--version").redirectErrorStream(true).start();
-                if (!process.waitFor(10, TimeUnit.SECONDS)) throw new IllegalArgumentException("Runtime version check timed out: " + executable);
-                String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                var process = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable.toAbsolutePath(), java.util.List.of("--version"), null, java.util.Map.of(), java.time.Duration.ofSeconds(10), 65536));
+                String output = (process.stdout().text() + process.stderr().text()).trim();
                 int separator = output.lastIndexOf(' ');
-                if (process.exitValue() != 0 || separator < 0 || !output.substring(separator + 1).equals(expected))
+                if ((process.stdout().truncated() || process.stderr().truncated()) || process.exitCode() != 0 || separator < 0 || !output.substring(separator + 1).equals(expected))
                     throw new IllegalArgumentException("Runtime product version does not match Studio " + expected + ": " + executable);
             } catch (java.io.IOException failure) {
                 throw new IllegalArgumentException("Cannot check runtime version: " + executable, failure);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IllegalArgumentException("Runtime version check interrupted", interrupted);
-            } finally { if (process != null && process.isAlive()) process.destroyForcibly(); }
+            }
         }
     }
 }

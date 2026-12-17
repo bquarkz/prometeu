@@ -133,7 +133,6 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             Files.createDirectories(destination.getParent());
             admitOutput(project.rootPath(), destination.getParent());
             Path cover = null;
-            Path log = null;
             try {
                 var command = new ArrayList<String>(List.of(executable.toString(), "ship",
                         project.rootPath().resolve("build").toAbsolutePath().toString(), destination.toAbsolutePath().toString(),
@@ -143,19 +142,16 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                     Files.write(cover, coverRgb(project));
                     command.addAll(List.of("--developer", details.developer(), "--description", details.description(), "--cover-rgb", cover.toString()));
                 }
-                log = Files.createTempFile("prometeu-ship-", ".log");
-                var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
                 try {
-                    if (process.waitFor() != 0) throw new IOException("Runtime publication failed: " + Files.readString(log).strip());
+                    var process = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable, command.subList(1, command.size()), null, java.util.Map.of(), java.time.Duration.ofMinutes(2), 1024 * 1024));
+                    if (process.exitCode() != 0) throw new IOException("Runtime publication failed: " + (process.stdout().text() + (process.stdout().truncated() ? " [stdout truncated]" : "") + process.stderr().text() + (process.stderr().truncated() ? " [stderr truncated]" : "")).strip());
                 } catch (InterruptedException interrupted) {
-                    process.destroyForcibly();
                     Thread.currentThread().interrupt();
                     throw new java.util.concurrent.CancellationException("Publication cancelled");
                 }
                 return destination.toAbsolutePath();
             } finally {
                 if (cover != null) Files.deleteIfExists(cover);
-                if (log != null) Files.deleteIfExists(log);
             }
         });
     }

@@ -23,20 +23,15 @@ public final class NativeManifestExecution implements ManifestExecution {
         if (!Files.isRegularFile(executable) || !Files.isExecutable(executable)) throw new IOException("Runtime CLI not found: " + executable);
         var command = new ArrayList<>(List.of(executable.toString(), "prepare-cartridge", "--project", project.rootPath().toString(), "--output", output.toString(), "--title", project.name(), "--app-version", project.version(), "--app-mode", project.target().exportReferenceName()));
         for (String capability : capabilities) command.addAll(List.of("--capability", capability));
-        Path log = Files.createTempFile("prometeu-manifest-", ".log");
         try {
-            var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            try {
-                int exit = process.waitFor();
-                if (exit != 0) throw new IOException("Native manifest preparation failed: " + Files.readString(log).strip());
-            } catch (InterruptedException interrupted) {
-                process.destroyForcibly();
-                Thread.currentThread().interrupt();
-                throw new CancellationException("Manifest preparation cancelled");
-            }
+            var process = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable, command.subList(1, command.size()), null, java.util.Map.of(), java.time.Duration.ofMinutes(2), 1024 * 1024));
+            if (process.exitCode() != 0) throw new IOException("Native manifest preparation failed: " + (process.stdout().text() + (process.stdout().truncated() ? " [stdout truncated]" : "") + process.stderr().text() + (process.stderr().truncated() ? " [stderr truncated]" : "")).strip());
             Path result = output.resolve("manifest.json");
             if (!Files.isRegularFile(result)) throw new IOException("Native manifest preparation did not produce " + result);
             return result;
-        } finally { Files.deleteIfExists(log); }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("Manifest preparation cancelled");
+        }
     }
 }

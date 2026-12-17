@@ -101,7 +101,6 @@ public final class NativePackExecution implements PackExecution {
 
     private PackWorkspaceResult invoke(PackWorkspaceRequest request, ProjectLocalStudioSetup setup) {
         long start = System.nanoTime();
-        Path stdout = null, stderr = null;
         try {
             String installation = settings.resolve(setup == null ? null : setup.prometeuRuntimePath());
             String executableName = System.getProperty("os.name").startsWith("Windows") ? "prometeu.exe" : "prometeu";
@@ -117,18 +116,17 @@ public final class NativePackExecution implements PackExecution {
             }
             if (request.soundDecodedByteLimit() != null)
                 command.addAll(List.of("--sound-decoded-byte-limit", request.soundDecodedByteLimit().toString()));
-            stdout = Files.createTempFile("prometeu-pack-", ".out");
-            stderr = Files.createTempFile("prometeu-pack-", ".err");
-            var process = new ProcessBuilder(command).redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
-            int exit;
-            try { exit = process.waitFor(); }
-            catch (InterruptedException interrupted) {
-                process.destroyForcibly();
+            p.infra.process.ProcessExecutor.Result process;
+            try {
+                process = p.infra.process.ProcessExecutor.execute(new p.infra.process.ProcessExecutor.Request(executable, command.subList(1, command.size()), null, java.util.Map.of(), java.time.Duration.ofMinutes(2), 4 * 1024 * 1024));
+            } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new CancellationException("Native pack cancelled");
             }
-            String report = Files.readString(stdout);
-            String error = Files.readString(stderr).trim();
+            int exit = process.exitCode();
+            if (process.stdout().truncated()) throw new IOException("Native pack report exceeded capture limit");
+            String report = process.stdout().text();
+            String error = process.stderr().text().trim() + (process.stderr().truncated() ? " [stderr truncated]" : "");
             if (report.isBlank()) throw new IOException("Native pack exited " + exit + (error.isBlank() ? " without a report" : ": " + error));
             JsonNode result = json.readTree(report);
             if (result == null || !result.isObject()) throw new IOException("Native pack returned an invalid report");
@@ -158,9 +156,6 @@ public final class NativePackExecution implements PackExecution {
             throw cancelled;
         } catch (Exception failure) {
             return failed(failure, start);
-        } finally {
-            try { if (stdout != null) Files.deleteIfExists(stdout); } catch (IOException ignored) { }
-            try { if (stderr != null) Files.deleteIfExists(stderr); } catch (IOException ignored) { }
         }
     }
 
