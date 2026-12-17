@@ -29,7 +29,7 @@ becomes a frame, see the [platform architecture](docs/architecture/platform.md).
 | Learn PBS and its SDK | [PBS quickstart and language index](docs/specs/compiler-languages/pbs/README.md#installed-quickstart-informative) |
 | Work with cartridge data | [Typed ROM asset guide](docs/guides/typed-rom-assets.md) and [cartridge specification](docs/specs/cartridge/13-cartridge.md) |
 | Understand the machine | [Machine specifications](docs/specs/runtime/README.md) and [VM architecture](docs/architecture/ARCHITECTURE.md) |
-| Build or contribute to the project | [Getting started](#getting-started), [project directories](#project-directories) and [validation](#validation) |
+| Build or contribute to the project | [Getting started](#getting-started), [project directories](#project-directories) and [tooling](tooling/README.md) |
 | Find a specification or engineering guide | [Documentation index](docs/README.md) |
 
 ## Getting started
@@ -86,19 +86,6 @@ the specifications define the contracts within their respective scopes.
 See the [specification guide](docs/specs/README.md) for contract ownership and
 the [documentation link checks](docs/README.md#check-documentation-links) for
 verifying navigation.
-
-## Validation
-
-The complete workspace quality gate runs product checks, builds and selected
-headless integration suites:
-
-```bash
-make -C tooling verify
-```
-
-See the [tooling README](tooling/README.md) for prerequisites, focused checks,
-suite selection and run manifests. The [engineering instructions](AGENTS.md)
-describe the delivery gate.
 
 ## Licensing
 
