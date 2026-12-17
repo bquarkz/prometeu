@@ -1,0 +1,11 @@
+{
+  "schema_version" : 1,
+  "type" : "rom",
+  "asset_uuid" : "588e1bce-68e5-49cd-9929-8c3204705b0a",
+  "name" : "turtle",
+  "model" : "EnemyDef",
+  "values" : {
+    "hp" : 2,
+    "name" : "turtle"
+  }
+}

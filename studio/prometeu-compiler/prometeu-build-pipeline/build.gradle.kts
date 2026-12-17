@@ -46,7 +46,7 @@ tasks.register<Test>("pongPipelineTest") {
     description = "Checks analysis, compilation and bytecode publication on the Pong project."
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform { includeTags("integration") }
+    useJUnitPlatform()
     include("**/PongProjectPipelineIntegrationTest.class")
     val pong = rootProject.file("test-projects/pong")
     inputs.files(fileTree(pong) {

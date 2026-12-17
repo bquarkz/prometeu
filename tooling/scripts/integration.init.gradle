@@ -11,44 +11,6 @@ gradle.projectsEvaluated {
     def selected = System.getenv('PROMETEU_TEST_TASKS').split(',') as Set
     def corpus = root.project(':prometeu-compiler:prometeu-build-pipeline').layout.buildDirectory.dir('registry-conformance').get().asFile
 
-    // Reuse the producer's existing PBS/backend tests to prepare native fixtures.
-    def architecture = root.project(':prometeu-architecture-tests')
-    architecture.tasks.register('toolingFixturesTest', Test) {
-        testClassesDirs = architecture.sourceSets.test.output.classesDirs
-        classpath = architecture.sourceSets.test.runtimeClasspath
-        useJUnitPlatform { includeTags('integration') }
-        include('p/studio/compiler/backend/irvm/*Test.class')
-        systemProperty('pbs.registryConformanceDirectory', corpus.absolutePath)
-        systemProperty('prometeu.test.rustBackendExecutable', root.findProperty('rustBackendExecutable'))
-        systemProperty('studio.test.pbxInspector', root.findProperty('pbxInspectorExecutable'))
-    }
-
-    def pipeline = root.project(':prometeu-compiler:prometeu-build-pipeline')
-    pipeline.tasks.register('toolingRegistryFixturesTest', Test) {
-        testClassesDirs = pipeline.sourceSets.test.output.classesDirs
-        classpath = pipeline.sourceSets.test.runtimeClasspath
-        useJUnitPlatform()
-        include('**/RuntimeCatalogPipelineTest.class', '**/ArrayCopyPipelineTest.class',
-                '**/IdentityHashingPipelineTest.class', '**/PbxRegistryConformanceTest.class',
-                '**/StoragePublicationPipelineTest.class', '**/TypedCommonPipelineTest.class')
-    }
-
-    def app = root.project(':prometeu-app')
-    app.tasks.register('typedRomFixturesTest', Test) {
-        testClassesDirs = app.sourceSets.test.output.classesDirs
-        classpath = app.sourceSets.test.runtimeClasspath
-        useJUnitPlatform()
-        filter {
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileTwoInstancesAndRebuildAfterEditingOne')
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomArrayCartridges')
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomMapCartridges')
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceCartridges')
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceArrayCartridges')
-            includeTestsMatching('p.studio.app.compiler.TypedRomAssetTest.compileRomReferenceMapCartridges')
-        }
-        systemProperty('pbs.romConformanceDirectory', new File(reportRoot, 'cartridges').absolutePath)
-    }
-
     root.allprojects { project ->
         project.tasks.withType(Test).configureEach { task ->
             if (selected.contains(task.name)) {

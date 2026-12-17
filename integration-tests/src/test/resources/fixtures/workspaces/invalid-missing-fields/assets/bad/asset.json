@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "type": "glyph_bank",
+  "inputs": "wrong",
+  "output": {
+    "codec": ""
+  },
+  "preload": {
+    "enabled": true
+  }
+}

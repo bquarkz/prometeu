@@ -20,7 +20,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Tag("integration")
 class PongProjectPipelineIntegrationTest {
     @TempDir Path projectRoot;
 
@@ -96,39 +95,7 @@ class PongProjectPipelineIntegrationTest {
         assertTrue(documentDiagnostics.stream().anyMatch(issue -> issue.isError() && issue.getCode() != null && issue.getStart() != null && issue.getEnd() != null));
     }
 
-    @Test
-    void compileShouldProduceInMemoryBytecodeWithoutWritingProgramBytecode() throws IOException {
-        final var outputPath = resetOutput(projectRoot);
-        final var logs = bufferedLogs();
-        final var context = context(new BuilderPipelineConfig(false, projectRoot.toString()));
 
-        final var result = assertDoesNotThrow(
-                () -> p.studio.test.RustBackendPipeline.create().compile(context, logs),
-                () -> "compile unexpectedly failed for " + projectRoot);
-
-        assertNotNull(result.analysisSnapshot(), "compile must retain analysis snapshot");
-        assertNotNull(result.diagnostics(), "compile must expose diagnostics collection");
-        assertNotNull(result.bytecodeBytes(), "compile must expose bytecode bytes");
-        assertTrue(result.bytecodeBytes().length > 0, "compile must expose non-empty bytecode bytes");
-        assertFalse(Files.exists(outputPath), "compile must not write output: " + outputPath);
-    }
-
-    @Test
-    void buildShouldWriteProgramBytecode() throws IOException {
-        final var outputPath = resetOutput(projectRoot);
-        final var logs = bufferedLogs();
-        final var context = context(new BuilderPipelineConfig(false, projectRoot.toString()));
-
-        final var result = assertDoesNotThrow(
-                () -> p.studio.test.RustBackendPipeline.create().build(context, logs),
-                () -> "build unexpectedly failed for " + projectRoot);
-        assertNotNull(result.diagnostics(), "build must expose diagnostics collection");
-        assertNotNull(result.compileResult(), "build must retain compile payload");
-        assertNotNull(result.compileResult().analysisSnapshot(), "build must retain analysis payload");
-        assertEquals(outputPath, result.bytecodeArtifactPath(), "build must expose written artifact path");
-        assertTrue(Files.exists(outputPath), "build did not write output: " + outputPath);
-        assertTrue(Files.size(outputPath) > 0, "build wrote empty bytecode file: " + outputPath);
-    }
 
     private Path resetOutput(final Path projectRoot) throws IOException {
         final var outputPath = projectRoot.resolve("build").resolve("program.pbx");

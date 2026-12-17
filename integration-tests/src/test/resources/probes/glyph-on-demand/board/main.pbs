@@ -1,0 +1,35 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Preparable, Cleanable, STAGE_COMPLETE, SceneDef } from @core:scene;
+import { Composer } from @sdk:composer;
+import { Log } from @sdk:log;
+
+[Behaviour(name="BoardView")]
+rom BoardViewDef {}
+
+declare struct BoardView with Behaviour(pub mut bound: bool) {
+    ctor attach(owner: GameObject, config: BoardViewDef) { this.bound = false; }
+}
+
+implements Preparable for BoardView using view {
+    fn prepare() -> int {
+        let lab = assets.arenas.lab;
+        let banks = lab.banks;
+        let bank = banks[0];
+        let status = Composer.bind_tilemap_bank(bank.slot);
+        view.bound = status == 0;
+        if view.bound && Log.enabled(2) {
+            let fields = new array<str>(2);
+            fields[0] = Log.int32_field("assetId", bank.assetId);
+            fields[1] = Log.int32_field("slot", bank.slot);
+            Log.event(2, "glyph_lab.tilemap_bound", "arena", "Tilemap {assetId} bound to slot {slot}", 0, fields);
+        }
+        return status;
+    }
+}
+
+implements Cleanable for BoardView using view {
+    fn cleanup(reached: int) -> int {
+        if view.bound { return Composer.unbind_tilemap_bank(); }
+        return STAGE_COMPLETE;
+    }
+}

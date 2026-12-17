@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "asset_uuid": "1b34cf4c-c879-441f-8d01-2cb77fdde977",
+  "name": "Lab",
+  "type": "rom",
+  "model": "SceneDef",
+  "authoring": {
+    "scene": "Glyph Lab"
+  }
+}

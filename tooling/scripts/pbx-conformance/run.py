@@ -34,6 +34,7 @@ parser.add_argument("--generic-structs-only", action="store_true", help="Run the
 args = parser.parse_args()
 studio = args.studio.resolve(strict=True)
 runtime = args.runtime.resolve(strict=True)
+integration_tests = studio.parent / "integration-tests"
 target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or "target")
 os.environ["CARGO_TARGET_DIR"] = str((target if target.is_absolute() else runtime / target).resolve())
 fixtures = args.fixtures if args.fixtures.is_absolute() else studio / args.fixtures
@@ -51,18 +52,18 @@ for source in [pathlib.Path(__file__), pathlib.Path(__file__).with_name("main.rs
                pathlib.Path(__file__).with_name("stack_queue.rs"),
                pathlib.Path(__file__).with_name("lifecycle.rs"),
                pathlib.Path(__file__).with_name("memcard.rs"),
-               studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsMemcardTest.java",
+               integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsMemcardTest.java",
                studio / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/mem/main.pbs",
-               studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsGuestLifecycleTest.java",
-               studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsStackQueueTest.java",
-               studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsRuntimeRandomTest.java",
+               integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsGuestLifecycleTest.java",
+               integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsStackQueueTest.java",
+               integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsRuntimeRandomTest.java",
                studio / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/random/main.pbs"]:
     print("sha256", source, hashlib.sha256(source.read_bytes()).hexdigest(), flush=True)
 print("studio", subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=studio, text=True).strip(), flush=True)
 print("runtime", subprocess.check_output(["git", "-C", str(runtime), "rev-parse", "HEAD"], text=True).strip(), flush=True)
 print("runtime working tree", subprocess.check_output(["git","-C",str(runtime),"status","--short"],text=True).strip() or "clean",flush=True)
-for source in [studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsListCursorTest.java",
-               studio / "prometeu-architecture-tests/src/test/java/p/studio/compiler/backend/irvm/PbsLinkedTest.java",
+for source in [integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsListCursorTest.java",
+               integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsLinkedTest.java",
                studio / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/collections/main.pbs",
                runtime / "crates/console/prometeu-vm/src/virtual_machine/array_copy.rs"]:
     print("sha256",source,hashlib.sha256(source.read_bytes()).hexdigest(),flush=True)

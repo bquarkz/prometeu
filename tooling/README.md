@@ -17,8 +17,7 @@ pipelines remain unit-only; this repository explicitly orchestrates integration.
 `make -C tooling unit-tests-runtime` runs the Rust workspace library and binary
 unit tests without requiring Java, Studio or coverage tools. Formatting, clippy,
 native contract tests and coverage remain part of the full verification gate.
-`unit-tests-studio` runs Studio's local JVM tests; native-dependent tests
-are listed in `scripts/studio-unit.init.gradle` and run in `integration-tests`.
+`unit-tests-studio` runs Studio's local JVM tests; cross-component tests run in `integration-tests`.
 `unit-tests` runs both local suites; `tests` runs units and integration.
 `coverage` measures both producers and `verify` remains the delivery gate.
 Runtime coverage uses a separate instrumented target and runs in the runtime

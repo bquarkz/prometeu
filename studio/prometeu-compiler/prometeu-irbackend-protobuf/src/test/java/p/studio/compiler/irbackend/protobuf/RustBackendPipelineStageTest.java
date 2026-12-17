@@ -42,6 +42,30 @@ class RustBackendPipelineStageTest {
         assertTrue(diagnostic.containsKey("pc"));
         assertNull(diagnostic.get("pc"));
     }
+    @Test void unknownLoweredInstructionDistinguishesMissingSpanFromUncertainDiagnostics() throws Exception {
+        var executable = temp.resolve("compiler-diagnostics");
+        var cases = new String[][] {
+                {"\"attribution\":\"unknown\",\"span\":null,\"pc\":4,\"function_index\":2", "no-source-span"},
+                {"\"attribution\":\"unknown\",\"pc\":4,\"function_index\":2", "unknown"},
+                {"\"attribution\":\"unknown\",\"span\":{},\"pc\":4,\"function_index\":2", "unknown"},
+                {"\"attribution\":\"unknown\",\"span\":null,\"pc\":null,\"function_index\":2", "unknown"},
+                {"\"attribution\":\"unknown\",\"span\":null,\"pc\":4,\"function_index\":-1", "unknown"},
+                {"\"span\":null,\"pc\":4,\"function_index\":2", "unknown"},
+                {"\"attribution\":\"generated\",\"span\":null,\"pc\":4,\"function_index\":2", "generated-without-anchor"}
+        };
+        for (var testCase : cases) {
+            var json = "{\"version\":1,\"code\":\"TEST\",\"message\":\"bad\",\"diagnostic\":{" + testCase[0]
+                    + ",\"related_function_span\":{\"file_id\":0,\"start\":1,\"end\":8}}}";
+            Files.writeString(executable, "#!/bin/sh\necho '" + json + "' >&2\nexit 4\n");
+            assertTrue(executable.toFile().setExecutable(true));
+            var issue = new RustBackendPipelineStage(executable).run(context(), LogAggregator.with(s -> {})).asCollection().iterator().next();
+            assertEquals(testCase[1], issue.getContext().attribution().absenceReason(), testCase[0]);
+            assertNull(issue.getSourceSpan());
+            assertEquals(1, issue.getRelated().size());
+            if (testCase[0].contains("\"pc\":4") && testCase[0].contains("\"function_index\":2"))
+                assertNotNull(issue.getContext().verification());
+        }
+    }
     @Test void inheritedStderrCannotBlockBuildOrPublishOutput() throws Exception {
         var executable = temp.resolve("compiler-with-child");
         Files.writeString(executable, "#!/bin/sh\nsleep 10 >&2 &\nexit 0\n");

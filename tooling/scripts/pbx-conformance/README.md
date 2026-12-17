@@ -70,7 +70,8 @@ Generate the mandatory Map corpus and actual installed-JAR example, then execute
 the dedicated verifier in both runtime profiles:
 
 ```sh
-./gradlew :prometeu-architecture-tests:test --tests '*PbsMapKeyvalTest' :prometeu-app:installedKnowledgeTest --console=plain
+../integration-tests/run.sh --tests '*PbsMapKeyvalTest'
+./gradlew :prometeu-app:installedKnowledgeTest --console=plain
 CARGO_TARGET_DIR=/tmp/studio-pbx-map-target ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --map-only
 CARGO_TARGET_DIR=/tmp/studio-pbx-map-target ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --map-only --release
 ```
@@ -104,8 +105,8 @@ Build the `prometeu-irbackend` examples with Cargo and use their resulting paths
 below; use the configured native CLI for `prometeu`. From the Studio root:
 
 ```sh
-./gradlew :prometeu-compiler:prometeu-build-pipeline:test --tests '*PbxRegistryConformanceTest' --tests '*TypedCommonPipelineTest' --tests '*RuntimeCatalogPipelineTest' -PrustBackendExecutable=/absolute/path/to/prometeu -PpbxInspectorExecutable=/absolute/path/to/pbx_inspect -PpbxFixtureExecutable=/absolute/path/to/pbx_catalog_fixtures -PpbxRegistryFixtureExecutable=/absolute/path/to/pbx_registry_fixtures
-./gradlew :prometeu-architecture-tests:test --tests '*PbsRuntimeAlignmentTest' --tests '*PbsStructuredValuesTest' --tests '*PbsClosuresTest' --tests '*PbsGenericContractsTest' -PrustBackendExecutable=/absolute/path/to/prometeu -PpbxInspectorExecutable=/absolute/path/to/pbx_inspect
+./gradlew :prometeu-compiler:prometeu-build-pipeline:test --tests '*PbxRegistryConformanceTest' --tests '*RuntimeCatalogPipelineTest' -PpbxFixtureExecutable=/absolute/path/to/pbx_catalog_fixtures -PpbxRegistryFixtureExecutable=/absolute/path/to/pbx_registry_fixtures
+../integration-tests/run.sh --tests '*TypedCommonPipelineTest' --tests '*RuntimeCatalogPipelineTestNativeIntegration' --tests '*PbsRuntimeAlignmentTest' --tests '*PbsStructuredValuesTest' --tests '*PbsClosuresTest' --tests '*PbsGenericContractsTest' -PrustBackendExecutable=/absolute/path/to/prometeu -PpbxInspectorExecutable=/absolute/path/to/pbx_inspect
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime
 ```
 
@@ -127,7 +128,8 @@ all other cases use NONE. Resource tests explicitly lower default limits.
 Generate the source corpus and installed example, then run both runtime profiles:
 
 ```sh
-./gradlew :prometeu-architecture-tests:test --tests '*PbsGuestLifecycleTest' :prometeu-app:installedKnowledgeTest
+../integration-tests/run.sh --tests '*PbsGuestLifecycleTest'
+./gradlew :prometeu-app:installedKnowledgeTest
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --lifecycle-only
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --lifecycle-only --release
 ```
@@ -285,7 +287,7 @@ and real module imports with service aliases. The installed example also imports
 both SDK services, so installedKnowledgeTest covers their packaged resources.
 
 ```sh
-./gradlew :prometeu-architecture-tests:test --tests '*PbsRuntimeMathTest'
+../integration-tests/run.sh --tests '*PbsRuntimeMathTest'
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --math-only
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --math-only --release
 ```
@@ -318,7 +320,7 @@ lifecycle assembler. The focused driver calls file initializers before Probe.mai
 it does not claim a new lifecycle API.
 
 ```sh
-./gradlew :prometeu-architecture-tests:test --tests '*PbsRuntimeRandomTest'
+../integration-tests/run.sh --tests '*PbsRuntimeRandomTest'
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --random-only
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --random-only --release
 ```
@@ -354,7 +356,7 @@ implementation limits verify refusal and ownership release. Descriptor counts
 and PBX byte sizes are printed as evidence, without a performance threshold.
 
 ```sh
-./gradlew :prometeu-architecture-tests:test --tests '*PbsGenericContractsTest'
+../integration-tests/run.sh --tests '*PbsGenericContractsTest'
 ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --generic-contracts-only
 ```
 
@@ -469,7 +471,7 @@ external directory and writes mandatory PBX fixtures for runtime execution.
 
 ```sh
 ./gradlew :prometeu-compiler:prometeu-build-pipeline:test --tests '*IdentityHashingPipelineTest'
-./gradlew :prometeu-architecture-tests:test --tests '*PbsIdentityHashingTest' --tests '*PbsSetTest'
+../integration-tests/run.sh --tests '*IdentityHashingPipelineTestNativeIntegration' --tests '*PbsIdentityHashingTest' --tests '*PbsSetTest'
 ./gradlew :prometeu-app:installedKnowledgeTest
 CARGO_TARGET_DIR=/tmp/studio-pbx-target ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --identity-hashing-only
 CARGO_TARGET_DIR=/tmp/studio-pbx-target ../tooling/.venv/bin/python ../tooling/scripts/pbx-conformance/run.py --studio . --runtime ../runtime --set-only
@@ -561,7 +563,7 @@ allocation counts and GC observations with the completed discussion's evidence.
 The workspace `make -C tooling verify` gate generates thirteen cartridges in its run directory and executes them in the production firmware. To run the same checks independently from the workspace root:
 
 ```sh
-(cd studio && ./gradlew :prometeu-app:test --tests '*TypedRomAssetTest')
+./integration-tests/run.sh --tests '*TypedRomAssetTest'
 python3 tooling/scripts/pbx-conformance/run.py --studio studio --runtime runtime --fixtures prometeu-app/build/rom-conformance --rom-only
 ```
 

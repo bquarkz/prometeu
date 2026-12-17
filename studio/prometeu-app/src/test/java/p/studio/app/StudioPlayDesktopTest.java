@@ -36,44 +36,6 @@ class StudioPlayDesktopTest {
     }
     @AfterAll static void stopToolkit(){Platform.exit();}
 
-    private record AdmittedCartridge(Path directory, String preparedSha256, String verifiedSha256) { }
-
-    private StudioWindowCoordinator projectWindow(org.springframework.context.ConfigurableApplicationContext app, Stage stage, Path root) throws Exception {
-        return projectWindow(app, stage, root, ignored -> { });
-    }
-
-    private StudioWindowCoordinator projectWindow(org.springframework.context.ConfigurableApplicationContext app,
-            Stage stage, Path root, Consumer<AdmittedCartridge> admitted) throws Exception {
-        var initial=p.studio.ui.javafx.appearance.PresentationSettings.defaults(Locale.ENGLISH);
-        var resources=new WindowResources(initial,new p.studio.ui.javafx.preferences.SettingsStore(){
-            public p.studio.ui.javafx.appearance.PresentationSettings load(){return initial;}
-            public void save(p.studio.ui.javafx.appearance.PresentationSettings value){}
-        });
-        var catalog=app.getBean(ProjectCatalog.class);var setups=app.getBean(ProjectLocalStudioSetupStore.class);
-        var ref=catalog.openProject(root);setups.save(ref,new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"),null));
-        var access=app.getBean(ProjectAccessRegistry.class);
-        var nativeGateway = new StudioRuntimeGateway(app.getBean(ObjectMapper.class));
-        var gateway = new p.studio.core.runtime.RuntimeGateway() {
-            @Override public boolean interactive() { return true; }
-            @Override public p.studio.core.runtime.RuntimeConnection start(ProjectReference project, ProjectLocalStudioSetup setup,
-                    Consumer<p.studio.api.runtime.RuntimeLogEntry> logs) throws Exception {
-                return nativeGateway.start(project, setup, logs);
-            }
-            @Override public p.studio.core.runtime.RuntimeConnection startCartridge(Path cartridge, ProjectReference project,
-                    ProjectLocalStudioSetup setup, Consumer<p.studio.api.runtime.RuntimeLogEntry> logs, PlayOptions options,
-                    String runId, ExecutionSources sources, Consumer<RuntimeDiagnostic> diagnostics) throws Exception {
-                var connection = nativeGateway.startCartridge(cartridge, project, setup, logs, options, runId, sources, diagnostics);
-                admitted.accept(new AdmittedCartridge(cartridge, sources.programSha256(), connection.verifiedProgramSha256()));
-                return connection;
-            }
-        };
-        var factory=new DefaultExecutionControllerFactory(app.getBean(p.studio.api.shipper.Shipper.class),
-                gateway,app.getBean(p.studio.api.operation.OperationExecutor.class),access);
-        var known=new KnownProjects(){public List<ProjectReference> listKnownProjects(){return List.of(ref);}public void remember(ProjectReference r){}public void forget(ProjectReference r){}};
-        return fx(()->new StudioWindowCoordinator(stage,catalog,known,app.getBean(ProjectSessionFactory.class),factory,
-                setups::save,app.getBean("studioExecutor",ExecutorService.class),resources));
-    }
-
     private static void assertVisibleInExecutionPanel(javafx.scene.Node diagnostic,javafx.scene.Node panel){
         assertNotNull(diagnostic);
         assertNotNull(panel);

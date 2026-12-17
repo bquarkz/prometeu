@@ -1,0 +1,12 @@
+{
+  "name": "Paddle",
+  "gameObjects": [
+    {
+      "id": "paddle",
+      "name": "Paddle",
+      "behaviours": [
+        "PaddleActor"
+      ]
+    }
+  ]
+}

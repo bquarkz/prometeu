@@ -57,10 +57,15 @@ public final class RustBackendPipelineStage implements PipelineStage {
                 Span span = null;
                 if (rawSpan.path("file_id").canConvertToInt() && rawSpan.path("start").canConvertToInt() && rawSpan.path("end").canConvertToInt() && rawSpan.path("file_id").asInt() >= 0 && rawSpan.path("start").asInt() >= 0 && rawSpan.path("end").asInt() >= rawSpan.path("start").asInt())
                     span = new Span(new FileId(rawSpan.path("file_id").asInt()), rawSpan.path("start").asInt(), rawSpan.path("end").asInt());
+                var rawPc = diagnostic.path("pc");
+                final Integer pc = rawPc.isIntegralNumber() && rawPc.canConvertToInt() && rawPc.asInt() >= 0 ? rawPc.asInt() : null;
+                var rawFunction = diagnostic.path("function_index");
+                final Integer functionIndex = rawFunction.isIntegralNumber() && rawFunction.canConvertToInt() && rawFunction.asInt() >= 0 ? rawFunction.asInt() : null;
                 var attribution = switch (diagnostic.path("attribution").asText()) {
                     case "source" -> SourceAttribution.source(span);
                     case "source-context" -> SourceAttribution.function(span);
                     case "generated" -> SourceAttribution.generated(span);
+                    case "unknown" -> SourceAttribution.unknown(rawSpan.isNull() && pc != null && functionIndex != null ? "no-source-span" : "unknown");
                     default -> SourceAttribution.unknown("unknown");
                 };
                 var parameters = new java.util.LinkedHashMap<String, Object>();
@@ -91,10 +96,6 @@ public final class RustBackendPipelineStage implements PipelineStage {
                         .withParameters(parameters)
                         .withEnrichment(enrichment);
                 final Span location = span;
-                var rawPc = diagnostic.path("pc");
-                final Integer pc = rawPc.isIntegralNumber() && rawPc.canConvertToInt() && rawPc.asInt() >= 0 ? rawPc.asInt() : null;
-                var rawFunction = diagnostic.path("function_index");
-                final Integer functionIndex = rawFunction.isIntegralNumber() && rawFunction.canConvertToInt() && rawFunction.asInt() >= 0 ? rawFunction.asInt() : null;
                 var rawModule = diagnostic.path("module_name");
                 var verification = pc == null || functionIndex == null ? null : new VerificationContext(
                         "lowering-output", null, "irvm-function", "byte", functionIndex, pc,

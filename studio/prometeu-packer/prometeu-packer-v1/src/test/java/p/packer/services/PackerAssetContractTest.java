@@ -31,80 +31,6 @@ final class PackerAssetContractTest {
     private static final int[] COLORS = {0x123456ff, 0xabcdef80, 0x34567800, 0x876543ff};
     @TempDir Path projectRoot;
 
-    @ParameterizedTest
-    @CsvSource({"8,1", "16,3", "32,64"})
-    void glyphPayloadMatchesDirectoryPixelsAndRgba(int tileSize, int paletteCount) throws Exception {
-        glyph(7, tileSize, paletteCount, true);
-        registry(7);
-        final Envelope packed = pack();
-        final JsonNode entry = packed.header().path("asset_table").get(0);
-        assertEquals("GLYPH", entry.path("bank_type").asText());
-        assertEquals("NONE", entry.path("codec").asText());
-        assertEquals(tileSize, entry.path("metadata").path("tile_size").asInt());
-        assertEquals(1, entry.path("metadata").path("version").asInt());
-        assertEquals("tilemap", entry.path("metadata").path("specialization").asText());
-        assertEquals(1, entry.path("metadata").path("glyph_count").asInt());
-        assertEquals(tileSize * tileSize, entry.path("metadata").path("pixel_count").asInt());
-        assertEquals(paletteCount, entry.path("metadata").path("palette_count").asInt());
-        assertEquals(12 + tileSize * tileSize + paletteCount * 96, entry.path("size").asInt());
-        assertEquals(12 + tileSize * tileSize + paletteCount * 96, entry.path("decoded_size").asInt());
-        assertArrayEquals(expectedGlyph(tileSize, paletteCount), packed.slice(entry));
-    }
-
-    @Test
-    void embeddedHeaderAddressesMultipleAssetsAndPreloadsByBankIdentity() throws Exception {
-        glyph(7, 8, 1, true);
-        glyph(33, 8, 1, false);
-        glyph(16909060, 8, 1, true);
-        // The four active map cells refer to four live glyphs; the last three use color index zero.
-        var bank = asset(16909060);
-        var manifest = (ObjectNode) JSON.readTree(bank.resolve("asset.json").toFile());
-        var blank = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) blank.setRGB(x, y, 0xff123456);
-        for (int i = 1; i < 4; i++) {
-            String name = "blank-" + i + ".png";
-            ImageIO.write(blank, "png", bank.resolve(name).toFile());
-            manifest.withArray("artifacts").addObject().put("file", name).put("index", i);
-        }
-        JSON.writeValue(bank.resolve("asset.json").toFile(), manifest);
-        GlyphGroupFixture.attach(JSON, bank, COLORS);
-        scene(99);
-        // Deliberately unsorted registry; asset identity must not become list index or slot.
-        registry(16909060, 99, 33, 7);
-        final Envelope packed = pack();
-        final JsonNode entries = packed.header().path("asset_table");
-        assertEquals(List.of(7, 33, 99, 16909060),
-                java.util.stream.StreamSupport.stream(entries.spliterator(), false)
-                        .map(e -> e.path("asset_id").asInt()).toList());
-        assertEquals(JSON.readTree("""
-                [{"asset_id":7,"slot":0},{"asset_id":99,"slot":0},{"asset_id":16909060,"slot":1}]
-                """), packed.header().path("preload"));
-        int end = 0;
-        for (JsonNode entry : entries) {
-            assertEquals(end, entry.path("offset").asInt(), "offset is payload-relative and contiguous");
-            assertEquals("NONE", entry.path("codec").asText());
-            if (entry.path("asset_id").asInt() == 99) {
-                assertEquals("TILEMAP", entry.path("bank_type").asText());
-                assertEquals(1, entry.path("metadata").path("version").asInt());
-                assertEquals(4, entry.path("metadata").path("layer_count").asInt());
-                assertEquals(96, entry.path("decoded_size").asInt()); // 4 * (16 overhead + 8 tile)
-                assertArrayEquals(hex("tilemap-v1.hex"), packed.slice(entry));
-            } else if (entry.path("asset_id").asInt() == 16909060) {
-                var payload = packed.slice(entry);
-                assertEquals(4, entry.path("metadata").path("glyph_count").asInt());
-                assertEquals(4 * 12 + 4 * 64 + 96, payload.length);
-                for (int i = 0; i < 4; i++) {
-                    assertEquals(i, Byte.toUnsignedInt(payload[i * 12]));
-                    assertEquals(i * 64, Byte.toUnsignedInt(payload[i * 12 + 8]));
-                }
-            } else {
-                assertArrayEquals(expectedGlyph(8, 1), packed.slice(entry));
-            }
-            end += entry.path("size").asInt();
-        }
-        assertEquals(packed.bytes().length, packed.payloadOffset() + end, "no unaddressed/trailing payload");
-    }
-
     @Test
     void invalidPaletteCannotPublishAnAssetArtifact() throws Exception {
         glyph(7, 8, 1, true);
@@ -113,7 +39,7 @@ final class PackerAssetContractTest {
         ObjectNode manifest = (ObjectNode) JSON.readTree(manifestPath.toFile());
         ((ObjectNode) manifest.path("output").path("pipeline").path("palettes").get(0)).put("index", -1);
         JSON.writeValue(manifestPath.toFile(), manifest);
-        final var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
+        final var result = p.packer.testing.PackerPreflightTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
         assertFalse(Files.exists(projectRoot.resolve("build/assets.pa")));
@@ -128,77 +54,13 @@ final class PackerAssetContractTest {
         JSON.writeValue(path.toFile(), manifest);
         scene(99);
         registry(99, 16909060);
-        var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
-        assertEquals(PackerOperationStatus.PARTIAL, result.status());
-        assertTrue(result.result().emittedArtifacts().isEmpty());
-    }
-
-    @Test
-    void spriteCarriesRectangularDimensionsAndDensePublishedId() throws Exception {
-        glyph(7, 8, 1, true);
-        var bank = asset(7);
-        var path = bank.resolve("asset.json");
-        var manifest = (ObjectNode) JSON.readTree(path.toFile());
-        manifest.put("schema_version", 2);
-        manifest.putArray("palette_slots").add("palette-0");
-        ((ObjectNode) manifest.path("output").path("pipeline").path("palettes").get(0)).put("palette_id", "palette-0");
-        var slots = manifest.putArray("glyph_slots");
-        for (int i = 0; i < 65536; i++) slots.add("retired-" + i);
-        slots.add(manifest.path("artifacts").get(0).path("artifact_id").asText());
-        ((ObjectNode) manifest.path("artifacts").get(0)).put("index", 65536);
-        ((ObjectNode) manifest.path("output").path("metadata")).put("specialization", "sprite");
-        var image = new BufferedImage(32, 48, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 48; y++) for (int x = 0; x < 32; x++) image.setRGB(x, y, 0xff123456);
-        ImageIO.write(image, "png", bank.resolve("tile.png").toFile());
-        JSON.writeValue(path.toFile(), manifest);
-        GlyphGroupFixture.attach(JSON, bank, COLORS);
-        registry(7);
-        var packed = pack();
-        var entry = packed.header().path("asset_table").get(0);
-        var bytes = packed.slice(entry);
-        assertEquals("sprite", entry.path("metadata").path("specialization").asText());
-        assertEquals(0, entry.path("metadata").path("tile_size").asInt());
-        assertEquals(1536, entry.path("metadata").path("pixel_count").asInt());
-        assertEquals(0, ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getShort(0) & 0xffff);
-        assertEquals(32, bytes[2]);
-        assertEquals(48, bytes[4]);
-    }
-
-    @Test
-    void pixelBudgetAcceptsExactLimitAndRejectsOneMoreGlyph() throws Exception {
-        glyph(7, 8, 1, true);
-        var bank = asset(7);
-        var path = bank.resolve("asset.json");
-        var manifest = (ObjectNode) JSON.readTree(path.toFile());
-        ((ObjectNode) manifest.path("output").path("metadata")).put("specialization", "sprite");
-        var image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 512; y++) for (int x = 0; x < 512; x++) image.setRGB(x, y, 0xff123456);
-        var artifacts = manifest.putArray("artifacts");
-        ImageIO.write(image, "png", bank.resolve("frame.png").toFile());
-        artifacts.addObject().put("file", "frame.png").put("index", 0);
-        JSON.writeValue(path.toFile(), manifest);
-        GlyphGroupFixture.attach(JSON, bank, COLORS);
-        registry(7);
-        var packed = pack();
-        var entry = packed.header().path("asset_table").get(0);
-        assertEquals(262144, entry.path("metadata").path("pixel_count").asInt());
-        var directory = ByteBuffer.wrap(packed.slice(entry)).order(ByteOrder.LITTLE_ENDIAN);
-        assertEquals(512, Short.toUnsignedInt(directory.getShort(2)));
-        assertEquals(512, Short.toUnsignedInt(directory.getShort(4)));
-        manifest = (ObjectNode) JSON.readTree(path.toFile());
-        var tiny = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) tiny.setRGB(x, y, 0xff123456);
-        ImageIO.write(tiny, "png", bank.resolve("extra.png").toFile());
-        manifest.withArray("artifacts").addObject().put("file", "extra.png").put("index", 1);
-        JSON.writeValue(path.toFile(), manifest);
-        GlyphGroupFixture.attach(JSON, bank, COLORS);
-        var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
+        var result = p.packer.testing.PackerPreflightTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
     }
 
     private Envelope pack() throws Exception {
-        final var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
+        final var result = p.packer.testing.PackerPreflightTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.toString());
         final byte[] bytes = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
         final ByteBuffer prelude = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);

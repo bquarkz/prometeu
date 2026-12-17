@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "next_asset_id": 2,
+  "assets": [
+    {
+      "asset_id": 1,
+      "asset_uuid": "c9b13d6d-c62b-5a36-ac4e-932f9348f423",
+      "root": "sfx/storm_eagle",
+      "included_in_build": true
+    }
+  ]
+}

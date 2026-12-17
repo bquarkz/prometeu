@@ -11,18 +11,63 @@ dependencies {
     testImplementation 'org.apache.groovy:groovy:4.0.27'
     testImplementation 'org.spockframework:spock-core:2.4-groovy-4.0'
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.12.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.12.1'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.12.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(studioProperties.getProperty('prometeuJavaVersion').toInteger()) } }
+sourceSets.test.resources.srcDir new File(studioRoot, 'prometeu-architecture-tests/src/test/resources')
+// Reuse the local desktop harness as test support without copying its test suite.
+tasks.named('compileTestJava') {
+    source files(['StudioProjectsDesktopTest.java', 'StudioPlayDesktopTest.java', 'StudioCodeDocumentScenarios.java',
+                  'StudioCodeSourcePumpScenarios.java', 'acp/AcpFixture.java'].collect {
+        new File(studioRoot, 'prometeu-app/src/test/java/p/studio/app/' + it)
+    })
+}
 test {
     useJUnitPlatform()
+    exclude '**/StudioProjectsDesktopTest.class', '**/StudioPlayDesktopTest.class'
+    if (!providers.gradleProperty('prometeu.desktop').getOrElse('false').toBoolean()) {
+        exclude '**/DebugRealWindowTest.class', '**/GuestTestsDesktopTest.class', '**/HeadlessMcpDesktopTest.class'
+    }
+    if (!providers.gradleProperty('studioGuestPilotProject').isPresent()) {
+        exclude '**/GuestTestPilotTest.class'
+    }
+    if (providers.gradleProperty('excludeDesktop').getOrElse('false').toBoolean()) {
+        filter { excludeTestsMatching 'p.studio.app.DesktopPlaySpec' }
+    }
     def runtimeInstall = file(providers.gradleProperty('runtimeInstall').getOrElse('../runtime/target/release')).absolutePath
     systemProperty 'prometeu.runtime', runtimeInstall
     systemProperty 'studio.test.runtimeInstall', runtimeInstall
+    systemProperty 'prometeu.test.rustBackendExecutable', providers.gradleProperty('rustBackendExecutable').getOrElse(new File(runtimeInstall, 'prometeu').absolutePath)
+    systemProperty 'studio.test.pbxInspector', providers.gradleProperty('pbxInspectorExecutable').getOrElse(file('../runtime/target/debug/examples/pbx_inspect').absolutePath)
+    systemProperty 'prometeu.test.pbxFixtureExecutable', providers.gradleProperty('pbxFixtureExecutable').getOrElse(file('../runtime/target/debug/examples/pbx_catalog_fixtures').absolutePath)
+    systemProperty 'prometeu.test.pbxRegistryFixtureExecutable', providers.gradleProperty('pbxRegistryFixtureExecutable').getOrElse(file('../runtime/target/debug/examples/pbx_registry_fixtures').absolutePath)
+    systemProperty 'pbs.romConformanceDirectory', providers.gradleProperty('romConformanceDirectory').getOrElse(file('build/rom-conformance').absolutePath)
+    def registryDirectory = new File(studioRoot, 'prometeu-compiler/prometeu-build-pipeline/build/registry-conformance')
+    systemProperty 'pbs.registryConformanceDirectory', registryDirectory.absolutePath
+    doFirst { registryDirectory.mkdirs() }
     systemProperty 'studio.test.studioHost', new File(runtimeInstall, System.getProperty('os.name').startsWith('Windows') ? 'prometeu-runtime.exe' : 'prometeu-runtime').absolutePath
     systemProperty 'studio.test.studioCartridge', file('../runtime/test-cartridges/dummy-boy').absolutePath
     systemProperty 'studio.test.pong', file('../studio/test-projects/pong').absolutePath
+    systemProperty 'studio.test.workshop', new File(studioRoot, 'test-projects/beacon-workshop').absolutePath
+    systemProperty 'studio.test.studioRoot', studioRoot.absolutePath
+    systemProperty 'studio.test.protocolFixtures', providers.gradleProperty('protocolFixtures').getOrElse(file('../runtime/devtools/studio-protocol/fixtures').absolutePath)
+    systemProperty 'studio.test.guestPilotProject', providers.gradleProperty('studioGuestPilotProject').getOrElse('')
+    systemProperty 'studio.test.distribution', providers.gradleProperty('studioDistribution').getOrElse(new File(studioRoot, 'prometeu-app/build/dev-classpath').absolutePath)
+    systemProperty 'studio.test.java', providers.gradleProperty('studioJava').getOrElse(new File(System.getProperty('java.home'), 'bin/java').absolutePath)
     systemProperty 'prometeu.desktop', providers.gradleProperty('prometeu.desktop').getOrElse(System.getProperty('prometeu.desktop', 'false'))
+    if (providers.gradleProperty('prometeu.desktop').getOrElse('false').toBoolean()) {
+        systemProperty 'java.awt.headless', 'false'
+    }
     outputs.upToDateWhen { false }
+}
+
+// Produce the Java side of the Rust interoperability contract.
+tasks.register('exportInteropFixture', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'p.studio.compiler.irbackend.protobuf.InteropFixtureExporter'
+    args layout.buildDirectory.dir('interop-fixtures').get().asFile.absolutePath
 }

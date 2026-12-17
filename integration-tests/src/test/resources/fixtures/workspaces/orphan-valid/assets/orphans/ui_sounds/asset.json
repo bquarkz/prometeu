@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "asset_uuid": "orphan-uuid-1",
+  "name": "ui_sounds",
+  "type": "sound_bank",
+  "output": {
+    "format": "SOUND/bank_v1",
+    "codec": "NONE"
+  },
+  "preload": {
+    "enabled": false
+  },
+  "artifacts": [
+    {
+      "file": "bank.json",
+      "index": 0,
+      "artifact_id": "audio-composition",
+      "fingerprint": "d5890fc2b3930e348166045e1b5078f8e0cf30df16de7e983c2db43a7263effa"
+    }
+  ]
+}

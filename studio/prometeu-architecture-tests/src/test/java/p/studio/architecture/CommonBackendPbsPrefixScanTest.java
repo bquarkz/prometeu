@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 class CommonBackendPbsPrefixScanTest {
     private static final List<String> GUARDED_RELATIVE_ROOTS = List.of(
             "prometeu-compiler/prometeu-irbackend-protobuf/src/main/java/p/studio/compiler/irbackend",
-            "../runtime/crates/tools/prometeu-irbackend/src",
             "prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler/lifecycle",
             "prometeu-compiler/prometeu-build-pipeline/src/main/java/p/studio/compiler/workspaces/stages",
             "prometeu-compiler/prometeu-deps/src/main/java/p/studio/compiler/workspaces/stages");

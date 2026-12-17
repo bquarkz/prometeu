@@ -15,10 +15,9 @@ Catalog identity does not establish installed-runtime or host capabilities.
 
 Run the Rust unit tests from `runtime/` with
 `cargo test -p prometeu-irbackend --lib`. The workspace qualification gate first
-uses Studio's `:prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture`
-task to generate Java-produced envelopes and semantic oracles under ignored
-build output. It then runs the feature-gated interoperability test with those
-fixtures. `cargo run -p prometeu-irbackend --example admit -- <files...>` admits
+uses the integration-tests `exportInteropFixture` task to generate Java-produced
+envelopes and semantic oracles under ignored build output. It then runs the
+standalone integration-tests/irbackend Cargo interoperability suite with those fixtures. `cargo run -p prometeu-irbackend --example admit -- <files...>` admits
 one or more envelopes under `core-v1` and reports covered instruction variants.
 
 Lowering resolves function and registry IDs and branch byte offsets, and checks

@@ -23,8 +23,7 @@ lanes must report their own actual prerequisites and must not silently skip
 tests. Generated run reports remain outside version control.
 
 The local Studio classification was exercised on an isolated source copy with
-no installed native runtime or backend. After excluding the classes listed in
-`scripts/studio-unit.init.gradle`, an earlier run
+no installed native runtime or backend. After applying the then-current exclusions, an earlier run
 executed 1,410 tests across 264 suites with no skips or failures in 117 seconds.
 The baseline full Studio
 test stage took 110 seconds and contained 1,578 tests across 286 suites. The

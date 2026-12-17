@@ -1,0 +1,11 @@
+{
+  "name": "pcm-only",
+  "samples": [
+    {
+      "file": "mono.wav",
+      "codec": "PCM16_LE",
+      "loop_start": 0,
+      "loop_end": 1000
+    }
+  ]
+}

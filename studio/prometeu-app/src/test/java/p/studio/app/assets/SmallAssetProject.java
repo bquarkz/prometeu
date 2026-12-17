@@ -77,11 +77,5 @@ public final class SmallAssetProject implements AutoCloseable {
         var write=new AssetStudioMetadataService(json).writeSceneBankMetadata(created.assetRoot(),metadata);if(!write.successful())throw new IllegalStateException(write.message());
         new SceneBankWorkflowService(catalog,json).writeComposition(project,created.assetRoot(),metadata);return created.assetReference();
     }
-    public p.studio.api.shipper.ShipperPrepareResult build()throws Exception {
-        try(var workers=Executors.newSingleThreadExecutor()) {
-            return new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null),packer.workspaceService(),json,new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                .prepare(project,event->{}).completion().toCompletableFuture().get(45,TimeUnit.SECONDS);
-        }
-    }
     @Override public void close(){packer.close();}
 }

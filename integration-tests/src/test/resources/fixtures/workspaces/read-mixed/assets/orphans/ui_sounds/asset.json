@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "asset_uuid": "orphan-uuid-2",
+  "name": "ui_sounds",
+  "type": "sound_bank",
+  "output": {
+    "format": "SOUND/bank_v1",
+    "codec": "NONE"
+  },
+  "preload": {
+    "enabled": false
+  }
+}

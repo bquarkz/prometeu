@@ -391,13 +391,13 @@ class DispatchTest(unittest.TestCase):
         result = self.manifest(run)
         self.assertEqual("PLANNED", result["status"])
         args = [arg for step in result["steps"] for arg in step["argv"]]
-        self.assertEqual(1, args.count(":prometeu-app:headlessProcessTest"))
-        early = next(step for step in result["steps"] if step["name"] == "installed-pbx-producers")
+        early = next(step for step in result["steps"] if step["name"] == "installed-headless-producers")
         later = next(step for step in result["steps"] if step["name"] == "studio-headless")
-        self.assertIn(":prometeu-app:headlessProcessTest", early["argv"])
-        self.assertNotIn(":prometeu-app:headlessProcessTest", later["argv"])
-        for task in ("memcardProcessTest", "assetCapacityProcessTest", "sceneAbiQualificationTest"):
-            self.assertIn(":prometeu-app:" + task, later["argv"])
+        for suite in runner.HEADLESS_PROCESS_SUITES:
+            self.assertEqual(1, args.count(suite))
+            self.assertIn(suite, early["argv"])
+        for suite in runner.HEADLESS_SUITES:
+            self.assertIn(suite, later["argv"])
         play = next(step for step in result["steps"] if step["name"] == "play-headless")
         for suite in runner.PLAY_SUITES:
             self.assertIn(suite, play["argv"])
@@ -413,36 +413,22 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("p.studio.app.DesktopPlaySpec", steps["play-desktop"]["argv"])
         self.assertIn("-Pprometeu.desktop=true", steps["play-desktop"]["argv"])
 
-    def test_installed_producers_require_each_suite_in_its_own_task_reports(self):
+    def test_installed_producers_require_each_suite_in_integration_reports(self):
         run = runner.Runner(self.config, "verify")
-        reports = run.run / "installed-pbx-producers/_prometeu-app"
-        headless = reports / "headlessProcessTest/xml"
-        knowledge = reports / "installedKnowledgeTest/xml"
-        headless.mkdir(parents=True)
-        knowledge.mkdir(parents=True)
-        def write_suite(directory, name):
-            (directory / ("TEST-" + name + ".xml")).write_text(
-                f'<testsuite name="{name}" tests="1" failures="0" errors="0" skipped="0"/>')
-        write_suite(knowledge, "p.studio.app.compiler.InstalledKnowledgeTest")
+        reports = self.config.studio.parent / "integration-tests/build/test-results/test"
+        reports.mkdir(parents=True)
+        knowledge = "p.studio.app.compiler.InstalledKnowledgeTest"
+        (reports / ("TEST-" + knowledge + ".xml")).write_text(
+            f'<testsuite name="{knowledge}" tests="1" failures="0" errors="0" skipped="0"/>')
         for name in runner.HEADLESS_PROCESS_SUITES:
-            write_suite(headless, name)
+            (reports / ("TEST-" + name + ".xml")).write_text(
+                f'<testsuite name="{name}" tests="1" failures="0" errors="0" skipped="0"/>')
         record = {}
-        with patch.object(run, "gradle_tests", return_value=record) as gradle:
+        with patch.object(run, "gradle_tests"), patch.object(run, "step", return_value=record):
             run.installed_pbx_producers()
-        self.assertEqual(9, record["junitByTask"]["headlessProcessTest"]["tests"])
-        self.assertEqual(1, record["junitByTask"]["installedKnowledgeTest"]["tests"])
-        self.assertEqual(10, len(gradle.call_args.args[3]))
-        empty = runner.HEADLESS_PROCESS_SUITES[0]
-        (headless / ("TEST-" + empty + ".xml")).write_text(f'<testsuite name="{empty}" tests="0"/>')
-        with patch.object(run, "gradle_tests", return_value={}):
-            with self.assertRaisesRegex(runner.Failure, "missing suites"):
-                run.installed_pbx_producers()
-        write_suite(headless, empty)
-        # A same-named report in the wrong task cannot cover a missing suite.
-        name = runner.HEADLESS_PROCESS_SUITES[-1]
-        (headless / ("TEST-" + name + ".xml")).unlink()
-        write_suite(knowledge, name)
-        with patch.object(run, "gradle_tests", return_value={}):
+        self.assertEqual(len(runner.HEADLESS_PROCESS_SUITES) + 1, record["junit"]["tests"])
+        (reports / ("TEST-" + runner.HEADLESS_PROCESS_SUITES[0] + ".xml")).unlink()
+        with patch.object(run, "gradle_tests"), patch.object(run, "step", return_value={}):
             with self.assertRaisesRegex(runner.Failure, "missing suites"):
                 run.installed_pbx_producers()
 
@@ -454,8 +440,16 @@ class DispatchTest(unittest.TestCase):
         steps = run.manifest["steps"]
         names = [step["name"] for step in steps]
         self.assertLess(names.index("studio-unit-gate"), names.index("studio-headless"))
-        self.assertLess(names.index("compiler-fixtures"), names.index("irbackend-java-fixture"))
+        self.assertLess(names.index("cross-component-compiler-fixtures"), names.index("irbackend-java-fixture"))
+        self.assertLess(names.index("cross-component-compiler-fixtures"), names.index("pbx-conformance"))
+        compiler_args = steps[names.index("cross-component-compiler-fixtures")]["argv"]
+        self.assertIn("p.studio.compiler.*", compiler_args)
+        self.assertTrue(any(arg.startswith("-PrustBackendExecutable=") for arg in compiler_args))
+        self.assertTrue(any(arg.startswith("-PpbxInspectorExecutable=") for arg in compiler_args))
         self.assertLess(names.index("irbackend-java-fixture"), names.index("irbackend-rust-interop"))
+        exporter = steps[names.index("irbackend-java-fixture")]["argv"]
+        self.assertEqual(str(self.config.studio / "gradlew"), exporter[0])
+        self.assertEqual(["-p", str(self.config.studio.parent / "integration-tests"), "exportInteropFixture"], exporter[1:4])
         self.assertLess(names.index("irbackend-rust-interop"), names.index("studio-headless"))
         self.assertLess(names.index("studio-headless"), names.index("runtime-coverage-gate"))
         self.assertLess(names.index("runtime-coverage-gate"), names.index("studio-coverage-gate"))
@@ -465,7 +459,7 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("-x", steps[names.index("studio-unit-gate")]["argv"])
         self.assertIn("-x", steps[names.index("studio-coverage-gate")]["argv"])
         no_coverage = str(self.config.root / "scripts/studio-no-coverage.init.gradle")
-        self.assertIn(no_coverage, steps[names.index("studio-headless")]["argv"])
+        self.assertNotIn(no_coverage, steps[names.index("studio-headless")]["argv"])
         self.assertNotIn(no_coverage, steps[names.index("studio-unit-gate")]["argv"])
         for name in ("tooling-checks", "runtime-unit-gate", "studio-unit-gate",
                      "native-packer-contract", "irbackend-rust-interop",
@@ -478,13 +472,11 @@ class DispatchTest(unittest.TestCase):
         with patch.object(run, "doctor"), patch.object(run, "snapshot_source", return_value={}):
             run.execute()
         names = [step["name"] for step in run.manifest["steps"]]
-        for name in ("prepare-development", "runtime-unit-tests", "studio-local-unit-tests", "studio-native-tests",
+        for name in ("prepare-development", "runtime-unit-tests", "studio-local-unit-tests",
                      "native-packer-contract", "irbackend-rust-interop", "runtime-integration"):
             self.assertEqual(1, names.count(name), name)
         self.assertNotIn("runtime-coverage-gate", names)
         self.assertNotIn("studio-coverage-gate", names)
-        studio = run.manifest["steps"][names.index("studio-native-tests")]
-        self.assertIn(str(self.config.root / "scripts/studio-unit.init.gradle"), studio["argv"])
 
     def test_verify_failure_before_coverage_stops_coverage_and_report(self):
         self.config.dry = True
@@ -594,6 +586,10 @@ class DispatchTest(unittest.TestCase):
         def gradle(name, *args):
             self.assertIn("studio-done", calls)
             calls.append(name)
+        def step(name, *args, **kwargs):
+            if name == "typed-rom-fixtures":
+                self.assertIn("studio-done", calls)
+            calls.append(name)
         def release():
             self.assertTrue(rust_done.wait(5))
             self.assertNotIn("typed-rom-fixtures", calls)
@@ -603,7 +599,7 @@ class DispatchTest(unittest.TestCase):
         with patch.object(run, "runtime_unit_gate", side_effect=runtime_unit), \
              patch.object(run, "studio_unit_gate", side_effect=studio_unit), \
              patch.object(run, "rust_tests", side_effect=rust), \
-             patch.object(run, "gradle_tests", side_effect=gradle), patch.object(run, "step"):
+             patch.object(run, "gradle_tests", side_effect=gradle), patch.object(run, "step", side_effect=step):
             run.verify_parallel()
         helper.join()
         self.assertLess(calls.index("studio-done"), calls.index("typed-rom-fixtures"))

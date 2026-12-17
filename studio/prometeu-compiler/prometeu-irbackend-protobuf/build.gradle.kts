@@ -28,11 +28,3 @@ tasks.named<JacocoReport>("jacocoTestReport") {
     dependsOn(tasks.named("compileJava"), tasks.named("generateProto"))
     classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude("p/studio/compiler/irbackend/protobuf/wire/**") } }))
 }
-
-// Explicit fixture producer; outputs stay under ignored build/.
-tasks.register<JavaExec>("exportInteropFixture") {
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("p.studio.compiler.irbackend.protobuf.InteropFixtureExporter")
-    args(layout.buildDirectory.dir("interop-fixtures").get().asFile.absolutePath)
-}

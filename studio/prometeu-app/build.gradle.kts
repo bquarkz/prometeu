@@ -183,75 +183,43 @@ tasks.register<Test>("assetAuthoringDesktopTest") {
     include("**/AssetAuthoringDesktopTest.class")
     systemProperty("java.awt.headless", "false")
 }
-tasks.register<Test>("installedKnowledgeTest") {
+tasks.register<Exec>("installedKnowledgeTest") {
     group = "verification"
-    description = "Reads installed references and compiles their example in an isolated JVM outside the checkout."
     val development = providers.gradleProperty("prometeuDevVersion").map { it.toBooleanStrict() }.orElse(false)
     dependsOn(if (development.get()) prepareDevClasspath else tasks.named("installDist"))
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/InstalledKnowledgeTest.class")
     val distribution = layout.buildDirectory.dir(if (development.get()) "dev-classpath" else "install/prometeu-app")
-    inputs.dir(distribution)
-    systemProperty("studio.test.distribution", distribution.get().asFile.absolutePath)
-    if (development.get()) systemProperty("studio.test.java", studioJava.get().executablePath.asFile.absolutePath)
-    systemProperty("pbs.registryConformanceDirectory",
-        project(":prometeu-compiler:prometeu-build-pipeline").layout.buildDirectory.dir("registry-conformance").get().asFile.absolutePath)
+    val java = if (development.get()) studioJava.get().executablePath.asFile else distribution.get().file("runtime/bin/java").asFile
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test",
+        "--tests", "p.studio.app.compiler.InstalledKnowledgeTest", "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PstudioDistribution=${distribution.get().asFile.absolutePath}", "-PstudioJava=${java.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
-tasks.register<Test>("headlessProcessTest") {
+tasks.register<Exec>("headlessProcessTest") {
     group = "verification"
-    description = "Exercises the configured packaged headless runtime (requires -PstudioRuntimeInstall)."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/HeadlessInstalledRuntimeTest.class")
-    include("**/GuestTestsInstalledRuntimeTest.class")
-    include("**/AnimationInstalledRuntimeTest.class")
-    include("**/BeaconWorkshopInstalledRuntimeTest.class")
-    include("**/NativePackInstalledTest.class")
-    include("**/PongSceneInstalledRuntimeTest.class")
-    inputs.files(fileTree(rootProject.file("test-projects/pong")) {
-        include("prometeu.json", "src/**", "scenes/*.json", "prefabs/*.json", "assets/**", "sources/**", "i18n/**")
-        exclude("assets/.prometeu/cache.json")
-    }).withPathSensitivity(PathSensitivity.RELATIVE)
-    include("**/PongPrefabLifecycleRuntimeTest.class")
-    include("**/PbsArenaLifecycleInstalledRuntimeTest.class")
-    val workshop = rootProject.file("test-projects/beacon-workshop")
-    inputs.files(fileTree(workshop) {
-        include("prometeu.json", "src/**", "scenes/*.json", "prefabs/*.json", "assets/**")
-        exclude("assets/.prometeu/cache.json")
-    }).withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("studio.test.workshop", workshop.absolutePath)
-    systemProperty("pbs.registryConformanceDirectory",
-        project(":prometeu-compiler:prometeu-build-pipeline").layout.buildDirectory.dir("registry-conformance").get().asFile.absolutePath)
-    include("**/HeadlessTaskIntegrationTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.pong", rootProject.file("test-projects/pong").absolutePath)
+    dependsOn(prepareDevClasspath)
+    val integration = rootProject.file("../integration-tests")
+    commandLine(rootProject.file("gradlew"), "-p", integration, "test", "--tests", "p.studio.app.runtime.HeadlessInstalledRuntimeTest", "--tests", "p.studio.app.runtime.GuestTestsInstalledRuntimeTest", "--tests", "p.studio.app.runtime.HeadlessTaskIntegrationTest", "--tests", "p.studio.app.runtime.PongSceneInstalledRuntimeTest", "--tests", "p.studio.app.runtime.PongPrefabLifecycleRuntimeTest", "--tests", "p.studio.app.runtime.PbsArenaLifecycleInstalledRuntimeTest", "--tests", "p.studio.app.animation.AnimationInstalledRuntimeTest", "--tests", "p.studio.app.animation.BeaconWorkshopInstalledRuntimeTest", "--tests", "p.studio.app.packer.NativePackInstalledTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
-tasks.register<Test>("memcardProcessTest") {
+tasks.register<Exec>("memcardProcessTest") {
     group = "verification"
-    description = "Qualifies PBS memcard save/reopen/version upgrade through the configured runtime installation."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/MemcardInstalledRuntimeTest.class")
-    outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    val integration = rootProject.file("../integration-tests")
+    commandLine(rootProject.file("gradlew"), "-p", integration, "test", "--tests", "p.studio.app.runtime.MemcardInstalledRuntimeTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
-tasks.register<Test>("headlessMcpDesktopTest") {
+tasks.register<Exec>("headlessMcpDesktopTest") {
     group = "verification"
-    description = "Proves MCP/runtime/DEV parity and adversarial lifecycle (requires POSIX desktop, free Debug port 7777 and -PstudioRuntimeInstall)."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/HeadlessMcpDesktopTest.class")
-    systemProperty("java.awt.headless", "false")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test", "--tests", "p.studio.app.runtime.HeadlessMcpDesktopTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}", "-Pprometeu.desktop=true",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}",
+        "-PstudioGuestPilotProject=${providers.gradleProperty("studioGuestPilotProject").getOrElse("")}")
 }
 
 // Subprocess tests exercise the actual Studio main and OS ownership boundaries.
@@ -311,30 +279,23 @@ tasks.register<Test>("studioPlayDesktopTest") {
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }
-tasks.register<Test>("debugRealWindowTest") {
+tasks.register<Exec>("debugRealWindowTest") {
     group = "verification"
-    description = "Checks debugger navigation, shortcuts and source editing in a real desktop window."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/DebugRealWindowTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.pong", rootProject.file("test-projects/pong").absolutePath)
-    systemProperty("java.awt.headless", "false")
-    outputs.upToDateWhen { false }
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test", "--tests", "p.studio.app.DebugRealWindowTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}", "-Pprometeu.desktop=true",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}",
+        "-PstudioGuestPilotProject=${providers.gradleProperty("studioGuestPilotProject").getOrElse("")}")
 }
 tasks.named<Test>("test") { exclude("**/SceneAbiQualificationTest.class") }
 
-tasks.register<Test>("sceneAbiQualificationTest") {
+tasks.register<Exec>("sceneAbiQualificationTest") {
     group = "verification"
-    description = "Qualifies authored ScenePlay against the selected installed runtime."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/SceneAbiQualificationTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.workshop", rootProject.file("test-projects/beacon-workshop").absolutePath)
-    outputs.upToDateWhen { false }
+    dependsOn(prepareDevClasspath)
+    val integration = rootProject.file("../integration-tests")
+    commandLine(rootProject.file("gradlew"), "-p", integration, "test", "--tests", "p.studio.app.runtime.SceneAbiQualificationTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
 tasks.named<Test>("test") { exclude("**/InstalledConnectorTest.class") }
@@ -350,42 +311,33 @@ tasks.register<Test>("installedConnectorTest") {
 }
 
 tasks.named<Test>("test") { exclude("**/GuestTestPilotTest.class") }
-tasks.register<Test>("guestTestPilotTest") {
+tasks.register<Exec>("guestTestPilotTest") {
     group = "verification"
-    description = "Runs isolated public shop/save tests on a disposable copy of the selected actual game."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/GuestTestPilotTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-    systemProperty("studio.test.guestPilotProject", providers.gradleProperty("studioGuestPilotProject").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test", "--tests", "p.studio.app.runtime.GuestTestPilotTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}", "-Pprometeu.desktop=true",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}",
+        "-PstudioGuestPilotProject=${providers.gradleProperty("studioGuestPilotProject").getOrElse("")}")
 }
 
 tasks.named<Test>("test") { exclude("**/GuestTestsDesktopTest.class") }
-tasks.register<Test>("guestTestsDesktopTest") {
+tasks.register<Exec>("guestTestsDesktopTest") {
     group = "verification"
-    description = "Qualifies the actual Tests workspace and authenticated MCP against the installed provider."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/GuestTestsDesktopTest.class")
-    systemProperty("java.awt.headless", "false")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test", "--tests", "p.studio.app.runtime.GuestTestsDesktopTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}", "-Pprometeu.desktop=true",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}",
+        "-PstudioGuestPilotProject=${providers.gradleProperty("studioGuestPilotProject").getOrElse("")}")
 }
 
 tasks.named<Test>("test") { exclude("**/AssetCapacityInstalledRuntimeTest.class", "**/AssetManagedBuildInstalledRuntimeTest.class") }
-tasks.register<Test>("assetCapacityProcessTest") {
+tasks.register<Exec>("assetCapacityProcessTest") {
     group = "verification"
-    description = "Qualifies glyph/scene 16/17 boundaries against the exact installed runtime."
-    // The selected installation is external and can be rebuilt at the same path.
-    outputs.upToDateWhen { false }
-    outputs.doNotCacheIf("Qualification must observe the currently installed native binaries") { true }
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/AssetCapacityInstalledRuntimeTest.class")
-    include("**/AssetManagedBuildInstalledRuntimeTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    val integration = rootProject.file("../integration-tests")
+    commandLine(rootProject.file("gradlew"), "-p", integration, "test", "--tests", "p.studio.app.runtime.AssetCapacityInstalledRuntimeTest", "--tests", "p.studio.app.runtime.AssetManagedBuildInstalledRuntimeTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
 tasks.register<Test>("studioControlsDesktopTest") {
@@ -438,7 +390,18 @@ tasks.register<Test>("glyphBanksTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    include("**/GlyphBanksIntegrationTest.class", "**/GlyphBankRelocationIntegrationTest.class", "**/AssetBatchIntegrationTest.class")
+    dependsOn("glyphBankRelocationIntegrationTest")
+    include("**/GlyphBanksIntegrationTest.class", "**/AssetBatchIntegrationTest.class")
+}
+
+tasks.register<Exec>("glyphBankRelocationIntegrationTest") {
+    group = "verification"
+    dependsOn(prepareDevClasspath)
+    commandLine(rootProject.file("gradlew"), "-p", rootProject.file("../integration-tests"), "test",
+        "--tests", "p.studio.app.assets.GlyphBankRelocationIntegrationTest",
+        "--tests", "p.studio.app.assets.GlyphBanksIntegrationTestNativeIntegration",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }
 
 tasks.register<Test>("pixelboltIntegrationTest") {
@@ -486,22 +449,12 @@ tasks.register<JavaExec>("installedIconSmoke") {
     }
 }
 
-tasks.register<Test>("glyphBanksRuntimeTest") {
+tasks.register<Exec>("glyphBanksRuntimeTest") {
     group = "verification"
-    description = "Demonstrates library to moved bank on an installed headless runtime."
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform()
-    include("**/GlyphBanksRuntimeTest.class", "**/TilemapLoadingRuntimeTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
-}
-
-// Exercise target builds against the selected installed Rust compiler.
-tasks.register<Test>("targetBuildIntegrationTest") {
-    group = "verification"
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform { includeTags("integration") }
-    include("**/TargetBuildIntegrationTest.class")
-    systemProperty("studio.test.runtimeInstall", providers.gradleProperty("studioRuntimeInstall").getOrElse(""))
+    dependsOn(prepareDevClasspath)
+    val integration = rootProject.file("../integration-tests")
+    commandLine(rootProject.file("gradlew"), "-p", integration, "test",
+        "--tests", "p.studio.app.assets.GlyphBanksRuntimeTest", "--tests", "p.studio.app.assets.TilemapLoadingRuntimeTest",
+        "-PstudioRoot=${rootProject.projectDir.absolutePath}",
+        "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
 }

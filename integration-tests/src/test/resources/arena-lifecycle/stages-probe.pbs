@@ -1,0 +1,76 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Updatable, Blitable, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_PREPARATION } from @core:scene;
+
+[Behaviour(name="Probe")]
+rom ProbeDef {
+    role: int;
+    [BehaviourRef(target="Probe")]
+    peer: int;
+}
+declare struct Trace(pub mut constructed: int, pub mut initialized: int, pub mut attempts: int,
+                     pub mut prepared: int, pub mut firstTicks: int, pub mut secondTicks: int,
+                     pub mut cleaned: int, pub mut cleanAttempts: int, pub mut firstBlits: int,
+                     pub mut secondBlits: int, pub mut failed: bool);
+declare global trace: Trace = new Trace(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+
+declare struct Probe with Behaviour(pub role: int, pub mut peer: optional Probe) {
+    ctor attach(owner: GameObject, config: ProbeDef) {
+        this.role = config.role;
+        this.peer = none;
+        trace.constructed = trace.constructed * 10 + this.role;
+    }
+}
+implements Initializable for Probe using probe {
+    fn initialize() -> int {
+        if trace.constructed != 12 { return -1; }
+        if let peer = probe.peer {
+            if peer.role + probe.role != 3 { return -2; }
+            if let inverse = peer.peer {
+                if inverse.role != probe.role { return -3; }
+            } else { return -4; }
+        } else { return -5; }
+        if probe.role == 2 {
+            trace.attempts += 1;
+            if trace.attempts < 3 { return STAGE_PENDING; }
+        }
+        trace.initialized = trace.initialized * 10 + probe.role;
+        return STAGE_COMPLETE;
+    }
+}
+implements Preparable for Probe using probe {
+    fn prepare() -> int {
+        if trace.initialized != 12 { return -6; }
+        trace.prepared = trace.prepared * 10 + probe.role;
+        return STAGE_COMPLETE;
+    }
+}
+implements Cleanable for Probe using probe {
+    fn cleanup(reached: int) -> int {
+        if reached != REACHED_PREPARATION { return -7; }
+        if let peer = probe.peer {
+            if !peer.peer.hasSome() { return -8; }
+        } else { return -9; }
+        if probe.role == 2 {
+            trace.cleanAttempts += 1;
+            if trace.cleanAttempts == 1 { trace.cleaned = 2; return STAGE_PENDING; }
+        } else { trace.cleaned = trace.cleaned * 10 + probe.role; }
+        return STAGE_COMPLETE;
+    }
+}
+implements Updatable for Probe using probe {
+    fn update() {
+        if probe.role == 1 { trace.firstTicks += 1; }
+        else {
+            if trace.firstTicks == 0 { trace.failed = true; }
+            trace.secondTicks += 1;
+        }
+    }
+}
+implements Blitable for Probe using probe {
+    fn blit() {
+        if probe.role == 1 {
+            if trace.secondTicks == 0 { trace.failed = true; }
+            trace.firstBlits += 1;
+        } else { trace.secondBlits += 1; }
+    }
+}

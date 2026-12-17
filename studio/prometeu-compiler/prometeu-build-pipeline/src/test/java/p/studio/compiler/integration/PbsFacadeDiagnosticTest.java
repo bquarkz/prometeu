@@ -17,7 +17,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Exact source fixtures from AGD-0113: this qualifies diagnostics, not the PBS fix. */
-@org.junit.jupiter.api.Tag("integration")
 class PbsFacadeDiagnosticTest {
     @TempDir Path root;
 
@@ -27,7 +26,7 @@ class PbsFacadeDiagnosticTest {
         var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, project.toString()));
         var logs = new ArrayList<String>();
         var failure = assertThrows(BuildException.class,
-                () -> p.studio.test.RustBackendPipeline.create().compile(ctx, LogAggregator.with(logs::add)));
+                () -> BuilderPipelineService.INSTANCE.withBackend((context, backendLogs) -> { throw new AssertionError("backend must not run"); }).compile(ctx, LogAggregator.with(logs::add)));
         assertTrue(failure.hasDiagnosticPayload());
         var issue = failure.getDiagnostics().stream().filter(item ->
                 "E_SEM_APPLY_NON_CALLABLE_TARGET".equals(item.getCode())).findFirst().orElseThrow();
@@ -42,14 +41,6 @@ class PbsFacadeDiagnosticTest {
         assertTrue(logs.stream().noneMatch(line -> line.contains("Frontend phase completed successfully")));
     }
 
-    @Test
-    void materializedControlMustStillCompileThroughPublicFacade() throws Exception {
-        var project = writeProject("F1-local");
-        var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, project.toString()));
-        var result = p.studio.test.RustBackendPipeline.create().compile(ctx, LogAggregator.empty());
-        assertNotNull(result.bytecodeBytes());
-        assertTrue(result.diagnostics().stream().noneMatch(issue -> issue.isError()));
-    }
 
     private Path writeProject(String id) throws Exception {
         var project = root.resolve(id);

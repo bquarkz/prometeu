@@ -167,52 +167,6 @@ class AssetSurfaceContextLoaderTest {
         assertTrue(surface.assets().isEmpty());
     }
     @Test
-    void pipelineUsesTheResolvedProviderForBothProjectionAndCompilation() throws IOException {
-        writeAuthoredAsset();
-        Files.writeString(tempDir.resolve("prometeu.json"), """
-                {"name":"synthetic","version":"1.0.0","language":"synth","stdlib":"1","target":"Game","manifest_version":2,"app_id":"12345678-1234-4234-8234-1234deadbeef","identity_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-                """);
-        Files.createDirectory(tempDir.resolve("src"));
-        var delegate = new SyntheticFrontendProvider();
-        var play = new ScenePlayComposition(List.of(new ScenePlayComposition.Row("Level", true)));
-        var projected = FESurfaceContext.empty();
-        var projections = new AtomicInteger();
-        var resolutions = new AtomicInteger();
-        var provider = new FrontendProvider() {
-            @Override public FrontendSpec specification() {
-                return delegate.specification();
-            }
-
-            @Override public FrontendPhaseService compiler() {
-                return (request, diagnostics, logs, issues) -> {
-                    assertSame(projected, request.feSurfaceContext());
-                    return delegate.compiler().compile(request, diagnostics, logs, issues);
-                };
-            }
-
-            @Override public FESurfaceContext projectAuthoredRom(Path projectRoot, FESurfaceContext surface) {
-                projections.incrementAndGet();
-                assertEquals("CustomModel", surface.assets().getFirst().romModel());
-                assertSame(play, surface.scenePlay());
-                return projected;
-            }
-        };
-        var context = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, tempDir.toString()), language -> {
-            resolutions.incrementAndGet();
-            assertEquals("synth", language);
-            return Optional.of(provider);
-        });
-
-        context.scenePlay = play;
-        p.studio.test.RustBackendPipeline.create().compile(context, LogAggregator.empty());
-
-        assertEquals(1, resolutions.get());
-        assertEquals(1, projections.get());
-        assertSame(provider, context.resolvedWorkspace.frontendProvider());
-        assertTrue(delegate.syntheticCompiler().invoked());
-    }
-
-    @Test
     void compileOnlyProviderNeedsAnAdapterOnlyWhenProjectionIsRequested() throws IOException {
         var provider = new SyntheticFrontendProvider();
         var loader = new AssetSurfaceContextLoader();

@@ -39,7 +39,7 @@ HEADLESS_PROCESS_SUITES = (
 HEADLESS_TASKS = ("memcardProcessTest", "assetCapacityProcessTest", "sceneAbiQualificationTest")
 HEADLESS_SUITES = tuple("p.studio.app.runtime." + name for name in (
     "MemcardInstalledRuntimeTest", "AssetCapacityInstalledRuntimeTest", "AssetManagedBuildInstalledRuntimeTest", "SceneAbiQualificationTest",
-    ))
+    )) + ("p.studio.app.assets.GlyphBanksRuntimeTest", "p.studio.app.assets.TilemapLoadingRuntimeTest")
 PLAY_SUITES = ("p.integration.PlaySpec", "p.integration.ScenePlaySpec", "p.integration.PlayScenariosSpec",
                "p.studio.app.runtime.studio.PlayProcessSpec")
 TARGETS = ("build", "build-runtime", "build-studio", "qualify-runtime", "verify", "unit-tests-runtime", "unit-tests-studio", "unit-tests", "integration-tests", "integration-tests-project", "desktop-tests", "tests", "coverage")
@@ -120,22 +120,25 @@ class Configuration:
         return (path if path.is_absolute() else self.root / path).resolve()
 
 
-def junit_summary(directory, required=()):
+def junit_summary(directory, required=(), allowed_skipped=()):
     files = list(Path(directory).rglob("TEST-*.xml"))
     if not files:
         raise Failure(f"No current JUnit reports produced in {directory}")
     total = dict(tests=0, failures=0, errors=0, skipped=0)
     suites = set()
     executed = set()
+    unexpected_skips = 0
     for file in files:
         suite = ET.parse(file).getroot()
         suites.add(suite.attrib["name"])
+        if suite.attrib["name"] not in allowed_skipped:
+            unexpected_skips += int(suite.attrib.get("skipped", "0"))
         if int(suite.attrib.get("tests", "0")) > 0:
             executed.add(suite.attrib["name"])
         for key in total:
             total[key] += int(suite.attrib.get(key, "0"))
     missing = set(required) - executed
-    if missing or total["tests"] == 0 or any(total[k] for k in ("failures", "errors", "skipped")):
+    if missing or total["tests"] == 0 or any(total[k] for k in ("failures", "errors")) or unexpected_skips:
         raise Failure(f"JUnit gate failed: {total}; missing suites: {sorted(missing)}")
     return dict(total, suites=sorted(suites))
 
@@ -611,16 +614,24 @@ class Runner:
 
     def installed_pbx_producers(self):
         knowledge = "p.studio.app.compiler.InstalledKnowledgeTest"
-        record = self.gradle_tests("installed-pbx-producers", [":prometeu-app:installedKnowledgeTest", ":prometeu-app:headlessProcessTest"], True,
-                                   [knowledge, *HEADLESS_PROCESS_SUITES])
+        project = self.c.studio.parent / "integration-tests"
+        record = self.step("installed-pbx-producers", [self.c.studio / "gradlew", "-p", project, "test",
+                           "--tests", knowledge, f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                           *self.compiler_test_properties(), "--no-daemon", "--console=plain", "--rerun-tasks"], project,
+                           {"JAVA_TOOL_OPTIONS": self.java_options(True)})
         if not self.c.dry:
-            reports = self.run / "installed-pbx-producers/_prometeu-app"
-            by_task = {
-                "installedKnowledgeTest": junit_summary(reports / "installedKnowledgeTest/xml", [knowledge]),
-                "headlessProcessTest": junit_summary(reports / "headlessProcessTest/xml", HEADLESS_PROCESS_SUITES),
-            }
+            record["junit"] = junit_summary(project / "build/test-results/test", [knowledge])
+            self.save()
+        args = [self.c.studio / "gradlew", "-p", project, "test"]
+        for suite in HEADLESS_PROCESS_SUITES:
+            args.extend(["--tests", suite])
+        args.extend([f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                     "--no-daemon", "--console=plain", "--rerun-tasks"])
+        record = self.step("installed-headless-producers", args, project, {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        if not self.c.dry:
+            summary = junit_summary(project / "build/test-results/test", HEADLESS_PROCESS_SUITES)
             with self.lock:
-                record["junitByTask"] = by_task
+                record["junit"] = summary
                 self.save()
 
     def clear_pbx_fixtures(self):
@@ -664,7 +675,7 @@ class Runner:
 
     def studio_unit_gate(self, instrumented=True):
         init = [] if instrumented else ["--init-script", self.c.root / "scripts/studio-no-coverage.init.gradle"]
-        self.step("studio-unit-gate", [self.c.studio / "gradlew", *init, *self.compiler_test_properties(), "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
+        self.step("studio-unit-gate", [self.c.studio / "gradlew", *init, "test", "-x", "jacocoTestReport", "--continue", "--parallel", "--max-workers=2", "--build-cache", "--no-daemon", "--console=plain"],
                   self.c.studio, {"JAVA_TOOL_OPTIONS": self.java_options(True), "JAVA_OPTS": "-Xmx2g"})
         if not self.c.dry:
             reports = [report for build in self.studio_build_directories()
@@ -722,11 +733,11 @@ class Runner:
             self.save()
 
     def irbackend_contract(self):
-        self.step("irbackend-java-fixture", [self.c.studio / "gradlew",
-                  ":prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture",
-                  "--no-daemon", "--no-parallel", "--console=plain"], self.c.studio,
+        project = self.c.studio.parent / "integration-tests"
+        self.step("irbackend-java-fixture", [self.c.studio / "gradlew", "-p", project, "exportInteropFixture",
+                  f"-PstudioRoot={self.c.studio}", "--no-daemon", "--no-parallel", "--console=plain"], project,
                   {"JAVA_TOOL_OPTIONS": self.java_options(True)})
-        fixture = self.c.studio / "prometeu-compiler/prometeu-irbackend-protobuf/build/interop-fixtures"
+        fixture = project / "build/interop-fixtures"
         if not self.c.dry:
             archived_fixture = self.run / "irbackend-fixtures"
             archived_fixture.mkdir()
@@ -738,8 +749,9 @@ class Runner:
             for name in fixture_files:
                 shutil.copyfile(fixture / name, archived_fixture / name)
             fixture = archived_fixture
-        record = self.step("irbackend-rust-interop", ["cargo", "test", "-p", "prometeu-irbackend",
-                           "--features", "java-fixture", "--test", "interop", "--", "--include-ignored"], self.c.runtime,
+        record = self.step("irbackend-rust-interop", ["cargo", "test", "--locked", "--manifest-path",
+                           self.c.studio.parent / "integration-tests/irbackend/Cargo.toml",
+                           "--test", "interop", "--", "--include-ignored"], self.c.runtime,
                            {"CARGO_TARGET_DIR": str(self.runtime_build_target()), "IRBACKEND_JAVA_FIXTURE": str(fixture)})
         if not self.c.dry:
             summary = rust_summary(record["log"])
@@ -751,39 +763,91 @@ class Runner:
         integration_target = self.runtime_build_target()
         if studio_done is None:
             self.step("native-packer-contract", ["cargo", "test", "-p", "prometeu-packer", "--tests"], self.c.runtime, {"CARGO_TARGET_DIR": str(integration_target)})
-            reports = self.run / "studio-native-junit"
-            tasks = [":prometeu-packer:prometeu-packer-v1:test", ":prometeu-compiler:prometeu-build-pipeline:test", ":prometeu-app:test", ":prometeu-architecture-tests:test"]
-            record = self.step("studio-native-tests", [self.c.studio / "gradlew", "--init-script", self.c.root / "scripts/studio-unit.init.gradle", *self.compiler_test_properties(), *tasks, "--continue", "--no-daemon", "--console=plain"], self.c.studio, {"PROMETEU_STUDIO_INTEGRATION": "1", "PROMETEU_UNIT_REPORTS": str(reports), "JAVA_TOOL_OPTIONS": self.java_options(True)})
-            if not self.c.dry:
-                record["junit"] = junit_summary(reports)
         self.rust_tests("runtime-integration", ["make", "test-integration"], integration_target)
         if studio_done is not None:
             studio_done.wait()
         if self.cancelled.is_set():
             raise Failure("Verification cancelled")
-        self.gradle_tests("typed-rom-fixtures", [":prometeu-app:typedRomFixturesTest"], True,
-                          ["p.studio.app.compiler.TypedRomAssetTest"])
+        self.step("prepare-integration-classpath", [self.c.studio / "gradlew", ":prometeu-app:prepareDevClasspath",
+                  "-PprometeuDevVersion=true", "--no-daemon", "--console=plain"], self.c.studio)
+        project = self.c.studio.parent / "integration-tests"
+        rom_suites = ["p.studio.app.compiler." + name for name in ("TypedRomAssetTest", "ExecutionSourceBuildTest", "TargetBuildIntegrationTest")]
+        args = [self.c.studio / "gradlew", "-p", project, "test"]
+        for suite in rom_suites:
+            args.extend(["--tests", suite])
+        args.extend([f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                     f"-PromConformanceDirectory={self.run / 'typed-rom-fixtures/cartridges'}", *self.compiler_test_properties(),
+                     "--no-daemon", "--console=plain", "--rerun-tasks"])
+        record = self.step("typed-rom-fixtures", args, project, {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        if not self.c.dry:
+            record["junit"] = junit_summary(project / "build/test-results/test", rom_suites)
+            self.save()
         self.step("typed-rom-firmware", [sys.executable, self.c.root / "scripts/pbx-conformance/run.py",
                   "--studio", self.c.studio, "--runtime", self.c.runtime, "--rom-only",
                   "--fixtures", self.run / "typed-rom-fixtures/cartridges"], self.c.root,
                   {"CARGO_TARGET_DIR": str(integration_target)})
         self.clear_pbx_fixtures()
-        self.gradle_tests("compiler-fixtures", [":prometeu-compiler:prometeu-build-pipeline:toolingRegistryFixturesTest", ":prometeu-architecture-tests:toolingFixturesTest",
-                          ":prometeu-compiler:prometeu-build-pipeline:pongPipelineTest"], True,
-                          ["p.studio.compiler.backend.irvm.PbsMemcardTest",
-                           "p.studio.compiler.integration.PongProjectPipelineIntegrationTest",
-                           "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
-                           "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
-                           "p.studio.compiler.backend.registry.IdentityHashingPipelineTest",
+        compiler_suites = ["p.packer.services.PackerAssetContractTestNativeIntegration",
+                           "p.packer.services.FileSystemPackerWorkspaceServiceTestNativeIntegration",
+                           "p.studio.architecture.CommonBackendPbsPrefixScanTest",
+                           "p.studio.app.runtime.GuestLogWireConformanceTest",
+                           "p.studio.app.animation.BeaconDenseGlyphBuildTest",
+                           "p.studio.app.animation.AnimationIntegrationTestNativeIntegration",
+                           "p.studio.app.assets.SoundAssetPublicationTest",
+                           "p.studio.app.assets.GlyphAssetPublicationTest",
+                           "p.studio.app.assets.GlyphBanksIntegrationTestNativeIntegration",
+                           "p.studio.app.assets.GlyphBankRelocationIntegrationTest",
+                           "p.studio.app.assets.ProjectDataTest",
+                           "p.studio.app.mcp.McpTaskToolsTestNativeIntegration",
+                           "p.studio.app.mcp.StructuredDiagnosticsIntegrationTest",
+                           "p.studio.compiler.workspaces.AssetSurfaceContextLoaderTestNativeIntegration",
                            "p.studio.compiler.backend.registry.PbxRegistryConformanceTest",
+                           "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTest",
+                           "p.studio.compiler.integration.SyntheticFrontendPipelineTest",
+                           "p.studio.compiler.integration.PongProjectPipelineIntegrationTestNativeIntegration",
+                           "p.studio.test.RustDiagnosticIntegrationTest",
+                           "p.studio.compiler.backend.irvm.RuntimeCatalogPipelineTestNativeIntegration",
+                           "p.studio.compiler.backend.registry.ArrayCopyPipelineTest",
+                           "p.studio.compiler.backend.registry.IdentityHashingPipelineTestNativeIntegration",
                            "p.studio.compiler.backend.registry.StoragePublicationPipelineTest",
-                           "p.studio.compiler.backend.registry.TypedCommonPipelineTest"])
+                           "p.studio.compiler.backend.registry.TypedCommonPipelineTest"]
+        compiler_suites.extend("p.studio.compiler.backend.irvm." + name for name in (
+            "PbsClosuresTest", "PbsGenericContractsTest", "PbsGenericStructsTest", "PbsGuestLifecycleTest",
+            "PbsIdentityHashingTest", "PbsLinkedTest", "PbsListCursorTest", "PbsMapKeyvalTest",
+            "PbsMemcardTest", "PbsResultTest", "PbsRuntimeAlignmentTest", "PbsRuntimeMathTest",
+            "PbsRuntimeRandomTest", "PbsSceneReferenceTest", "PbsSetTest", "PbsSpriteAnimationTest",
+            "PbsStackQueueTest", "PbsStructuredValuesTest"))
+        args = [self.c.studio / "gradlew", "-p", project, "test", "-PexcludeDesktop=true"]
+        for pattern in ("p.studio.compiler.*", "p.studio.test.*", "p.studio.architecture.CommonBackendPbsPrefixScanTest", "p.packer.services.*NativeIntegration",
+                        "p.studio.app.animation.BeaconDenseGlyphBuildTest", "p.studio.app.animation.AnimationIntegrationTestNativeIntegration",
+                        "p.studio.app.assets.SoundAssetPublicationTest",
+                        "p.studio.app.assets.GlyphAssetPublicationTest", "p.studio.app.assets.ProjectDataTest",
+                        "p.studio.app.assets.GlyphBanksIntegrationTestNativeIntegration",
+                        "p.studio.app.assets.GlyphBankRelocationIntegrationTest",
+                        "p.studio.app.runtime.GuestLogWireConformanceTest",
+                        "p.studio.app.mcp.StructuredDiagnosticsIntegrationTest", "p.studio.app.mcp.McpTaskToolsTestNativeIntegration"):
+            args.extend(["--tests", pattern])
+        args.extend([f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                     f"-PprotocolFixtures={self.c.runtime / 'devtools/studio-protocol/fixtures'}",
+                     *self.compiler_test_properties(), "--no-daemon", "--console=plain", "--rerun-tasks"])
+        record = self.step("cross-component-compiler-fixtures", args, project, {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        if not self.c.dry:
+            record["junit"] = junit_summary(project / "build/test-results/test", compiler_suites, ["p.studio.app.DesktopPlaySpec"])
+            self.save()
         self.generate_pbx_catalog()
         self.installed_pbx_producers()
         self.run_pbx_conformance()
         self.irbackend_contract()
-        self.gradle_tests("studio-headless", [":prometeu-app:" + task for task in HEADLESS_TASKS], True, HEADLESS_SUITES)
         project = self.c.studio.parent / "integration-tests"
+        args = [self.c.studio / "gradlew", "-p", project, "test"]
+        for suite in HEADLESS_SUITES:
+            args.extend(["--tests", suite])
+        args.extend([f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
+                     "--no-daemon", "--console=plain", "--rerun-tasks"])
+        record = self.step("studio-headless", args, project, {"JAVA_TOOL_OPTIONS": self.java_options(True)})
+        if not self.c.dry:
+            record["junit"] = junit_summary(project / "build/test-results/test", HEADLESS_SUITES)
+            self.save()
         args = [self.c.studio / "gradlew", "-p", project, "test"]
         for suite in PLAY_SUITES:
             args.extend(["--tests", suite])
@@ -860,10 +924,16 @@ class Runner:
             if self.target == "integration-tests-project":
                 self.c.env["ORG_GRADLE_PROJECT_prometeuDevVersion"] = "true"
                 self.prepare_development()
+                self.build_pbx_inspector()
                 project = self.c.studio.parent / "integration-tests"
-                self.step("cross-component-tests", [self.c.studio / "gradlew", "-p", project,
+                record = self.step("cross-component-tests", [self.c.studio / "gradlew", "-p", project,
                           "test", f"-PstudioRoot={self.c.studio}", f"-PruntimeInstall={self.runtime_install}",
-                          "--no-daemon", "--console=plain"], project)
+                          f"-PprotocolFixtures={self.c.runtime / 'devtools/studio-protocol/fixtures'}",
+                          *self.compiler_test_properties(),
+                          "--no-daemon", "--console=plain", "--rerun-tasks"], project)
+                if not self.c.dry:
+                    record["junit"] = junit_summary(project / "build/test-results/test", ["p.studio.app.compiler.TypedRomAssetTest", "p.studio.app.compiler.ExecutionSourceBuildTest", "p.studio.app.compiler.TargetBuildIntegrationTest"], ["p.studio.app.DesktopPlaySpec"])
+                    self.save()
                 self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
                 return
             if self.target in ("integration-tests", "tests", "coverage"):

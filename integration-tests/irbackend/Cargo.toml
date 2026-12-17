@@ -1,0 +1,15 @@
+[package]
+name = "prometeu-irbackend-integration-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+prometeu-irbackend = { path = "../../runtime/crates/tools/prometeu-irbackend" }
+prometeu-bytecode = { path = "../../runtime/crates/console/prometeu-bytecode" }
+prometeu-vm = { path = "../../runtime/crates/console/prometeu-vm" }
+prometeu-hal = { path = "../../runtime/crates/console/prometeu-hal" }
+protobuf = "=3.7.2"
+serde_json = "1"

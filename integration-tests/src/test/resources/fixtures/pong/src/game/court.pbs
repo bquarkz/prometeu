@@ -1,0 +1,38 @@
+import { Behaviour, GameObject } from @core:scene/arena;
+import { Blitable } from @core:scene;
+import { Color } from @core:color;
+import { Gfx } from @sdk:gfx;
+import { Composer } from @sdk:composer;
+
+[Behaviour(name="ArenaBackground")]
+rom ArenaBackgroundDef {
+    [Field(initial=7, label_en="Red", label_pt_BR="Vermelho")]
+    [Range(min=0, max=255)]
+    red: int;
+    [Field(initial=14, label_en="Green", label_pt_BR="Verde")]
+    [Range(min=0, max=255)]
+    green: int;
+    [Field(initial=26, label_en="Blue", label_pt_BR="Azul")]
+    [Range(min=0, max=255)]
+    blue: int;
+}
+
+declare struct ArenaBackground with Behaviour(settings: ArenaBackgroundDef) {
+    ctor attach(owner: GameObject, settings: ArenaBackgroundDef) {
+        this.settings = settings;
+    }
+
+    fn color() -> Color {
+        return Color.rgb(this.settings.red as long, this.settings.green as long, this.settings.blue as long);
+    }
+}
+
+implements Blitable for ArenaBackground using background {
+    fn blit() {
+        Composer.set_background(background.color());
+        Gfx.draw_square(20, 66, 600, 268, Color.rgb(37, 57, 79), Color.rgb(13, 23, 40));
+        for y: int from 76 until 328 step 13 {
+            Gfx.fill_rect(319, y, 2, 6, Color.rgb(43, 61, 82));
+        }
+    }
+}

@@ -1,0 +1,204 @@
+import { Behaviour, BehaviourRef, GameObject } from @core:scene/arena;
+import { Updatable, Blitable } from @core:scene;
+import { Color } from @core:color;
+import { Gfx } from @sdk:gfx;
+import { Pad, Button } from @sdk:input;
+import { mathf } from @sdk:mathf;
+
+declare const SCALE: int = 4;
+declare const FIELD_TOP: int = 72;
+declare const FIELD_BOTTOM: int = 328;
+declare const PADDLE_H: int = 36;
+declare const PADDLE_W: int = 8;
+declare const BALL_SIZE: int = 6;
+declare const MENU: int = 0;
+declare const SERVING: int = 1;
+declare const PLAYING: int = 2;
+declare const PAUSED: int = 3;
+declare const FINISHED: int = 4;
+declare const SPARK_TICKS: int = 26;
+
+[Behaviour(name="MatchDirector")]
+rom MatchDirectorDef {
+    [BehaviourRef(target="PaddleActor")] player: int;
+    [BehaviourRef(target="PaddleActor")] cpu: int;
+    [BehaviourRef(target="BallActor")] ball: int;
+}
+
+fn clamp(value: int, low: int, high: int) -> int {
+    if value < low { return low; }
+    if value > high { return high; }
+    return value;
+}
+
+fn abs_i(value: int) -> int {
+    if value < 0 { return -value; }
+    return value;
+}
+
+fn position_x(owner: GameObject) -> int {
+    return mathf.to_i32(mathf.round(owner.transform.world_position().x));
+}
+
+fn position_y(owner: GameObject) -> int {
+    return mathf.to_i32(mathf.round(owner.transform.world_position().y));
+}
+
+declare struct MatchDirector with Behaviour pub mut (
+    player: optional PaddleActor = none,
+    cpu: optional PaddleActor = none,
+    ball: optional BallActor = none,
+    phase: int = 0,
+    resume_phase: int = 0,
+    player_score: int = 0,
+    cpu_score: int = 0,
+    serve_ticks: int = 60,
+    spark_ticks: int = 0,
+    spark_x: int = 0,
+    spark_y: int = 0,
+    spark_direction: int = 1) {
+    ctor attach(owner: GameObject, settings: MatchDirectorDef) {}
+    fn score_left() -> int { return this.player_score; }
+    fn score_right() -> int { return this.cpu_score; }
+    fn phase_value() -> int { return this.phase; }
+    fn countdown_ticks() -> int { return this.serve_ticks; }
+
+    fn prepare_serve(direction: int) {
+        if let paddle = this.player { paddle.reset(); }
+        if let paddle = this.cpu { paddle.reset(); }
+        if let ball = this.ball { ball.reset(direction, this.player_score + this.cpu_score); }
+        this.serve_ticks = 60;
+        this.spark_ticks = 0;
+        this.phase = SERVING;
+    }
+
+    fn new_match() {
+        this.player_score = 0;
+        this.cpu_score = 0;
+        this.prepare_serve(1);
+    }
+
+    fn bounce(ball: BallActor, paddle_y: int, direction: int) {
+        let speed = clamp(abs_i(ball.vx) + 1, 6, 10);
+        ball.vx = direction * speed;
+        let offset = ball.y / SCALE + BALL_SIZE / 2 - paddle_y - PADDLE_H / 2;
+        ball.vy = clamp(offset * 3 / 10, -6, 6);
+        if ball.vy == 0 {
+            ball.vy = if (this.player_score + this.cpu_score) % 2 == 0 { -1 } else { 1 };
+        }
+        ball.hit_flash = 6;
+        this.spark_x = ball.x / SCALE;
+        if direction < 0 { this.spark_x = this.spark_x + BALL_SIZE; }
+        this.spark_y = clamp(ball.y / SCALE + BALL_SIZE / 2, paddle_y, paddle_y + PADDLE_H - 1);
+        this.spark_direction = direction;
+        this.spark_ticks = SPARK_TICKS;
+    }
+
+    fn point(player_won: bool) {
+        this.spark_ticks = 0;
+        if player_won { this.player_score = this.player_score + 1; }
+        else { this.cpu_score = this.cpu_score + 1; }
+        if this.player_score == 5 || this.cpu_score == 5 {
+            this.phase = FINISHED;
+            return;
+        }
+        this.prepare_serve(if player_won { 1 } else { -1 });
+    }
+
+    fn move_ball(ball: BallActor, player: PaddleActor, cpu: PaddleActor) {
+        // Four substeps keep the maximum travel below the paddle thickness.
+        for substep: int from 0 until 4 {
+            ball.x = ball.x + ball.vx;
+            ball.y = ball.y + ball.vy;
+            if ball.y < FIELD_TOP * SCALE { ball.y = FIELD_TOP * SCALE; ball.vy = abs_i(ball.vy); }
+            if ball.y > (FIELD_BOTTOM - BALL_SIZE) * SCALE {
+                ball.y = (FIELD_BOTTOM - BALL_SIZE) * SCALE;
+                ball.vy = -abs_i(ball.vy);
+            }
+            let x = ball.x / SCALE;
+            let y = ball.y / SCALE;
+            if ball.vx < 0 && x <= player.x() + PADDLE_W && x + BALL_SIZE >= player.x() {
+                if y + BALL_SIZE > player.y() && y < player.y() + PADDLE_H {
+                    ball.x = (player.x() + PADDLE_W) * SCALE;
+                    this.bounce(ball, player.y(), 1);
+                }
+            }
+            if ball.vx > 0 && x + BALL_SIZE >= cpu.x() && x <= cpu.x() + PADDLE_W {
+                if y + BALL_SIZE > cpu.y() && y < cpu.y() + PADDLE_H {
+                    ball.x = (cpu.x() - BALL_SIZE) * SCALE;
+                    this.bounce(ball, cpu.y(), -1);
+                }
+            }
+            if ball.x + BALL_SIZE * SCALE < 20 * SCALE { this.point(false); return; }
+            if ball.x > 620 * SCALE { this.point(true); return; }
+        }
+        ball.sync_transform();
+    }
+
+    fn advance(confirm: bool, start: bool, back: bool) {
+        if this.phase == MENU {
+            if confirm || start { this.new_match(); }
+        } else if this.phase == FINISHED {
+            if back { this.phase = MENU; }
+            else if confirm || start { this.new_match(); }
+        } else if this.phase == PAUSED {
+            if back { this.phase = MENU; }
+            else if confirm || start { this.phase = this.resume_phase; }
+        } else if this.phase == SERVING {
+            if back { this.resume_phase = SERVING; this.phase = PAUSED; }
+            else {
+                this.serve_ticks = this.serve_ticks - 1;
+                if confirm || start || this.serve_ticks <= 0 { this.phase = PLAYING; }
+            }
+        } else if start || back {
+            this.resume_phase = PLAYING;
+            this.phase = PAUSED;
+        } else {
+            if let ball = this.ball {
+                if ball.hit_flash > 0 { ball.hit_flash = ball.hit_flash - 1; }
+                if this.spark_ticks > 0 { this.spark_ticks = this.spark_ticks - 1; }
+                if let player = this.player { if let cpu = this.cpu { this.move_ball(ball, player, cpu); } }
+            }
+        }
+        if let ball = this.ball {
+            ball.visible = this.phase == PLAYING || this.phase == SERVING || this.phase == PAUSED;
+            ball.trail = this.phase == PLAYING;
+        }
+    }
+}
+
+implements Updatable for MatchDirector using director {
+    fn update() {
+        let confirm = Pad.pressed(Button.A);
+        let start = Pad.pressed(Button.Start);
+        let back = Pad.pressed(Button.B);
+        director.advance(confirm, start, back);
+    }
+}
+
+implements Blitable for MatchDirector using director {
+    fn blit() {
+        if director.spark_ticks > 0 && director.phase != MENU && director.phase != FINISHED {
+            let age = SPARK_TICKS - director.spark_ticks;
+            for i: int from 0 until 10 {
+                let lifetime = 14 + (i % 4) * 4;
+                if age < lifetime {
+                    let x = director.spark_x + director.spark_direction * (age * (6 + (i % 4) * 3) / SCALE + 1);
+                    let y = director.spark_y + age * (i * 3 - 14) / SCALE + age * age / 24;
+                    let size = if age < lifetime / 2 { 2 } else { 1 };
+                    let color = if age < 4 { Color.rgb(255, 250, 211) }
+                    else if age < lifetime / 2 { Color.rgb(255, 218, 92) }
+                    else if age < lifetime - 4 { Color.rgb(255, 137, 45) }
+                    else { Color.rgb(151, 63, 28) };
+                    if x >= 22 && x + size <= 618 && y >= FIELD_TOP && y + size <= FIELD_BOTTOM {
+                        Gfx.fill_rect(x, y, size, size, color);
+                        let tail_x = x - director.spark_direction * 2;
+                        if age > 0 && age < lifetime / 2 && tail_x >= 22 && tail_x + 1 <= 618 {
+                            Gfx.fill_rect(tail_x, y, 1, 1, Color.rgb(184, 91, 33));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
