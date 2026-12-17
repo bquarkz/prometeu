@@ -468,6 +468,10 @@ const OUTPUT_NAMES: [&str; 4] =
 const JOURNAL: &str = ".prometeu-packer-pending";
 const FINISHED: &str = ".prometeu-packer-finished";
 const PREPARING: &str = ".prometeu-packer-preparing";
+const LOCK: &str = ".prometeu-packer-lock";
+
+/// Names reserved for packer publication and recovery within an output directory.
+pub const RESERVED_OUTPUT_NAMES: &[&str] = &[JOURNAL, FINISHED, PREPARING, LOCK];
 
 fn output_error(e: impl std::fmt::Display) -> PackFailure {
     PackFailure::new("PACK_OUTPUT", e.to_string())
@@ -538,7 +542,7 @@ fn clean_transaction(dir: &Path) -> Result<(), PackFailure> {
 }
 
 fn lock_output(output: &Path) -> Result<fs::File, PackFailure> {
-    let path = output.join(".prometeu-packer-lock");
+    let path = output.join(LOCK);
     if let Ok(meta) = fs::symlink_metadata(&path)
         && !meta.is_file()
     {

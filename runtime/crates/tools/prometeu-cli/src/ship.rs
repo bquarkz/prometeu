@@ -43,8 +43,10 @@ fn protect_inputs(build: &Path, output: &Path, cover_path: Option<&Path>) -> io:
         "asset_table.json",
         "preload.json",
         "asset_table_metadata.json",
-        ".prometeu-packer-lock",
-    ] {
+    ]
+    .into_iter()
+    .chain(prometeu_packer::RESERVED_OUTPUT_NAMES.iter().copied())
+    {
         prometeu_hal::pgc_writer::protect_input(output, &build.join(name))?;
     }
     if let Some(path) = cover_path {
@@ -279,6 +281,20 @@ mod tests {
     }
 
     #[test]
+    fn reserved_destination_rejection_precedes_recovery() {
+        let root = setup();
+        let pending = root.join(".prometeu-packer-preparing");
+        fs::create_dir(&pending).unwrap();
+        fs::write(pending.join("owner"), b"prometeu").unwrap();
+        let before = fs::read(root.join("assets.pa")).unwrap();
+        let error = publish(&root, &pending, 1, None, None, None).unwrap_err();
+        assert!(error.to_string().contains("aliases input"));
+        assert_eq!(fs::read(pending.join("owner")).unwrap(), b"prometeu");
+        assert_eq!(fs::read(root.join("assets.pa")).unwrap(), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn ship_waits_for_packer_guard() {
         let root = setup();
         let guard = prometeu_packer::acquire_output_guard(&root, &root).unwrap();
@@ -332,7 +348,31 @@ mod tests {
         let output = root.join("game.pgc");
         publish(&build, &output, 1, None, None, None).unwrap();
         let before = fs::read(&output).unwrap();
+        let names = [
+            "manifest.json",
+            "program.pbx",
+            "assets.pa",
+            "asset_table.json",
+            "preload.json",
+            "asset_table_metadata.json",
+        ];
+        let inputs: Vec<_> = names.iter().map(|name| fs::read(build.join(name)).unwrap()).collect();
+        for name in prometeu_packer::RESERVED_OUTPUT_NAMES {
+            if *name == ".prometeu-packer-lock" {
+                continue;
+            }
+            let reserved = build.join(name);
+            assert!(!reserved.exists());
+            let error = publish(&build, &reserved, 1, None, None, None).unwrap_err();
+            assert!(error.to_string().contains("aliases input"));
+            assert!(!reserved.exists());
+            assert_eq!(fs::read(&output).unwrap(), before);
+            for (file, bytes) in names.iter().zip(&inputs) {
+                assert_eq!(&fs::read(build.join(file)).unwrap(), bytes);
+            }
+        }
         assert_eq!(prometeu_packer::pack(&options).unwrap(), 3);
+        crate::prepare_cartridge::prepare(&root, &build, "T", "1", "Game", &[]).unwrap();
         publish(&build, &output, 1, None, None, None).unwrap();
         assert_eq!(fs::read(&output).unwrap(), before);
         fs::write(
