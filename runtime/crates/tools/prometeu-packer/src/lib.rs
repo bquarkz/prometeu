@@ -572,6 +572,10 @@ fn regular(path: &Path) -> Result<bool, PackFailure> {
     }
 }
 
+// Empty preparing/finished directories are cleanup remnants. A preparing directory
+// containing only a regular owner with a proper marker prefix is an interrupted
+// initial write. Pending, partial finished, unexpected entries, and conflicting
+// journals require manual investigation; they are left untouched.
 fn recover(output: &Path) -> Result<(), PackFailure> {
     let pending = output.join(JOURNAL);
     let finished = output.join(FINISHED);
@@ -584,6 +588,28 @@ fn recover(output: &Path) -> Result<(), PackFailure> {
     }
     if b || f {
         let dir = if b { &preparing } else { &finished };
+        // A crash can leave an empty directory, or interrupt the initial owner write.
+        // Only accept a partial owner when it is the sole entry in preparing.
+        let entries = fs::read_dir(dir)
+            .map_err(output_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(output_error)?;
+        if entries.is_empty() {
+            fs::remove_dir(dir).map_err(output_error)?;
+            return Ok(());
+        }
+        if b && entries.len() == 1
+            && entries[0].file_name() == "owner"
+            && entries[0].file_type().map_err(output_error)?.is_file()
+        {
+            let owner = fs::read(entries[0].path()).map_err(output_error)?;
+            let marker = b"prometeu-packer-v1";
+            if owner.len() < marker.len() && marker.starts_with(&owner) {
+                fs::remove_file(entries[0].path()).map_err(output_error)?;
+                fs::remove_dir(dir).map_err(output_error)?;
+                return Ok(());
+            }
+        }
         if !regular(&dir.join("owner"))?
             || fs::read(dir.join("owner")).map_err(output_error)? != b"prometeu-packer-v1"
         {
@@ -689,6 +715,83 @@ mod publication_recovery_tests {
         ));
         fs::create_dir(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn recovers_empty_and_partial_preparation_without_touching_outputs() {
+        let marker = b"prometeu-packer-v1";
+        for state in [PREPARING, FINISHED] {
+            let root = root();
+            fs::write(root.join("assets.pa"), b"old").unwrap();
+            fs::create_dir(root.join(state)).unwrap();
+            drop(acquire_output_guard(&root, &root).unwrap());
+            assert!(!root.join(state).exists());
+            assert_eq!(fs::read(root.join("assets.pa")).unwrap(), b"old");
+            fs::remove_dir_all(root).unwrap();
+        }
+        for length in 0..marker.len() {
+            let root = root();
+            let journal = root.join(PREPARING);
+            fs::create_dir(&journal).unwrap();
+            fs::write(journal.join("owner"), &marker[..length]).unwrap();
+            fs::write(root.join("assets.pa"), b"old").unwrap();
+            drop(acquire_output_guard(&root, &root).unwrap());
+            assert!(!journal.exists());
+            assert_eq!(fs::read(root.join("assets.pa")).unwrap(), b"old");
+            publish(&root, &[("assets.pa", b"new".to_vec())]).unwrap();
+            assert_eq!(fs::read(root.join("assets.pa")).unwrap(), b"new");
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_partial_journals() {
+        for (state, owner, extra) in [
+            (PREPARING, &b"wrong"[..], false),
+            (PREPARING, &b"prometeu-packer-v1-extra"[..], false),
+            (PREPARING, &b"prom"[..], true),
+            (FINISHED, &b"prom"[..], false),
+            (JOURNAL, &b"prom"[..], false),
+        ] {
+            let root = root();
+            let journal = root.join(state);
+            fs::create_dir(&journal).unwrap();
+            fs::write(journal.join("owner"), owner).unwrap();
+            if extra {
+                fs::write(journal.join("presence"), b"unknown").unwrap();
+            }
+            assert!(acquire_output_guard(&root, &root).is_err());
+            assert_eq!(fs::read(journal.join("owner")).unwrap(), owner);
+            if extra {
+                assert_eq!(fs::read(journal.join("presence")).unwrap(), b"unknown");
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+        let root = root();
+        fs::create_dir(root.join(PREPARING)).unwrap();
+        fs::create_dir(root.join(FINISHED)).unwrap();
+        assert!(acquire_output_guard(&root, &root).is_err());
+        assert!(root.join(PREPARING).is_dir() && root.join(FINISHED).is_dir());
+        fs::remove_dir(root.join(PREPARING)).unwrap();
+        fs::remove_dir(root.join(FINISHED)).unwrap();
+        fs::create_dir(root.join(JOURNAL)).unwrap();
+        assert!(acquire_output_guard(&root, &root).is_err());
+        assert!(root.join(JOURNAL).is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserves_nonregular_partial_owner() {
+        use std::os::unix::fs::symlink;
+        let root = root();
+        let journal = root.join(PREPARING);
+        fs::create_dir(&journal).unwrap();
+        fs::write(root.join("target"), b"prom").unwrap();
+        symlink(root.join("target"), journal.join("owner")).unwrap();
+        assert!(acquire_output_guard(&root, &root).is_err());
+        assert!(fs::symlink_metadata(journal.join("owner")).unwrap().file_type().is_symlink());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -152,6 +152,26 @@ mod tests {
     }
 
     #[test]
+    fn manifest_recovers_incomplete_preparation() {
+        for state in [".prometeu-packer-preparing", ".prometeu-packer-finished"] {
+            let root = root();
+            let out = root.join("build");
+            let journal = out.join(state);
+            fs::create_dir_all(&journal).unwrap();
+            if state.ends_with("preparing") {
+                fs::write(journal.join("owner"), b"prometeu").unwrap();
+            }
+            fs::write(out.join("asset_table.json"), br#"["old"]"#).unwrap();
+            prepare(&root, &out, "Game", "1.0", "Game", &[]).unwrap();
+            let manifest: Value =
+                serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+            assert_eq!(manifest["asset_table"], json!(["old"]));
+            assert!(!journal.exists());
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
     fn manifest_uses_recovered_artifacts_after_interrupted_publication() {
         let root = root();
         let out = root.join("build");

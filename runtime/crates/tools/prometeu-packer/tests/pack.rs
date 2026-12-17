@@ -1,4 +1,4 @@
-use prometeu_packer::{Capacity, PackOptions, pack};
+use prometeu_packer::{Capacity, PackOptions, acquire_output_guard, pack};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,12 +10,14 @@ use std::{
 struct Project(PathBuf);
 impl Project {
     fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "prometeu-pack-test-{}-{}",
+            "prometeu-pack-test-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
-        fs::create_dir_all(&path).unwrap();
+        fs::create_dir(&path).unwrap();
         Self(path)
     }
     fn options(&self) -> PackOptions {
@@ -49,6 +51,35 @@ fn beacon() -> Project {
         .join("../../../../studio/test-projects/beacon-workshop/assets");
     copy_tree(&source, &project.0.join("assets"));
     project
+}
+#[test]
+fn pack_recovers_incomplete_publication() {
+    let project = beacon();
+    let options = project.options();
+    pack(&options).unwrap();
+    let names = ["assets.pa", "asset_table.json", "preload.json", "asset_table_metadata.json"];
+    let before: Vec<_> =
+        names.iter().map(|name| fs::read(options.output.join(name)).unwrap()).collect();
+    for (state, owner) in [
+        (".prometeu-packer-preparing", None),
+        (".prometeu-packer-preparing", Some(&b"prometeu"[..])),
+        (".prometeu-packer-finished", None),
+    ] {
+        let journal = options.output.join(state);
+        fs::create_dir(&journal).unwrap();
+        if let Some(owner) = owner {
+            fs::write(journal.join("owner"), owner).unwrap();
+        }
+        drop(acquire_output_guard(&project.0, &options.output).unwrap());
+        assert!(!journal.exists());
+        for (name, bytes) in names.iter().zip(&before) {
+            assert_eq!(&fs::read(options.output.join(name)).unwrap(), bytes);
+        }
+        assert_eq!(pack(&options).unwrap(), 3);
+        for (name, bytes) in names.iter().zip(&before) {
+            assert_eq!(&fs::read(options.output.join(name)).unwrap(), bytes);
+        }
+    }
 }
 #[test]
 fn real_assets_match_the_java_reference_and_are_deterministic() {
