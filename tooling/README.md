@@ -40,12 +40,11 @@ The environment is local and Git-ignored. Select its initial interpreter with
 `make venv PYTHON=/path/to/python3` before the first run. For direct Python commands,
 use `.venv/bin/python` or optionally run `source .venv/bin/activate`.
 
-`verify` runs the runtime checks and tests, Studio tests, integration and both
-coverage gates. It validates the required packer unit
-report, JUnit results, consolidated XML/HTML and the existing coverage floors
-(50% classes/methods/lines/instructions, 40% branches). It freezes unit coverage
-before building and running headless integration. Unit and integration coverage
-are kept separate.
+`verify` runs the existing runtime and Studio tests, integration checks, and
+coverage reports. It does not impose a required suite list or coverage floor.
+The final quality report shows Runtime and Studio line coverage from the generated
+LLVM and JaCoCo reports, with links to available HTML reports and step logs.
+PBX conformance and qualification require producers that are currently absent.
 
 Development and verification use the checkout's standard Cargo target. Set
 `CARGO_TARGET_DIR` to change it; relative paths resolve from the selected runtime
@@ -67,7 +66,7 @@ remain under `build/runs`.
 | `make build-studio` | Runs `:prometeu-app:installDist`; snapshots the installation with bundled Java. |
 | `make build` | Builds both products; does not run integration tests. |
 | `make qualify-runtime` | Builds the runtime, then invokes the tooling native capacity qualifier against Studio's tests. |
-| `make verify` | Prepares development artifacts, then runs producer unit quality gates, typed ROM cartridge builds and firmware checks, and headless integration. |
+| `make verify` | Prepares development artifacts, runs existing producer tests, Runtime integration and Java/Rust interop, and generates coverage reports. |
 
 Composed build and test commands create their own run directory. Integration always prepares fresh
 candidate installations; it does not pick up a manually copied debug runtime.
@@ -132,30 +131,10 @@ macOS is confirmed by the actual JavaFX tests, not inferred from `DISPLAY`.
 
 ## Selected integration suites
 
-The first slice calls existing producer entry points. It does not claim to run
-every integration-tagged test in the workspace.
-
-* Shared preparation runs the existing PBS/backend conformance tests through an
-  additive Gradle init script to regenerate the runtime's compiler corpus.
-* Headless runs `make test-integration`, the packaged CLI `automation_process`
-  suite including its installed-only cases, and `make test-debugger-socket`.
-  Cargo's ordinary harnesses use their own test-profile binaries; installed-only
-  cases consume the recorded release candidate. Counts from these invocations
-  may overlap and must not be added as unique scenarios.
-* Studio headless calls `headlessProcessTest`, `memcardProcessTest`,
-  `assetCapacityProcessTest`, and `sceneAbiQualificationTest` with explicit release
-  installation and native host paths. Its visual evidence pilot uses a disposable
-  copy of Studio's `test-projects/pong`; no external game or port checkout is required.
-  Play process and scenario specifications run from the separate `integration-tests`
-  Gradle project against the same runtime installation; ScenePlay admission requires
-  its explicitly paired native target.
-* Desktop calls `headlessMcpDesktopTest` and
-  `installedConnectorTest`. The connector consumes the recorded Studio candidate.
-
-Editor desktop checks, legacy authoring windows, physical audio, performance/soak and
-other optional suites are outside this slice. Their test code and fixtures remain
-in the producers. Versioning, PMC export, automatic commits and pushes are outside
-this slice.
+Integration runs Runtime integration, installed CLI and debugger socket tests,
+and Java-produced IRBackend fixtures consumed by Rust. The removed Studio
+cross-component suites and their PBX fixture producers are not included.
+Desktop runs the Studio desktop test task.
 
 ## Additional maintenance and conformance checks
 

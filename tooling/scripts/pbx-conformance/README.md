@@ -1,5 +1,7 @@
 # Studio PBX producer conformance
 
+> PBX conformance is currently unavailable: its integration-test fixture producers were removed. The commands below document the former workflow.
+
 Collection fixture producers use the Rust backend once per source. The former
 Java optimizer variants are retired; the native collection harness checks the
 same successful results, traps, resource refusals and GC behavior on the Rust

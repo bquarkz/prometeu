@@ -1,8 +1,0 @@
-{
-  "schema_version": 1,
-  "type": "rom",
-  "asset_uuid": "483cdce3-8660-4304-bbda-68be2fdeef93",
-  "name": "octorok",
-  "model": "EnemyDef",
-  "values": { "hp": 8, "name": "Octorok" }
-}

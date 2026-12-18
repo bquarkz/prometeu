@@ -47,16 +47,12 @@ def exercise_workflow(run):
                 run.local_unit_tests()
             run.prepare_development()
             if run.target == "verify":
-                run.qualify()
-                run.build_pbx_inspector()
                 run.runtime_unit_gate()
                 run.clear_studio_unit_evidence()
                 run.studio_unit_gate()
                 run.integration_gate(include_packer=False)
                 run.coverage_gates()
             else:
-                run.build_pbx_inspector()
-                run.qualify()
                 run.integration_gate()
         run.manifest["status"] = "PLANNED" if run.c.dry else "PASSED"
     except BaseException as error:
@@ -297,23 +293,11 @@ class EnvironmentTest(unittest.TestCase):
             self.assertEqual(launches[0][1], launches[1][1])
             self.assertTrue(launches[0][3].exists())
 
-    def test_standalone_pbx_routes_cargo_from_selected_runtime(self):
+    def test_standalone_pbx_rejects_removed_fixture_producers(self):
         script = runner.ROOT / "scripts/pbx-conformance/run.py"
-        runtime = runner.ROOT.parent / "runtime"
-        studio = runner.ROOT.parent / "studio"
-        with (
-            patch.dict(os.environ, {"CARGO_TARGET_DIR": "custom"}),
-            patch.object(
-                sys, "argv", [str(script), "--runtime", str(runtime), "--studio", str(studio)]
-            ),
-            patch("platform.platform", return_value="stub"),
-            patch("subprocess.check_output", return_value="stub"),
-            patch("subprocess.run") as call,
-            patch("builtins.print"),
-        ):
-            runpy.run_path(str(script), run_name="__main__")
-            self.assertEqual(str(runtime / "custom"), os.environ["CARGO_TARGET_DIR"])
-        self.assertEqual(runtime, call.call_args.kwargs["cwd"])
+        with patch.object(sys, "argv", [str(script), "--runtime", ".", "--studio", "."]):
+            with self.assertRaisesRegex(SystemExit, "fixture producer tests were removed"):
+                runpy.run_path(str(script), run_name="__main__")
 
     def test_java_version_ignores_echoed_options_and_requires_actual_jdk25(self):
         output = 'Picked up JAVA_TOOL_OPTIONS: -Dprivate=hidden\nopenjdk version "25.0.4" LTS\n'
@@ -527,22 +511,13 @@ class DispatchTest(unittest.TestCase):
             child.assert_not_called()
         result = self.manifest(run)
         self.assertEqual("PLANNED", result["status"])
-        args = [arg for step in result["steps"] for arg in step["argv"]]
-        early = next(
-            step for step in result["steps"] if step["name"] == "installed-headless-producers"
-        )
-        later = next(step for step in result["steps"] if step["name"] == "studio-headless")
-        for suite in runner.HEADLESS_PROCESS_SUITES:
-            self.assertEqual(1, args.count(suite))
-            self.assertIn(suite, early["argv"])
-        for suite in runner.HEADLESS_SUITES:
-            self.assertIn(suite, later["argv"])
-        play = next(step for step in result["steps"] if step["name"] == "play-headless")
-        for suite in runner.PLAY_SUITES:
-            self.assertIn(suite, play["argv"])
-        self.assertFalse(any("zelda" in arg.lower() or "ports/nes" in arg for arg in args))
+        names = [step["name"] for step in result["steps"]]
+        self.assertIn("runtime-integration", names)
+        self.assertIn("irbackend-rust-interop", names)
+        self.assertIn("cross-component-tests", names)
+        self.assertNotIn("studio-headless", names)
 
-    def test_desktop_plan_runs_both_play_suites(self):
+    def test_desktop_plan_runs_studio_suite(self):
         self.config.dry = True
         run = runner.Runner(self.config, "desktop-tests")
         with patch.object(run, "doctor"):
@@ -551,29 +526,7 @@ class DispatchTest(unittest.TestCase):
         self.assertIn(
             ":prometeu-studio-ui-javafx:playComponentsDesktopTest", steps["studio-desktop"]["argv"]
         )
-        self.assertIn("p.studio.app.DesktopPlaySpec", steps["play-desktop"]["argv"])
-        self.assertIn("-Pprometeu.desktop=true", steps["play-desktop"]["argv"])
-
-    def test_installed_producers_require_each_suite_in_integration_reports(self):
-        run = runner.Runner(self.config, "verify")
-        reports = self.config.studio.parent / "integration-tests/build/test-results/test"
-        reports.mkdir(parents=True)
-        knowledge = "p.studio.app.compiler.InstalledKnowledgeTest"
-        (reports / ("TEST-" + knowledge + ".xml")).write_text(
-            f'<testsuite name="{knowledge}" tests="1" failures="0" errors="0" skipped="0"/>'
-        )
-        for name in runner.HEADLESS_PROCESS_SUITES:
-            (reports / ("TEST-" + name + ".xml")).write_text(
-                f'<testsuite name="{name}" tests="1" failures="0" errors="0" skipped="0"/>'
-            )
-        record = {}
-        with patch.object(run, "gradle_tests"), patch.object(run, "step", return_value=record):
-            run.installed_pbx_producers()
-        self.assertEqual(len(runner.HEADLESS_PROCESS_SUITES) + 1, record["junit"]["tests"])
-        (reports / ("TEST-" + runner.HEADLESS_PROCESS_SUITES[0] + ".xml")).unlink()
-        with patch.object(run, "gradle_tests"), patch.object(run, "step", return_value={}):
-            with self.assertRaisesRegex(runner.Failure, "missing suites"):
-                run.installed_pbx_producers()
+        self.assertNotIn("play-desktop", steps)
 
     def test_verify_orders_coverage_after_integration_and_suppresses_eager_jacoco(self):
         self.config.dry = True
@@ -582,40 +535,27 @@ class DispatchTest(unittest.TestCase):
             exercise_workflow(run)
         steps = run.manifest["steps"]
         names = [step["name"] for step in steps]
-        self.assertLess(names.index("studio-unit-gate"), names.index("studio-headless"))
-        self.assertLess(
-            names.index("cross-component-compiler-fixtures"), names.index("irbackend-java-fixture")
-        )
-        self.assertLess(
-            names.index("cross-component-compiler-fixtures"), names.index("pbx-conformance")
-        )
-        compiler_args = steps[names.index("cross-component-compiler-fixtures")]["argv"]
-        self.assertIn("p.studio.compiler.*", compiler_args)
-        self.assertTrue(any(arg.startswith("-PrustBackendExecutable=") for arg in compiler_args))
-        self.assertTrue(any(arg.startswith("-PpbxInspectorExecutable=") for arg in compiler_args))
+        self.assertLess(names.index("studio-unit-gate"), names.index("irbackend-java-fixture"))
         self.assertLess(
             names.index("irbackend-java-fixture"), names.index("irbackend-rust-interop")
         )
-        exporter = steps[names.index("irbackend-java-fixture")]["argv"]
-        self.assertEqual(str(self.config.studio / "gradlew"), exporter[0])
-        self.assertEqual(
-            ["-p", str(self.config.studio.parent / "integration-tests"), "exportInteropFixture"],
-            exporter[1:4],
-        )
-        self.assertLess(names.index("irbackend-rust-interop"), names.index("studio-headless"))
-        self.assertLess(names.index("studio-headless"), names.index("runtime-coverage-gate"))
+        self.assertLess(names.index("irbackend-rust-interop"), names.index("runtime-coverage-gate"))
         self.assertLess(names.index("runtime-coverage-gate"), names.index("studio-coverage-gate"))
         self.assertEqual(
             ["make", "ci-domain-tests"], steps[names.index("runtime-unit-gate")]["argv"]
         )
         self.assertEqual(
-            ["make", "ci-domain-coverage"], steps[names.index("runtime-coverage-gate")]["argv"]
+            [
+                "make",
+                "ci-domain-coverage",
+                "CI_DOMAIN_COVERAGE_STEPS=clean coverage coverage-report-json coverage-xml coverage-json",
+            ],
+            steps[names.index("runtime-coverage-gate")]["argv"],
         )
         self.assertIn("jacocoTestReport", steps[names.index("studio-unit-gate")]["argv"])
         self.assertIn("-x", steps[names.index("studio-unit-gate")]["argv"])
         self.assertIn("-x", steps[names.index("studio-coverage-gate")]["argv"])
         no_coverage = str(self.config.root / "scripts/studio-no-coverage.init.gradle")
-        self.assertNotIn(no_coverage, steps[names.index("studio-headless")]["argv"])
         self.assertNotIn(no_coverage, steps[names.index("studio-unit-gate")]["argv"])
         for name in (
             "tooling-checks",
@@ -940,10 +880,6 @@ class DispatchTest(unittest.TestCase):
                     call.args[3]["CARGO_TARGET_DIR"] == str(run.runtime_build_target())
                     for call in step.call_args_list
                 )
-            )
-            run.run_pbx_conformance()
-            self.assertEqual(
-                str(run.runtime_build_target()), step.call_args.args[3]["CARGO_TARGET_DIR"]
             )
             self.config.dry = True
             run.rust_tests("integration", ["make", "test-integration"])

@@ -62,12 +62,12 @@ qualify-runtime: action-doctor action-build-runtime action-qualify action-promot
 unit-tests-runtime: action-doctor action-local-runtime-tests action-finish
 unit-tests-studio: action-doctor action-local-studio-tests action-finish
 unit-tests: action-doctor action-local-runtime-tests action-local-studio-tests action-finish
-integration-tests: action-doctor action-prepare-development action-pbx-inspector action-qualify action-integration-gate action-finish
-integration-tests-project: action-doctor action-prepare-development action-pbx-inspector action-integration-project action-finish
+integration-tests: action-doctor action-prepare-development action-integration-gate action-finish
+integration-tests-project: action-doctor action-prepare-development action-integration-project action-finish
 desktop-tests: action-doctor action-prepare-development action-desktop-tests action-finish
-tests: action-doctor action-local-runtime-tests action-local-studio-tests action-prepare-development action-pbx-inspector action-qualify action-integration-gate action-finish
+tests: action-doctor action-local-runtime-tests action-local-studio-tests action-prepare-development action-integration-gate action-finish
 coverage: action-doctor action-prepare-development action-pbx-inspector action-studio-unit-gate action-runtime-coverage action-studio-coverage action-finish
-verify: format-check action-doctor action-tooling-checks action-prepare-development action-qualify action-pbx-inspector action-runtime-unit-gate action-studio-unit-gate action-integration-gate action-runtime-coverage action-studio-coverage action-finish
+verify: format-check action-doctor action-tooling-checks action-prepare-development action-runtime-unit-gate action-studio-unit-gate action-integration-gate action-runtime-coverage action-studio-coverage action-finish
 
 $(foreach workflow,$(WORKFLOWS),$(eval $(workflow): export PROMETEU_WORKFLOW := $(workflow)))
 

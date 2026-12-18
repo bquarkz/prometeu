@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import lombok.NonNull;
 import org.eclipse.lsp4j.*;
 import org.eclipse.lsp4j.jsonrpc.json.MessageJsonHandler;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -122,6 +123,7 @@ public final class AutomationLspQueries implements LanguageQueryPort {
         }
     }
 
+    @SuppressWarnings("unchecked")
     private Map<String, Object> performQuery(
             TaskIdentity task,
             String operation,
@@ -212,32 +214,7 @@ public final class AutomationLspQueries implements LanguageQueryPort {
         if (System.nanoTime() >= deadline)
             throw new TimeoutException("Language query admission budget expired");
         var diagnostics = new CompletableFuture<List<Diagnostic>>();
-        String expectedUri = uri;
-        LanguageClient client =
-                new LanguageClient() {
-                    public void telemetryEvent(Object event) {}
-
-                    public void publishDiagnostics(PublishDiagnosticsParams event) {
-                        if (Objects.equals(event.getUri(), expectedUri))
-                            diagnostics.complete(List.copyOf(event.getDiagnostics()));
-                    }
-
-                    public void showMessage(MessageParams message) {}
-
-                    public CompletableFuture<MessageActionItem> showMessageRequest(
-                            ShowMessageRequestParams request) {
-                        return CompletableFuture.completedFuture(null);
-                    }
-
-                    public void logMessage(MessageParams message) {}
-
-                    @Override
-                    public CompletableFuture<ApplyWorkspaceEditResponse> applyEdit(
-                            ApplyWorkspaceEditParams edit) {
-                        return CompletableFuture.completedFuture(
-                                new ApplyWorkspaceEditResponse(false));
-                    }
-                };
+        LanguageClient client = getLanguageClient(uri, diagnostics);
         try (var connection = internal.connect(binding, client, execution, overlays)) {
             final var server = connection.server;
             final var acquired = new HashSet<String>();
@@ -626,6 +603,33 @@ public final class AutomationLspQueries implements LanguageQueryPort {
                 }
             }
         }
+    }
+
+    private static @NonNull LanguageClient getLanguageClient(
+            final String uri, final CompletableFuture<List<Diagnostic>> diagnostics) {
+        return new LanguageClient() {
+            public void telemetryEvent(Object event) {}
+
+            public void publishDiagnostics(PublishDiagnosticsParams event) {
+                if (Objects.equals(event.getUri(), uri))
+                    diagnostics.complete(List.copyOf(event.getDiagnostics()));
+            }
+
+            public void showMessage(MessageParams message) {}
+
+            public CompletableFuture<MessageActionItem> showMessageRequest(
+                    ShowMessageRequestParams request) {
+                return CompletableFuture.completedFuture(null);
+            }
+
+            public void logMessage(MessageParams message) {}
+
+            @Override
+            public CompletableFuture<ApplyWorkspaceEditResponse> applyEdit(
+                    ApplyWorkspaceEditParams edit) {
+                return CompletableFuture.completedFuture(new ApplyWorkspaceEditResponse(false));
+            }
+        };
     }
 
     private static String sha256(String text) throws java.security.NoSuchAlgorithmException {

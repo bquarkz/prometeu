@@ -80,9 +80,9 @@ parser.add_argument(
     help="Run the mandatory generic-struct/function source corpus only",
 )
 args = parser.parse_args()
+raise SystemExit("PBX conformance unavailable: fixture producer tests were removed")
 studio = args.studio.resolve(strict=True)
 runtime = args.runtime.resolve(strict=True)
-integration_tests = studio.parent / "integration-tests"
 target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or "target")
 os.environ["CARGO_TARGET_DIR"] = str(
     (target if target.is_absolute() else runtime / target).resolve()
@@ -110,12 +110,8 @@ for source in [
     pathlib.Path(__file__).with_name("stack_queue.rs"),
     pathlib.Path(__file__).with_name("lifecycle.rs"),
     pathlib.Path(__file__).with_name("memcard.rs"),
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsMemcardTest.java",
     studio
     / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/mem/main.pbs",
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsGuestLifecycleTest.java",
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsStackQueueTest.java",
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsRuntimeRandomTest.java",
     studio
     / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/random/main.pbs",
 ]:
@@ -137,8 +133,6 @@ print(
     flush=True,
 )
 for source in [
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsListCursorTest.java",
-    integration_tests / "src/test/java/p/studio/compiler/backend/irvm/PbsLinkedTest.java",
     studio
     / "prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/game/stdlib/1/sdk/collections/main.pbs",
     runtime / "crates/console/prometeu-vm/src/virtual_machine/array_copy.rs",

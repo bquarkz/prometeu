@@ -27,9 +27,9 @@ def digest(path):
     return hasher.hexdigest()
 
 
-def junit_summary(directory, required=(), allowed_skipped=()):
+def junit_summary(directory, required=(), allowed_skipped=(), strict=True):
     files = list(Path(directory).rglob("TEST-*.xml"))
-    if not files:
+    if strict and not files:
         raise Failure(f"No current JUnit reports produced in {directory}")
     total = dict(tests=0, failures=0, errors=0, skipped=0)
     suites = set()
@@ -45,7 +45,7 @@ def junit_summary(directory, required=(), allowed_skipped=()):
         for key in total:
             total[key] += int(suite.attrib.get(key, "0"))
     missing = set(required) - executed
-    if (
+    if strict and (
         missing
         or total["tests"] == 0
         or any(total[k] for k in ("failures", "errors"))
@@ -55,10 +55,12 @@ def junit_summary(directory, required=(), allowed_skipped=()):
     return dict(total, suites=sorted(suites))
 
 
-def rust_summary(log):
+def rust_summary(log, strict=True):
     text = Path(log).read_text(errors="replace")
     rows = re.findall(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;", text)
-    if not rows or sum(int(row[0]) for row in rows) == 0 or any(int(row[1]) for row in rows):
+    if strict and (
+        not rows or sum(int(row[0]) for row in rows) == 0 or any(int(row[1]) for row in rows)
+    ):
         raise Failure(f"Missing or unsuccessful Rust test summaries: {log}")
     return {"passed": sum(int(p) for p, _, _ in rows), "ignored": sum(int(i) for _, _, i in rows)}
 

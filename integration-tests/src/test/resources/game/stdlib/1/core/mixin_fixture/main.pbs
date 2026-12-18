@@ -1,6 +1,0 @@
-import { PulseTool as Tool } from @yard:tool;
-
-fn create_pair() -> void {
-    let first = new Tool();
-    let second = new Tool.make();
-}
