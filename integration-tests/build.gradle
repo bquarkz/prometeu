@@ -80,11 +80,3 @@ tasks.register('integratedAiLiveTest', Test) {
     systemProperty 'studio.test.codexAcp', providers.gradleProperty('studioCodexAcp').getOrElse('')
     outputs.upToDateWhen { false }
 }
-
-// Produce the Java side of the Rust interoperability contract.
-tasks.register('exportInteropFixture', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'p.studio.compiler.irbackend.protobuf.InteropFixtureExporter'
-    args layout.buildDirectory.dir('interop-fixtures').get().asFile.absolutePath
-}

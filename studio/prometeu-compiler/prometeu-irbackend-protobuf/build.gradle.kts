@@ -28,3 +28,10 @@ tasks.named<JacocoReport>("jacocoTestReport") {
     dependsOn(tasks.named("compileJava"), tasks.named("generateProto"))
     classDirectories.setFrom(sourceSets.main.get().output.classesDirs.asFileTree.matching { exclude("p/studio/compiler/irbackend/protobuf/wire/**") })
 }
+
+tasks.register<JavaExec>("exportInteropFixture") {
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass = "p.studio.compiler.irbackend.protobuf.InteropFixtureExporter"
+    args(layout.buildDirectory.dir("interop-fixtures").get().asFile.absolutePath)
+}
