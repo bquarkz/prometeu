@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -358,9 +357,6 @@ class HeadlessTaskIntegrationTest {
         var evidence = app.getBean(EvidenceTools.class);
         var measurements = new ArrayList<Map<String, Object>>();
         var mcp = app.getBean(McpToolRegistry.class);
-        long beforeWireBytes = 0, afterWireBytes = 0;
-        int beforeCalls = 0, afterCalls = 0;
-        var legacyPaths = new ArrayList<String>();
         String[] names = {"menu-accent", "serve-ball", "moved-paddle"};
         // Fixed expectations from the fixture's draw/input contract, never from a native capture.
         Evidence.Rect[] regions = {
@@ -369,7 +365,6 @@ class HeadlessTaskIntegrationTest {
             new Evidence.Rect(42, 72, 8, 36)
         };
         int[][] colors = {{77, 237, 205}, {255, 255, 255}, {77, 237, 205}};
-        long totalPngBytes = 0;
         for (int i = 0; i < names.length; i++) {
             if (i == 1)
                 tasks.headless(
@@ -399,12 +394,8 @@ class HeadlessTaskIntegrationTest {
                                     "studio_operation_get",
                                     args.deepCopy().put("clientRequestId", request))
                             .wire();
-            beforeCalls++;
-            beforeWireBytes += mapper.writeValueAsBytes(before).length;
-            byte[] legacyPng =
+            byte[] capturePng =
                     Base64.getDecoder().decode(before.path("content").get(1).path("data").asText());
-            Path legacyActual = root.resolve("legacy-" + names[i] + ".png");
-            Files.write(legacyActual, legacyPng);
             var persisted =
                     mcp.call(
                                     "studio_evidence_persist",
@@ -412,8 +403,6 @@ class HeadlessTaskIntegrationTest {
                                             .put("clientRequestId", "persist-" + request)
                                             .put("sourceClientRequestId", request))
                             .wire();
-            afterCalls++;
-            afterWireBytes += mapper.writeValueAsBytes(persisted).length;
             assertFalse(persisted.path("isError").asBoolean(), persisted.toString());
             var actual =
                     mapper.convertValue(
@@ -431,8 +420,6 @@ class HeadlessTaskIntegrationTest {
             }
             Files.write(
                     reference, new PngEvidenceCodec().encode(new Evidence.Pixels(640, 360, rgba)));
-            legacyPaths.add(reference.toString());
-            legacyPaths.add(legacyActual.toString());
             var imported =
                     mcp.call(
                                     "studio_evidence_import",
@@ -440,8 +427,6 @@ class HeadlessTaskIntegrationTest {
                                             .put("clientRequestId", "import-" + request)
                                             .put("path", reference.toString()))
                             .wire();
-            afterCalls++;
-            afterWireBytes += mapper.writeValueAsBytes(imported).length;
             assertFalse(imported.path("isError").asBoolean(), imported.toString());
             var expected =
                     mapper.convertValue(
@@ -460,8 +445,6 @@ class HeadlessTaskIntegrationTest {
             if (roi == null) parametersNode.remove("roi");
             comparisonArgs.set("parameters", parametersNode);
             var compared = mcp.call("studio_evidence_compare", comparisonArgs).wire();
-            afterCalls++;
-            afterWireBytes += mapper.writeValueAsBytes(compared).length;
             assertFalse(compared.path("isError").asBoolean(), compared.toString());
             var report =
                     mapper.convertValue(
@@ -470,8 +453,7 @@ class HeadlessTaskIntegrationTest {
             assertEquals(Evidence.Verdict.passed, report.report().verdict(), names[i]);
             assertEquals((long) roi.width() * roi.height(), report.report().comparedPixels());
             assertEquals(0, report.report().differentPixels());
-            assertArrayEquals(legacyPng, evidence.image(root, task, actual.id()));
-            totalPngBytes += legacyPng.length;
+            assertArrayEquals(capturePng, evidence.image(root, task, actual.id()));
             measurements.add(
                     Map.of(
                             "case",
@@ -483,25 +465,6 @@ class HeadlessTaskIntegrationTest {
                             "report",
                             report.report()));
         }
-        // Execute the former external comparison path against the same checkpoints; count actual
-        // calls/bytes/scripts.
-        Path script = root.resolve("LegacyVisualCompare.java");
-        try (var input =
-                HeadlessTaskIntegrationTest.class.getResourceAsStream(
-                        "LegacyVisualCompare.java.txt")) {
-            Files.copy(Objects.requireNonNull(input), script);
-        }
-        var command =
-                new ArrayList<String>(
-                        List.of(
-                                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                                script.toString()));
-        command.addAll(legacyPaths);
-        var legacy = new ProcessBuilder(command).redirectErrorStream(true).start();
-        assertTrue(legacy.waitFor(30, TimeUnit.SECONDS));
-        String legacyOutput =
-                new String(legacy.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, legacy.exitValue(), legacyOutput);
         assertEquals(
                 originalSource,
                 Files.readString(matchSource),
@@ -513,35 +476,7 @@ class HeadlessTaskIntegrationTest {
                         "limitations",
                         "Solid-color references specify only the declared ROIs independently of native captures. These checks cover menu, serve and input-driven paddle movement, not full-game visual equivalence.",
                         "results",
-                        measurements,
-                        "measurement",
-                        Map.of(
-                                "sharedGuestAdvanceRequests",
-                                3,
-                                "before",
-                                Map.of(
-                                        "mcpCalls",
-                                        beforeCalls,
-                                        "wireResponseBytes",
-                                        beforeWireBytes,
-                                        "imagePngBytes",
-                                        totalPngBytes,
-                                        "externalComparisonScripts",
-                                        1,
-                                        "externalScriptOutput",
-                                        legacyOutput),
-                                "after",
-                                Map.of(
-                                        "mcpCalls",
-                                        afterCalls,
-                                        "wireResponseBytes",
-                                        afterWireBytes,
-                                        "imageTransferBytesForMetrics",
-                                        0,
-                                        "externalComparisonScripts",
-                                        0),
-                                "basis",
-                                "Actual local MCP adapter dispatches and serialized response bytes, excluding shared build/advance/asynchronous polling. Both comparison paths use the same three retained guest checkpoints. Legacy full-image exact metrics differ from ROI-specific checks by design."));
+                        measurements);
         System.out.println("VISUAL_EVIDENCE " + mapper.writeValueAsString(output));
     }
 
