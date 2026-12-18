@@ -449,7 +449,14 @@ class DispatchTest(unittest.TestCase):
         self.assertLess(names.index("irbackend-java-fixture"), names.index("irbackend-rust-interop"))
         exporter = steps[names.index("irbackend-java-fixture")]["argv"]
         self.assertEqual(str(self.config.studio / "gradlew"), exporter[0])
-        self.assertEqual(["-p", str(self.config.studio.parent / "integration-tests"), "exportInteropFixture"], exporter[1:4])
+        self.assertEqual(
+            [
+                "-p",
+                str(self.config.studio),
+                ":prometeu-compiler:prometeu-irbackend-protobuf:exportInteropFixture"
+            ],
+            exporter[1:4]
+        )
         self.assertLess(names.index("irbackend-rust-interop"), names.index("studio-headless"))
         self.assertLess(names.index("studio-headless"), names.index("runtime-coverage-gate"))
         self.assertLess(names.index("runtime-coverage-gate"), names.index("studio-coverage-gate"))

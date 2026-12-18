@@ -1683,35 +1683,37 @@ class Runner:
                 )["sha256"] != \
                         self.manifest["artifacts"]["studio"]["sha256"]:
                     raise Failure("Studio installation changed during integration")
+            if self.target == "verify" and not self.c.dry:
+                try:
+                    quality_report.generate(
+                        self.run, self.c.studio, self.manifest
+                    )
+                except Exception as error:
+                    raise Failure(
+                        f"Quality report generation failed: {error}"
+                    ) from error
 
-
-if self.target == "verify" and not self.c.dry:
-    try:
-        quality_report.generate(self.run, self.c.studio, self.manifest)
-    except Exception as error:
-        raise Failure(
-            f"Quality report generation failed: {error}",
-        ) from error
-        self.manifest["qualityReport"] = str(self.run / "index.html")
-    self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
-    except BaseException as error:
-    self.manifest["status"] = "FAILED"
-    self.manifest["error"] = str(error) or type(error).__name__
-    raise
-finally:
-if "sourcesBefore" in self.manifest:
-    try:
-        paths = {"runtime": self.c.runtime, "studio": self.c.studio}
-        self.manifest["sourcesAfter"] = {
-            name: self.snapshot_source(paths[name]) for name in
-            self.manifest["sourcesBefore"]}
-    except (OSError, subprocess.SubprocessError) as error:
-        self.manifest["sourceSnapshotError"] = str(error)
-self.save()
-print(f"Report: {self.run / 'manifest.json'}", flush=True)
-if self.manifest.get("qualityReport"):
-    print(f"Quality report: {self.manifest['qualityReport']}", flush=True)
-
+                self.manifest["qualityReport"] = str(
+                    self.run / "index.html"
+                )
+            self.manifest["status"] = "PLANNED" if self.c.dry else "PASSED"
+        except BaseException as error:
+            self.manifest["status"] = "FAILED"
+            self.manifest["error"] = str(error) or type(error).__name__
+            raise
+        finally:
+            if "sourcesBefore" in self.manifest:
+                try:
+                    paths = {"runtime": self.c.runtime, "studio": self.c.studio}
+                    self.manifest["sourcesAfter"] = {
+                        name: self.snapshot_source(paths[name]) for name in
+                        self.manifest["sourcesBefore"]}
+                except (OSError, subprocess.SubprocessError) as error:
+                    self.manifest["sourceSnapshotError"] = str(error)
+            self.save()
+            print(f"Report: {self.run / 'manifest.json'}", flush=True)
+            if self.manifest.get("qualityReport"):
+                print(f"Quality report: {self.manifest['qualityReport']}", flush=True)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
