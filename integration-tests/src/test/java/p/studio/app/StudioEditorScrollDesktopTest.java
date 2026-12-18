@@ -1,5 +1,12 @@
 package p.studio.app;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.app.StudioDesktopEditorSupport.*;
+import static p.studio.app.StudioDesktopTreeSupport.*;
+import static p.studio.app.StudioDesktopUiSupport.*;
+import static p.studio.app.StudioEditorAppearanceSupport.*;
+import static p.studio.app.StudioLanguageNavigationSupport.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,41 +34,75 @@ import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.project.ProjectLocalStudioStateStore;
 import p.studio.core.session.LspLifecyclePort;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static p.studio.app.StudioDesktopEditorSupport.*;
-import static p.studio.app.StudioDesktopTreeSupport.*;
-import static p.studio.app.StudioDesktopUiSupport.*;
-import static p.studio.app.StudioEditorAppearanceSupport.*;
-import static p.studio.app.StudioLanguageNavigationSupport.*;
-
 @Tag("integration")
 class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
     @TempDir Path temporary;
-    @BeforeAll static void start() throws Exception { startFx(); }
-    @AfterAll static void end() { endFx(); }
 
-    @Test void codeOpensLongFilesAtTopAndScrollsUnderThePointer() throws Exception {
+    @BeforeAll
+    static void start() throws Exception {
+        startFx();
+    }
+
+    @AfterAll
+    static void end() {
+        endFx();
+    }
+
+    @Test
+    void codeOpensLongFilesAtTopAndScrollsUnderThePointer() throws Exception {
         var mapper = new ObjectMapper();
         var setups = new ProjectLocalStudioSetupStore(mapper);
         var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
         var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var project = catalog.createProject(new ProjectCreationRequest("Pointer scrolling", catalog.projectsRoot(),
-                "pbs", 1, ProjectTarget.Game, "src", 4, null));
+        var windows =
+                new p.studio.core.project.preferences.JsonWindowStateStore(
+                        temporary.resolve("windows.json"), mapper);
+        var project =
+                catalog.createProject(
+                        new ProjectCreationRequest(
+                                "Pointer scrolling",
+                                catalog.projectsRoot(),
+                                "pbs",
+                                1,
+                                ProjectTarget.Game,
+                                "src",
+                                4,
+                                null));
         var text = ("Long file with trailing LF " + "x".repeat(220) + "\n").repeat(180);
         for (int index = 0; index < 36; index++) {
             Files.writeString(project.rootPath().resolve("text-%02d.txt".formatted(index)), text);
         }
-        var lsp = new LspLifecyclePort() {
-            public void boot(ProjectReference reference) {}
-            public void shutdown(ProjectReference reference) {}
-        };
+        var lsp =
+                new LspLifecyclePort() {
+                    public void boot(ProjectReference reference) {}
+
+                    public void shutdown(ProjectReference reference) {}
+                };
         try (var operations = Executors.newSingleThreadExecutor();
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     new ProjectLocalStudioStateStore(mapper), setups, lsp, new ProjectAccessRegistry(),
-                     new ExecutorOperationExecutor(operations), p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
+                var sessions =
+                        new StudioApplicationConfiguration()
+                                .projectSessionFactory(
+                                        new ProjectLocalStudioStateStore(mapper),
+                                        setups,
+                                        lsp,
+                                        new ProjectAccessRegistry(),
+                                        new ExecutorOperationExecutor(operations),
+                                        p.studio.api.automation.AutomationConnectionLifecycle
+                                                .none(),
+                                        p.studio.api.automation.AgentIntegrationPreparation
+                                                .unavailable(),
+                                        null,
+                                        null,
+                                        null);
+                var h =
+                        launch(
+                                catalog,
+                                known,
+                                setups,
+                                windows,
+                                noRuntimeSettings(),
+                                null,
+                                sessions)) {
             openCode(h, project);
             var files = showFilesForOpening(h);
             foreground(h.stage);
@@ -69,24 +110,33 @@ class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
             var originalPointer = fx(robot::getMousePosition);
             var nativeWheel = new AtomicReference<ScrollEvent>();
             fx(() -> {
-                h.stage.getScene().addEventFilter(ScrollEvent.SCROLL, event -> {
-                    if (event.getTarget() == event.getPickResult().getIntersectedNode()) {
-                        nativeWheel.set(event);
-                    }
-                });
+                h.stage
+                        .getScene()
+                        .addEventFilter(
+                                ScrollEvent.SCROLL,
+                                event -> {
+                                    if (event.getTarget()
+                                            == event.getPickResult().getIntersectedNode()) {
+                                        nativeWheel.set(event);
+                                    }
+                                });
                 return null;
             });
             try {
                 clickFileRow(robot, files, "text-00.txt", 2);
                 await(() -> fx(() -> activeDocumentIs(h.stage, "text-00.txt", "Consultation")));
-                var editor = fx(() -> {
-                    var current = activeDocumentEditor(h.stage);
-                    assertNewEditorAtTop(current, text);
-                    return current;
-                });
+                var editor =
+                        fx(() -> {
+                            var current = activeDocumentEditor(h.stage);
+                            assertNewEditorAtTop(current, text);
+                            return current;
+                        });
                 clickFileRow(robot, files, "text-01.txt", 1);
-                await(() -> fx(() -> files.isFocused() && files.getSelectionModel().getSelectedIndex()
-                        == fileRow(files, "text-01.txt").getIndex()));
+                await(() ->
+                        fx(() ->
+                                files.isFocused()
+                                        && files.getSelectionModel().getSelectedIndex()
+                                                == fileRow(files, "text-01.txt").getIndex()));
 
                 // The native Robot wheel sign varies by platform. Use the actual JavaFX delta.
                 int down = -3;
@@ -112,15 +162,24 @@ class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
                     openDocumentTabs(h.stage).getSelectionModel().selectFirst();
                     return null;
                 });
-                await(() -> fx(() -> editor.getScene() == h.stage.getScene()
-                        && Math.abs(editorScrollY(editor) - firstScroll) < .5));
+                await(() ->
+                        fx(() ->
+                                editor.getScene() == h.stage.getScene()
+                                        && Math.abs(editorScrollY(editor) - firstScroll) < .5));
                 assertEquals(firstScroll, -wheelOver(robot, editor, down, nativeWheel), .5);
                 await(() -> fx(() -> Math.abs(editorScrollY(editor) - 2 * firstScroll) < .5));
 
-                var scrollbar = fx(() -> files.lookupAll(".scroll-bar").stream()
-                        .filter(ScrollBar.class::isInstance).map(ScrollBar.class::cast)
-                        .filter(bar -> bar.isVisible() && bar.getOrientation() == Orientation.VERTICAL)
-                        .findFirst().orElseThrow());
+                var scrollbar =
+                        fx(() ->
+                                files.lookupAll(".scroll-bar").stream()
+                                        .filter(ScrollBar.class::isInstance)
+                                        .map(ScrollBar.class::cast)
+                                        .filter(bar ->
+                                                bar.isVisible()
+                                                        && bar.getOrientation()
+                                                                == Orientation.VERTICAL)
+                                        .findFirst()
+                                        .orElseThrow());
                 double initialTreeScroll = fx(scrollbar::getValue);
                 var focused = fx(() -> h.stage.getScene().getFocusOwner());
                 assertTrue(wheelOver(robot, files, down, nativeWheel) < 0);
@@ -134,7 +193,10 @@ class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
                     return null;
                 });
             } finally {
-                fx(() -> { robot.mouseMove(originalPointer); return null; });
+                fx(() -> {
+                    robot.mouseMove(originalPointer);
+                    return null;
+                });
             }
         }
     }
@@ -147,16 +209,25 @@ class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
         assertEquals(text, editorText(editor));
     }
 
-    private static void clickFileRow(javafx.scene.robot.Robot robot, TreeView<?> tree, String name, int count) throws Exception {
+    private static void clickFileRow(
+            javafx.scene.robot.Robot robot, TreeView<?> tree, String name, int count)
+            throws Exception {
         var point = fx(() -> movePointerTo(robot, fileRow(tree, name)));
         await(() -> fx(() -> robot.getMousePosition().distance(point) <= 2));
         for (int index = 0; index < count; index++) {
-            fx(() -> { robot.mouseClick(MouseButton.PRIMARY); return null; });
+            fx(() -> {
+                robot.mouseClick(MouseButton.PRIMARY);
+                return null;
+            });
         }
     }
 
-    private static double wheelOver(javafx.scene.robot.Robot robot, Node region, int amount,
-                                    AtomicReference<ScrollEvent> received) throws Exception {
+    private static double wheelOver(
+            javafx.scene.robot.Robot robot,
+            Node region,
+            int amount,
+            AtomicReference<ScrollEvent> received)
+            throws Exception {
         var point = fx(() -> movePointerTo(robot, region));
         await(() -> fx(() -> robot.getMousePosition().distance(point) <= 2));
         fx(() -> {
@@ -175,6 +246,4 @@ class StudioEditorScrollDesktopTest extends StudioDesktopWindowSupport {
             return event.getDeltaY();
         });
     }
-
-
 }

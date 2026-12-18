@@ -1,24 +1,36 @@
 package p.packer.dtos;
 
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 import p.packer.messages.diagnostics.PackerDiagnosticCategory;
 import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
-
-import java.nio.file.Path;
-import java.util.Objects;
 
 public record PackerDiagnosticDTO(
         PackerDiagnosticSeverity severity,
         PackerDiagnosticCategory category,
         String message,
         Path evidencePath,
-        boolean blocking, String code, java.util.Map<String,Object> context) {
+        boolean blocking,
+        String code,
+        Map<String, Object> context) {
 
-    public PackerDiagnosticDTO(PackerDiagnosticSeverity severity,PackerDiagnosticCategory category,String message,Path evidencePath,boolean blocking) {
-        this(severity,category,message,evidencePath,blocking,null,java.util.Map.of());
+    public PackerDiagnosticDTO(
+            PackerDiagnosticSeverity severity,
+            PackerDiagnosticCategory category,
+            String message,
+            Path evidencePath,
+            boolean blocking) {
+        this(severity, category, message, evidencePath, blocking, null, Map.of());
     }
 
     public PackerDiagnosticDTO {
-        context=context==null?java.util.Map.of():java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(context));
+        context =
+                context == null
+                        ? Map.of()
+                        : Collections.unmodifiableMap(new LinkedHashMap<>(context));
         Objects.requireNonNull(severity, "severity");
         Objects.requireNonNull(category, "category");
         message = Objects.requireNonNull(message, "message").trim();

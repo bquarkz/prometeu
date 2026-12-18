@@ -1,8 +1,7 @@
 package p.studio.core.assets;
 
-import p.studio.api.assets.WavLibrary;
-
 import javax.sound.sampled.*;
+import p.studio.api.assets.WavLibrary;
 
 /** Keeps decoded PCM for scrubbing. The output line's rendered frame count drives the playhead. */
 final class PcmAudition implements WavLibrary.Audition {
@@ -25,13 +24,18 @@ final class PcmAudition implements WavLibrary.Audition {
             int copies = Math.max(1, output.getBufferSize() / pcm.length);
             loopPcm = copies == 1 ? pcm : new byte[copies * pcm.length];
             if (copies > 1) {
-                for (int i = 0; i < copies; i++) System.arraycopy(pcm, 0, loopPcm, i * pcm.length, pcm.length);
+                for (int i = 0; i < copies; i++)
+                    System.arraycopy(pcm, 0, loopPcm, i * pcm.length, pcm.length);
             }
             Thread.ofPlatform().daemon().name("studio-wav-output").start(this::pump);
-        } catch (LineUnavailableException | RuntimeException error) { output.close(); throw error; }
+        } catch (LineUnavailableException | RuntimeException error) {
+            output.close();
+            throw error;
+        }
     }
 
-    @Override public synchronized void play(int frame, boolean repeat) {
+    @Override
+    public synchronized void play(int frame, boolean repeat) {
         if (closed) throw new IllegalStateException("Audio output closed");
         output.stop();
         output.flush();
@@ -43,7 +47,8 @@ final class PcmAudition implements WavLibrary.Audition {
         notifyAll();
     }
 
-    @Override public synchronized void pause() {
+    @Override
+    public synchronized void pause() {
         if (!playing) return;
         output.stop();
         startFrame = frame();
@@ -51,16 +56,21 @@ final class PcmAudition implements WavLibrary.Audition {
         output.flush();
     }
 
-    @Override public synchronized int frame() {
+    @Override
+    public synchronized int frame() {
         if (failure != null) throw failure;
         if (!playing) return startFrame;
         long pos = startFrame + Math.max(0, output.getLongFramePosition() - renderedAtStart);
         return (int) (repeat ? pos % frames : Math.min(frames, pos));
     }
 
-    @Override public synchronized boolean running() { return playing; }
+    @Override
+    public synchronized boolean running() {
+        return playing;
+    }
 
-    @Override public synchronized void close() {
+    @Override
+    public synchronized void close() {
         if (closed) return;
         closed = true;
         playing = false;
@@ -77,7 +87,8 @@ final class PcmAudition implements WavLibrary.Audition {
                     wait();
                     continue;
                 }
-                // Only write bytes that fit, so transport commands never wait on a full output buffer.
+                // Only write bytes that fit, so transport commands never wait on a full output
+                // buffer.
                 byte[] source = repeat ? loopPcm : pcm;
                 int end = source.length / frameSize;
                 int count = Math.min(output.available() / frameSize, end - nextFrame);
@@ -88,7 +99,9 @@ final class PcmAudition implements WavLibrary.Audition {
                     if (repeat && nextFrame == end) nextFrame = 0;
                     continue;
                 }
-                if (!repeat && nextFrame == frames && (frame() == frames || output.available() >= output.getBufferSize())) {
+                if (!repeat
+                        && nextFrame == frames
+                        && (frame() == frames || output.available() >= output.getBufferSize())) {
                     output.stop();
                     startFrame = frames;
                     playing = false;

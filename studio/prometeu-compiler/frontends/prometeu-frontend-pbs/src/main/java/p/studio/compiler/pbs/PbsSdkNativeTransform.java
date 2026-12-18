@@ -23,7 +23,7 @@ public final class PbsSdkNativeTransform {
 
     public static boolean isLiveBehaviour(PbsAst.TopDecl declaration) {
         return declaration instanceof PbsAst.StructDecl struct
-                && PbsSdkCollections.attribute(struct.attributes(), "SdkNativeLiveBehaviour") != null;
+                && PbsSdkCollections.attribute(struct.attributes(), "SdkNativeLiveBehaviour")
+                        != null;
     }
-
 }

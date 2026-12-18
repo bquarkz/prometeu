@@ -4,13 +4,13 @@ import javafx.animation.PauseTransition;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ChangeListener;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.util.Duration;
-import javafx.geometry.Pos;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.PresentationSettings;
 import p.studio.ui.javafx.components.StudioSelect;
@@ -43,10 +43,17 @@ public final class CodeWorkspacePreview extends VBox {
         ownerFeedback.setId("code-preview-owner");
         ownerFeedback.setWrapText(true);
         var owner = new SimpleObjectProperty<CodeDependencies.Entry>();
-        var ownerText = Bindings.createStringBinding(() -> {
-            var entry = owner.get();
-            return entry == null ? "" : appearance.text("code.preview.owner", entry.name(), entry.origin());
-        }, owner, appearance.settingsProperty());
+        var ownerText =
+                Bindings.createStringBinding(
+                        () -> {
+                            var entry = owner.get();
+                            return entry == null
+                                    ? ""
+                                    : appearance.text(
+                                            "code.preview.owner", entry.name(), entry.origin());
+                        },
+                        owner,
+                        appearance.settingsProperty());
         ownerFeedback.textProperty().bind(ownerText);
         ownerFeedback.managedProperty().bind(ownerFeedback.textProperty().isNotEmpty());
         appearance.onClose(() -> {
@@ -58,8 +65,9 @@ public final class CodeWorkspacePreview extends VBox {
         workspace.setPrefHeight(480);
         var documents = CodePreviewData.documents();
         var operation = new PauseTransition(Duration.seconds(3));
-        operation.setOnFinished(event -> workspace.showDependencyOperation(
-                CodeDependencies.Operation.FAILED, "Lantern FX", null));
+        operation.setOnFinished(event ->
+                workspace.showDependencyOperation(
+                        CodeDependencies.Operation.FAILED, "Lantern FX", null));
         appearance.onClose(() -> {
             operation.stop();
             operation.setOnFinished(null);
@@ -69,48 +77,63 @@ public final class CodeWorkspacePreview extends VBox {
         rebuild.getStyleClass().add("code-action");
         appearance.bindText(rebuild, "code.preview.rebuild");
         rebuild.setOnAction(event -> {
-            workspace.showDependencyOperation(CodeDependencies.Operation.RUNNING, "Lantern FX", () -> {
-                operation.stop();
-                workspace.showDependencyOperation(CodeDependencies.Operation.CANCELLED, "Lantern FX", null);
-            });
+            workspace.showDependencyOperation(
+                    CodeDependencies.Operation.RUNNING,
+                    "Lantern FX",
+                    () -> {
+                        operation.stop();
+                        workspace.showDependencyOperation(
+                                CodeDependencies.Operation.CANCELLED, "Lantern FX", null);
+                    });
             operation.playFromStart();
         });
 
-        var states = new StudioSelect<>(appearance, "code.preview.state",
-                state -> appearance.text("code.preview." + state.key), Scenario.values());
+        var states =
+                new StudioSelect<>(
+                        appearance,
+                        "code.preview.state",
+                        state -> appearance.text("code.preview." + state.key),
+                        Scenario.values());
         states.setId("code-preview-state");
         states.setValue(Scenario.EMPTY);
         workspace.addPreviewDependencyAction(rebuild);
-        Runnable showNavigation = () -> workspace.showNavigation(CodePreviewData.sources(appearance, documents),
-                CodePreviewData.dependencies(appearance, documents));
-        ChangeListener<Scenario> scenarioChanged = (observable, before, state) -> {
-            if (state == null) {
-                return;
-            }
-            operation.stop();
-            workspace.showDependencyOperation(CodeDependencies.Operation.IDLE, null, null);
-            owner.set(null);
-            workspace.showNotices(state.state);
-            if (state == Scenario.DOCUMENTS) {
-                showNavigation.run();
-                documents.forEach(workspace::openDocument);
-                workspace.openDocument(documents.getFirst());
-            }
-        };
+        Runnable showNavigation =
+                () ->
+                        workspace.showNavigation(
+                                CodePreviewData.sources(appearance, documents),
+                                CodePreviewData.dependencies(appearance, documents));
+        ChangeListener<Scenario> scenarioChanged =
+                (observable, before, state) -> {
+                    if (state == null) {
+                        return;
+                    }
+                    operation.stop();
+                    workspace.showDependencyOperation(CodeDependencies.Operation.IDLE, null, null);
+                    owner.set(null);
+                    workspace.showNotices(state.state);
+                    if (state == Scenario.DOCUMENTS) {
+                        showNavigation.run();
+                        documents.forEach(workspace::openDocument);
+                        workspace.openDocument(documents.getFirst());
+                    }
+                };
         states.valueProperty().addListener(scenarioChanged);
         appearance.onClose(() -> {
             states.valueProperty().removeListener(scenarioChanged);
             rebuild.setOnAction(null);
         });
-        ChangeListener<PresentationSettings> languageChanged = (observable, before, after) -> {
-            if (before.language() != after.language() && states.getValue() == Scenario.DOCUMENTS) {
-                showNavigation.run();
-            }
-        };
+        ChangeListener<PresentationSettings> languageChanged =
+                (observable, before, after) -> {
+                    if (before.language() != after.language()
+                            && states.getValue() == Scenario.DOCUMENTS) {
+                        showNavigation.run();
+                    }
+                };
         appearance.settingsProperty().addListener(languageChanged);
         appearance.onClose(() -> appearance.settingsProperty().removeListener(languageChanged));
         workspace.showNotices(states.getValue().state);
-        var controls = new FlowPane(new StudioText(appearance, "code.preview.title").title(), states);
+        var controls =
+                new FlowPane(new StudioText(appearance, "code.preview.title").title(), states);
         controls.setAlignment(Pos.CENTER_LEFT);
         controls.getStyleClass().add("code-preview-controls");
         VBox.setVgrow(workspace, Priority.ALWAYS);

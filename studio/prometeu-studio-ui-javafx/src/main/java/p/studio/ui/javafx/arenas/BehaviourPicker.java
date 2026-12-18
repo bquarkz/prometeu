@@ -1,5 +1,11 @@
 package p.studio.ui.javafx.arenas;
 
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -14,19 +20,15 @@ import org.commonmark.renderer.text.TextContentRenderer;
 import p.studio.api.project.ArenaBehaviourProvider.Schema;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
-
 final class BehaviourPicker extends Popup {
     private static final Parser MARKDOWN = Parser.builder().build();
     private static final TextContentRenderer TEXT = TextContentRenderer.builder().build();
+
     private record Choice(String name, String description, String fields) {
         boolean matches(String query) {
-            return (name + "\n" + description + "\n" + fields).toLowerCase(Locale.ROOT).contains(query);
+            return (name + "\n" + description + "\n" + fields)
+                    .toLowerCase(Locale.ROOT)
+                    .contains(query);
         }
     }
 
@@ -59,19 +61,25 @@ final class BehaviourPicker extends Popup {
         results.setPlaceholder(empty);
         empty.setWrapText(true);
         empty.setText(context.text(emptyMessage));
-        results.setCellFactory(view -> new ListCell<>() {
-            final Region icon = ArenaIcon.of("script", context);
-            @Override protected void updateItem(Choice value, boolean blank) {
-                super.updateItem(value, blank);
-                setText(blank || value == null ? null : value.name());
-                setGraphic(blank || value == null ? null : icon);
-            }
-            {
-                setOnMouseClicked(e -> {
-                    if (!isEmpty() && e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2) add.fire();
+        results.setCellFactory(view ->
+                new ListCell<>() {
+                    final Region icon = ArenaIcon.of("script", context);
+
+                    @Override
+                    protected void updateItem(Choice value, boolean blank) {
+                        super.updateItem(value, blank);
+                        setText(blank || value == null ? null : value.name());
+                        setGraphic(blank || value == null ? null : icon);
+                    }
+
+                    {
+                        setOnMouseClicked(e -> {
+                            if (!isEmpty()
+                                    && e.getButton() == MouseButton.PRIMARY
+                                    && e.getClickCount() == 2) add.fire();
+                        });
+                    }
                 });
-            }
-        });
         name.getStyleClass().add("behaviour-picker-title");
         description.setId("behaviour-description");
         description.setWrapText(true);
@@ -104,22 +112,42 @@ final class BehaviourPicker extends Popup {
             hide();
             attach.accept(selected.name());
         });
-        results.getSelectionModel().selectedItemProperty().addListener((o, old, selected) -> describe(selected));
+        results.getSelectionModel()
+                .selectedItemProperty()
+                .addListener((o, old, selected) -> describe(selected));
         search.textProperty().addListener((o, old, query) -> filter());
         search.setOnKeyPressed(e -> {
-            if (e.getCode() == KeyCode.DOWN && !results.getItems().isEmpty()) { results.requestFocus(); e.consume(); }
+            if (e.getCode() == KeyCode.DOWN && !results.getItems().isEmpty()) {
+                results.requestFocus();
+                e.consume();
+            }
         });
-        panel.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
-            if (e.getCode() == KeyCode.ENTER) { add.fire(); e.consume(); }
-            else if (e.getCode() == KeyCode.ESCAPE) { hide(); e.consume(); }
-        });
+        panel.addEventFilter(
+                KeyEvent.KEY_PRESSED,
+                e -> {
+                    if (e.getCode() == KeyCode.ENTER) {
+                        add.fire();
+                        e.consume();
+                    } else if (e.getCode() == KeyCode.ESCAPE) {
+                        hide();
+                        e.consume();
+                    }
+                });
         describe(null);
     }
 
     void open(Button anchor) {
         var bounds = anchor.localToScreen(anchor.getBoundsInLocal());
-        var screen = Screen.getScreensForRectangle(bounds.getMinX(), bounds.getMinY(), bounds.getWidth(), bounds.getHeight())
-                .stream().findFirst().orElse(Screen.getPrimary()).getVisualBounds();
+        var screen =
+                Screen.getScreensForRectangle(
+                                bounds.getMinX(),
+                                bounds.getMinY(),
+                                bounds.getWidth(),
+                                bounds.getHeight())
+                        .stream()
+                        .findFirst()
+                        .orElse(Screen.getPrimary())
+                        .getVisualBounds();
         double scale = context.settings().scale();
         double width = Math.min(448 * scale, screen.getWidth() - 12);
         double height = Math.min(440 * scale, screen.getHeight() - 12);
@@ -133,19 +161,31 @@ final class BehaviourPicker extends Popup {
         double y = bounds.getMaxY() + 4;
         if (y + height > screen.getMaxY()) y = bounds.getMinY() - height - 4;
         show(anchor, bounds.getMaxX() - width, y);
-        Platform.runLater(() -> { if (isShowing()) search.requestFocus(); });
+        Platform.runLater(() -> {
+            if (isShowing()) search.requestFocus();
+        });
     }
 
     void populate(Map<String, Schema> catalog, Predicate<String> attached) {
         var locale = context.settings().language().locale();
-        choices = catalog.entrySet().stream().filter(entry -> !attached.test(entry.getKey()))
-                .sorted(Map.Entry.comparingByKey()).map(entry -> {
-                    var schema = entry.getValue();
-                    var labels = schema.fields().entrySet().stream().map(f -> f.getValue().label(locale, f.getKey()))
-                            .collect(Collectors.joining(", "));
-                    return new Choice(entry.getKey(), TEXT.render(MARKDOWN.parse(schema.documentation())).strip(), labels);
-                }).toList();
-        emptyMessage = catalog.isEmpty() ? "arenas.noDeclaredBehaviours" : "arenas.noAvailableBehaviours";
+        choices =
+                catalog.entrySet().stream()
+                        .filter(entry -> !attached.test(entry.getKey()))
+                        .sorted(Map.Entry.comparingByKey())
+                        .map(entry -> {
+                            var schema = entry.getValue();
+                            var labels =
+                                    schema.fields().entrySet().stream()
+                                            .map(f -> f.getValue().label(locale, f.getKey()))
+                                            .collect(Collectors.joining(", "));
+                            return new Choice(
+                                    entry.getKey(),
+                                    TEXT.render(MARKDOWN.parse(schema.documentation())).strip(),
+                                    labels);
+                        })
+                        .toList();
+        emptyMessage =
+                catalog.isEmpty() ? "arenas.noDeclaredBehaviours" : "arenas.noAvailableBehaviours";
         filter();
     }
 
@@ -154,16 +194,22 @@ final class BehaviourPicker extends Popup {
         var previous = results.getSelectionModel().getSelectedItem();
         results.getItems().setAll(choices.stream().filter(c -> c.matches(query)).toList());
         empty.setText(context.text(choices.isEmpty() ? emptyMessage : "arenas.noBehaviourMatches"));
-        if (previous != null && results.getItems().contains(previous)) results.getSelectionModel().select(previous);
+        if (previous != null && results.getItems().contains(previous))
+            results.getSelectionModel().select(previous);
         else results.getSelectionModel().selectFirst();
     }
 
     private void describe(Choice choice) {
         details.setVvalue(0);
         name.setText(choice == null ? "" : choice.name());
-        description.setText(choice == null ? "" : choice.description().isBlank()
-                ? context.text("arenas.noBehaviourDoc") : choice.description());
+        description.setText(
+                choice == null
+                        ? ""
+                        : choice.description().isBlank()
+                                ? context.text("arenas.noBehaviourDoc")
+                                : choice.description());
         fields.setVisible(choice != null && !choice.fields().isEmpty());
-        fields.setText(choice == null ? "" : context.text("arenas.behaviourFields", choice.fields()));
+        fields.setText(
+                choice == null ? "" : context.text("arenas.behaviourFields", choice.fields()));
     }
 }

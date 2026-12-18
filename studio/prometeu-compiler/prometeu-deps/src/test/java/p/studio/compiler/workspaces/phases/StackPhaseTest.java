@@ -1,5 +1,10 @@
 package p.studio.compiler.workspaces.phases;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
@@ -11,16 +16,9 @@ import p.studio.compiler.models.PrometeuManifest;
 import p.studio.compiler.source.identifiers.ProjectId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.nio.file.Path;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class StackPhaseTest {
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void shouldBuildDeterministicTopologicalOrder() {
@@ -36,7 +34,9 @@ class StackPhaseTest {
         final var issues = new StackPhase().run(ctx);
 
         assertTrue(!issues.hasErrors());
-        assertEquals(ReadOnlyList.wrap(List.of(new ProjectId(2), new ProjectId(1), new ProjectId(0))), ctx.stack.topologicalOrder);
+        assertEquals(
+                ReadOnlyList.wrap(List.of(new ProjectId(2), new ProjectId(1), new ProjectId(0))),
+                ctx.stack.topologicalOrder);
     }
 
     @Test
@@ -53,21 +53,32 @@ class StackPhaseTest {
         final var issues = new StackPhase().run(ctx);
 
         assertTrue(issues.hasErrors());
-        assertTrue(issues.asCollection().stream().anyMatch(issue -> issue.getMessage().contains("a -> b -> c")));
+        assertTrue(
+                issues.asCollection().stream()
+                        .anyMatch(issue -> issue.getMessage().contains("a -> b -> c")));
     }
 
     private void registerProject(final DependencyContext ctx, final String name) {
         final var root = tempDir.resolve(name);
-        ctx.projectTable.register(ProjectDescriptor.builder()
-                .rootPath(root)
-                .name(name)
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of()))
-                .build());
-        ctx.projectInfoTable.register(ProjectInfo.builder()
-                .rootDirectory(root)
-                .manifestPath(root.resolve("prometeu.json"))
-                .manifest(new PrometeuManifest(name, "1.0.0", "pbs", 1, AppMode.Game, ReadOnlyList.wrap(List.of())))
-                .build());
+        ctx.projectTable.register(
+                ProjectDescriptor.builder()
+                        .rootPath(root)
+                        .name(name)
+                        .version("1.0.0")
+                        .sourceRoots(ReadOnlyList.wrap(List.of()))
+                        .build());
+        ctx.projectInfoTable.register(
+                ProjectInfo.builder()
+                        .rootDirectory(root)
+                        .manifestPath(root.resolve("prometeu.json"))
+                        .manifest(
+                                new PrometeuManifest(
+                                        name,
+                                        "1.0.0",
+                                        "pbs",
+                                        1,
+                                        AppMode.Game,
+                                        ReadOnlyList.wrap(List.of())))
+                        .build());
     }
 }

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
-
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.scene.control.Button;
@@ -23,8 +22,15 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 /** Reported diagnostics for the currently displayed source snapshot. */
 final class CodeProblems extends BorderPane {
-    enum State { NO_DOCUMENT, PENDING, UNAVAILABLE, AVAILABLE }
-    record Problem(ViewDiagnostic diagnostic, int start, int end, ProjectDocuments.Document revision) {}
+    enum State {
+        NO_DOCUMENT,
+        PENDING,
+        UNAVAILABLE,
+        AVAILABLE
+    }
+
+    record Problem(
+            ViewDiagnostic diagnostic, int start, int end, ProjectDocuments.Document revision) {}
 
     private final AppearanceContext appearance;
     private final ListView<Problem> list = new ListView<>();
@@ -92,9 +98,11 @@ final class CodeProblems extends BorderPane {
     void configureQuickFix(Consumer<Problem> invoke, Runnable changed) {
         quickFix.setOnAction(event -> invoke.accept(selected()));
         quickFixSelectionChanged = changed;
-        list.getSelectionModel().selectedItemProperty().addListener((observable, previous, current) -> {
-            if (!publishing) quickFixSelectionChanged.run();
-        });
+        list.getSelectionModel()
+                .selectedItemProperty()
+                .addListener((observable, previous, current) -> {
+                    if (!publishing) quickFixSelectionChanged.run();
+                });
     }
 
     Problem selected() {
@@ -118,7 +126,8 @@ final class CodeProblems extends BorderPane {
 
     private void refreshQuickFix() {
         quickFix.setText(appearance.text("code.quickFix.command"));
-        quickFixTooltip.setText(appearance.text(quickFixHint == null ? "code.quickFix.hint" : quickFixHint));
+        quickFixTooltip.setText(
+                appearance.text(quickFixHint == null ? "code.quickFix.hint" : quickFixHint));
         quickFix.setAccessibleHelp(quickFixTooltip.getText());
         quickFixFeedback.setText(quickFixStatus == null ? "" : appearance.text(quickFixStatus));
         quickFixFeedback.setVisible(quickFixStatus != null);
@@ -164,12 +173,14 @@ final class CodeProblems extends BorderPane {
         context.setText(path == null ? scope : scope + " · " + path);
         context.setAccessibleText(context.getText());
         contextHint.setText(context.getText());
-        status.setText(appearance.text(switch (state) {
-            case NO_DOCUMENT -> "code.problems.noDocument";
-            case PENDING -> "code.language.diagnostics.pending";
-            case UNAVAILABLE -> "code.language.diagnostics.unavailable";
-            case AVAILABLE -> "code.problems.empty";
-        }));
+        status.setText(
+                appearance.text(
+                        switch (state) {
+                            case NO_DOCUMENT -> "code.problems.noDocument";
+                            case PENDING -> "code.language.diagnostics.pending";
+                            case UNAVAILABLE -> "code.language.diagnostics.unavailable";
+                            case AVAILABLE -> "code.problems.empty";
+                        }));
         list.refresh();
         refreshQuickFix();
     }
@@ -187,7 +198,8 @@ final class CodeProblems extends BorderPane {
             location.getStyleClass().add("code-problems-location");
             detail.setWrapText(true);
             detail.setMaxWidth(480);
-            body.maxWidthProperty().bind(javafx.beans.binding.Bindings.max(0, widthProperty().subtract(32)));
+            body.maxWidthProperty()
+                    .bind(javafx.beans.binding.Bindings.max(0, widthProperty().subtract(32)));
             setOnMouseClicked(event -> {
                 if (event.getButton() == MouseButton.PRIMARY && getItem() != null) {
                     navigate.accept(getItem());
@@ -195,7 +207,8 @@ final class CodeProblems extends BorderPane {
             });
         }
 
-        @Override protected void updateItem(Problem problem, boolean empty) {
+        @Override
+        protected void updateItem(Problem problem, boolean empty) {
             super.updateItem(problem, empty);
             if (empty || problem == null) {
                 setGraphic(null);
@@ -204,20 +217,35 @@ final class CodeProblems extends BorderPane {
                 return;
             }
             var issue = problem.diagnostic();
-            var severity = appearance.text("code.language.severity." + issue.severity().name().toLowerCase(Locale.ROOT));
-            var badge = switch (issue.severity()) {
-                case ERROR -> CodeIcon.ERROR_BADGE;
-                case WARNING -> CodeIcon.WARNING_BADGE;
-                case INFO, HINT -> CodeIcon.INFO_BADGE;
-            };
+            var severity =
+                    appearance.text(
+                            "code.language.severity."
+                                    + issue.severity().name().toLowerCase(Locale.ROOT));
+            var badge =
+                    switch (issue.severity()) {
+                        case ERROR -> CodeIcon.ERROR_BADGE;
+                        case WARNING -> CodeIcon.WARNING_BADGE;
+                        case INFO, HINT -> CodeIcon.INFO_BADGE;
+                    };
             badge.applyTo(icon, appearance);
-            icon.getStyleClass().setAll("code-glyph",
-                    "code-problems-severity-" + issue.severity().name().toLowerCase(Locale.ROOT));
-            message.setText(CodeLanguagePresentation.boundedText(severity + " · " + localizedMessage(issue)));
+            icon.getStyleClass()
+                    .setAll(
+                            "code-glyph",
+                            "code-problems-severity-"
+                                    + issue.severity().name().toLowerCase(Locale.ROOT));
+            message.setText(
+                    CodeLanguagePresentation.boundedText(
+                            severity + " · " + localizedMessage(issue)));
             var code = issue.code();
-            location.setText((path == null ? "" : path + ":") + (issue.start().line() + 1) + ":" + (issue.start().character() + 1)
-                    + (code == null || code.isBlank() ? "" : " · " + code));
-            detail.setText(CodeLanguagePresentation.boundedText(location.getText() + "\n" + message.getText()));
+            location.setText(
+                    (path == null ? "" : path + ":")
+                            + (issue.start().line() + 1)
+                            + ":"
+                            + (issue.start().character() + 1)
+                            + (code == null || code.isBlank() ? "" : " · " + code));
+            detail.setText(
+                    CodeLanguagePresentation.boundedText(
+                            location.getText() + "\n" + message.getText()));
             setGraphic(row);
             setTooltip(detail);
             setAccessibleText(detail.getText());
@@ -225,10 +253,16 @@ final class CodeProblems extends BorderPane {
     }
 
     private String localizedMessage(ViewDiagnostic issue) {
-        var key = "code.diagnostic." + issue.language().toLowerCase(Locale.ROOT) + "." + issue.template();
+        var key =
+                "code.diagnostic."
+                        + issue.language().toLowerCase(Locale.ROOT)
+                        + "."
+                        + issue.template();
         var pattern = appearance.rawText(key);
         if (pattern.isEmpty()) return issue.message();
-        var matcher = java.util.regex.Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)\\}").matcher(pattern.orElseThrow());
+        var matcher =
+                java.util.regex.Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)\\}")
+                        .matcher(pattern.orElseThrow());
         var result = new StringBuilder();
         while (matcher.find()) {
             var value = issue.parameters().get(matcher.group(1));

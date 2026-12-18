@@ -1,5 +1,7 @@
 package p.studio.ui.javafx.code;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import java.util.ArrayList;
 import java.util.List;
 import javafx.scene.control.Button;
@@ -8,15 +10,14 @@ import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 public final class CodeTreeExpansionFixture {
     private CodeTreeExpansionFixture() {}
 
     public static void verify(AppearanceContext appearance) {
         final var tree = new TreeView<String>();
         final var updates = new ArrayList<List<String>>();
-        final var controller = new CodeTreeExpansion<>(appearance, tree, "fixture", id -> id, null, updates::add);
+        final var controller =
+                new CodeTreeExpansion<>(appearance, tree, "fixture", id -> id, null, updates::add);
         final var controls = controller.header(new TextField());
         final var expand = (Button) controls.lookup("#code-fixture-expand-all");
         final var collapse = (Button) controls.lookup("#code-fixture-collapse-all");

@@ -1,10 +1,10 @@
 package p.studio.core.assets;
 
-import org.junit.jupiter.api.Test;
-import p.studio.api.assets.AssetFamily;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import p.studio.api.assets.AssetFamily;
 
 final class PackerAssetCreationCatalogTest {
     private final PackerAssetCreationCatalog catalog = new PackerAssetCreationCatalog();

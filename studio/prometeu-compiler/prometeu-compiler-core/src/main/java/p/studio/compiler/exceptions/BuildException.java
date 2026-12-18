@@ -1,9 +1,9 @@
 package p.studio.compiler.exceptions;
 
-import p.studio.compiler.messages.BuildingIssue;
-import p.studio.compiler.source.diagnostics.SourceReference;
 import java.util.List;
 import java.util.Map;
+import p.studio.compiler.messages.BuildingIssue;
+import p.studio.compiler.source.diagnostics.SourceReference;
 
 public class BuildException extends RuntimeException {
     private final boolean diagnosticPayloadAvailable;
@@ -23,8 +23,12 @@ public class BuildException extends RuntimeException {
         sourceReferences = Map.of();
     }
 
-    public BuildException(String message, Throwable cause, List<BuildingIssue> diagnostics,
-                          String failedStage, Map<Integer, SourceReference> sourceReferences) {
+    public BuildException(
+            String message,
+            Throwable cause,
+            List<BuildingIssue> diagnostics,
+            String failedStage,
+            Map<Integer, SourceReference> sourceReferences) {
         super(message, cause);
         this.diagnosticPayloadAvailable = true;
         this.diagnostics = List.copyOf(diagnostics);
@@ -32,8 +36,19 @@ public class BuildException extends RuntimeException {
         this.sourceReferences = Map.copyOf(sourceReferences);
     }
 
-    public boolean hasDiagnosticPayload() { return diagnosticPayloadAvailable; }
-    public List<BuildingIssue> getDiagnostics() { return diagnostics; }
-    public String getFailedStage() { return failedStage; }
-    public Map<Integer, SourceReference> getSourceReferences() { return sourceReferences; }
+    public boolean hasDiagnosticPayload() {
+        return diagnosticPayloadAvailable;
+    }
+
+    public List<BuildingIssue> getDiagnostics() {
+        return diagnostics;
+    }
+
+    public String getFailedStage() {
+        return failedStage;
+    }
+
+    public Map<Integer, SourceReference> getSourceReferences() {
+        return sourceReferences;
+    }
 }

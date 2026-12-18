@@ -1,29 +1,39 @@
 package p.studio.compiler.pbs.lexer;
 
-import org.junit.jupiter.api.Test;
-import p.studio.compiler.source.diagnostics.DiagnosticSink;
-import p.studio.compiler.source.identifiers.FileId;
-
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.identifiers.FileId;
 
 class PbsLexerTest {
 
     @Test
     void assetRoutesLeaveArithmeticImportsAndCommentsIntact() {
         var diagnostics = DiagnosticSink.empty();
-        var tokens = PbsLexer.lex("@@assets.audio.storm-eagle/sound:low-kick/2 - 1 // @@assets.ignore",
-                FileId.none(), diagnostics);
-        assertEquals(List.of(PbsTokenKind.ASSET_ROUTE, PbsTokenKind.SLASH, PbsTokenKind.INT_LITERAL,
-                PbsTokenKind.MINUS, PbsTokenKind.INT_LITERAL, PbsTokenKind.COMMENT, PbsTokenKind.EOF),
+        var tokens =
+                PbsLexer.lex(
+                        "@@assets.audio.storm-eagle/sound:low-kick/2 - 1 // @@assets.ignore",
+                        FileId.none(),
+                        diagnostics);
+        assertEquals(
+                List.of(
+                        PbsTokenKind.ASSET_ROUTE,
+                        PbsTokenKind.SLASH,
+                        PbsTokenKind.INT_LITERAL,
+                        PbsTokenKind.MINUS,
+                        PbsTokenKind.INT_LITERAL,
+                        PbsTokenKind.COMMENT,
+                        PbsTokenKind.EOF),
                 tokens.stream().map(PbsToken::kind).toList());
         assertEquals("@@assets.audio.storm-eagle/sound:low-kick", tokens.getFirst().lexeme());
         assertTrue(diagnostics.isEmpty());
-        for (String malformed : List.of("@@", "@@other.bank", "@@assets.", "@@assets.bank/sound:")) {
+        for (String malformed :
+                List.of("@@", "@@other.bank", "@@assets.", "@@assets.bank/sound:")) {
             var issues = DiagnosticSink.empty();
             PbsLexer.lex(malformed, FileId.none(), issues);
             assertTrue(issues.hasErrors(), malformed);
@@ -32,12 +42,13 @@ class PbsLexerTest {
 
     @Test
     void shouldLexFunctionTokens() {
-        final var source = """
-            fn sum(a: int, b: int): int
-            {
-                return a + b;
-            }
-            """;
+        final var source =
+                """
+                fn sum(a: int, b: int): int
+                {
+                    return a + b;
+                }
+                """;
         final var diagnostics = DiagnosticSink.empty();
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
@@ -45,11 +56,13 @@ class PbsLexerTest {
         assertEquals(PbsTokenKind.FN, tokens.get(0).kind());
         assertEquals(PbsTokenKind.IDENTIFIER, tokens.get(1).kind());
         assertEquals(PbsTokenKind.LEFT_PAREN, tokens.get(2).kind());
-        assertEquals(PbsTokenKind.RETURN, tokens.stream()
-                .filter(t -> t.kind() == PbsTokenKind.RETURN)
-                .findFirst()
-                .orElseThrow()
-                .kind());
+        assertEquals(
+                PbsTokenKind.RETURN,
+                tokens.stream()
+                        .filter(t -> t.kind() == PbsTokenKind.RETURN)
+                        .findFirst()
+                        .orElseThrow()
+                        .kind());
         assertEquals(PbsTokenKind.EOF, tokens.getLast().kind());
         assertTrue(diagnostics.isEmpty(), "Lexer should not report diagnostics for valid input");
         assertTrue(PbsLexer.isKeyword("fn"));
@@ -63,19 +76,20 @@ class PbsLexerTest {
 
     @Test
     void shouldLexCoreKeywordsOperatorsAndCommentToken() {
-        final var source = """
-            import { Item as Alias } from @core:math;
-            declare const PI: float = 3.14;
-            fn run(a: int) -> int {
-                let const x: int = 1;
-                x += 1;
-                if true and false || !false {
+        final var source =
+                """
+                import { Item as Alias } from @core:math;
+                declare const PI: float = 3.14;
+                fn run(a: int) -> int {
+                    let const x: int = 1;
+                    x += 1;
+                    if true and false || !false {
+                        return x;
+                    }
                     return x;
                 }
-                return x;
-            }
-            // trailing comment
-            """;
+                // trailing comment
+                """;
         final var diagnostics = DiagnosticSink.empty();
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
@@ -96,11 +110,12 @@ class PbsLexerTest {
 
     @Test
     void shouldTokenizeReservedKeywordsAndMemberOperators() {
-        final var source = """
-            apply bind new implements using ctor host enum callback Self this mut const
-            switch default until step while break continue return void optional result
-            some none ok err handle and or not spawn yield sleep match type mod a.b a..b ?
-            """;
+        final var source =
+                """
+                apply bind new implements using ctor host enum callback Self this mut const
+                switch default until step while break continue return void optional result
+                some none ok err handle and or not spawn yield sleep match type mod a.b a..b ?
+                """;
         final var diagnostics = DiagnosticSink.empty();
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
@@ -134,45 +149,52 @@ class PbsLexerTest {
         PbsLexer.lex(source, new FileId(0), diagnostics);
 
         assertTrue(diagnostics.hasErrors(), "Lexer should report unterminated strings");
-        assertEquals(LexErrors.E_LEX_UNTERMINATED_STRING.name(),
+        assertEquals(
+                LexErrors.E_LEX_UNTERMINATED_STRING.name(),
                 diagnostics.stream().findFirst().orElseThrow().getCode());
     }
 
     @Test
     void shouldLexDocumentationTextBlock() {
-        final var source = """
-            [Doc(markdown = \"""
-            Draws a sprite.
+        final var source =
+                """
+                [Doc(markdown = \"""
+                Draws a sprite.
 
-            - `x`: screen x
-            - `y`: screen y
-            \""")]
-            """;
+                - `x`: screen x
+                - `y`: screen y
+                \""")]
+                """;
         final var diagnostics = DiagnosticSink.empty();
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
-        final var docTextBlock = tokens.stream()
-                .filter(t -> t.kind() == PbsTokenKind.DOC_TEXT_BLOCK)
-                .findFirst()
-                .orElseThrow();
+        final var docTextBlock =
+                tokens.stream()
+                        .filter(t -> t.kind() == PbsTokenKind.DOC_TEXT_BLOCK)
+                        .findFirst()
+                        .orElseThrow();
 
         assertTrue(docTextBlock.lexeme().startsWith("\"\"\""));
         assertTrue(docTextBlock.lexeme().endsWith("\"\"\""));
         assertTrue(docTextBlock.lexeme().contains("Draws a sprite."));
         assertTrue(docTextBlock.lexeme().contains("- `x`: screen x"));
-        assertTrue(diagnostics.isEmpty(), "Documentation text block should lex without diagnostics");
+        assertTrue(
+                diagnostics.isEmpty(), "Documentation text block should lex without diagnostics");
     }
 
     @Test
     void shouldAllowSingleAndDoubleQuotesInsideDocumentationTextBlock() {
-        final var source = "[Doc(markdown = \"\"\"Uses \"quoted\" text and 'single' quotes.\"\"\")]";
+        final var source =
+                "[Doc(markdown = \"\"\"Uses \"quoted\" text and 'single' quotes.\"\"\")]";
         final var diagnostics = DiagnosticSink.empty();
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
         final var kinds = tokens.stream().map(PbsToken::kind).toList();
 
         assertTrue(kinds.contains(PbsTokenKind.DOC_TEXT_BLOCK));
-        assertTrue(diagnostics.isEmpty(), "Quotes inside documentation text block should not need escaping");
+        assertTrue(
+                diagnostics.isEmpty(),
+                "Quotes inside documentation text block should not need escaping");
     }
 
     @Test
@@ -182,8 +204,11 @@ class PbsLexerTest {
 
         PbsLexer.lex(source, new FileId(0), diagnostics);
 
-        assertTrue(diagnostics.hasErrors(), "Lexer should report unterminated documentation text blocks");
-        assertEquals(LexErrors.E_LEX_UNTERMINATED_DOC_TEXT_BLOCK.name(),
+        assertTrue(
+                diagnostics.hasErrors(),
+                "Lexer should report unterminated documentation text blocks");
+        assertEquals(
+                LexErrors.E_LEX_UNTERMINATED_DOC_TEXT_BLOCK.name(),
                 diagnostics.stream().findFirst().orElseThrow().getCode());
     }
 
@@ -195,7 +220,10 @@ class PbsLexerTest {
         PbsLexer.lex(source, new FileId(0), diagnostics);
 
         assertTrue(diagnostics.hasErrors(), "Lexer should report invalid string escapes");
-        assertTrue(diagnostics.stream().anyMatch(d -> d.getCode().equals(LexErrors.E_LEX_INVALID_STRING_ESCAPE.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode().equals(LexErrors.E_LEX_INVALID_STRING_ESCAPE.name())));
     }
 
     @Test
@@ -206,7 +234,8 @@ class PbsLexerTest {
         PbsLexer.lex(source, new FileId(0), diagnostics);
 
         assertTrue(diagnostics.hasErrors(), "Lexer should report invalid characters");
-        assertEquals(LexErrors.E_LEX_INVALID_CHAR.name(),
+        assertEquals(
+                LexErrors.E_LEX_INVALID_CHAR.name(),
                 diagnostics.stream().findFirst().orElseThrow().getCode());
     }
 
@@ -217,7 +246,8 @@ class PbsLexerTest {
 
         final var tokens = PbsLexer.lex(source, new FileId(0), diagnostics);
 
-        assertTrue(diagnostics.isEmpty(), "Valid non-ASCII identifier should lex without diagnostics");
+        assertTrue(
+                diagnostics.isEmpty(), "Valid non-ASCII identifier should lex without diagnostics");
 
         final var identifier = tokens.get(1);
         final int expectedStart = "fn ".getBytes(StandardCharsets.UTF_8).length;

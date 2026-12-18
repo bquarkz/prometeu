@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Original, code-authored pixel art. Standard library only; no external art input."""
+
 import argparse
 import hashlib
 import json
@@ -11,20 +12,49 @@ ROOT = Path(__file__).resolve().parents[1]
 BANK_UUID = "baec0001-2026-4000-8000-000000000001"
 TILESET_UUID = "baec0001-2026-4000-8000-000000000004"
 SCENE_UUID = "baec0001-2026-4000-8000-000000000002"
-PALETTE = [0x00000000, 0x101c2aff, 0x233549ff, 0x39556aff,
-           0x70aec0ff, 0xc9edf0ff, 0x4de3b5ff, 0x269281ff,
-           0xffbf69ff, 0xe27858ff, 0xb95772ff, 0x675b8fff,
-           0xf9ead3ff, 0x182735ff, 0x86d8e8ff, 0xffffffff]
-DIRECTIONS = [("s", 0, 1), ("se", 1, 1), ("e", 1, 0), ("ne", 1, -1),
-              ("n", 0, -1), ("nw", -1, -1), ("w", -1, 0), ("sw", -1, 1)]
+PALETTE = [
+    0x00000000,
+    0x101C2AFF,
+    0x233549FF,
+    0x39556AFF,
+    0x70AEC0FF,
+    0xC9EDF0FF,
+    0x4DE3B5FF,
+    0x269281FF,
+    0xFFBF69FF,
+    0xE27858FF,
+    0xB95772FF,
+    0x675B8FFF,
+    0xF9EAD3FF,
+    0x182735FF,
+    0x86D8E8FF,
+    0xFFFFFFFF,
+]
+DIRECTIONS = [
+    ("s", 0, 1),
+    ("se", 1, 1),
+    ("e", 1, 0),
+    ("ne", 1, -1),
+    ("n", 0, -1),
+    ("nw", -1, -1),
+    ("w", -1, 0),
+    ("sw", -1, 1),
+]
 
 
 def png(pixels):
     def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
     raw = b"".join(b"\0" + b"".join(PALETTE[c].to_bytes(4, "big") for c in row) for row in pixels)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(pixels[0]), len(pixels), 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", len(pixels[0]), len(pixels), 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
 
 
 def canvas(fill=0, width=32, height=32):
@@ -165,84 +195,265 @@ def generated():
         data = png(pixels)
         index = len(artifacts)
         fingerprint = hashlib.sha256(data).hexdigest()
-        artifacts.append(dict(artifact_id=name, file=name + ".png", index=index, fingerprint=fingerprint))
+        artifacts.append(
+            dict(artifact_id=name, file=name + ".png", index=index, fingerprint=fingerprint)
+        )
         files["assets/workshop/" + name + ".png"] = data
         return name
 
     for name, dx, dy in DIRECTIONS:
         idle = glyph("robot_" + name + "_idle", robot(dx, dy, 0))
         moving = glyph("robot_" + name + "_step", robot(dx, dy, 1))
-        clips.append(dict(name="idle_" + name, mode="loop", frames=[dict(artifact_id=idle, duration_ticks=6)]))
-        clips.append(dict(name="move_" + name, mode="loop", frames=[dict(artifact_id=idle, duration_ticks=6), dict(artifact_id=moving, duration_ticks=6)]))
+        clips.append(
+            dict(
+                name="idle_" + name, mode="loop", frames=[dict(artifact_id=idle, duration_ticks=6)]
+            )
+        )
+        clips.append(
+            dict(
+                name="move_" + name,
+                mode="loop",
+                frames=[
+                    dict(artifact_id=idle, duration_ticks=6),
+                    dict(artifact_id=moving, duration_ticks=6),
+                ],
+            )
+        )
     fly = [glyph("drone_" + str(i), drone(i)) for i in range(2)]
     effect = [glyph("pulse_" + str(i), pulse(i)) for i in range(3)]
-    for name, image in [("beacon_off", beacon(False)), ("beacon_on", beacon(True)),
-                        ("floor", terrain()), ("wall", terrain(True)),
-                        ("exit_closed", door(False)), ("exit_open", door(True))]:
+    for name, image in [
+        ("beacon_off", beacon(False)),
+        ("beacon_on", beacon(True)),
+        ("floor", terrain()),
+        ("wall", terrain(True)),
+        ("exit_closed", door(False)),
+        ("exit_open", door(True)),
+    ]:
         glyph(name, image)
     glyph("equipment_rack", equipment_rack())
-    bank = dict(schema_version=2, asset_uuid=BANK_UUID, name="Beacon Workshop", type="glyph_bank",
-                preload=dict(enabled=True), output=dict(format="GLYPH/indexed_v1", codec="NONE",
-                metadata=dict(tile_size="32x32", specialization="sprite"), pipeline=dict(palettes=[dict(index=0, palette_id="original:workshop", palette=dict(
-                    rgba8888=[color if color < 0x80000000 else color - 0x100000000 for color in PALETTE]))])), artifacts=artifacts)
+    bank = dict(
+        schema_version=2,
+        asset_uuid=BANK_UUID,
+        name="Beacon Workshop",
+        type="glyph_bank",
+        preload=dict(enabled=True),
+        output=dict(
+            format="GLYPH/indexed_v1",
+            codec="NONE",
+            metadata=dict(tile_size="32x32", specialization="sprite"),
+            pipeline=dict(
+                palettes=[
+                    dict(
+                        index=0,
+                        palette_id="original:workshop",
+                        palette=dict(
+                            rgba8888=[
+                                color if color < 0x80000000 else color - 0x100000000
+                                for color in PALETTE
+                            ]
+                        ),
+                    )
+                ]
+            ),
+        ),
+        artifacts=artifacts,
+    )
     sprite_names = ("beacon_off", "beacon_on", "exit_closed", "exit_open", "equipment_rack")
     bank["public_members"] = {"tile": {name: name for name in sprite_names}}
     bank["glyph_slots"] = [tile["artifact_id"] for tile in artifacts]
     bank["palette_slots"] = ["original:workshop", None]
-    group = dict(schema_id="workshop", status="ok", version=1,
-                 material_indices={str(i): f"#{color:08X}" for i, color in enumerate(PALETTE)},
-                 artifact_bindings=[dict(artifact_id=a["artifact_id"], fingerprint=a["fingerprint"]) for a in artifacts])
-    files["assets/workshop/glyph-material.json"] = json_bytes(dict(schema_version=1, schemas=[group], palettes=[]))
+    group = dict(
+        schema_id="workshop",
+        status="ok",
+        version=1,
+        material_indices={str(i): f"#{color:08X}" for i, color in enumerate(PALETTE)},
+        artifact_bindings=[
+            dict(artifact_id=a["artifact_id"], fingerprint=a["fingerprint"]) for a in artifacts
+        ],
+    )
+    files["assets/workshop/glyph-material.json"] = json_bytes(
+        dict(schema_version=1, schemas=[group], palettes=[])
+    )
     files["assets/workshop/asset.json"] = json_bytes(bank)
-    files["assets/workshop/studio.asset.json"] = json_bytes(dict(schema_version=1, glyph_bank_specialization="sprites"))
+    files["assets/workshop/studio.asset.json"] = json_bytes(
+        dict(schema_version=1, glyph_bank_specialization="sprites")
+    )
     terrain_artifacts = []
     for index, name in enumerate(("floor", "wall")):
         data = files["assets/workshop/" + name + ".png"]
         files["assets/terrain/" + name + ".png"] = data
-        terrain_artifacts.append(dict(artifact_id=name, file=name + ".png", index=index,
-                                      fingerprint=hashlib.sha256(data).hexdigest()))
-    terrain_bank = dict(schema_version=2, asset_uuid=TILESET_UUID, name="Workshop terrain", type="glyph_bank",
-                        preload=dict(enabled=True), output=dict(format="GLYPH/indexed_v1", codec="NONE",
-                        metadata=dict(tile_size="32x32", specialization="tilemap"), pipeline=bank["output"]["pipeline"]),
-                        artifacts=terrain_artifacts, glyph_slots=["floor", "wall"], palette_slots=["original:workshop"])
-    terrain_group = dict(schema_id="workshop", status="ok", version=1,
-                         material_indices=group["material_indices"],
-                         artifact_bindings=[dict(artifact_id=a["artifact_id"], fingerprint=a["fingerprint"]) for a in terrain_artifacts])
+        terrain_artifacts.append(
+            dict(
+                artifact_id=name,
+                file=name + ".png",
+                index=index,
+                fingerprint=hashlib.sha256(data).hexdigest(),
+            )
+        )
+    terrain_bank = dict(
+        schema_version=2,
+        asset_uuid=TILESET_UUID,
+        name="Workshop terrain",
+        type="glyph_bank",
+        preload=dict(enabled=True),
+        output=dict(
+            format="GLYPH/indexed_v1",
+            codec="NONE",
+            metadata=dict(tile_size="32x32", specialization="tilemap"),
+            pipeline=bank["output"]["pipeline"],
+        ),
+        artifacts=terrain_artifacts,
+        glyph_slots=["floor", "wall"],
+        palette_slots=["original:workshop"],
+    )
+    terrain_group = dict(
+        schema_id="workshop",
+        status="ok",
+        version=1,
+        material_indices=group["material_indices"],
+        artifact_bindings=[
+            dict(artifact_id=a["artifact_id"], fingerprint=a["fingerprint"])
+            for a in terrain_artifacts
+        ],
+    )
     files["assets/terrain/asset.json"] = json_bytes(terrain_bank)
-    files["assets/terrain/studio.asset.json"] = json_bytes(dict(schema_version=1, glyph_bank_specialization="tileset"))
-    files["assets/terrain/glyph-material.json"] = json_bytes(dict(schema_version=1, schemas=[terrain_group], palettes=[]))
-    binding = [dict(artifact_id=a["artifact_id"], glyph_id=a["index"], fingerprint=a["fingerprint"]) for a in artifacts]
-    animators = [dict(id="robot", initial_clip="idle_s", clips=clips),
-                 dict(id="drone", initial_clip="fly", clips=[dict(name="fly", mode="loop", frames=[dict(artifact_id=g, duration_ticks=6) for g in fly])]),
-                 dict(id="pulse", initial_clip="pulse", clips=[dict(name="pulse", mode="once", frames=[dict(artifact_id=g, duration_ticks=4) for g in effect])])]
-    files["assets/workshop/animations.studio.json"] = json_bytes(dict(schema_version=1, bank_asset_uuid=BANK_UUID, bindings=binding, animators=animators))
+    files["assets/terrain/studio.asset.json"] = json_bytes(
+        dict(schema_version=1, glyph_bank_specialization="tileset")
+    )
+    files["assets/terrain/glyph-material.json"] = json_bytes(
+        dict(schema_version=1, schemas=[terrain_group], palettes=[])
+    )
+    binding = [
+        dict(artifact_id=a["artifact_id"], glyph_id=a["index"], fingerprint=a["fingerprint"])
+        for a in artifacts
+    ]
+    animators = [
+        dict(id="robot", initial_clip="idle_s", clips=clips),
+        dict(
+            id="drone",
+            initial_clip="fly",
+            clips=[
+                dict(
+                    name="fly",
+                    mode="loop",
+                    frames=[dict(artifact_id=g, duration_ticks=6) for g in fly],
+                )
+            ],
+        ),
+        dict(
+            id="pulse",
+            initial_clip="pulse",
+            clips=[
+                dict(
+                    name="pulse",
+                    mode="once",
+                    frames=[dict(artifact_id=g, duration_ticks=4) for g in effect],
+                )
+            ],
+        ),
+    ]
+    files["assets/workshop/animations.studio.json"] = json_bytes(
+        dict(schema_version=1, bank_asset_uuid=BANK_UUID, bindings=binding, animators=animators)
+    )
     tiles = []
     for y in range(24):
         for x in range(40):
             solid = x in (0, 39) or y in (0, 23) or (19 <= x <= 20 and 10 <= y <= 11)
-            tiles.append(dict(active=True, glyph_id=1 if solid else 0, palette_id=0, flip_x=False, flip_y=False))
-    layer = dict(active=True, glyph_asset_id=4, tile_size=32, parallax_factor_x=1.0, parallax_factor_y=1.0, width=40, height=24, tiles=tiles)
-    files["assets/room/asset.json"] = json_bytes(dict(schema_version=1, asset_uuid=SCENE_UUID, name="Workshop room", type="scene_bank", preload=dict(enabled=False), output=dict(format="SCENE/tilemap_v1", codec="NONE")))
-    inactive = dict(active=False, glyph_asset_id=4, tile_size=32, parallax_factor_x=1.0,
-                    parallax_factor_y=1.0, width=1, height=1,
-                    tiles=[dict(active=False, glyph_id=0, palette_id=0, flip_x=False, flip_y=False)])
-    files["assets/room/scene-bank.pack-request.json"] = json_bytes(dict(schema_version=1, format="SCENE/tilemap_v1", version=1, layers=[layer, inactive, inactive, inactive]))
-    files["assets/arenas/workshop/asset.json"] = json_bytes(dict(schema_version=1,
-        asset_uuid="baec0001-2026-4000-8000-000000000003", name="workshop", type="rom",
-        model="SceneDef", authoring=dict(scene="Beacon Workshop")))
-    files["assets/.prometeu/index.json"] = json_bytes(dict(schema_version=1, next_asset_id=5, assets=[
-        dict(asset_id=1, asset_uuid=BANK_UUID, root="workshop", included_in_build=True),
-        dict(asset_id=2, asset_uuid=SCENE_UUID, root="room", included_in_build=True),
-        dict(asset_id=3, asset_uuid="baec0001-2026-4000-8000-000000000003", root="arenas/workshop", included_in_build=True),
-        dict(asset_id=4, asset_uuid=TILESET_UUID, root="terrain", included_in_build=True),
-    ]))
-    files["src/game/glyphs.pbs"] = ("// Generated from stable artifact identities by tools/author_assets.py.\n" + "\n".join("fn glyph_" + a["artifact_id"] + "() -> int { return @@assets.glyph.workshop/tile:" + a["artifact_id"] + "; }" for a in artifacts if a["artifact_id"] in sprite_names) + "\n").encode()
+            tiles.append(
+                dict(
+                    active=True,
+                    glyph_id=1 if solid else 0,
+                    palette_id=0,
+                    flip_x=False,
+                    flip_y=False,
+                )
+            )
+    layer = dict(
+        active=True,
+        glyph_asset_id=4,
+        tile_size=32,
+        parallax_factor_x=1.0,
+        parallax_factor_y=1.0,
+        width=40,
+        height=24,
+        tiles=tiles,
+    )
+    files["assets/room/asset.json"] = json_bytes(
+        dict(
+            schema_version=1,
+            asset_uuid=SCENE_UUID,
+            name="Workshop room",
+            type="scene_bank",
+            preload=dict(enabled=False),
+            output=dict(format="SCENE/tilemap_v1", codec="NONE"),
+        )
+    )
+    inactive = dict(
+        active=False,
+        glyph_asset_id=4,
+        tile_size=32,
+        parallax_factor_x=1.0,
+        parallax_factor_y=1.0,
+        width=1,
+        height=1,
+        tiles=[dict(active=False, glyph_id=0, palette_id=0, flip_x=False, flip_y=False)],
+    )
+    files["assets/room/scene-bank.pack-request.json"] = json_bytes(
+        dict(
+            schema_version=1,
+            format="SCENE/tilemap_v1",
+            version=1,
+            layers=[layer, inactive, inactive, inactive],
+        )
+    )
+    files["assets/arenas/workshop/asset.json"] = json_bytes(
+        dict(
+            schema_version=1,
+            asset_uuid="baec0001-2026-4000-8000-000000000003",
+            name="workshop",
+            type="rom",
+            model="SceneDef",
+            authoring=dict(scene="Beacon Workshop"),
+        )
+    )
+    files["assets/.prometeu/index.json"] = json_bytes(
+        dict(
+            schema_version=1,
+            next_asset_id=5,
+            assets=[
+                dict(asset_id=1, asset_uuid=BANK_UUID, root="workshop", included_in_build=True),
+                dict(asset_id=2, asset_uuid=SCENE_UUID, root="room", included_in_build=True),
+                dict(
+                    asset_id=3,
+                    asset_uuid="baec0001-2026-4000-8000-000000000003",
+                    root="arenas/workshop",
+                    included_in_build=True,
+                ),
+                dict(asset_id=4, asset_uuid=TILESET_UUID, root="terrain", included_in_build=True),
+            ],
+        )
+    )
+    files["src/game/glyphs.pbs"] = (
+        "// Generated from stable artifact identities by tools/author_assets.py.\n"
+        + "\n".join(
+            "fn glyph_"
+            + a["artifact_id"]
+            + "() -> int { return @@assets.glyph.workshop/tile:"
+            + a["artifact_id"]
+            + "; }"
+            for a in artifacts
+            if a["artifact_id"] in sprite_names
+        )
+        + "\n"
+    ).encode()
     return files
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="verify checked-in outputs without changing them")
+    parser.add_argument(
+        "--check", action="store_true", help="verify checked-in outputs without changing them"
+    )
     args = parser.parse_args()
     for relative, data in generated().items():
         destination = ROOT / relative

@@ -1,9 +1,8 @@
 package p.packer.messages;
 
-import p.packer.messages.assets.OutputCodecCatalog;
-
 import java.util.Map;
 import java.util.Objects;
+import p.packer.messages.assets.OutputCodecCatalog;
 
 public record UpdateAssetContractRequest(
         PackerProjectContext project,

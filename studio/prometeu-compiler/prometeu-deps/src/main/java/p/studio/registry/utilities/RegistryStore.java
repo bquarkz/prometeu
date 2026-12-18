@@ -2,23 +2,21 @@ package p.studio.registry.utilities;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import p.studio.registry.models.ProjectRef;
-import p.studio.registry.models.Registry;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import p.studio.registry.models.ProjectRef;
+import p.studio.registry.models.Registry;
 
 public final class RegistryStore {
     public static final RegistryStore INSTANCE = new RegistryStore();
 
-    private final static ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectMapper mapper = new ObjectMapper();
 
     public Optional<Registry> load(final Path projectRootPathCanon) {
-        final var registryPath = projectRootPathCanon
-                .resolve(".workspace/repos/registry.json");
+        final var registryPath = projectRootPathCanon.resolve(".workspace/repos/registry.json");
 
         final Map<String, String> map;
         {
@@ -50,8 +48,7 @@ public final class RegistryStore {
     }
 
     private static Optional<Path> canonicalize(
-            final Path projectRootPathCanon,
-            final String value) {
+            final Path projectRootPathCanon, final String value) {
         try {
             final var pathResolve = projectRootPathCanon.resolve(value);
             return Optional.of(pathResolve.toRealPath());

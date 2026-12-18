@@ -4,10 +4,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 public record DeleteAssetResult(
-        PackerOperationStatus status,
-        String summary,
-        Path assetRoot,
-        Path manifestPath) {
+        PackerOperationStatus status, String summary, Path assetRoot, Path manifestPath) {
 
     public DeleteAssetResult {
         Objects.requireNonNull(status, "status");

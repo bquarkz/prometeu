@@ -4,10 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record TiledObjectLayer(
-        int id,
-        String name,
-        List<TiledObjectData> objects,
-        List<TiledProperty> properties) {
+        int id, String name, List<TiledObjectData> objects, List<TiledProperty> properties) {
 
     public TiledObjectLayer {
         name = Objects.requireNonNullElse(name, "").trim();

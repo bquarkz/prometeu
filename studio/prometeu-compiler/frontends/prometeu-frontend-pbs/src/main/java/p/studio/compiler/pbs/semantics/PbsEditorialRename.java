@@ -19,7 +19,8 @@ public record PbsEditorialRename(
     public static PbsEditorialRename refused(final String reason) {
         return new PbsEditorialRename(
                 reason == null || reason.isBlank() ? "not renameable" : reason,
-                "", null,
+                "",
+                null,
                 List.of(),
                 List.of());
     }
@@ -30,7 +31,8 @@ public record PbsEditorialRename(
             final List<PbsEditorialLocation> identity,
             final List<PbsEditorialLocation> sites) {
         return new PbsEditorialRename(
-                "", Objects.requireNonNull(originalName, "originalName"),
+                "",
+                Objects.requireNonNull(originalName, "originalName"),
                 Objects.requireNonNull(placeholder, "placeholder"),
                 identity,
                 sites);

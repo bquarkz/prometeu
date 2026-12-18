@@ -1,34 +1,66 @@
 package p.studio.core.runtime;
 
+import java.nio.file.Path;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import p.studio.api.execution.ExecutionSources;
+import p.studio.api.execution.PlayOptions;
+import p.studio.api.execution.RuntimeDiagnostic;
 import p.studio.api.project.ProjectLocalStudioSetup;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 import p.studio.api.project.ProjectReference;
 import p.studio.api.runtime.RuntimeLogEntry;
 
-import java.util.function.Consumer;
-
 public interface RuntimeGateway {
-    record InstalledSourceIdentity(java.nio.file.Path path, String revision) { }
-    default java.util.Optional<InstalledSourceIdentity> resolveInstalledSource(ProjectReference project,
-            p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef reference,
-            java.util.function.BooleanSupplier cancelled) { return java.util.Optional.empty(); }
-    RuntimeConnection start(ProjectReference project, ProjectLocalStudioSetup setup,
-            Consumer<RuntimeLogEntry> logs) throws Exception;
+    record InstalledSourceIdentity(Path path, String revision) {}
 
-    default RuntimeConnection startCartridge(java.nio.file.Path cartridge, ProjectReference project, ProjectLocalStudioSetup setup,
-            Consumer<RuntimeLogEntry> logs, p.studio.api.execution.PlayOptions options, String runId,
-            p.studio.api.execution.ExecutionSources sources, Consumer<p.studio.api.execution.RuntimeDiagnostic> diagnostics) throws Exception {
+    default Optional<InstalledSourceIdentity> resolveInstalledSource(
+            ProjectReference project, CodeDocumentRef reference, BooleanSupplier cancelled) {
+        return Optional.empty();
+    }
+
+    RuntimeConnection start(
+            ProjectReference project, ProjectLocalStudioSetup setup, Consumer<RuntimeLogEntry> logs)
+            throws Exception;
+
+    default RuntimeConnection startCartridge(
+            Path cartridge,
+            ProjectReference project,
+            ProjectLocalStudioSetup setup,
+            Consumer<RuntimeLogEntry> logs,
+            PlayOptions options,
+            String runId,
+            ExecutionSources sources,
+            Consumer<RuntimeDiagnostic> diagnostics)
+            throws Exception {
         return start(project, setup, logs, options, runId, sources, diagnostics);
     }
 
-    default boolean interactive() {return false;}
-    default RuntimeConnection start(ProjectReference project, ProjectLocalStudioSetup setup,
-            Consumer<RuntimeLogEntry> logs, p.studio.api.execution.PlayOptions options, String runId,
-            p.studio.api.execution.ExecutionSources sources, Consumer<p.studio.api.execution.RuntimeDiagnostic> diagnostics) throws Exception {
+    default boolean interactive() {
+        return false;
+    }
+
+    default RuntimeConnection start(
+            ProjectReference project,
+            ProjectLocalStudioSetup setup,
+            Consumer<RuntimeLogEntry> logs,
+            PlayOptions options,
+            String runId,
+            ExecutionSources sources,
+            Consumer<RuntimeDiagnostic> diagnostics)
+            throws Exception {
         return start(project, setup, logs, options);
     }
-    default RuntimeConnection start(ProjectReference project, ProjectLocalStudioSetup setup,
-            Consumer<RuntimeLogEntry> logs,p.studio.api.execution.PlayOptions options) throws Exception {
-        if(options.disposableSave())throw new UnsupportedOperationException("Disposable Play unavailable");
-        return start(project,setup,logs);
+
+    default RuntimeConnection start(
+            ProjectReference project,
+            ProjectLocalStudioSetup setup,
+            Consumer<RuntimeLogEntry> logs,
+            PlayOptions options)
+            throws Exception {
+        if (options.disposableSave())
+            throw new UnsupportedOperationException("Disposable Play unavailable");
+        return start(project, setup, logs);
     }
 }

@@ -3,10 +3,7 @@ package p.studio.compiler.services;
 import java.util.List;
 import java.util.Objects;
 
-public record FrontendRenameResult(
-        Status status,
-        String message,
-        List<FrontendRenameEdit> edits) {
+public record FrontendRenameResult(Status status, String message, List<FrontendRenameEdit> edits) {
 
     public enum Status {
         UNSUPPORTED,
@@ -22,7 +19,8 @@ public record FrontendRenameResult(
             throw new IllegalArgumentException("applied rename must include at least one edit");
         }
         if (status != Status.APPLIED && !edits.isEmpty()) {
-            throw new IllegalArgumentException("refused or unsupported rename must not include edits");
+            throw new IllegalArgumentException(
+                    "refused or unsupported rename must not include edits");
         }
     }
 
@@ -31,7 +29,8 @@ public record FrontendRenameResult(
     }
 
     public static FrontendRenameResult refused(final String message) {
-        final String reason = message == null || message.isBlank() ? "not renameable" : message.trim();
+        final String reason =
+                message == null || message.isBlank() ? "not renameable" : message.trim();
         return new FrontendRenameResult(Status.REFUSED, reason, List.of());
     }
 

@@ -1,4 +1,3 @@
 package p.studio.utilities.events;
 
-public interface SimpleEvent {
-}
+public interface SimpleEvent {}

@@ -1,12 +1,12 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
+import java.util.List;
 import p.studio.compiler.pbs.PbsSemanticKind;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 final class PbsBlockParser {
     private static final boolean ALLOW_TAIL_EXPRESSION = true;
@@ -46,17 +46,26 @@ final class PbsBlockParser {
                 final var value = exprParser.parseExpression();
                 final var end = consume(PbsTokenKind.SEMICOLON, "Expected ';' after assignment");
                 if (!(expression instanceof PbsAst.IndexExpr)) {
-                    context.report(cursor.previous(), ParseErrors.E_PARSE_INVALID_ASSIGN_TARGET, "Expected array index assignment target");
+                    context.report(
+                            cursor.previous(),
+                            ParseErrors.E_PARSE_INVALID_ASSIGN_TARGET,
+                            "Expected array index assignment target");
                 }
-                statements.add(new PbsAst.AssignStatement(
-                        new PbsAst.LValue("", ReadOnlyList.empty(), expression.span(), expression),
-                        PbsAst.AssignOperator.ASSIGN, value, context.span(expression.span().getStart(), end.end())));
+                statements.add(
+                        new PbsAst.AssignStatement(
+                                new PbsAst.LValue(
+                                        "", ReadOnlyList.empty(), expression.span(), expression),
+                                PbsAst.AssignOperator.ASSIGN,
+                                value,
+                                context.span(expression.span().getStart(), end.end())));
                 continue;
             }
             if (cursor.match(PbsTokenKind.SEMICOLON)) {
-                statements.add(new PbsAst.ExpressionStatement(
-                        expression,
-                        context.span(expression.span().getStart(), cursor.previous().end())));
+                statements.add(
+                        new PbsAst.ExpressionStatement(
+                                expression,
+                                context.span(
+                                        expression.span().getStart(), cursor.previous().end())));
                 continue;
             }
 
@@ -65,7 +74,10 @@ final class PbsBlockParser {
                 break;
             }
 
-            context.report(cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected ';' after expression");
+            context.report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                    "Expected ';' after expression");
             if (!cursor.isAtEnd() && !cursor.check(PbsTokenKind.RIGHT_BRACE)) {
                 cursor.advance();
             }
@@ -135,14 +147,29 @@ final class PbsBlockParser {
         final var arrayRef = new PbsAst.IdentifierExpr(array, span);
         final var indexRef = new PbsAst.IdentifierExpr(index, span);
         final var item = new PbsAst.IndexExpr(arrayRef, indexRef, span);
-        final var present = new PbsAst.IfStatement(item, body, null, null, span, binding.lexeme(), nameSpan);
-        final var iterationBody = new PbsAst.Block(ReadOnlyList.wrap(java.util.List.of(present)), null, body.span());
+        final var present =
+                new PbsAst.IfStatement(item, body, null, null, span, binding.lexeme(), nameSpan);
+        final var iterationBody =
+                new PbsAst.Block(ReadOnlyList.wrap(List.of(present)), null, body.span());
         final var start = new PbsAst.AsExpr(new PbsAst.IntLiteralExpr(0, span), "long", span);
         final var length = new PbsAst.MemberExpr(arrayRef, "length", span);
-        final var loop = new PbsAst.ForStatement(index, PbsAst.TypeRef.simple("long", span), start, length,
-                null, iterationBody, span);
-        final var contents = new PbsAst.Block(ReadOnlyList.wrap(java.util.List.of(loop)), null, span);
-        return new PbsAst.IfStatement(new PbsAst.SomeExpr(source, span), contents, null, null, span, array,
+        final var loop =
+                new PbsAst.ForStatement(
+                        index,
+                        PbsAst.TypeRef.simple("long", span),
+                        start,
+                        length,
+                        null,
+                        iterationBody,
+                        span);
+        final var contents = new PbsAst.Block(ReadOnlyList.wrap(List.of(loop)), null, span);
+        return new PbsAst.IfStatement(
+                new PbsAst.SomeExpr(source, span),
+                contents,
+                null,
+                null,
+                span,
+                array,
                 context.span(iterate.start(), iterate.start()));
     }
 
@@ -175,10 +202,7 @@ final class PbsBlockParser {
         final var value = exprParser.parseExpression();
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after assignment");
         return new PbsAst.AssignStatement(
-                lValue,
-                operator,
-                value,
-                context.span(lValue.span().getStart(), semicolon.end()));
+                lValue, operator, value, context.span(lValue.span().getStart(), semicolon.end()));
     }
 
     private PbsAst.LValue parseLValue() {
@@ -191,15 +215,20 @@ final class PbsBlockParser {
         final var segments = new ArrayList<String>();
         var end = root.end();
         while (cursor.match(PbsTokenKind.DOT)) {
-            final var segment = consume(PbsTokenKind.IDENTIFIER, "Expected member name after '.' in assignment target");
+            final var segment =
+                    consume(
+                            PbsTokenKind.IDENTIFIER,
+                            "Expected member name after '.' in assignment target");
             segments.add(segment.lexeme());
             end = segment.end();
         }
-        return new PbsAst.LValue(root.lexeme(), ReadOnlyList.wrap(segments), context.span(root.start(), end));
+        return new PbsAst.LValue(
+                root.lexeme(), ReadOnlyList.wrap(segments), context.span(root.start(), end));
     }
 
     private PbsToken consumeAssignOperator() {
-        if (cursor.match(PbsTokenKind.EQUAL,
+        if (cursor.match(
+                PbsTokenKind.EQUAL,
                 PbsTokenKind.PLUS_EQUAL,
                 PbsTokenKind.MINUS_EQUAL,
                 PbsTokenKind.STAR_EQUAL,
@@ -208,7 +237,9 @@ final class PbsBlockParser {
             return cursor.previous();
         }
         final var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_INVALID_ASSIGN_TARGET,
+        context.report(
+                token,
+                ParseErrors.E_PARSE_INVALID_ASSIGN_TARGET,
                 "Expected assignment operator after assignment target");
         if (!cursor.isAtEnd()) {
             return cursor.advance();
@@ -232,8 +263,10 @@ final class PbsBlockParser {
         PbsToken binding = null;
         if (cursor.match(PbsTokenKind.LET)) {
             binding = consume(PbsTokenKind.IDENTIFIER, "Expected binding name after 'if let'");
-            final var equal = consume(PbsTokenKind.EQUAL, "Expected '=' after optional binding name");
-            if (equal.kind() == PbsTokenKind.EQUAL) context.presentName(binding, PbsSemanticKind.LOCAL);
+            final var equal =
+                    consume(PbsTokenKind.EQUAL, "Expected '=' after optional binding name");
+            if (equal.kind() == PbsTokenKind.EQUAL)
+                context.presentName(binding, PbsSemanticKind.LOCAL);
         }
         final var condition = exprParser.parseExpression();
         final var thenBlock = parseBlock();
@@ -248,9 +281,12 @@ final class PbsBlockParser {
             }
         }
 
-        final var end = elseIf != null
-                ? elseIf.span().getEnd()
-                : (elseBlock != null ? elseBlock.span().getEnd() : thenBlock.span().getEnd());
+        final var end =
+                elseIf != null
+                        ? elseIf.span().getEnd()
+                        : (elseBlock != null
+                                ? elseBlock.span().getEnd()
+                                : thenBlock.span().getEnd());
 
         return new PbsAst.IfStatement(
                 condition,
@@ -263,7 +299,8 @@ final class PbsBlockParser {
     }
 
     private PbsAst.Statement parseForStatement(final PbsToken forToken) {
-        final var iterator = consume(PbsTokenKind.IDENTIFIER, "Expected loop iterator name in 'for'");
+        final var iterator =
+                consume(PbsTokenKind.IDENTIFIER, "Expected loop iterator name in 'for'");
         context.presentName(iterator, PbsSemanticKind.LOCAL);
         consumeForToken(PbsTokenKind.COLON, "Expected ':' after iterator name in 'for'");
         final var iteratorType = typeParser.parseTypeRef();
@@ -296,8 +333,13 @@ final class PbsBlockParser {
             return cursor.advance();
         }
         final var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_INVALID_FOR_FORM, message + ", found " + token.kind()
-                + ". Use 'for i: int from start until end { ... }'; the end is exclusive.");
+        context.report(
+                token,
+                ParseErrors.E_PARSE_INVALID_FOR_FORM,
+                message
+                        + ", found "
+                        + token.kind()
+                        + ". Use 'for i: int from start until end { ... }'; the end is exclusive.");
         if (!cursor.isAtEnd()) {
             return cursor.advance();
         }
@@ -309,13 +351,16 @@ final class PbsBlockParser {
         context.enterLoop();
         final var body = parseBlock();
         context.exitLoop();
-        return new PbsAst.WhileStatement(condition, body, context.span(whileToken.start(), body.span().getEnd()));
+        return new PbsAst.WhileStatement(
+                condition, body, context.span(whileToken.start(), body.span().getEnd()));
     }
 
     private PbsAst.Statement parseBreakStatement(final PbsToken breakToken) {
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after 'break'");
         if (!context.isInsideLoop()) {
-            context.report(breakToken, ParseErrors.E_PARSE_LOOP_CONTROL_OUTSIDE_LOOP,
+            context.report(
+                    breakToken,
+                    ParseErrors.E_PARSE_LOOP_CONTROL_OUTSIDE_LOOP,
                     "'break' is only valid inside loop contexts");
         }
         return new PbsAst.BreakStatement(context.span(breakToken.start(), semicolon.end()));
@@ -324,7 +369,9 @@ final class PbsBlockParser {
     private PbsAst.Statement parseContinueStatement(final PbsToken continueToken) {
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after 'continue'");
         if (!context.isInsideLoop()) {
-            context.report(continueToken, ParseErrors.E_PARSE_LOOP_CONTROL_OUTSIDE_LOOP,
+            context.report(
+                    continueToken,
+                    ParseErrors.E_PARSE_LOOP_CONTROL_OUTSIDE_LOOP,
                     "'continue' is only valid inside loop contexts");
         }
         return new PbsAst.ContinueStatement(context.span(continueToken.start(), semicolon.end()));
@@ -336,13 +383,15 @@ final class PbsBlockParser {
             value = exprParser.parseExpression();
         }
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after return");
-        return new PbsAst.ReturnStatement(value, context.span(returnToken.start(), semicolon.end()));
+        return new PbsAst.ReturnStatement(
+                value, context.span(returnToken.start(), semicolon.end()));
     }
 
     private PbsAst.Statement parseExpressionStatement() {
         final var expression = exprParser.parseExpression();
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after expression");
-        return new PbsAst.ExpressionStatement(expression, context.span(expression.span().getStart(), semicolon.end()));
+        return new PbsAst.ExpressionStatement(
+                expression, context.span(expression.span().getStart(), semicolon.end()));
     }
 
     private boolean isAssignmentStatementStart() {
@@ -372,7 +421,8 @@ final class PbsBlockParser {
             return cursor.advance();
         }
         final var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_EXPECTED_TOKEN, message + ", found " + token.kind());
+        context.report(
+                token, ParseErrors.E_PARSE_EXPECTED_TOKEN, message + ", found " + token.kind());
         if (!cursor.isAtEnd()) {
             return cursor.advance();
         }

@@ -3,14 +3,6 @@ package p.studio.core.project;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.api.project.EditorScene.BehaviourReferenceProperty;
-import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
-import p.studio.api.project.EditorScene.GameObject;
-import p.studio.api.project.EditorScene.IntegerField;
-import p.studio.api.project.EditorScene.IntegerProperty;
-import p.studio.api.project.EditorScene.PropertyKey;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -22,6 +14,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.EditorScene.BehaviourReferenceField;
+import p.studio.api.project.EditorScene.BehaviourReferenceProperty;
+import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.IntegerField;
+import p.studio.api.project.EditorScene.IntegerProperty;
+import p.studio.api.project.EditorScene.PropertyKey;
+import p.studio.api.project.EditorScene.Vector2;
+import p.studio.api.project.EditorScene.Vector2Property;
+import p.studio.api.project.ProjectDependencyRoots;
 
 /** Loads each attached behaviour's optional authoring schema once per Arena read or edit. */
 final class BehaviourSchemas {
@@ -40,15 +44,22 @@ final class BehaviourSchemas {
     static Source forProvider(ArenaBehaviourProvider provider) {
         Objects.requireNonNull(provider, "provider");
         return (project, descriptor) -> {
-            var layout = p.studio.api.project.ProjectDependencyRoots.layoutForProject(project);
-            return provider.discover(project, descriptor.path("stdlib").asInt(1), descriptor.path("target").asText("Game"),
-                    layout.dependencies(), layout.sourceRoots());
+            var layout = ProjectDependencyRoots.layoutForProject(project);
+            return provider.discover(
+                    project,
+                    descriptor.path("stdlib").asInt(1),
+                    descriptor.path("target").asText("Game"),
+                    layout.dependencies(),
+                    layout.sourceRoots());
         };
     }
 
-    static final Source MANIFEST_LANGUAGE = (project, descriptor) ->
-            forProvider(ArenaBehaviourProvider.forLanguage(descriptor.path("language").asText()))
-                    .discover(project, descriptor);
+    static final Source MANIFEST_LANGUAGE =
+            (project, descriptor) ->
+                    forProvider(
+                                    ArenaBehaviourProvider.forLanguage(
+                                            descriptor.path("language").asText()))
+                            .discover(project, descriptor);
 
     BehaviourSchemas(Path project, ObjectMapper json, Source source) {
         this.project = project;
@@ -67,7 +78,10 @@ final class BehaviourSchemas {
         try (var input = Files.newInputStream(manifest)) {
             var descriptor = json.readTree(input);
             var discovered = source.discover(project, descriptor);
-            declarations = discovered.isEmpty() ? discovered : ProjectFieldLabels.resolve(project, discovered);
+            declarations =
+                    discovered.isEmpty()
+                            ? discovered
+                            : ProjectFieldLabels.resolve(project, discovered);
             return declarations;
         } catch (IOException failure) {
             throw new UncheckedIOException("Reading project manifest " + manifest, failure);
@@ -81,11 +95,14 @@ final class BehaviourSchemas {
             var fields = schemas.computeIfAbsent(type, this::read);
             if (fields.isEmpty()) continue;
             var values = overrides.path(type);
-            if ((!overrides.isMissingNode() && !overrides.isObject()) || (!values.isMissingNode() && !values.isObject()))
-                throw new IllegalArgumentException("Expected behaviour properties on " + object.path("id") + " for " + type);
+            if ((!overrides.isMissingNode() && !overrides.isObject())
+                    || (!values.isMissingNode() && !values.isObject()))
+                throw new IllegalArgumentException(
+                        "Expected behaviour properties on " + object.path("id") + " for " + type);
             fields.forEach((name, field) -> {
                 var stored = values.get(name);
-                int value = stored == null ? field.defaultValue() : integer(stored, type + "." + name);
+                int value =
+                        stored == null ? field.defaultValue() : integer(stored, type + "." + name);
                 result.put(new PropertyKey(type, name), new IntegerProperty(field, value));
             });
         }
@@ -100,71 +117,110 @@ final class BehaviourSchemas {
             if (schema == null || schema.references().isEmpty()) continue;
             var overrides = object.path("behaviourProperties");
             var values = overrides.path(type);
-            if ((!overrides.isMissingNode() && !overrides.isObject()) || (!values.isMissingNode() && !values.isObject()))
-                throw new IllegalArgumentException("Expected behaviour properties on " + object.path("id") + " for " + type);
-            schema.references().forEach((name, field) -> {
-                var key = new PropertyKey(type, name);
-                result.put(key, new BehaviourReferenceProperty(field, referenceTarget(values.get(name), key, field)));
-            });
+            if ((!overrides.isMissingNode() && !overrides.isObject())
+                    || (!values.isMissingNode() && !values.isObject()))
+                throw new IllegalArgumentException(
+                        "Expected behaviour properties on " + object.path("id") + " for " + type);
+            schema.references()
+                    .forEach((name, field) -> {
+                        var key = new PropertyKey(type, name);
+                        result.put(
+                                key,
+                                new BehaviourReferenceProperty(
+                                        field, referenceTarget(values.get(name), key, field)));
+                    });
         }
         return result;
     }
 
-    Map<PropertyKey, p.studio.api.project.EditorScene.Vector2Property> vectors(List<String> types, JsonNode object) {
-        var result = new LinkedHashMap<PropertyKey, p.studio.api.project.EditorScene.Vector2Property>();
+    Map<PropertyKey, Vector2Property> vectors(List<String> types, JsonNode object) {
+        var result = new LinkedHashMap<PropertyKey, Vector2Property>();
         for (String type : types) {
             var schema = declarations().get(type);
             if (schema == null) continue;
             var values = object.path("behaviourProperties").path(type);
-            schema.vectors().forEach((name, field) -> {
-                var stored = values.get(name);
-                var value = stored == null ? field.defaultValue() : vector(stored, type + "." + name);
-                if (stored == null && type.equals("SpriteRenderer") && name.equals("pivot")
-                        && (values.has("pivotX") || values.has("pivotY")))
-                    value = new p.studio.api.project.EditorScene.Vector2(values.has("pivotX") ? integer(values.get("pivotX"), "pivotX") : 0,
-                            values.has("pivotY") ? integer(values.get("pivotY"), "pivotY") : 0);
-                result.put(new PropertyKey(type, name), new p.studio.api.project.EditorScene.Vector2Property(field, field.checked(value)));
-            });
+            schema.vectors()
+                    .forEach((name, field) -> {
+                        var stored = values.get(name);
+                        var value =
+                                stored == null
+                                        ? field.defaultValue()
+                                        : vector(stored, type + "." + name);
+                        if (stored == null
+                                && type.equals("SpriteRenderer")
+                                && name.equals("pivot")
+                                && (values.has("pivotX") || values.has("pivotY")))
+                            value =
+                                    new Vector2(
+                                            values.has("pivotX")
+                                                    ? integer(values.get("pivotX"), "pivotX")
+                                                    : 0,
+                                            values.has("pivotY")
+                                                    ? integer(values.get("pivotY"), "pivotY")
+                                                    : 0);
+                        result.put(
+                                new PropertyKey(type, name),
+                                new Vector2Property(field, field.checked(value)));
+                    });
         }
         return result;
     }
 
-    static p.studio.api.project.EditorScene.Vector2 vector(JsonNode node, String location) {
-        if (!node.isObject() || !node.has("x") || !node.has("y")) throw new IllegalArgumentException("Expected vector for " + location);
-        return new p.studio.api.project.EditorScene.Vector2(integer(node.get("x"), location + ".x"), integer(node.get("y"), location + ".y"));
+    static Vector2 vector(JsonNode node, String location) {
+        if (!node.isObject() || !node.has("x") || !node.has("y"))
+            throw new IllegalArgumentException("Expected vector for " + location);
+        return new Vector2(
+                integer(node.get("x"), location + ".x"), integer(node.get("y"), location + ".y"));
     }
 
-    static void writeVector(ObjectNode values, String name, p.studio.api.project.EditorScene.Vector2 value) {
+    static void writeVector(ObjectNode values, String name, Vector2 value) {
         values.putObject(name).put("x", value.x()).put("y", value.y());
     }
 
-    void editVectors(ObjectNode object, GameObject previous, List<String> types,
-                     Map<PropertyKey, p.studio.api.project.EditorScene.Vector2> changes) {
+    void editVectors(
+            ObjectNode object,
+            GameObject previous,
+            List<String> types,
+            Map<PropertyKey, Vector2> changes) {
         var current = vectors(types, object);
         changes.forEach((key, value) -> {
             var property = current.get(key);
             if (property == null || !property.equals(previous.vectors().get(key)))
                 throw new IllegalStateException("Behaviour field has changed on disk: " + key);
             property.field().checked(value);
-            var stored = object.withObjectProperty("behaviourProperties").withObjectProperty(key.behaviour());
+            var stored =
+                    object.withObjectProperty("behaviourProperties")
+                            .withObjectProperty(key.behaviour());
             writeVector(stored, key.field(), value);
-            if (key.behaviour().equals("SpriteRenderer") && key.field().equals("pivot")) { stored.remove("pivotX"); stored.remove("pivotY"); }
+            if (key.behaviour().equals("SpriteRenderer") && key.field().equals("pivot")) {
+                stored.remove("pivotX");
+                stored.remove("pivotY");
+            }
         });
     }
 
-    static BehaviourReferenceTarget referenceTarget(JsonNode value, PropertyKey key, p.studio.api.project.EditorScene.BehaviourReferenceField field) {
+    static BehaviourReferenceTarget referenceTarget(
+            JsonNode value, PropertyKey key, BehaviourReferenceField field) {
         if (value == null || value.isNull()) return new BehaviourReferenceTarget(null);
         if (field.bankRoute() != null) {
             if (!value.path("bank").isTextual() || !value.path("member").isTextual())
-                throw new IllegalArgumentException("Expected bank and member identities for " + key);
-            return BehaviourReferenceTarget.member(java.util.UUID.fromString(value.get("bank").textValue()), value.get("member").textValue());
+                throw new IllegalArgumentException(
+                        "Expected bank and member identities for " + key);
+            return BehaviourReferenceTarget.member(
+                    UUID.fromString(value.get("bank").textValue()),
+                    value.get("member").textValue());
         }
-        if (!value.isTextual()) throw new IllegalArgumentException("Expected reference target object ID for " + key);
+        if (!value.isTextual())
+            throw new IllegalArgumentException("Expected reference target object ID for " + key);
         return new BehaviourReferenceTarget(value.textValue());
     }
 
-    void edit(ObjectNode object, GameObject previous, List<String> types, Map<PropertyKey, Integer> changes,
-              Map<PropertyKey, BehaviourReferenceTarget> referenceChanges) {
+    void edit(
+            ObjectNode object,
+            GameObject previous,
+            List<String> types,
+            Map<PropertyKey, Integer> changes,
+            Map<PropertyKey, BehaviourReferenceTarget> referenceChanges) {
         if (changes.isEmpty() && referenceChanges.isEmpty()) return;
         var current = properties(types, object);
         changes.forEach((key, value) -> {
@@ -203,7 +259,10 @@ final class BehaviourSchemas {
 
     static void writeTarget(ObjectNode values, String name, BehaviourReferenceTarget target) {
         if (target.bankId() == null) values.put(name, target.objectId());
-        else values.putObject(name).put("bank", target.bankId().toString()).put("member", target.memberId());
+        else
+            values.putObject(name)
+                    .put("bank", target.bankId().toString())
+                    .put("member", target.memberId());
     }
 
     private Map<String, IntegerField> read(String type) {
@@ -222,16 +281,28 @@ final class BehaviourSchemas {
                 if (name == null || name.isBlank() || fields.containsKey(name))
                     throw new IllegalArgumentException("Missing or duplicate field id in " + path);
                 if (!"int".equals(field.path("type").textValue()))
-                    throw new IllegalArgumentException("Unsupported field type for " + type + "." + name);
+                    throw new IllegalArgumentException(
+                            "Unsupported field type for " + type + "." + name);
                 var labels = new HashMap<String, String>();
                 var label = field.path("label");
-                if (!label.isMissingNode() && !label.isObject()) throw new IllegalArgumentException("Expected labels for " + name);
-                label.properties().forEach(entry -> {
-                    if (!entry.getValue().isTextual()) throw new IllegalArgumentException("Invalid label for " + name);
-                    labels.put(entry.getKey(), entry.getValue().textValue());
-                });
-                int minimum = field.has("min") ? integer(field.get("min"), name + ".min") : Integer.MIN_VALUE;
-                fields.put(name, new IntegerField(labels, minimum, integer(field.path("default"), name + ".default")));
+                if (!label.isMissingNode() && !label.isObject())
+                    throw new IllegalArgumentException("Expected labels for " + name);
+                label.properties()
+                        .forEach(entry -> {
+                            if (!entry.getValue().isTextual())
+                                throw new IllegalArgumentException("Invalid label for " + name);
+                            labels.put(entry.getKey(), entry.getValue().textValue());
+                        });
+                int minimum =
+                        field.has("min")
+                                ? integer(field.get("min"), name + ".min")
+                                : Integer.MIN_VALUE;
+                fields.put(
+                        name,
+                        new IntegerField(
+                                labels,
+                                minimum,
+                                integer(field.path("default"), name + ".default")));
             }
             return fields;
         } catch (IOException failure) {
@@ -243,10 +314,12 @@ final class BehaviourSchemas {
         if (Files.isSymbolicLink(directory)) return Map.of();
         try (var entries = Files.list(directory)) {
             var result = new HashMap<String, Path>();
-            entries.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).forEach(path -> {
-                String name = path.getFileName().toString();
-                if (name.endsWith(".json")) result.put(name.substring(0, name.length() - ".json".length()), path);
-            });
+            entries.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .forEach(path -> {
+                        String name = path.getFileName().toString();
+                        if (name.endsWith(".json"))
+                            result.put(name.substring(0, name.length() - ".json".length()), path);
+                    });
             return result;
         } catch (NoSuchFileException absent) {
             return Map.of();
@@ -256,7 +329,8 @@ final class BehaviourSchemas {
     }
 
     private static int integer(JsonNode value, String name) {
-        if (!value.isIntegralNumber() || !value.canConvertToInt()) throw new IllegalArgumentException("Expected int for " + name);
+        if (!value.isIntegralNumber() || !value.canConvertToInt())
+            throw new IllegalArgumentException("Expected int for " + name);
         return value.intValue();
     }
 }

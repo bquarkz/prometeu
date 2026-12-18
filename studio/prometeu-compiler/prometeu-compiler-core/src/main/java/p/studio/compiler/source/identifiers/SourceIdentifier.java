@@ -6,8 +6,7 @@ import lombok.Getter;
 @Getter
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public abstract class SourceIdentifier {
-    @EqualsAndHashCode.Include
-    private final int id;
+    @EqualsAndHashCode.Include private final int id;
 
     public SourceIdentifier(int id) {
         this.id = id;

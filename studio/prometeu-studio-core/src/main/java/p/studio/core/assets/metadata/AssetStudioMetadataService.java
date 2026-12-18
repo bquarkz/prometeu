@@ -3,9 +3,6 @@ package p.studio.core.assets.metadata;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import p.studio.api.assets.AssetFamily;
-import p.studio.api.assets.metadata.*;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,19 +13,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import p.studio.api.assets.AssetFamily;
+import p.studio.api.assets.metadata.*;
 
 public final class AssetStudioMetadataService implements AssetMetadataService {
     private p.packer.PackerWorkspaceService packer;
-    public AssetStudioMetadataService(ObjectMapper mapper,p.studio.api.automation.ProjectAccess access,p.packer.PackerWorkspaceService packer) {
-        this(mapper,access);this.packer=packer;
+
+    public AssetStudioMetadataService(
+            ObjectMapper mapper,
+            p.studio.api.automation.ProjectAccess access,
+            p.packer.PackerWorkspaceService packer) {
+        this(mapper, access);
+        this.packer = packer;
     }
+
     public AssetStudioMetadataService(ObjectMapper mapper, p.packer.PackerWorkspaceService packer) {
         this(mapper);
         this.packer = packer;
     }
 
-    private p.studio.api.automation.ProjectAccess access = new p.studio.core.project.ProjectAccessRegistry();
-    public AssetStudioMetadataService(ObjectMapper mapper, p.studio.api.automation.ProjectAccess access) {
+    private p.studio.api.automation.ProjectAccess access =
+            new p.studio.core.project.ProjectAccessRegistry();
+
+    public AssetStudioMetadataService(
+            ObjectMapper mapper, p.studio.api.automation.ProjectAccess access) {
         this(mapper);
         this.access = java.util.Objects.requireNonNull(access);
     }
@@ -38,8 +46,21 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
     public static final String GLYPH_MATERIAL_SUPPORT_FILE = "glyph-material.json";
 
     private final ObjectMapper mapper;
-    private boolean studioLocked(Path root){var file=root.resolve("bank-lock.studio.json");if(!java.nio.file.Files.exists(file,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;if(java.nio.file.Files.isSymbolicLink(file))return true;
-        try{var data=mapper.readTree(file.toFile());return data.path("version").asInt()!=1||!data.path("locked").isBoolean()||data.path("locked").asBoolean();}catch(Exception failure){return true;}}
+
+    private boolean studioLocked(Path root) {
+        var file = root.resolve("bank-lock.studio.json");
+        if (!java.nio.file.Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            return false;
+        if (java.nio.file.Files.isSymbolicLink(file)) return true;
+        try {
+            var data = mapper.readTree(file.toFile());
+            return data.path("version").asInt() != 1
+                    || !data.path("locked").isBoolean()
+                    || data.path("locked").asBoolean();
+        } catch (Exception failure) {
+            return true;
+        }
+    }
 
     public AssetStudioMetadataService(ObjectMapper mapper) {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
@@ -51,37 +72,52 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
 
     @Override
     public AssetStudioMetadataSnapshot read(Path assetRoot, AssetFamily assetFamily) {
-        return p.studio.core.assets.ProjectAssetLane.execute(packer,assetRoot,()->readInLane(assetRoot,assetFamily));
+        return p.studio.core.assets.ProjectAssetLane.execute(
+                packer, assetRoot, () -> readInLane(assetRoot, assetFamily));
     }
 
     @Override
     public List<ScenePalette> scenePalettes(Path glyphBankRoot) {
-        return p.studio.core.assets.ProjectAssetLane.execute(packer, glyphBankRoot, () -> {
-            try {
-                var manifest = mapper.readTree(glyphBankRoot.resolve("asset.json").toFile());
-                if (manifest.path("schema_version").asInt() != 2) return List.of();
-                var material = readGlyphMaterialMetadata(glyphBankRoot, AssetFamily.GLYPH_BANK);
-                if (material == null) return List.of();
-                var published = new HashSet<String>();
-                manifest.path("output").path("pipeline").path("palettes").forEach(row -> published.add(row.path("palette_id").asText()));
-                var result = new ArrayList<ScenePalette>();
-                for (var group : material.schemas()) {
-                    String id = "original:" + group.schemaId();
-                    result.add(new ScenePalette(id, group.schemaId(), published.contains(id)));
-                }
-                for (var variant : material.palettes()) {
-                    result.add(new ScenePalette(variant.paletteId(), Objects.requireNonNullElse(variant.displayName(), variant.paletteId()),
-                            published.contains(variant.paletteId())));
-                }
-                return List.copyOf(result);
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException("Unable to read bank palettes", e);
-            }
-        });
+        return p.studio.core.assets.ProjectAssetLane.execute(
+                packer,
+                glyphBankRoot,
+                () -> {
+                    try {
+                        var manifest =
+                                mapper.readTree(glyphBankRoot.resolve("asset.json").toFile());
+                        if (manifest.path("schema_version").asInt() != 2) return List.of();
+                        var material =
+                                readGlyphMaterialMetadata(glyphBankRoot, AssetFamily.GLYPH_BANK);
+                        if (material == null) return List.of();
+                        var published = new HashSet<String>();
+                        manifest.path("output")
+                                .path("pipeline")
+                                .path("palettes")
+                                .forEach(row -> published.add(row.path("palette_id").asText()));
+                        var result = new ArrayList<ScenePalette>();
+                        for (var group : material.schemas()) {
+                            String id = "original:" + group.schemaId();
+                            result.add(
+                                    new ScenePalette(id, group.schemaId(), published.contains(id)));
+                        }
+                        for (var variant : material.palettes()) {
+                            result.add(
+                                    new ScenePalette(
+                                            variant.paletteId(),
+                                            Objects.requireNonNullElse(
+                                                    variant.displayName(), variant.paletteId()),
+                                            published.contains(variant.paletteId())));
+                        }
+                        return List.copyOf(result);
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException("Unable to read bank palettes", e);
+                    }
+                });
     }
 
-    private AssetStudioMetadataSnapshot readInLane(Path assetRoot,AssetFamily assetFamily) {
-        final Path normalizedAssetRoot = Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
+    private AssetStudioMetadataSnapshot readInLane(Path assetRoot, AssetFamily assetFamily) {
+        final Path normalizedAssetRoot =
+                Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
         return new AssetStudioMetadataSnapshot(
                 readGlyphSpecialization(normalizedAssetRoot, assetFamily),
                 readSceneBankMetadata(normalizedAssetRoot, assetFamily),
@@ -89,24 +125,31 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
     }
 
     @Override
-    public AssetMetadataWriteResult writeSceneBankMetadata(Path assetRoot, AssetStudioSceneBankMetadata metadata) {
-        return p.studio.core.assets.ProjectAssetLane.execute(packer,assetRoot,()->writeSceneBankMetadataInLane(assetRoot,metadata));
+    public AssetMetadataWriteResult writeSceneBankMetadata(
+            Path assetRoot, AssetStudioSceneBankMetadata metadata) {
+        return p.studio.core.assets.ProjectAssetLane.execute(
+                packer, assetRoot, () -> writeSceneBankMetadataInLane(assetRoot, metadata));
     }
 
-    private AssetMetadataWriteResult writeSceneBankMetadataInLane(Path assetRoot,AssetStudioSceneBankMetadata metadata) {
+    private AssetMetadataWriteResult writeSceneBankMetadataInLane(
+            Path assetRoot, AssetStudioSceneBankMetadata metadata) {
         try (p.studio.api.automation.ManualLease accessLease = access.enterManual(assetRoot)) {
             try {
                 writeSceneBankMetadataFile(assetRoot, metadata);
                 return AssetMetadataWriteResult.success();
             } catch (IOException exception) {
-                return AssetMetadataWriteResult.failure(message("Unable to write scene-bank metadata.", exception));
+                return AssetMetadataWriteResult.failure(
+                        message("Unable to write scene-bank metadata.", exception));
             }
         }
     }
 
-    private void writeSceneBankMetadataFile(Path assetRoot, AssetStudioSceneBankMetadata metadata) throws IOException {
-        final Path normalizedAssetRoot = Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
-        final AssetStudioSceneBankMetadata normalized = Objects.requireNonNull(metadata, "metadata");
+    private void writeSceneBankMetadataFile(Path assetRoot, AssetStudioSceneBankMetadata metadata)
+            throws IOException {
+        final Path normalizedAssetRoot =
+                Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
+        final AssetStudioSceneBankMetadata normalized =
+                Objects.requireNonNull(metadata, "metadata");
         final var root = mapper.createObjectNode();
         root.put("schema_version", 1);
         root.put("map_width", normalized.mapWidth());
@@ -121,7 +164,8 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             layer.put("width", binding.width());
             layer.put("height", binding.height());
             layer.put("tilemap", binding.tilemap());
-            if (binding.glyphBankUuid() == null) layer.put("tileset_asset_root", binding.tilesetAssetRoot());
+            if (binding.glyphBankUuid() == null)
+                layer.put("tileset_asset_root", binding.tilesetAssetRoot());
             else layer.put("glyph_bank_uuid", binding.glyphBankUuid());
             layer.put("parallax_factor_x", binding.parallaxFactorX());
             layer.put("parallax_factor_y", binding.parallaxFactorY());
@@ -140,36 +184,40 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 }
             }
         }
-        mapper.writerWithDefaultPrettyPrinter().writeValue(
-                normalizedAssetRoot.resolve(SCENE_BANK_SUPPORT_FILE).toFile(),
-                root);
+        mapper.writerWithDefaultPrettyPrinter()
+                .writeValue(normalizedAssetRoot.resolve(SCENE_BANK_SUPPORT_FILE).toFile(), root);
     }
 
     @Override
-    public AssetMetadataWriteResult writeGlyphSpecialization(Path assetRoot, AssetStudioGlyphSpecialization specialization) {
-        return p.studio.core.assets.ProjectAssetLane.execute(packer,assetRoot,()->writeGlyphSpecializationInLane(assetRoot,specialization));
+    public AssetMetadataWriteResult writeGlyphSpecialization(
+            Path assetRoot, AssetStudioGlyphSpecialization specialization) {
+        return p.studio.core.assets.ProjectAssetLane.execute(
+                packer, assetRoot, () -> writeGlyphSpecializationInLane(assetRoot, specialization));
     }
 
-    private AssetMetadataWriteResult writeGlyphSpecializationInLane(Path assetRoot,AssetStudioGlyphSpecialization specialization) {
+    private AssetMetadataWriteResult writeGlyphSpecializationInLane(
+            Path assetRoot, AssetStudioGlyphSpecialization specialization) {
         try (p.studio.api.automation.ManualLease accessLease = access.enterManual(assetRoot)) {
-            if(studioLocked(assetRoot))return AssetMetadataWriteResult.failure("Bank is locked.");
+            if (studioLocked(assetRoot)) return AssetMetadataWriteResult.failure("Bank is locked.");
             try {
                 writeGlyphSpecializationFile(assetRoot, specialization);
                 return AssetMetadataWriteResult.success();
             } catch (IOException exception) {
-                return AssetMetadataWriteResult.failure(message("Unable to write glyph specialization metadata.", exception));
+                return AssetMetadataWriteResult.failure(
+                        message("Unable to write glyph specialization metadata.", exception));
             }
         }
     }
 
-    private void writeGlyphSpecializationFile(Path assetRoot, AssetStudioGlyphSpecialization specialization) throws IOException {
-        final Path metadataPath = Objects.requireNonNull(assetRoot, "assetRoot")
-                .toAbsolutePath()
-                .normalize()
-                .resolve(STUDIO_ASSET_METADATA_FILE);
-        final AssetStudioGlyphSpecialization normalized = Objects.requireNonNullElse(
-                specialization,
-                AssetStudioGlyphSpecialization.NONE);
+    private void writeGlyphSpecializationFile(
+            Path assetRoot, AssetStudioGlyphSpecialization specialization) throws IOException {
+        final Path metadataPath =
+                Objects.requireNonNull(assetRoot, "assetRoot")
+                        .toAbsolutePath()
+                        .normalize()
+                        .resolve(STUDIO_ASSET_METADATA_FILE);
+        final AssetStudioGlyphSpecialization normalized =
+                Objects.requireNonNullElse(specialization, AssetStudioGlyphSpecialization.NONE);
         if (normalized == AssetStudioGlyphSpecialization.NONE) {
             Files.deleteIfExists(metadataPath);
             return;
@@ -181,30 +229,40 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
     }
 
     @Override
-    public AssetMetadataWriteResult writeGlyphMaterialMetadata(Path assetRoot, AssetStudioGlyphMaterialMetadata metadata) {
-        return p.studio.core.assets.ProjectAssetLane.execute(packer,assetRoot,()->writeGlyphMaterialMetadataInLane(assetRoot,metadata));
+    public AssetMetadataWriteResult writeGlyphMaterialMetadata(
+            Path assetRoot, AssetStudioGlyphMaterialMetadata metadata) {
+        return p.studio.core.assets.ProjectAssetLane.execute(
+                packer, assetRoot, () -> writeGlyphMaterialMetadataInLane(assetRoot, metadata));
     }
 
-    private AssetMetadataWriteResult writeGlyphMaterialMetadataInLane(Path assetRoot,AssetStudioGlyphMaterialMetadata metadata) {
+    private AssetMetadataWriteResult writeGlyphMaterialMetadataInLane(
+            Path assetRoot, AssetStudioGlyphMaterialMetadata metadata) {
         try (p.studio.api.automation.ManualLease accessLease = access.enterManual(assetRoot)) {
-            if(studioLocked(assetRoot))return AssetMetadataWriteResult.failure("Bank is locked.");
+            if (studioLocked(assetRoot)) return AssetMetadataWriteResult.failure("Bank is locked.");
             try {
                 writeGlyphMaterialMetadataFile(assetRoot, metadata);
                 return AssetMetadataWriteResult.success();
             } catch (IOException exception) {
-                return AssetMetadataWriteResult.failure(message("Unable to write glyph-material metadata.", exception));
+                return AssetMetadataWriteResult.failure(
+                        message("Unable to write glyph-material metadata.", exception));
             }
         }
     }
 
-    private void writeGlyphMaterialMetadataFile(Path assetRoot, AssetStudioGlyphMaterialMetadata metadata) throws IOException {
-        final Path normalizedAssetRoot = Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
-        Files.write(normalizedAssetRoot.resolve(GLYPH_MATERIAL_SUPPORT_FILE), encodeGlyphMaterial(metadata));
+    private void writeGlyphMaterialMetadataFile(
+            Path assetRoot, AssetStudioGlyphMaterialMetadata metadata) throws IOException {
+        final Path normalizedAssetRoot =
+                Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
+        Files.write(
+                normalizedAssetRoot.resolve(GLYPH_MATERIAL_SUPPORT_FILE),
+                encodeGlyphMaterial(metadata));
     }
 
     /** Serialize the same sidecar for a multi-file project transaction. */
-    public byte[] encodeGlyphMaterial(AssetStudioGlyphMaterialMetadata metadata) throws IOException {
-        final AssetStudioGlyphMaterialMetadata normalized = Objects.requireNonNull(metadata, "metadata");
+    public byte[] encodeGlyphMaterial(AssetStudioGlyphMaterialMetadata metadata)
+            throws IOException {
+        final AssetStudioGlyphMaterialMetadata normalized =
+                Objects.requireNonNull(metadata, "metadata");
         final var root = mapper.createObjectNode();
         root.put("schema_version", 1);
         final ArrayNode schemas = root.putArray("schemas");
@@ -216,7 +274,9 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             final var materialIndicesNode = schemaNode.putObject("material_indices");
             schema.materialIndices().entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
-                    .forEach(entry -> materialIndicesNode.put(String.valueOf(entry.getKey()), entry.getValue()));
+                    .forEach(entry ->
+                            materialIndicesNode.put(
+                                    String.valueOf(entry.getKey()), entry.getValue()));
             final ArrayNode bindingsNode = schemaNode.putArray("artifact_bindings");
             for (AssetStudioGlyphMaterialArtifactBinding binding : schema.artifactBindings()) {
                 final var bindingNode = bindingsNode.addObject();
@@ -245,22 +305,34 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 : exception.getMessage();
     }
 
-    public AssetStudioGlyphSpecialization readGlyphSpecialization(Path assetRoot, AssetFamily assetFamily) {
+    public AssetStudioGlyphSpecialization readGlyphSpecialization(
+            Path assetRoot, AssetFamily assetFamily) {
         if (assetFamily != AssetFamily.GLYPH_BANK) {
             return AssetStudioGlyphSpecialization.NONE;
         }
         try {
             var declaration = assetRoot.resolve("asset.json");
             if (Files.isRegularFile(declaration)) {
-                String type = mapper.readTree(declaration.toFile()).path("output").path("metadata").path("specialization").asText("");
+                String type =
+                        mapper.readTree(declaration.toFile())
+                                .path("output")
+                                .path("metadata")
+                                .path("specialization")
+                                .asText("");
                 switch (type) {
-                    case "sprite": return AssetStudioGlyphSpecialization.SPRITES;
-                    case "ui": return AssetStudioGlyphSpecialization.UI;
-                    case "tilemap": return AssetStudioGlyphSpecialization.TILESET;
-                    default: break;
+                    case "sprite":
+                        return AssetStudioGlyphSpecialization.SPRITES;
+                    case "ui":
+                        return AssetStudioGlyphSpecialization.UI;
+                    case "tilemap":
+                        return AssetStudioGlyphSpecialization.TILESET;
+                    default:
+                        break;
                 }
             }
-        } catch (IOException ignored) { /* Fall back to the legacy editor metadata. */ }
+        } catch (IOException ignored) {
+            /* Fall back to the legacy editor metadata. */
+        }
         final Path metadataPath = assetRoot.resolve(STUDIO_ASSET_METADATA_FILE);
         if (!Files.isRegularFile(metadataPath)) {
             return AssetStudioGlyphSpecialization.NONE;
@@ -270,13 +342,15 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             if (root == null || !root.isObject()) {
                 return AssetStudioGlyphSpecialization.NONE;
             }
-            return AssetStudioGlyphSpecialization.fromManifestValue(root.path("glyph_bank_specialization").asText(null));
+            return AssetStudioGlyphSpecialization.fromManifestValue(
+                    root.path("glyph_bank_specialization").asText(null));
         } catch (IOException ignored) {
             return AssetStudioGlyphSpecialization.NONE;
         }
     }
 
-    private AssetStudioSceneBankMetadata readSceneBankMetadata(Path assetRoot, AssetFamily assetFamily) {
+    private AssetStudioSceneBankMetadata readSceneBankMetadata(
+            Path assetRoot, AssetFamily assetFamily) {
         if (assetFamily != AssetFamily.SCENE_BANK) {
             return null;
         }
@@ -295,7 +369,8 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             if (mapWidth <= 0 || mapHeight <= 0 || layerCount != 4) {
                 return null;
             }
-            if (!(root.path("layers") instanceof ArrayNode layersNode) || layersNode.size() != layerCount) {
+            if (!(root.path("layers") instanceof ArrayNode layersNode)
+                    || layersNode.size() != layerCount) {
                 return null;
             }
             final List<AssetStudioSceneLayerBinding> bindings = new ArrayList<>();
@@ -309,34 +384,50 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 final int height = layerNode.path("height").asInt(mapHeight);
                 final String tilemap = layerNode.path("tilemap").asText("").trim();
                 String bankUuid = layerNode.path("glyph_bank_uuid").textValue();
-                if (layerNode.has("glyph_bank_uuid") && (bankUuid == null || bankUuid.isBlank())) return null;
-                final String tilesetAssetRoot = bankUuid == null ? layerNode.path("tileset_asset_root").asText("").trim()
-                        : bankRoots.computeIfAbsent(bankUuid, uuid -> resolveBankRoot(assetRoot, uuid));
-                final float parallaxFactorX = (float) layerNode.path("parallax_factor_x").asDouble(1.0d);
-                final float parallaxFactorY = (float) layerNode.path("parallax_factor_y").asDouble(1.0d);
+                if (layerNode.has("glyph_bank_uuid") && (bankUuid == null || bankUuid.isBlank()))
+                    return null;
+                final String tilesetAssetRoot =
+                        bankUuid == null
+                                ? layerNode.path("tileset_asset_root").asText("").trim()
+                                : bankRoots.computeIfAbsent(
+                                        bankUuid, uuid -> resolveBankRoot(assetRoot, uuid));
+                final float parallaxFactorX =
+                        (float) layerNode.path("parallax_factor_x").asDouble(1.0d);
+                final float parallaxFactorY =
+                        (float) layerNode.path("parallax_factor_y").asDouble(1.0d);
                 final int defaultPaletteId = layerNode.path("default_palette_id").asInt(0);
-                if (index < 1 || index > layerCount || layerName.isBlank() || width <= 0 || height <= 0 || tilemap.isBlank() || !indexes.add(index)) {
+                if (index < 1
+                        || index > layerCount
+                        || layerName.isBlank()
+                        || width <= 0
+                        || height <= 0
+                        || tilemap.isBlank()
+                        || !indexes.add(index)) {
                     return null;
                 }
-                final List<AssetStudioSceneTile> tiles = readSceneTiles(layerNode.path("tiles"), width, height, defaultPaletteId);
+                final List<AssetStudioSceneTile> tiles =
+                        readSceneTiles(layerNode.path("tiles"), width, height, defaultPaletteId);
                 if (tiles == null) {
                     return null;
                 }
-                bindings.add(new AssetStudioSceneLayerBinding(
-                        enabled,
-                        index,
-                        layerName,
-                        width,
-                        height,
-                        tilemap,
-                        tilesetAssetRoot,
-                        parallaxFactorX,
-                        parallaxFactorY,
-                        defaultPaletteId,
-                        tiles, bankUuid));
+                bindings.add(
+                        new AssetStudioSceneLayerBinding(
+                                enabled,
+                                index,
+                                layerName,
+                                width,
+                                height,
+                                tilemap,
+                                tilesetAssetRoot,
+                                parallaxFactorX,
+                                parallaxFactorY,
+                                defaultPaletteId,
+                                tiles,
+                                bankUuid));
             }
             bindings.sort(Comparator.comparingInt(AssetStudioSceneLayerBinding::index));
-            return new AssetStudioSceneBankMetadata(mapWidth, mapHeight, layerCount, bindings, supportFile);
+            return new AssetStudioSceneBankMetadata(
+                    mapWidth, mapHeight, layerCount, bindings, supportFile);
         } catch (IOException ignored) {
             return null;
         }
@@ -347,15 +438,20 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
         Path project = p.studio.core.assets.ProjectAssetLane.projectRoot(scene);
         if (project == null) return "";
         try {
-            var context = new p.packer.messages.PackerProjectContext(project.getFileName().toString(), project);
-            Path bank = packer.resolveGlyphBankRoot(context, p.packer.messages.AssetReference.forAssetUuid(uuid));
+            var context =
+                    new p.packer.messages.PackerProjectContext(
+                            project.getFileName().toString(), project);
+            Path bank =
+                    packer.resolveGlyphBankRoot(
+                            context, p.packer.messages.AssetReference.forAssetUuid(uuid));
             return project.resolve("assets").relativize(bank).toString().replace('\\', '/');
         } catch (java.util.NoSuchElementException | IllegalArgumentException unavailable) {
             return "";
         }
     }
 
-    private AssetStudioGlyphMaterialMetadata readGlyphMaterialMetadata(Path assetRoot, AssetFamily assetFamily) {
+    private AssetStudioGlyphMaterialMetadata readGlyphMaterialMetadata(
+            Path assetRoot, AssetFamily assetFamily) {
         if (assetFamily != AssetFamily.GLYPH_BANK) {
             return null;
         }
@@ -375,15 +471,17 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
         if (root == null || !root.isObject()) {
             return null;
         }
-        if (!(root.path("schemas") instanceof ArrayNode schemasNode) || !(root.path("palettes") instanceof ArrayNode palettesNode)) {
+        if (!(root.path("schemas") instanceof ArrayNode schemasNode)
+                || !(root.path("palettes") instanceof ArrayNode palettesNode)) {
             return null;
         }
         final List<AssetStudioGlyphMaterialSchema> schemas = new ArrayList<>();
         final Set<String> schemaIds = new HashSet<>();
         for (JsonNode schemaNode : schemasNode) {
             final String schemaId = schemaNode.path("schema_id").asText("").trim();
-            final AssetStudioGlyphMaterialSchemaStatus status = AssetStudioGlyphMaterialSchemaStatus.fromManifestValue(
-                    schemaNode.path("status").asText(null));
+            final AssetStudioGlyphMaterialSchemaStatus status =
+                    AssetStudioGlyphMaterialSchemaStatus.fromManifestValue(
+                            schemaNode.path("status").asText(null));
             final int version = schemaNode.path("version").asInt(0);
             if (schemaId.isBlank() || status == null || version <= 0 || !schemaIds.add(schemaId)) {
                 return null;
@@ -393,23 +491,26 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 return null;
             }
             final Map<Integer, String> materialIndices = new java.util.TreeMap<>();
-            materialIndicesNode.fields().forEachRemaining(entry -> {
-                try {
-                    final int index = Integer.parseInt(entry.getKey());
-                    final String color = normalizeHtmlColor(entry.getValue().asText(null));
-                    if (index >= 0 && index <= 23 && color != null) {
-                        materialIndices.put(index, color);
-                    }
-                } catch (NumberFormatException ignored) {
-                    // handled below through validation
-                }
-            });
+            materialIndicesNode
+                    .fields()
+                    .forEachRemaining(entry -> {
+                        try {
+                            final int index = Integer.parseInt(entry.getKey());
+                            final String color = normalizeHtmlColor(entry.getValue().asText(null));
+                            if (index >= 0 && index <= 23 && color != null) {
+                                materialIndices.put(index, color);
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // handled below through validation
+                        }
+                    });
             if (materialIndices.isEmpty()
                     || materialIndices.size() != materialIndicesNode.size()
                     || !denseIndices(materialIndices.keySet())) {
                 return null;
             }
-            if (!(schemaNode.path("artifact_bindings") instanceof ArrayNode bindingsNode) || bindingsNode.isEmpty()) {
+            if (!(schemaNode.path("artifact_bindings") instanceof ArrayNode bindingsNode)
+                    || bindingsNode.isEmpty()) {
                 return null;
             }
             final List<AssetStudioGlyphMaterialArtifactBinding> bindings = new ArrayList<>();
@@ -422,7 +523,9 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 }
                 bindings.add(new AssetStudioGlyphMaterialArtifactBinding(artifactId, fingerprint));
             }
-            schemas.add(new AssetStudioGlyphMaterialSchema(schemaId, status, version, materialIndices, bindings));
+            schemas.add(
+                    new AssetStudioGlyphMaterialSchema(
+                            schemaId, status, version, materialIndices, bindings));
         }
         final List<AssetStudioGlyphMaterialPalette> palettes = new ArrayList<>();
         final Set<String> paletteIds = new HashSet<>();
@@ -431,7 +534,11 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             final String displayName = paletteNode.path("name").asText(null);
             final String schemaId = paletteNode.path("schema_id").asText("").trim();
             final int version = paletteNode.path("version").asInt(0);
-            if (paletteId.isBlank() || schemaId.isBlank() || version <= 0 || !paletteIds.add(paletteId) || !schemaIds.contains(schemaId)) {
+            if (paletteId.isBlank()
+                    || schemaId.isBlank()
+                    || version <= 0
+                    || !paletteIds.add(paletteId)
+                    || !schemaIds.contains(schemaId)) {
                 return null;
             }
             if (!(paletteNode.path("colors") instanceof ArrayNode colorsNode)) {
@@ -445,7 +552,9 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 }
                 colors.add(color);
             }
-            palettes.add(new AssetStudioGlyphMaterialPalette(paletteId, displayName, schemaId, version, colors));
+            palettes.add(
+                    new AssetStudioGlyphMaterialPalette(
+                            paletteId, displayName, schemaId, version, colors));
         }
         return new AssetStudioGlyphMaterialMetadata(schemas, palettes, supportFile);
     }
@@ -478,14 +587,19 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
                 16,
                 4,
                 List.of(
-                        new AssetStudioSceneLayerBinding(false, 1, "Layer 1", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(false, 2, "Layer 2", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(false, 3, "Layer 3", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(false, 4, "Layer 4", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0)),
+                        new AssetStudioSceneLayerBinding(
+                                false, 1, "Layer 1", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
+                        new AssetStudioSceneLayerBinding(
+                                false, 2, "Layer 2", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
+                        new AssetStudioSceneLayerBinding(
+                                false, 3, "Layer 3", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
+                        new AssetStudioSceneLayerBinding(
+                                false, 4, "Layer 4", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0)),
                 supportFile);
     }
 
-    private List<AssetStudioSceneTile> readSceneTiles(JsonNode tilesNode, int width, int height, int defaultPaletteId) {
+    private List<AssetStudioSceneTile> readSceneTiles(
+            JsonNode tilesNode, int width, int height, int defaultPaletteId) {
         final int tileCount = width * height;
         if (!(tilesNode instanceof ArrayNode arrayNode)) {
             final List<AssetStudioSceneTile> defaults = new ArrayList<>(tileCount);
@@ -501,17 +615,23 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
         for (JsonNode tileNode : arrayNode) {
             final boolean active = tileNode.path("active").asBoolean(false);
             final String artifactId = tileNode.path("artifact_id").textValue();
-            if (tileNode.has("artifact_id") && (artifactId == null || artifactId.isBlank() || tileNode.has("glyph_id"))) return null;
+            if (tileNode.has("artifact_id")
+                    && (artifactId == null || artifactId.isBlank() || tileNode.has("glyph_id")))
+                return null;
             final int glyphId = tileNode.path("glyph_id").asInt(0);
             final String ref = tileNode.path("palette_ref").textValue();
-            if (tileNode.has("palette_ref") && (ref == null || ref.isBlank() || tileNode.has("palette_id"))) return null;
-            final int paletteId = ref == null ? tileNode.path("palette_id").asInt(defaultPaletteId) : 0;
+            if (tileNode.has("palette_ref")
+                    && (ref == null || ref.isBlank() || tileNode.has("palette_id"))) return null;
+            final int paletteId =
+                    ref == null ? tileNode.path("palette_id").asInt(defaultPaletteId) : 0;
             final boolean flipX = tileNode.path("flip_x").asBoolean(false);
             final boolean flipY = tileNode.path("flip_y").asBoolean(false);
             if (glyphId < 0 || paletteId < 0) {
                 return null;
             }
-            tiles.add(new AssetStudioSceneTile(active, glyphId, paletteId, flipX, flipY, ref, artifactId));
+            tiles.add(
+                    new AssetStudioSceneTile(
+                            active, glyphId, paletteId, flipX, flipY, ref, artifactId));
         }
         return List.copyOf(tiles);
     }

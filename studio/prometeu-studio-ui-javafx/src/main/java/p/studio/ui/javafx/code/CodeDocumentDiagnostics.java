@@ -46,7 +46,9 @@ final class CodeDocumentDiagnostics {
         var entries = entries(source);
         var key = key(source);
         var previous = entries.get(key);
-        return previous != null && previous.documentId().equals(source.id()) && entries.remove(key, previous);
+        return previous != null
+                && previous.documentId().equals(source.id())
+                && entries.remove(key, previous);
     }
 
     Observation project(String relativePath) {
@@ -66,8 +68,11 @@ final class CodeDocumentDiagnostics {
         installed.clear();
     }
 
-    <T> Map<String, Issues> descendants(List<T> roots, Function<T, String> rowId,
-                                        Function<T, List<T>> children, Function<T, Observation> lookup) {
+    <T> Map<String, Issues> descendants(
+            List<T> roots,
+            Function<T, String> rowId,
+            Function<T, List<T>> children,
+            Function<T, Observation> lookup) {
         if (project.isEmpty() && installed.isEmpty()) {
             return Map.of();
         }
@@ -78,9 +83,12 @@ final class CodeDocumentDiagnostics {
         return result;
     }
 
-    private static <T> Map<String, Issues> collect(T branch, Function<T, String> rowId,
-                                                   Function<T, List<T>> children, Function<T, Observation> lookup,
-                                                   Map<String, Issues> result) {
+    private static <T> Map<String, Issues> collect(
+            T branch,
+            Function<T, String> rowId,
+            Function<T, List<T>> children,
+            Function<T, Observation> lookup,
+            Map<String, Issues> result) {
         var descendants = new HashMap<String, Issues>();
         for (var child : children.apply(branch)) {
             descendants.putAll(collect(child, rowId, children, lookup, result));

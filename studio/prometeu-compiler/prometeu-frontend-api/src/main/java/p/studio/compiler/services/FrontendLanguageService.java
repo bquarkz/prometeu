@@ -1,30 +1,35 @@
 package p.studio.compiler.services;
 
-import p.studio.compiler.models.FrontendSemanticToken;
-import p.studio.compiler.models.FrontendBundledSources;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import p.studio.compiler.messages.FrontendPhaseContext;
+import p.studio.compiler.models.FrontendBundledSources;
+import p.studio.compiler.models.FrontendSemanticToken;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import java.util.List;
-import java.util.Optional;
-
-/**
- * Optional frontend-owned editor services.
- */
+/** Optional frontend-owned editor services. */
 public interface FrontendLanguageService {
-    default boolean supportsExternalSources() { return false; }
+    default boolean supportsExternalSources() {
+        return false;
+    }
 
     record BundledDocument(FrontendSourceDocument source, FileId fileId) {}
 
     /** Loads the admitted installed member in an isolated editorial phase. */
-    default Optional<BundledDocument> bundledDocument(FrontendPhaseContext phaseContext,
-            FrontendBundledSources.Family family, List<String> module, String member, DiagnosticSink diagnostics) {
+    default Optional<BundledDocument> bundledDocument(
+            FrontendPhaseContext phaseContext,
+            FrontendBundledSources.Family family,
+            List<String> module,
+            String member,
+            DiagnosticSink diagnostics) {
         return Optional.empty();
     }
 
     default Optional<FrontendSourceDocument> sourceDocument(
-            FrontendDocumentRequest request, FrontendEditorialContext context, java.nio.file.Path path) {
+            FrontendDocumentRequest request, FrontendEditorialContext context, Path path) {
         return Optional.empty();
     }
 
@@ -34,8 +39,7 @@ public interface FrontendLanguageService {
     }
 
     default Optional<FrontendEditorialContext> prepareEditorialContext(
-            final FrontendPhaseContext phaseContext,
-            final FileId fileId) {
+            final FrontendPhaseContext phaseContext, final FileId fileId) {
         return Optional.empty();
     }
 
@@ -49,14 +53,17 @@ public interface FrontendLanguageService {
         return semanticTokens(request);
     }
 
-    default boolean completionSupported() { return false; }
+    default boolean completionSupported() {
+        return false;
+    }
 
     /** Characters that can trigger completion in addition to an explicit request. */
-    default List<String> completionTriggerCharacters() { return List.of(); }
+    default List<String> completionTriggerCharacters() {
+        return List.of();
+    }
 
     default List<FrontendCompletionCandidate> completion(
-            final FrontendDocumentRequest request,
-            final int offset) {
+            final FrontendDocumentRequest request, final int offset) {
         return List.of();
     }
 
@@ -67,9 +74,7 @@ public interface FrontendLanguageService {
         return completion(request, offset);
     }
 
-    default Optional<FrontendHover> hover(
-            final FrontendDocumentRequest request,
-            final int offset) {
+    default Optional<FrontendHover> hover(final FrontendDocumentRequest request, final int offset) {
         return Optional.empty();
     }
 
@@ -80,15 +85,20 @@ public interface FrontendLanguageService {
         return hover(request, offset);
     }
 
-    default boolean signatureHelpSupported() { return false; }
+    default boolean signatureHelpSupported() {
+        return false;
+    }
 
-    default List<String> signatureHelpTriggerCharacters() { return List.of(); }
+    default List<String> signatureHelpTriggerCharacters() {
+        return List.of();
+    }
 
-    default List<String> signatureHelpRetriggerCharacters() { return List.of(); }
+    default List<String> signatureHelpRetriggerCharacters() {
+        return List.of();
+    }
 
     default FrontendSignatureHelp signatureHelp(
-            final FrontendDocumentRequest request,
-            final int offset) {
+            final FrontendDocumentRequest request, final int offset) {
         return FrontendSignatureHelp.empty();
     }
 
@@ -100,8 +110,7 @@ public interface FrontendLanguageService {
     }
 
     default List<FrontendDefinitionLocation> definition(
-            final FrontendDocumentRequest request,
-            final int offset) {
+            final FrontendDocumentRequest request, final int offset) {
         return List.of();
     }
 
@@ -113,8 +122,7 @@ public interface FrontendLanguageService {
     }
 
     default List<FrontendDefinitionLocation> references(
-            final FrontendDocumentRequest request,
-            final int offset) {
+            final FrontendDocumentRequest request, final int offset) {
         return List.of();
     }
 
@@ -126,9 +134,9 @@ public interface FrontendLanguageService {
     }
 
     /**
-     * Finds references when the offset is on a declaration name. An empty optional
-     * leaves the gesture to definition lookup; a present empty list denotes a
-     * recognized declaration with no usages.
+     * Finds references when the offset is on a declaration name. An empty optional leaves the
+     * gesture to definition lookup; a present empty list denotes a recognized declaration with no
+     * usages.
      */
     default Optional<List<FrontendDefinitionLocation>> usagesAtDeclaration(
             final FrontendDocumentRequest request,
@@ -148,15 +156,14 @@ public interface FrontendLanguageService {
     }
 
     /**
-     * Byte offsets of authored declaration names exposed by a module for
-     * documentation. Interface entries that point to those declarations are
-     * excluded. Offsets use the same coordinate system as document symbol
-     * selection starts.
+     * Byte offsets of authored declaration names exposed by a module for documentation. Interface
+     * entries that point to those declarations are excluded. Offsets use the same coordinate system
+     * as document symbol selection starts.
      */
-    default java.util.Set<Integer> publicDocumentationOffsets(
+    default Set<Integer> publicDocumentationOffsets(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext) {
-        return java.util.Set.of();
+        return Set.of();
     }
 
     default List<FrontendWorkspaceSymbol> workspaceSymbols(final FrontendWorkspaceRequest request) {
@@ -170,8 +177,7 @@ public interface FrontendLanguageService {
     }
 
     default Optional<FrontendDefinitionLocation> prepareRename(
-            final FrontendDocumentRequest request,
-            final int offset) {
+            final FrontendDocumentRequest request, final int offset) {
         return Optional.empty();
     }
 
@@ -183,9 +189,7 @@ public interface FrontendLanguageService {
     }
 
     default FrontendRenameResult rename(
-            final FrontendDocumentRequest request,
-            final int offset,
-            final String newName) {
+            final FrontendDocumentRequest request, final int offset, final String newName) {
         return FrontendRenameResult.unsupported();
     }
 
@@ -198,8 +202,13 @@ public interface FrontendLanguageService {
     }
 
     /** Semantic edits initiated by a project resource identity, independent of a text cursor. */
-    default FrontendAssetRelocation relocateAsset(FrontendDocumentRequest request, FrontendEditorialContext context,
-            int assetId, String newAddress) { return FrontendAssetRelocation.unsupported(); }
+    default FrontendAssetRelocation relocateAsset(
+            FrontendDocumentRequest request,
+            FrontendEditorialContext context,
+            int assetId,
+            String newAddress) {
+        return FrontendAssetRelocation.unsupported();
+    }
 
     default boolean documentLinksSupported() {
         return false;
@@ -234,8 +243,7 @@ public interface FrontendLanguageService {
     }
 
     default List<FrontendSelectionRange> selectionRanges(
-            final FrontendDocumentRequest request,
-            final List<Integer> offsets) {
+            final FrontendDocumentRequest request, final List<Integer> offsets) {
         return List.of();
     }
 
@@ -250,33 +258,33 @@ public interface FrontendLanguageService {
         return false;
     }
 
-    default java.util.List<FrontendCallHierarchyItem> prepareCallHierarchy(
+    default List<FrontendCallHierarchyItem> prepareCallHierarchy(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext,
             final int offset) {
-        return java.util.List.of();
+        return List.of();
     }
 
-    default java.util.List<FrontendCallSite> incomingCalls(
+    default List<FrontendCallSite> incomingCalls(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext,
             final FrontendCallHierarchyItem target) {
-        return java.util.List.of();
+        return List.of();
     }
 
-    default java.util.List<FrontendCallSite> outgoingCalls(
+    default List<FrontendCallSite> outgoingCalls(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext,
             final FrontendCallHierarchyItem target) {
-        return java.util.List.of();
+        return List.of();
     }
 
     default boolean formattingSupported() {
         return false;
     }
 
-    default java.util.Optional<String> formatDocument(final FrontendDocumentRequest request) {
-        return java.util.Optional.empty();
+    default Optional<String> formatDocument(final FrontendDocumentRequest request) {
+        return Optional.empty();
     }
 
     default boolean codeActionsSupported() {

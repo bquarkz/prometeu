@@ -1,15 +1,10 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.Objects;
 import p.studio.compiler.source.Span;
 
-import java.util.Objects;
-
 public record PbsEditorialWorkspaceSymbol(
-        String name,
-        PbsEditorialSymbolKind kind,
-        String detail,
-        String containerName,
-        Span span) {
+        String name, PbsEditorialSymbolKind kind, String detail, String containerName, Span span) {
 
     public PbsEditorialWorkspaceSymbol {
         name = Objects.requireNonNull(name, "name").trim();

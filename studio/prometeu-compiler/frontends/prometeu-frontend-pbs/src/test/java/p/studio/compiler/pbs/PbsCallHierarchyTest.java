@@ -1,5 +1,9 @@
 package p.studio.compiler.pbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
@@ -7,13 +11,9 @@ import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import java.nio.charset.StandardCharsets;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class PbsCallHierarchyTest {
-    private static final String SOURCE = """
+    private static final String SOURCE =
+            """
             fn helper() -> int {
               return 1;
             }
@@ -40,8 +40,14 @@ class PbsCallHierarchyTest {
         assertEquals(false, prepared.getFirst().method());
 
         final var outgoing = PbsCallHierarchy.outgoingCalls(ast, prepared.getFirst());
-        assertTrue(outgoing.stream().anyMatch(call -> call.callee().name().equals("helper") && !call.callee().method()));
-        assertTrue(outgoing.stream().anyMatch(call -> call.callee().name().equals("blend") && call.callee().method()));
+        assertTrue(
+                outgoing.stream()
+                        .anyMatch(call ->
+                                call.callee().name().equals("helper") && !call.callee().method()));
+        assertTrue(
+                outgoing.stream()
+                        .anyMatch(call ->
+                                call.callee().name().equals("blend") && call.callee().method()));
 
         final int helperOffset = byteOffset(SOURCE, "fn helper");
         final var helper = PbsCallHierarchy.prepare(ast, helperOffset).getFirst();

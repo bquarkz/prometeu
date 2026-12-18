@@ -1,20 +1,18 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
-
-/**
- * Parser for `mod.barrel` files.
- */
+/** Parser for `mod.barrel` files. */
 public final class PbsBarrelParser {
     private final PbsTokenCursor cursor;
     private final FileId fileId;
@@ -59,7 +57,10 @@ public final class PbsBarrelParser {
         }
 
         final var eof = cursor.peek();
-        return new PbsAst.BarrelFile(ReadOnlyList.wrap(items), span(0, eof.end()), nameSpans,
+        return new PbsAst.BarrelFile(
+                ReadOnlyList.wrap(items),
+                span(0, eof.end()),
+                nameSpans,
                 ReadOnlyList.wrap(parameterNameSpans));
     }
 
@@ -71,7 +72,9 @@ public final class PbsBarrelParser {
             return PbsAst.Visibility.PUB;
         }
 
-        report(cursor.peek(), ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+        report(
+                cursor.peek(),
+                ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
                 "Expected barrel visibility ('mod' or 'pub')");
         if (!cursor.isAtEnd()) {
             cursor.advance();
@@ -79,7 +82,8 @@ public final class PbsBarrelParser {
         return null;
     }
 
-    private PbsAst.BarrelItem parseItem(final PbsAst.Visibility visibility, final PbsToken visibilityToken) {
+    private PbsAst.BarrelItem parseItem(
+            final PbsAst.Visibility visibility, final PbsToken visibilityToken) {
         if (cursor.match(PbsTokenKind.FN)) {
             return parseFunctionItem(visibility, visibilityToken);
         }
@@ -87,8 +91,13 @@ public final class PbsBarrelParser {
             final var rom = cursor.advance();
             var name = consume(PbsTokenKind.IDENTIFIER, "Expected ROM model name");
             var end = consume(PbsTokenKind.SEMICOLON, "Expected ';' after barrel item");
-            return named(new PbsAst.BarrelRomItem(visibility, name.lexeme(), span(visibilityToken.start(), end.end()),
-                    span(rom.start(), rom.end())), name);
+            return named(
+                    new PbsAst.BarrelRomItem(
+                            visibility,
+                            name.lexeme(),
+                            span(visibilityToken.start(), end.end()),
+                            span(rom.start(), rom.end())),
+                    name);
         }
         if (cursor.match(PbsTokenKind.STRUCT) || cursor.matchWord("mixin")) {
             return parseSimpleItem(visibility, visibilityToken, PbsTokenKind.STRUCT);
@@ -115,8 +124,9 @@ public final class PbsBarrelParser {
             return parseSimpleItem(visibility, visibilityToken, PbsTokenKind.CONST);
         }
 
-
-        report(cursor.peek(), ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+        report(
+                cursor.peek(),
+                ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
                 "Expected barrel declaration kind after visibility");
         synchronizeToSemicolon();
         return null;
@@ -127,61 +137,87 @@ public final class PbsBarrelParser {
             final PbsToken visibilityToken,
             final PbsTokenKind kind) {
         boolean mixin = "mixin".equals(cursor.previous().lexeme());
-        final var name = consume(PbsTokenKind.IDENTIFIER, "Expected declaration name in barrel item");
-        final var typeParameters = kind == PbsTokenKind.CONTRACT || kind == PbsTokenKind.STRUCT
-                ? new PbsTypeParser(new PbsParserContext(cursor, fileId, diagnostics,
-                    PbsParser.ParseMode.ORDINARY)).parseTypeParameters()
-                : ReadOnlyList.<PbsAst.TypeParameter>empty();
+        final var name =
+                consume(PbsTokenKind.IDENTIFIER, "Expected declaration name in barrel item");
+        final var typeParameters =
+                kind == PbsTokenKind.CONTRACT || kind == PbsTokenKind.STRUCT
+                        ? new PbsTypeParser(
+                                        new PbsParserContext(
+                                                cursor,
+                                                fileId,
+                                                diagnostics,
+                                                PbsParser.ParseMode.ORDINARY))
+                                .parseTypeParameters()
+                        : ReadOnlyList.<PbsAst.TypeParameter>empty();
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after barrel item");
         final var itemSpan = span(visibilityToken.start(), semicolon.end());
 
-        final PbsAst.BarrelItem item = switch (kind) {
-            case STRUCT -> new PbsAst.BarrelStructItem(visibility, name.lexeme(), typeParameters, mixin, itemSpan);
-            case CONTRACT -> new PbsAst.BarrelContractItem(visibility, name.lexeme(), typeParameters, itemSpan);
-            case HOST -> new PbsAst.BarrelHostItem(visibility, name.lexeme(), itemSpan);
-            case ERROR -> new PbsAst.BarrelErrorItem(visibility, name.lexeme(), itemSpan);
-            case ENUM -> new PbsAst.BarrelEnumItem(visibility, name.lexeme(), itemSpan);
-            case SERVICE -> new PbsAst.BarrelServiceItem(visibility, name.lexeme(), itemSpan);
-            case GLOBAL -> new PbsAst.BarrelGlobalItem(visibility, name.lexeme(), itemSpan);
-            case CONST -> new PbsAst.BarrelConstItem(visibility, name.lexeme(), itemSpan);
+        final PbsAst.BarrelItem item =
+                switch (kind) {
+                    case STRUCT ->
+                            new PbsAst.BarrelStructItem(
+                                    visibility, name.lexeme(), typeParameters, mixin, itemSpan);
+                    case CONTRACT ->
+                            new PbsAst.BarrelContractItem(
+                                    visibility, name.lexeme(), typeParameters, itemSpan);
+                    case HOST -> new PbsAst.BarrelHostItem(visibility, name.lexeme(), itemSpan);
+                    case ERROR -> new PbsAst.BarrelErrorItem(visibility, name.lexeme(), itemSpan);
+                    case ENUM -> new PbsAst.BarrelEnumItem(visibility, name.lexeme(), itemSpan);
+                    case SERVICE ->
+                            new PbsAst.BarrelServiceItem(visibility, name.lexeme(), itemSpan);
+                    case GLOBAL -> new PbsAst.BarrelGlobalItem(visibility, name.lexeme(), itemSpan);
+                    case CONST -> new PbsAst.BarrelConstItem(visibility, name.lexeme(), itemSpan);
 
-            default -> null;
-        };
+                    default -> null;
+                };
         return named(item, name);
     }
 
     private PbsAst.BarrelFunctionItem parseFunctionItem(
-            final PbsAst.Visibility visibility,
-            final PbsToken visibilityToken) {
+            final PbsAst.Visibility visibility, final PbsToken visibilityToken) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected function name in barrel item");
-        final var typeParameters = new PbsTypeParser(new PbsParserContext(cursor, fileId, diagnostics,
-                PbsParser.ParseMode.ORDINARY)).parseTypeParameters();
+        final var typeParameters =
+                new PbsTypeParser(
+                                new PbsParserContext(
+                                        cursor, fileId, diagnostics, PbsParser.ParseMode.ORDINARY))
+                        .parseTypeParameters();
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after function name");
 
         final var parameterTypes = new ArrayList<PbsAst.TypeRef>();
         if (!cursor.check(PbsTokenKind.RIGHT_PAREN)) {
             do {
-                final var parameter = consume(PbsTokenKind.IDENTIFIER, "Expected parameter name in barrel function signature");
-                final var colon = consume(PbsTokenKind.COLON, "Expected ':' after parameter name in barrel function signature");
-                if (parameter.kind() == PbsTokenKind.IDENTIFIER && colon.kind() == PbsTokenKind.COLON) {
+                final var parameter =
+                        consume(
+                                PbsTokenKind.IDENTIFIER,
+                                "Expected parameter name in barrel function signature");
+                final var colon =
+                        consume(
+                                PbsTokenKind.COLON,
+                                "Expected ':' after parameter name in barrel function signature");
+                if (parameter.kind() == PbsTokenKind.IDENTIFIER
+                        && colon.kind() == PbsTokenKind.COLON) {
                     parameterNameSpans.add(span(parameter.start(), parameter.end()));
                 }
                 parameterTypes.add(parseTypeRef());
             } while (cursor.match(PbsTokenKind.COMMA));
         }
-        final var rightParen = consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after barrel function parameters");
+        final var rightParen =
+                consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after barrel function parameters");
         final var returnSpec = parseCallableReturnSpec(rightParen);
 
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after barrel function item");
-        return named(new PbsAst.BarrelFunctionItem(
-                visibility,
-                name.lexeme(),
-                typeParameters,
-                ReadOnlyList.wrap(parameterTypes),
-                returnSpec.kind(),
-                returnSpec.returnType(),
-                returnSpec.resultErrorType(),
-                span(visibilityToken.start(), semicolon.end())), name);
+        final var semicolon =
+                consume(PbsTokenKind.SEMICOLON, "Expected ';' after barrel function item");
+        return named(
+                new PbsAst.BarrelFunctionItem(
+                        visibility,
+                        name.lexeme(),
+                        typeParameters,
+                        ReadOnlyList.wrap(parameterTypes),
+                        returnSpec.kind(),
+                        returnSpec.returnType(),
+                        returnSpec.resultErrorType(),
+                        span(visibilityToken.start(), semicolon.end())),
+                name);
     }
 
     private <T extends PbsAst.BarrelItem> T named(T item, PbsToken name) {
@@ -197,16 +233,16 @@ public final class PbsBarrelParser {
         }
 
         if (cursor.match(PbsTokenKind.COLON)) {
-            report(cursor.previous(), ParseErrors.E_PARSE_INVALID_RETURN_ANNOTATION,
+            report(
+                    cursor.previous(),
+                    ParseErrors.E_PARSE_INVALID_RETURN_ANNOTATION,
                     "Barrel return annotations must use '->' syntax");
             return parseReturnSpecFromMarker();
         }
 
         final var inferredSpan = span(anchorToken.end(), anchorToken.end());
         return new ParsedReturnSpec(
-                PbsAst.ReturnKind.INFERRED_UNIT,
-                PbsAst.TypeRef.unit(inferredSpan),
-                null);
+                PbsAst.ReturnKind.INFERRED_UNIT, PbsAst.TypeRef.unit(inferredSpan), null);
     }
 
     private ParsedReturnSpec parseReturnSpecFromMarker() {
@@ -214,8 +250,13 @@ public final class PbsBarrelParser {
             final var resultToken = cursor.previous();
             consume(PbsTokenKind.LESS, "Expected '<' after 'result'");
             final var errorType = parseTypeRef();
-            new PbsTypeParser(new PbsParserContext(cursor, fileId, diagnostics,
-                    PbsParser.ParseMode.INTERFACE_MODULE)).consumeTypeClose();
+            new PbsTypeParser(
+                            new PbsParserContext(
+                                    cursor,
+                                    fileId,
+                                    diagnostics,
+                                    PbsParser.ParseMode.INTERFACE_MODULE))
+                    .consumeTypeClose();
 
             final PbsAst.TypeRef payloadType;
             if (isTypeStart(cursor.peek().kind())) {
@@ -224,10 +265,7 @@ public final class PbsBarrelParser {
                 payloadType = PbsAst.TypeRef.unit(span(resultToken.end(), resultToken.end()));
             }
 
-            return new ParsedReturnSpec(
-                    PbsAst.ReturnKind.RESULT,
-                    payloadType,
-                    errorType);
+            return new ParsedReturnSpec(PbsAst.ReturnKind.RESULT, payloadType, errorType);
         }
 
         final var typeRef = parseTypeRef();
@@ -238,8 +276,10 @@ public final class PbsBarrelParser {
     }
 
     private PbsAst.TypeRef parseTypeRef() {
-        return new PbsTypeParser(new PbsParserContext(cursor, fileId, diagnostics,
-                PbsParser.ParseMode.INTERFACE_MODULE)).parseTypeRef();
+        return new PbsTypeParser(
+                        new PbsParserContext(
+                                cursor, fileId, diagnostics, PbsParser.ParseMode.INTERFACE_MODULE))
+                .parseTypeRef();
     }
 
     private boolean isTypeStart(final PbsTokenKind kind) {
@@ -278,12 +318,13 @@ public final class PbsBarrelParser {
     }
 
     private void report(final PbsToken token, final ParseErrors parseErrors, final String message) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, parseErrors.name(), message, new Span(fileId, token.start(), token.end()));
+        Diagnostics.error(
+                diagnostics,
+                parseErrors.name(),
+                message,
+                new Span(fileId, token.start(), token.end()));
     }
 
     private record ParsedReturnSpec(
-            PbsAst.ReturnKind kind,
-            PbsAst.TypeRef returnType,
-            PbsAst.TypeRef resultErrorType) {
-    }
+            PbsAst.ReturnKind kind, PbsAst.TypeRef returnType, PbsAst.TypeRef resultErrorType) {}
 }

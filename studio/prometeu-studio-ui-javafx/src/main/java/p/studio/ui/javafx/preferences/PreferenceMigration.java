@@ -7,7 +7,7 @@ import java.util.prefs.Preferences;
 public final class PreferenceMigration {
     private static final String COMPLETE = "legacyMigrationComplete";
 
-    private PreferenceMigration() { }
+    private PreferenceMigration() {}
 
     public static synchronized Preferences node(Preferences root, String current, String legacy) {
         Preferences target = root.node(current);

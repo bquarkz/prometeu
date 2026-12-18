@@ -1,14 +1,13 @@
 package p.studio.compiler.specs;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import org.junit.jupiter.api.Test;
 
 class ConsoleAbiAuthoritySpecTest {
     private static final String SPEC_18 =
@@ -26,19 +25,21 @@ class ConsoleAbiAuthoritySpecTest {
                 content.contains("This document is PBS delivery. It does not own console ABI."),
                 "spec 18 must state that PBS stdlib is delivery, not console ABI");
         assertTrue(
-                content.contains("This document MUST NOT define numeric syscall identifiers, intrinsic `final_id`"),
+                content.contains(
+                        "This document MUST NOT define numeric syscall identifiers, intrinsic `final_id`"),
                 "spec 18 must forbid defining syscall IDs and intrinsic final IDs");
         assertTrue(
-                content.contains("or `SyscallMeta`"),
-                "spec 18 must forbid publishing SyscallMeta");
+                content.contains("or `SyscallMeta`"), "spec 18 must forbid publishing SyscallMeta");
         assertTrue(
                 content.contains("## 15. Console ABI Non-Ownership"),
                 "spec 18 must contain Console ABI Non-Ownership");
         assertTrue(
-                content.contains("Reserved project-space path (`@sdk:*` / `@core:*`) MUST NOT imply VM-owned versus host-backed ownership."),
+                content.contains(
+                        "Reserved project-space path (`@sdk:*` / `@core:*`) MUST NOT imply VM-owned versus host-backed ownership."),
                 "spec 18 must state that @sdk/@core paths do not imply ownership");
         assertTrue(
-                content.contains("Current stdlib line `1` ships a VM-owned builtin input shell at `@sdk:input`."),
+                content.contains(
+                        "Current stdlib line `1` ships a VM-owned builtin input shell at `@sdk:input`."),
                 "spec 18 must record @sdk:input as the current builtin exception");
     }
 
@@ -52,13 +53,20 @@ class ConsoleAbiAuthoritySpecTest {
         assertTrue(content.contains("game/stdlib/1/sdk/input"), "spec 8 must map @sdk:input");
         assertTrue(content.contains("game/stdlib/1/sdk/log"), "spec 8 must map @sdk:log");
         assertTrue(
-                content.contains("Physical stdlib\npath MUST NOT imply VM-owned versus host-backed ownership."),
+                content.contains(
+                        "Physical stdlib\npath MUST NOT imply VM-owned versus host-backed ownership."),
                 "spec 8 must state that packaging path does not imply ownership");
-        assertTrue(layoutFence.contains("core/\n            color/"), "layout fence must include core/color");
+        assertTrue(
+                layoutFence.contains("core/\n            color/"),
+                "layout fence must include core/color");
         assertTrue(layoutFence.contains("input/"), "layout fence must include sdk/input");
         assertTrue(layoutFence.contains("log/"), "layout fence must include sdk/log");
-        assertFalse(layoutFence.contains("audio/"), "layout fence must not ship audio as a current module");
-        assertFalse(layoutFence.contains("math/"), "layout fence must not ship core/math as a current module");
+        assertFalse(
+                layoutFence.contains("audio/"),
+                "layout fence must not ship audio as a current module");
+        assertFalse(
+                layoutFence.contains("math/"),
+                "layout fence must not ship core/math as a current module");
     }
 
     @Test
@@ -66,7 +74,8 @@ class ConsoleAbiAuthoritySpecTest {
         final var content = Files.readString(locateRepoRoot().resolve(PBS_SPEC_6_2));
 
         assertTrue(
-                content.contains("PBS shells MUST repeat identities already published by the runtime registry"),
+                content.contains(
+                        "PBS shells MUST repeat identities already published by the runtime registry"),
                 "spec 6.2 must require PBS shells to repeat the runtime registry");
         assertTrue(
                 content.contains("They MUST NOT invent `(module, name, version)`."),

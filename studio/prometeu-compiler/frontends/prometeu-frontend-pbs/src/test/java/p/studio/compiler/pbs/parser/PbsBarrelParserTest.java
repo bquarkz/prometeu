@@ -1,12 +1,12 @@
 package p.studio.compiler.pbs.parser;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class PbsBarrelParserTest {
 
@@ -24,7 +24,8 @@ class PbsBarrelParserTest {
 
     @Test
     void shouldParseBarrelShapeWithFunctionReturnSurfaces() {
-        final var source = """
+        final var source =
+                """
                 pub fn sum(a: int, b: int) -> int;
                 mod fn run(state: optional int) -> result<Err> (value: int, meta: float);
                 pub struct Vec2;
@@ -58,7 +59,8 @@ class PbsBarrelParserTest {
 
     @Test
     void shouldRecoverFromInvalidBarrelItems() {
-        final var source = """
+        final var source =
+                """
                 pub fn ok() -> int;
                 pub type Invalid;
                 mod struct Ready;
@@ -66,7 +68,9 @@ class PbsBarrelParserTest {
 
         final var diagnostics = DiagnosticSink.empty();
         final var fileId = new FileId(0);
-        final var barrel = PbsBarrelParser.parse(PbsLexer.lex(source, fileId, diagnostics), fileId, diagnostics);
+        final var barrel =
+                PbsBarrelParser.parse(
+                        PbsLexer.lex(source, fileId, diagnostics), fileId, diagnostics);
 
         assertTrue(diagnostics.hasErrors(), "Invalid barrel item should report diagnostics");
         assertEquals(2, barrel.items().size());

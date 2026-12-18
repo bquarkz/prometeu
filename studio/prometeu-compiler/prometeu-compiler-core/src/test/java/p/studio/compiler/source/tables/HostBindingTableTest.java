@@ -1,8 +1,8 @@
 package p.studio.compiler.source.tables;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
 
 class HostBindingTableTest {
 
@@ -23,6 +23,7 @@ class HostBindingTableTest {
     void shouldRejectInvalidHostBindingContract() {
         assertThrows(IllegalArgumentException.class, () -> new HostBindingRef("", "draw_pixel", 1));
         assertThrows(IllegalArgumentException.class, () -> new HostBindingRef("gfx", "", 1));
-        assertThrows(IllegalArgumentException.class, () -> new HostBindingRef("gfx", "draw_pixel", -1));
+        assertThrows(
+                IllegalArgumentException.class, () -> new HostBindingRef("gfx", "draw_pixel", -1));
     }
 }

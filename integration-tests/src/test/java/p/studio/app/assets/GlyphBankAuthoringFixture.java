@@ -1,5 +1,14 @@
 package p.studio.app.assets;
 
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Proxy;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,16 +23,6 @@ import p.studio.core.project.ProjectAccessRegistry;
 import p.studio.core.project.ProjectCatalogService;
 import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.session.DefaultAutomationSession;
-
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.lang.reflect.Proxy;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 class GlyphBankAuthoringFixture {
     @TempDir Path temp;
@@ -45,17 +44,28 @@ class GlyphBankAuthoringFixture {
         images = new FileImageLibrary(fixture.root, access);
 
         var workspace = fixture.packer.workspaceService();
-        var budget = new AssetBudgetInspection(fixture.json, workspace, ignored -> ProjectLocalStudioSetup.defaults());
+        var budget =
+                new AssetBudgetInspection(
+                        fixture.json, workspace, ignored -> ProjectLocalStudioSetup.defaults());
         var disk = new FileAssetBatchWorkspace(fixture.json, workspace, budget::inspect);
-        var catalog = new ProjectCatalogService(temp, fixture.json, new ProjectLocalStudioSetupStore(fixture.json));
+        var catalog =
+                new ProjectCatalogService(
+                        temp, fixture.json, new ProjectLocalStudioSetupStore(fixture.json));
         authoring = new DefaultAssetAuthoringService(access, catalog, disk, operations);
-        var session = (ProjectSession) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[]{ProjectSession.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "projectReference" -> fixture.project;
-                    case "automation" -> automation;
-                    case "images" -> Optional.of(images);
-                    default -> throw new UnsupportedOperationException(method.getName());
-                });
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectReference" -> fixture.project;
+                                            case "automation" -> automation;
+                                            case "images" -> Optional.of(images);
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
         banks = new ProjectGlyphBanks(session, authoring);
     }
 

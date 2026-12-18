@@ -1,9 +1,8 @@
 package p.studio.api.assets;
 
-import p.studio.api.project.ProjectReference;
-
 import java.util.List;
 import java.util.Map;
+import p.studio.api.project.ProjectReference;
 
 public interface AssetCommands {
     AssetMutationResult create(
@@ -15,16 +14,15 @@ public interface AssetCommands {
             String outputCodec,
             boolean preloadEnabled);
 
-    AssetMutationResult move(ProjectReference project, AssetReference assetReference, String targetRoot);
+    AssetMutationResult move(
+            ProjectReference project, AssetReference assetReference, String targetRoot);
 
     AssetMutationResult register(ProjectReference project, AssetReference assetReference);
 
     AssetMutationResult delete(ProjectReference project, AssetReference assetReference);
 
     AssetMutationResult updateBuildParticipation(
-            ProjectReference project,
-            AssetReference assetReference,
-            boolean includeInBuild);
+            ProjectReference project, AssetReference assetReference, boolean includeInBuild);
 
     AssetUpdateResult updateContract(
             ProjectReference project,
@@ -35,9 +33,7 @@ public interface AssetCommands {
             Map<String, String> metadataFieldValues);
 
     AssetUpdateResult applyBankComposition(
-            ProjectReference project,
-            AssetReference assetReference,
-            List<String> selectedPaths);
+            ProjectReference project, AssetReference assetReference, List<String> selectedPaths);
 
     AssetUpdateResult applyPaletteOverhauling(
             ProjectReference project,

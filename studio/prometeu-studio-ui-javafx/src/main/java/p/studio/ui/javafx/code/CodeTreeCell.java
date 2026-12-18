@@ -84,15 +84,18 @@ abstract class CodeTreeCell<T> extends TreeCell<T> {
         disclosure.setPrefWidth(DISCLOSURE_SLOT);
         disclosure.setMaxWidth(DISCLOSURE_SLOT);
         expandedArrow.setVisible(false);
-        treeItemProperty().addListener((observable, before, item) -> {
-            arrow.visibleProperty().unbind();
-            expandedArrow.visibleProperty().unbind();
-            if (item != null) {
-                arrow.visibleProperty().bind(item.expandedProperty().not());
-                expandedArrow.visibleProperty().bind(item.expandedProperty());
-            }
-        });
-        disclosure.getChildren().addAll(new javafx.scene.Group(arrow), new javafx.scene.Group(expandedArrow));
+        treeItemProperty()
+                .addListener((observable, before, item) -> {
+                    arrow.visibleProperty().unbind();
+                    expandedArrow.visibleProperty().unbind();
+                    if (item != null) {
+                        arrow.visibleProperty().bind(item.expandedProperty().not());
+                        expandedArrow.visibleProperty().bind(item.expandedProperty());
+                    }
+                });
+        disclosure
+                .getChildren()
+                .addAll(new javafx.scene.Group(arrow), new javafx.scene.Group(expandedArrow));
         setDisclosureNode(disclosure);
     }
 
@@ -163,20 +166,40 @@ abstract class CodeTreeCell<T> extends TreeCell<T> {
         }
 
         void describe(AppearanceContext appearance, Set<Status> statuses, List<String> details) {
-            describe(appearance, statuses, details, "code.tree.descendantErrors", "code.tree.descendantWarnings");
+            describe(
+                    appearance,
+                    statuses,
+                    details,
+                    "code.tree.descendantErrors",
+                    "code.tree.descendantWarnings");
         }
 
-        void describeAnalysis(AppearanceContext appearance, Set<Status> statuses, List<String> details) {
-            describe(appearance, statuses, details, "code.tree.analysisErrors", "code.tree.analysisWarnings");
+        void describeAnalysis(
+                AppearanceContext appearance, Set<Status> statuses, List<String> details) {
+            describe(
+                    appearance,
+                    statuses,
+                    details,
+                    "code.tree.analysisErrors",
+                    "code.tree.analysisWarnings");
         }
 
-        void describeDescendantAnalysis(AppearanceContext appearance, Set<Status> statuses, List<String> details) {
-            describe(appearance, statuses, details,
-                    "code.tree.descendantAnalysisErrors", "code.tree.descendantAnalysisWarnings");
+        void describeDescendantAnalysis(
+                AppearanceContext appearance, Set<Status> statuses, List<String> details) {
+            describe(
+                    appearance,
+                    statuses,
+                    details,
+                    "code.tree.descendantAnalysisErrors",
+                    "code.tree.descendantAnalysisWarnings");
         }
 
-        private void describe(AppearanceContext appearance, Set<Status> statuses, List<String> details,
-                              String errorKey, String warningKey) {
+        private void describe(
+                AppearanceContext appearance,
+                Set<Status> statuses,
+                List<String> details,
+                String errorKey,
+                String warningKey) {
             if (errors > 0) {
                 statuses.add(Status.ERROR);
                 details.add(appearance.text(errorKey, errors));

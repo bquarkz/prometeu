@@ -2,10 +2,7 @@ package p.studio.compiler.pbs.semantics;
 
 import p.studio.compiler.source.identifiers.NameId;
 
-record PbsCallableScope(
-        String label,
-        String scopeKind,
-        NameId ownerNameId) {
+record PbsCallableScope(String label, String scopeKind, NameId ownerNameId) {
 
     static PbsCallableScope topLevelFunctions() {
         return new PbsCallableScope("top-level callable scope", "top-level", null);

@@ -3,9 +3,7 @@ package p.packer.messages;
 import java.util.Objects;
 
 public record MoveAssetRequest(
-        PackerProjectContext project,
-        AssetReference assetReference,
-        String targetRoot) {
+        PackerProjectContext project, AssetReference assetReference, String targetRoot) {
 
     public MoveAssetRequest {
         Objects.requireNonNull(project, "project");

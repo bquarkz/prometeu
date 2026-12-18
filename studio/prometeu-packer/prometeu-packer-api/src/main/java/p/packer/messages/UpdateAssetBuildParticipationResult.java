@@ -3,9 +3,7 @@ package p.packer.messages;
 import java.util.Objects;
 
 public record UpdateAssetBuildParticipationResult(
-        PackerOperationStatus status,
-        String summary,
-        AssetReference assetReference) {
+        PackerOperationStatus status, String summary, AssetReference assetReference) {
 
     public UpdateAssetBuildParticipationResult {
         Objects.requireNonNull(status, "status");

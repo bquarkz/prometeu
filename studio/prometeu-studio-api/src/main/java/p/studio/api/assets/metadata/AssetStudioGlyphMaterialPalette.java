@@ -5,19 +5,17 @@ import java.util.List;
 import java.util.Objects;
 
 public record AssetStudioGlyphMaterialPalette(
-        String paletteId,
-        String displayName,
-        String schemaId,
-        int version,
-        List<String> colors) {
+        String paletteId, String displayName, String schemaId, int version, List<String> colors) {
 
-    public AssetStudioGlyphMaterialPalette(String paletteId, String schemaId, int version, List<String> colors) {
+    public AssetStudioGlyphMaterialPalette(
+            String paletteId, String schemaId, int version, List<String> colors) {
         this(paletteId, null, schemaId, version, colors);
     }
 
     public AssetStudioGlyphMaterialPalette {
         paletteId = Objects.requireNonNull(paletteId, "paletteId").trim();
-        displayName = displayName == null || displayName.trim().isBlank() ? null : displayName.trim();
+        displayName =
+                displayName == null || displayName.trim().isBlank() ? null : displayName.trim();
         schemaId = Objects.requireNonNull(schemaId, "schemaId").trim();
         if (paletteId.isBlank()) {
             throw new IllegalArgumentException("paletteId must not be blank");

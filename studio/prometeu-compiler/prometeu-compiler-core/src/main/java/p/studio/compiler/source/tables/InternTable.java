@@ -1,15 +1,13 @@
 package p.studio.compiler.source.tables;
 
-import p.studio.compiler.source.identifiers.SourceIdentifier;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import p.studio.compiler.source.identifiers.SourceIdentifier;
 
 public abstract class InternTable<IDENTIFIER extends SourceIdentifier, VALUE>
-        extends DenseTable<IDENTIFIER, VALUE>
-        implements InternTableReader<IDENTIFIER, VALUE> {
+        extends DenseTable<IDENTIFIER, VALUE> implements InternTableReader<IDENTIFIER, VALUE> {
 
     private final Map<VALUE, IDENTIFIER> identifierByValue = new HashMap<>();
 

@@ -10,12 +10,19 @@ final class CodeDockPair extends CodeSplit {
     private final Node first;
     private final Node second;
 
-    CodeDockPair(String id, Orientation orientation, Node first, Node second,
-                 DoubleSupplier preferred, DoubleConsumer commit) {
+    CodeDockPair(
+            String id,
+            Orientation orientation,
+            Node first,
+            Node second,
+            DoubleSupplier preferred,
+            DoubleConsumer commit) {
         super(id, orientation);
         this.first = first;
         this.second = second;
-        trackDividers(() -> new double[]{preferred.getAsDouble()}, index -> commit.accept(getDividerPositions()[index]));
+        trackDividers(
+                () -> new double[] {preferred.getAsDouble()},
+                index -> commit.accept(getDividerPositions()[index]));
     }
 
     void show(boolean showFirst, boolean showSecond) {

@@ -1,5 +1,22 @@
 package p.studio.core.session;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,28 +30,14 @@ import p.studio.api.project.ProjectSourceReader.FileEntry;
 import p.studio.api.project.ProjectSourceReader.Origin;
 import p.studio.api.project.ProjectSourceReader.Snapshot;
 import p.studio.api.project.ProjectSourceReader.SolutionSource;
-import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectDocumentRecovery;
+import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectDocuments.Editor;
 import p.studio.api.session.ProjectDocuments.FileEffect;
 import p.studio.api.session.ProjectDocuments.SaveStatus;
 import p.studio.core.project.ProjectSourceFileReader;
 import p.studio.core.project.RecoverySourceFaults;
 import p.studio.core.support.ControlledOperations;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.SecureDirectoryStream;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 final class DefaultProjectDocumentsTest {
     @TempDir Path temporary;
@@ -43,27 +46,36 @@ final class DefaultProjectDocumentsTest {
     private Path root;
     private ProjectSourceReader reader;
 
-    @BeforeEach void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         root = Files.createDirectory(temporary.resolve("project")).toRealPath();
         try (var filesystemRoot = Files.newDirectoryStream(root.getRoot())) {
             assumeTrue(filesystemRoot instanceof SecureDirectoryStream<?>);
         }
         assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("unix"));
-        assumeTrue("Mac OS X".equals(System.getProperty("os.name")), "Current native editing capability");
+        assumeTrue(
+                "Mac OS X".equals(System.getProperty("os.name")),
+                "Current native editing capability");
         Files.createDirectory(root.resolve("src"));
         final var local = new ProjectSourceFileReader(root);
-        reader = (request, cancelled) -> switch (request) {
-            case FileEntry file -> local.read(file.relativePath(), "pbs", cancelled);
-            case SolutionSource solution -> {
-                assertEquals(SOLUTION, solution);
-                yield local.readAdmitted(root.resolve(FILE.relativePath()), "pbs", cancelled);
-            }
-            case ProjectSourceReader.InstalledSource installed -> new ProjectSourceReader.Problem(
-                    ProjectSourceReader.Issue.NOT_ADMITTED);
-        };
+        reader =
+                (request, cancelled) ->
+                        switch (request) {
+                            case FileEntry file ->
+                                    local.read(file.relativePath(), "pbs", cancelled);
+                            case SolutionSource solution -> {
+                                assertEquals(SOLUTION, solution);
+                                yield local.readAdmitted(
+                                        root.resolve(FILE.relativePath()), "pbs", cancelled);
+                            }
+                            case ProjectSourceReader.InstalledSource installed ->
+                                    new ProjectSourceReader.Problem(
+                                            ProjectSourceReader.Issue.NOT_ADMITTED);
+                        };
     }
 
-    @Test void aliasesConvergeAndSavePreservesBomDelimitersPermissionsAndIntentionalFinalTerminator()
+    @Test
+    void aliasesConvergeAndSavePreservesBomDelimitersPermissionsAndIntentionalFinalTerminator()
             throws Exception {
         final var fixture = fixture(reader);
         final var documents = fixture.documents();
@@ -71,8 +83,10 @@ final class DefaultProjectDocumentsTest {
         for (final var separator : List.of("\n", "\r\n", "\r")) {
             for (final var bom : List.of("", "\ufeff")) {
                 final var selector = new FileEntry("src/format-" + counter++ + ".pbs");
-                final var path = Files.writeString(root.resolve(selector.relativePath()),
-                        bom + "😀 one" + separator + "last" + separator);
+                final var path =
+                        Files.writeString(
+                                root.resolve(selector.relativePath()),
+                                bom + "😀 one" + separator + "last" + separator);
                 final var permissions = PosixFilePermissions.fromString("rwxr-----");
                 Files.setPosixFilePermissions(path, permissions);
                 final var editor = open(documents, reader, selector);
@@ -82,14 +96,19 @@ final class DefaultProjectDocumentsTest {
                 final int start = first.text().indexOf("one");
                 final var draft = editor.replace(first.revision(), start, start + 3, "two");
                 assertTrue(draft.dirty());
-                assertEquals(bom + "😀 one" + separator + "last" + separator, Files.readString(path));
+                assertEquals(
+                        bom + "😀 one" + separator + "last" + separator, Files.readString(path));
 
                 // The native undo manager supplies the inverse range through the same port.
                 final var undone = editor.replace(draft.revision(), start, start + 3, "one");
                 assertFalse(undone.dirty());
                 final var edited = editor.replace(undone.revision(), start, start + 3, "two");
-                final var noTerminator = editor.replace(edited.revision(), edited.text().length() - 1,
-                        edited.text().length(), "");
+                final var noTerminator =
+                        editor.replace(
+                                edited.revision(),
+                                edited.text().length() - 1,
+                                edited.text().length(),
+                                "");
                 assertFalse(editor.close(edited.revision(), true));
                 assertFalse(editor.close(noTerminator.revision(), false));
 
@@ -105,11 +124,16 @@ final class DefaultProjectDocumentsTest {
                 assertEquals(read(reader, selector).format().sha256(), receipt.sha256());
                 assertFalse(editor.snapshot().dirty());
 
-                final var restored = editor.replace(noTerminator.revision(), noTerminator.text().length(),
-                        noTerminator.text().length(), "\n");
+                final var restored =
+                        editor.replace(
+                                noTerminator.revision(),
+                                noTerminator.text().length(),
+                                noTerminator.text().length(),
+                                "\n");
                 final var second = editor.save(restored.revision(), () -> false);
                 assertEquals(SaveStatus.SAVED, second.status(), second::message);
-                assertEquals(bom + "😀 two" + separator + "last" + separator, Files.readString(path));
+                assertEquals(
+                        bom + "😀 two" + separator + "last" + separator, Files.readString(path));
                 assertTrue(editor.close(restored.revision(), false));
             }
         }
@@ -119,23 +143,36 @@ final class DefaultProjectDocumentsTest {
         final var solution = open(documents, reader, SOLUTION);
         assertSame(files, solution);
         assertEquals(1, documents.languageDocuments().size());
-        assertFalse(DocumentHandoff.class.isInstance(documents), "The public port must not expose privileged saves");
+        assertFalse(
+                DocumentHandoff.class.isInstance(documents),
+                "The public port must not expose privileged saves");
     }
 
-    @Test void rejectsMixedManagedInstalledAndHardLinkedFilesAndMalformedDraftBytes() throws Exception {
+    @Test
+    void rejectsMixedManagedInstalledAndHardLinkedFilesAndMalformedDraftBytes() throws Exception {
         final var documents = fixture(reader).documents();
         Files.writeString(root.resolve(FILE.relativePath()), "a\r\nb\rc");
-        final var mixed = assertInstanceOf(ProjectDocuments.Problem.class,
-                documents.prepare(FILE, read(reader, FILE), () -> false));
+        final var mixed =
+                assertInstanceOf(
+                        ProjectDocuments.Problem.class,
+                        documents.prepare(FILE, read(reader, FILE), () -> false));
         assertTrue(mixed.message().contains("Mixed"));
 
         final var protectedFile = new FileEntry("Prometeu.json");
         Files.writeString(root.resolve(protectedFile.relativePath()), "{}");
         final var protectedSnapshot = read(reader, protectedFile);
         assertEquals(Origin.STUDIO_MANAGED, protectedSnapshot.origin());
-        final var forged = new Snapshot(protectedSnapshot.id(), protectedSnapshot.path(), Origin.PROJECT,
-                protectedSnapshot.languageId(), protectedSnapshot.text(), protectedSnapshot.format());
-        assertInstanceOf(ProjectDocuments.Problem.class, documents.prepare(protectedFile, forged, () -> false));
+        final var forged =
+                new Snapshot(
+                        protectedSnapshot.id(),
+                        protectedSnapshot.path(),
+                        Origin.PROJECT,
+                        protectedSnapshot.languageId(),
+                        protectedSnapshot.text(),
+                        protectedSnapshot.format());
+        assertInstanceOf(
+                ProjectDocuments.Problem.class,
+                documents.prepare(protectedFile, forged, () -> false));
         final var protectedFolder = new FileEntry("Assets/index.json");
         Files.createDirectory(root.resolve("Assets"));
         Files.writeString(root.resolve(protectedFolder.relativePath()), "{}");
@@ -143,19 +180,31 @@ final class DefaultProjectDocumentsTest {
 
         for (final var origin : List.of(Origin.SDK, Origin.CORE)) {
             final var installed = new ProjectSourceReader.InstalledSource(origin.name());
-            final var snapshot = new Snapshot(origin.name(), protectedSnapshot.path(), origin,
-                    protectedSnapshot.languageId(), protectedSnapshot.text(), protectedSnapshot.format());
-            assertInstanceOf(ProjectDocuments.Problem.class, documents.prepare(installed, snapshot, () -> false));
+            final var snapshot =
+                    new Snapshot(
+                            origin.name(),
+                            protectedSnapshot.path(),
+                            origin,
+                            protectedSnapshot.languageId(),
+                            protectedSnapshot.text(),
+                            protectedSnapshot.format());
+            assertInstanceOf(
+                    ProjectDocuments.Problem.class,
+                    documents.prepare(installed, snapshot, () -> false));
         }
 
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "single");
         final var alias = Files.createLink(root.resolve("alias.pbs"), target);
-        assertInstanceOf(ProjectDocuments.Problem.class, documents.prepare(FILE, read(reader, FILE), () -> false));
+        assertInstanceOf(
+                ProjectDocuments.Problem.class,
+                documents.prepare(FILE, read(reader, FILE), () -> false));
         Files.delete(alias);
         final var editor = open(documents, reader, FILE);
         final var current = editor.snapshot();
-        final var malformed = editor.replace(current.revision(), 0, 0, String.valueOf((char) 0xd800));
-        assertEquals(SaveStatus.UNSUPPORTED, editor.save(malformed.revision(), () -> false).status());
+        final var malformed =
+                editor.replace(current.revision(), 0, 0, String.valueOf((char) 0xd800));
+        assertEquals(
+                SaveStatus.UNSUPPORTED, editor.save(malformed.revision(), () -> false).status());
         assertTrue(editor.snapshot().dirty());
         assertEquals("single", Files.readString(target));
         final var repaired = editor.replace(malformed.revision(), 0, 1, "😀");
@@ -163,7 +212,8 @@ final class DefaultProjectDocumentsTest {
         assertEquals("😀single", Files.readString(target));
     }
 
-    @Test void externalBytesSameByteReplacementAndMovedParentCannotBeOverwritten() throws Exception {
+    @Test
+    void externalBytesSameByteReplacementAndMovedParentCannotBeOverwritten() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "baseline");
         final var documents = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
@@ -184,7 +234,8 @@ final class DefaultProjectDocumentsTest {
         final var oldParent = Files.move(target.getParent(), root.resolve("old-src"));
         Files.createDirectory(target.getParent());
         Files.move(oldParent.resolve("original"), target);
-        assertEquals(originalKey, Files.readAttributes(target, BasicFileAttributes.class).fileKey());
+        assertEquals(
+                originalKey, Files.readAttributes(target, BasicFileAttributes.class).fileKey());
         assertEquals("baseline", Files.readString(target));
         assertEquals(SaveStatus.CONFLICT, editor.save(draft.revision(), () -> false).status());
         assertEquals("baseline", Files.readString(target));
@@ -193,7 +244,8 @@ final class DefaultProjectDocumentsTest {
         assertTrue(editor.close(draft.revision(), true));
     }
 
-    @Test void firstSaveBindsTheDraftInPlaceAndKeepsLaterEditsDirty() throws Exception {
+    @Test
+    void firstSaveBindsTheDraftInPlaceAndKeepsLaterEditsDirty() throws Exception {
         final var gate = new ReadGate(reader);
         final var documents = fixture(gate.reader()).documents();
         final var editor = documents.createDraft();
@@ -201,12 +253,16 @@ final class DefaultProjectDocumentsTest {
         assertFalse(empty.bound());
         assertNull(empty.sourceId());
         assertEquals(List.of(empty), documents.languageDocuments());
-        assertEquals(SaveStatus.DESTINATION_REQUIRED, editor.save(empty.revision(), () -> false).status());
+        assertEquals(
+                SaveStatus.DESTINATION_REQUIRED,
+                editor.save(empty.revision(), () -> false).status());
         final var first = editor.replace(empty.revision(), 0, 0, "😀 first\n");
         final var target = root.resolve(FILE.relativePath());
         gate.arm.set(true);
         try (var worker = Executors.newSingleThreadExecutor()) {
-            final var pending = worker.submit(() -> editor.saveAs(first.revision(), FILE.relativePath(), () -> false));
+            final var pending =
+                    worker.submit(() ->
+                            editor.saveAs(first.revision(), FILE.relativePath(), () -> false));
             try {
                 assertTrue(gate.entered.await(5, TimeUnit.SECONDS));
                 assertEquals(first.text(), Files.readString(target));
@@ -214,8 +270,11 @@ final class DefaultProjectDocumentsTest {
                 assertThrows(IllegalStateException.class, () -> open(documents, reader, FILE));
                 final var competing = documents.createDraft();
                 final var competingDraft = competing.snapshot();
-                assertEquals(SaveStatus.CONFLICT,
-                        competing.saveAs(competingDraft.revision(), "src/MAIN.PBS", () -> false).status());
+                assertEquals(
+                        SaveStatus.CONFLICT,
+                        competing
+                                .saveAs(competingDraft.revision(), "src/MAIN.PBS", () -> false)
+                                .status());
                 assertEquals(competingDraft, competing.snapshot());
                 assertTrue(competing.close(competingDraft.revision(), true));
                 final var later = editor.replace(first.revision(), 3, 8, "second");
@@ -246,7 +305,8 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void unnamedDraftVetoesHandoffAndAnExplicitSaveCanCreateAnEmptyFile() throws Exception {
+    @Test
+    void unnamedDraftVetoesHandoffAndAnExplicitSaveCanCreateAnEmptyFile() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "on disk");
         final var fixture = fixture(reader);
         final var documents = fixture.documents();
@@ -255,8 +315,13 @@ final class DefaultProjectDocumentsTest {
         final var unnamed = documents.createDraft();
         final var empty = unnamed.snapshot();
 
-        assertEquals(ControlResult.Status.DIRTY_DOCUMENTS,
-                fixture.automation().beginIntegratedActivity().toCompletableFuture().join().status());
+        assertEquals(
+                ControlResult.Status.DIRTY_DOCUMENTS,
+                fixture.automation()
+                        .beginIntegratedActivity()
+                        .toCompletableFuture()
+                        .join()
+                        .status());
         final var grant = fixture.automation().grant(true).toCompletableFuture();
         fixture.operations().last.finish();
         assertEquals(ControlResult.Status.SAVE_FAILED, grant.get(5, TimeUnit.SECONDS).status());
@@ -271,7 +336,8 @@ final class DefaultProjectDocumentsTest {
         assertFalse(unnamed.snapshot().dirty());
     }
 
-    @Test void firstSaveRejectsAliasesOfLiveBindingsEvenWhenTheBackingFileWasRemoved() throws Exception {
+    @Test
+    void firstSaveRejectsAliasesOfLiveBindingsEvenWhenTheBackingFileWasRemoved() throws Exception {
         final var target = Files.writeString(root.resolve("src/\u00e9dit.PBS"), "one editor");
         final var documents = fixture(reader).documents();
         final var existing = open(documents, reader, new FileEntry("src/\u00e9dit.PBS"));
@@ -287,10 +353,15 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void retryOfUncertainFirstSaveReconcilesItsOriginalDestinationAndRevision() throws Exception {
+    @Test
+    void retryOfUncertainFirstSaveReconcilesItsOriginalDestinationAndRevision() throws Exception {
         final var admit = new AtomicBoolean(false);
-        final ProjectSourceReader unreliable = (request, cancelled) -> admit.get()
-                ? reader.read(request, cancelled) : new ProjectSourceReader.Problem(ProjectSourceReader.Issue.UNAVAILABLE);
+        final ProjectSourceReader unreliable =
+                (request, cancelled) ->
+                        admit.get()
+                                ? reader.read(request, cancelled)
+                                : new ProjectSourceReader.Problem(
+                                        ProjectSourceReader.Issue.UNAVAILABLE);
         final var documents = fixture(unreliable).documents();
         final var editor = documents.createDraft();
         final var target = root.resolve(FILE.relativePath());
@@ -315,7 +386,9 @@ final class DefaultProjectDocumentsTest {
         assertTrue(editor.pendingDestination().isEmpty());
     }
 
-    @Test void saveReceiptForRLeavesRPlusOneDirtyAndSecondSaveUsesNewPublishedIdentity() throws Exception {
+    @Test
+    void saveReceiptForRLeavesRPlusOneDirtyAndSecondSaveUsesNewPublishedIdentity()
+            throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "old");
         final var gate = new ReadGate(reader);
         final var fixture = fixture(gate.reader());
@@ -328,7 +401,9 @@ final class DefaultProjectDocumentsTest {
                 assertTrue(gate.entered.await(5, TimeUnit.SECONDS));
                 final var later = editor.replace(r.revision(), 5, 5, " second");
                 assertEquals(SaveStatus.BUSY, editor.save(later.revision(), () -> false).status());
-                assertEquals(ControlResult.Status.BUSY, fixture.automation().grant(false).toCompletableFuture().join().status());
+                assertEquals(
+                        ControlResult.Status.BUSY,
+                        fixture.automation().grant(false).toCompletableFuture().join().status());
                 gate.release.countDown();
 
                 final var saved = pending.get(5, TimeUnit.SECONDS);
@@ -348,7 +423,8 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void closeWaitsForManualSaveWorkerAndLeavesItsCancelledDraftInMemory() throws Exception {
+    @Test
+    void closeWaitsForManualSaveWorkerAndLeavesItsCancelledDraftInMemory() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "old");
         final var gate = new ReadGate(reader);
         final var fixture = fixture(gate.reader());
@@ -372,20 +448,26 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void explicitGrantSavesAuthoritativelyAndReclaimRefreshesOnlySettledDocuments() throws Exception {
+    @Test
+    void explicitGrantSavesAuthoritativelyAndReclaimRefreshesOnlySettledDocuments()
+            throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "old");
         final var fixture = fixture(reader);
         final var automation = fixture.automation();
         final var editor = open(fixture.documents(), reader, FILE);
         final var draft = editor.replace(editor.snapshot().revision(), 0, 3, "manual");
 
-        assertEquals(ControlResult.Status.DIRTY_DOCUMENTS,
+        assertEquals(
+                ControlResult.Status.DIRTY_DOCUMENTS,
                 automation.beginIntegratedActivity().toCompletableFuture().join().status());
-        assertEquals(ControlResult.Status.DIRTY_DOCUMENTS, automation.grant(false).toCompletableFuture().join().status());
+        assertEquals(
+                ControlResult.Status.DIRTY_DOCUMENTS,
+                automation.grant(false).toCompletableFuture().join().status());
         assertEquals("old", Files.readString(target));
         final var granting = automation.grant(true).toCompletableFuture();
         assertFalse(granting.isDone());
-        assertThrows(ControlDeniedException.class, () -> editor.replace(draft.revision(), 0, 0, "!"));
+        assertThrows(
+                ControlDeniedException.class, () -> editor.replace(draft.revision(), 0, 0, "!"));
         fixture.operations().last.finish();
         assertEquals(ControlResult.Status.GRANTED, granting.get(5, TimeUnit.SECONDS).status());
         assertEquals("manual", Files.readString(target));
@@ -402,17 +484,23 @@ final class DefaultProjectDocumentsTest {
         assertFalse(editor.snapshot().dirty());
     }
 
-    @Test void uncertainHandoffRetryKeepsPriorSaveAndVerifiesPublicationWithoutReplacingItAgain() throws Exception {
+    @Test
+    void uncertainHandoffRetryKeepsPriorSaveAndVerifiesPublicationWithoutReplacingItAgain()
+            throws Exception {
         final var secondFile = new FileEntry("src/second.pbs");
         final var firstPath = Files.writeString(root.resolve(FILE.relativePath()), "first");
         final var secondPath = Files.writeString(root.resolve(secondFile.relativePath()), "second");
-        final var syncCalls = new java.util.concurrent.atomic.AtomicInteger();
+        final var syncCalls = new AtomicInteger();
         final var fail = new AtomicBoolean(true);
-        final var files = RecoverySourceFaults.beforeDirectoryForce(root, () -> {
-            if (syncCalls.incrementAndGet() >= 2 && fail.get()) {
-                throw new java.io.UncheckedIOException(new java.io.IOException("Directory sync failed"));
-            }
-        });
+        final var files =
+                RecoverySourceFaults.beforeDirectoryForce(
+                        root,
+                        () -> {
+                            if (syncCalls.incrementAndGet() >= 2 && fail.get()) {
+                                throw new UncheckedIOException(
+                                        new IOException("Directory sync failed"));
+                            }
+                        });
         final var fixture = fixture(reader, files);
         final var first = open(fixture.documents(), reader, FILE);
         final var second = open(fixture.documents(), reader, secondFile);
@@ -443,17 +531,23 @@ final class DefaultProjectDocumentsTest {
         assertEquals(4, syncCalls.get());
         assertFalse(first.snapshot().dirty());
         assertFalse(second.snapshot().dirty());
-        assertEquals(firstKey, Files.readAttributes(firstPath, BasicFileAttributes.class).fileKey());
-        assertEquals(secondKey, Files.readAttributes(secondPath, BasicFileAttributes.class).fileKey());
+        assertEquals(
+                firstKey, Files.readAttributes(firstPath, BasicFileAttributes.class).fileKey());
+        assertEquals(
+                secondKey, Files.readAttributes(secondPath, BasicFileAttributes.class).fileKey());
     }
 
-    @Test void returnDetachesLostOriginsAndFencesUnchangedEditorsAndPreparedAdmissions() throws Exception {
+    @Test
+    void returnDetachesLostOriginsAndFencesUnchangedEditorsAndPreparedAdmissions()
+            throws Exception {
         final var deletedFile = new FileEntry("src/deleted.pbs");
         final var unadmittedFile = new FileEntry("src/unadmitted.pbs");
         final var unchangedFile = new FileEntry("src/unchanged.pbs");
-        final var removed = Files.writeString(root.resolve(deletedFile.relativePath()), "deleted base");
+        final var removed =
+                Files.writeString(root.resolve(deletedFile.relativePath()), "deleted base");
         final var replaced = Files.writeString(root.resolve(FILE.relativePath()), "replaced base");
-        final var unadmitted = Files.writeString(root.resolve(unadmittedFile.relativePath()), "unadmitted base");
+        final var unadmitted =
+                Files.writeString(root.resolve(unadmittedFile.relativePath()), "unadmitted base");
         Files.writeString(root.resolve(unchangedFile.relativePath()), "unchanged base");
         final var fixture = fixture(reader);
         final var docs = fixture.documents();
@@ -462,9 +556,12 @@ final class DefaultProjectDocumentsTest {
         final var unadmittedEditor = open(docs, reader, unadmittedFile);
         final var unchangedEditor = open(docs, reader, unchangedFile);
         final var unchanged = unchangedEditor.snapshot();
-        final var prepared = assertInstanceOf(ProjectDocuments.Prepared.class,
-                docs.prepare(FILE, read(reader, FILE), () -> false));
-        final var activity = fixture.automation().beginIntegratedActivity().toCompletableFuture().join();
+        final var prepared =
+                assertInstanceOf(
+                        ProjectDocuments.Prepared.class,
+                        docs.prepare(FILE, read(reader, FILE), () -> false));
+        final var activity =
+                fixture.automation().beginIntegratedActivity().toCompletableFuture().join();
         assertEquals(ControlResult.Status.ACQUIRED, activity.status());
         assertFalse(unchangedEditor.close(unchanged.revision(), false));
         assertThrows(ControlDeniedException.class, () -> docs.open(prepared));
@@ -473,36 +570,57 @@ final class DefaultProjectDocumentsTest {
         Files.writeString(replaced, "replacement");
         Files.createLink(root.resolve("alias.pbs"), unadmitted);
 
-        final var returned = fixture.automation().finishIntegratedActivity(activity.task(), false).toCompletableFuture();
+        final var returned =
+                fixture.automation()
+                        .finishIntegratedActivity(activity.task(), false)
+                        .toCompletableFuture();
         assertFalse(returned.isDone());
         fixture.operations().last.finish();
         assertEquals(ControlResult.Status.RETURNED, returned.join().status());
         assertThrows(IllegalStateException.class, () -> docs.open(prepared));
-        assertThrows(IllegalStateException.class, () -> unchangedEditor.replace(unchanged.revision(), 0, 0, "!"));
+        assertThrows(
+                IllegalStateException.class,
+                () -> unchangedEditor.replace(unchanged.revision(), 0, 0, "!"));
         assertEquals(unchanged.text(), unchangedEditor.snapshot().text());
         assertFalse(unchangedEditor.snapshot().dirty());
-        assertDetached(replacedEditor, "replaced base", FILE.relativePath(), java.util.Optional.of("replacement"));
-        assertDetached(deletedEditor, "deleted base", deletedFile.relativePath(), java.util.Optional.empty());
-        assertDetached(unadmittedEditor, "unadmitted base", unadmittedFile.relativePath(),
-                java.util.Optional.of("unadmitted base"));
+        assertDetached(
+                replacedEditor, "replaced base", FILE.relativePath(), Optional.of("replacement"));
+        assertDetached(deletedEditor, "deleted base", deletedFile.relativePath(), Optional.empty());
+        assertDetached(
+                unadmittedEditor,
+                "unadmitted base",
+                unadmittedFile.relativePath(),
+                Optional.of("unadmitted base"));
 
         final var replacementEditor = open(docs, reader, FILE);
         assertNotEquals(replacedEditor.snapshot().id(), replacementEditor.snapshot().id());
-        final var changed = replacedEditor.replace(replacedEditor.snapshot().revision(), 0, 0, "draft ");
+        final var changed =
+                replacedEditor.replace(replacedEditor.snapshot().revision(), 0, 0, "draft ");
         assertTrue(replacedEditor.reviewRecoveryConflict(changed.revision()));
-        assertEquals(SaveStatus.CONFLICT, replacedEditor.saveAs(changed.revision(), "src/MAIN.pbs", () -> false).status());
-        assertEquals(SaveStatus.SAVED, replacedEditor.saveAs(changed.revision(), "src/recovered.pbs", () -> false).status());
+        assertEquals(
+                SaveStatus.CONFLICT,
+                replacedEditor.saveAs(changed.revision(), "src/MAIN.pbs", () -> false).status());
+        assertEquals(
+                SaveStatus.SAVED,
+                replacedEditor
+                        .saveAs(changed.revision(), "src/recovered.pbs", () -> false)
+                        .status());
         assertEquals("replacement", Files.readString(replaced));
         assertEquals("draft replaced base", Files.readString(root.resolve("src/recovered.pbs")));
     }
 
-    @Test void restoreRequiresVerificationBeforeMarkingAnUncertainPublicationClean() throws Exception {
+    @Test
+    void restoreRequiresVerificationBeforeMarkingAnUncertainPublicationClean() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "base");
-        final var syncCalls = new java.util.concurrent.atomic.AtomicInteger();
-        final var files = RecoverySourceFaults.beforeDirectoryForce(root, () -> {
-            syncCalls.incrementAndGet();
-            throw new java.io.UncheckedIOException(new java.io.IOException("Directory sync failed"));
-        });
+        final var syncCalls = new AtomicInteger();
+        final var files =
+                RecoverySourceFaults.beforeDirectoryForce(
+                        root,
+                        () -> {
+                            syncCalls.incrementAndGet();
+                            throw new UncheckedIOException(
+                                    new IOException("Directory sync failed"));
+                        });
         final var docs = fixture(reader, files).documents();
         final var recovery = docs.recovery().orElseThrow();
         recovery.restore();
@@ -510,9 +628,13 @@ final class DefaultProjectDocumentsTest {
         final var draft = editor.replace(editor.snapshot().revision(), 0, 4, "published draft");
         assertEquals(SaveStatus.UNCERTAIN, editor.save(draft.revision(), () -> false).status());
         final var reference = new CodeDocumentRef(CodeDocumentRef.Kind.FILE, FILE.relativePath());
-        final var tab = new ProjectDocumentRecovery.Tab(draft.id(), reference, draft.revision(), false, 0, 0, 0, 0);
+        final var tab =
+                new ProjectDocumentRecovery.Tab(
+                        draft.id(), reference, draft.revision(), false, 0, 0, 0, 0);
         final var layout = new ProjectDocumentRecovery.Layout(List.of(tab), draft.id());
-        assertEquals(ProjectDocumentRecovery.State.DURABLE, recovery.publish(recovery.capture(layout)).state());
+        assertEquals(
+                ProjectDocumentRecovery.State.DURABLE,
+                recovery.publish(recovery.capture(layout)).state());
         docs.dispose();
 
         final var reopened = fixture(reader, files);
@@ -523,19 +645,29 @@ final class DefaultProjectDocumentsTest {
             assertTrue(restored.snapshot().dirty());
             assertEquals("published draft", restored.snapshot().text());
             assertEquals("published draft", Files.readString(target));
-            assertEquals(ControlResult.Status.DIRTY_DOCUMENTS,
-                    reopened.automation().beginIntegratedActivity().toCompletableFuture().join().status());
+            assertEquals(
+                    ControlResult.Status.DIRTY_DOCUMENTS,
+                    reopened.automation()
+                            .beginIntegratedActivity()
+                            .toCompletableFuture()
+                            .join()
+                            .status());
         } finally {
             reopened.documents().dispose();
         }
     }
 
-    @Test void restoringDetachedUncertaintyCannotReattachToTheOriginalPath() throws Exception {
+    @Test
+    void restoringDetachedUncertaintyCannotReattachToTheOriginalPath() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "base");
         final var parked = root.resolve("parked.pbs");
-        final var files = RecoverySourceFaults.beforeDirectoryForce(root, () -> {
-            throw new java.io.UncheckedIOException(new java.io.IOException("Directory sync failed"));
-        });
+        final var files =
+                RecoverySourceFaults.beforeDirectoryForce(
+                        root,
+                        () -> {
+                            throw new UncheckedIOException(
+                                    new IOException("Directory sync failed"));
+                        });
         final var fixture = fixture(reader, files);
         final var documents = fixture.documents();
         final var recovery = documents.recovery().orElseThrow();
@@ -551,13 +683,17 @@ final class DefaultProjectDocumentsTest {
         fixture.operations().last.finish();
         fixture.operations().last.finish();
         assertEquals(ControlResult.Status.CLOSED, grant.toCompletableFuture().join().status());
-        assertEquals(ControlResult.Status.RETURNED, reclaimed.toCompletableFuture().join().status());
+        assertEquals(
+                ControlResult.Status.RETURNED, reclaimed.toCompletableFuture().join().status());
         final var detached = editor.snapshot();
         assertFalse(detached.bound());
-        final var tab = new ProjectDocumentRecovery.Tab(detached.id(), null, detached.revision(),
-                false, 0, 0, 0, 0);
+        final var tab =
+                new ProjectDocumentRecovery.Tab(
+                        detached.id(), null, detached.revision(), false, 0, 0, 0, 0);
         final var layout = new ProjectDocumentRecovery.Layout(List.of(tab), detached.id());
-        assertEquals(ProjectDocumentRecovery.State.DURABLE, recovery.publish(recovery.capture(layout)).state());
+        assertEquals(
+                ProjectDocumentRecovery.State.DURABLE,
+                recovery.publish(recovery.capture(layout)).state());
         documents.dispose();
 
         Files.delete(target);
@@ -569,13 +705,16 @@ final class DefaultProjectDocumentsTest {
             assertFalse(restored.snapshot().bound());
             assertEquals("published draft", restored.snapshot().text());
             assertEquals("base", restored.recoveryConflict().orElseThrow().baseText());
-            assertEquals(SaveStatus.DESTINATION_REQUIRED, restored.save(restored.snapshot().revision(), () -> false).status());
+            assertEquals(
+                    SaveStatus.DESTINATION_REQUIRED,
+                    restored.save(restored.snapshot().revision(), () -> false).status());
         } finally {
             reopened.dispose();
         }
     }
 
-    private static void assertDetached(Editor editor, String text, String path, java.util.Optional<String> diskText) {
+    private static void assertDetached(
+            Editor editor, String text, String path, Optional<String> diskText) {
         final var document = editor.snapshot();
         assertTrue(document.available());
         assertFalse(document.bound());
@@ -587,7 +726,8 @@ final class DefaultProjectDocumentsTest {
         assertEquals(diskText, conflict.diskText());
     }
 
-    @Test void closeInvalidatesAndWaitsForExplicitHandoffSaveWorker() throws Exception {
+    @Test
+    void closeInvalidatesAndWaitsForExplicitHandoffSaveWorker() throws Exception {
         final var target = Files.writeString(root.resolve(FILE.relativePath()), "old");
         final var gate = new ReadGate(reader);
         final var fixture = fixture(gate.reader());
@@ -605,7 +745,8 @@ final class DefaultProjectDocumentsTest {
                 gate.release.countDown();
                 running.get(5, TimeUnit.SECONDS);
                 assertTrue(closing.get(5, TimeUnit.SECONDS).success());
-                assertEquals(ControlResult.Status.CLOSED, granting.get(5, TimeUnit.SECONDS).status());
+                assertEquals(
+                        ControlResult.Status.CLOSED, granting.get(5, TimeUnit.SECONDS).status());
                 assertEquals("old", Files.readString(target));
                 assertTrue(editor.snapshot().dirty());
             } finally {
@@ -614,7 +755,8 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void hierarchyCreationIsExclusiveAndUndoRequiresOriginalContentAndMetadata() throws Exception {
+    @Test
+    void hierarchyCreationIsExclusiveAndUndoRequiresOriginalContentAndMetadata() throws Exception {
         final var documents = fixture(reader).documents();
         final var created = documents.create(FILE.relativePath(), "new\n", () -> false);
         assertEquals(SaveStatus.SAVED, created.status(), created::message);
@@ -624,7 +766,9 @@ final class DefaultProjectDocumentsTest {
         final var firstMode = Files.getPosixFilePermissions(path);
         final var undo = created.undo().orElseThrow();
 
-        assertEquals(SaveStatus.CONFLICT, documents.create(FILE.relativePath(), "collision", () -> false).status());
+        assertEquals(
+                SaveStatus.CONFLICT,
+                documents.create(FILE.relativePath(), "collision", () -> false).status());
         final var editor = open(documents, reader, FILE);
         final var dirty = editor.replace(editor.snapshot().revision(), 0, 0, "dirty");
         assertEquals(SaveStatus.CONFLICT, documents.undo(undo, () -> false).status());
@@ -646,16 +790,21 @@ final class DefaultProjectDocumentsTest {
         assertEquals(SaveStatus.STALE, documents.undo(undo, () -> false).status());
     }
 
-    @Test void hierarchyDeletionRetiresCleanBufferAndInvalidatesEarlierAdmissionsAndPreviews() throws Exception {
-        final var path = Files.writeString(root.resolve(FILE.relativePath()), "\ufefffirst\r\nlast\r\n");
+    @Test
+    void hierarchyDeletionRetiresCleanBufferAndInvalidatesEarlierAdmissionsAndPreviews()
+            throws Exception {
+        final var path =
+                Files.writeString(root.resolve(FILE.relativePath()), "\ufefffirst\r\nlast\r\n");
         final var mode = PosixFilePermissions.fromString("rwxr-----");
         Files.setPosixFilePermissions(path, mode);
         final var original = Files.readAllBytes(path);
         final var documents = fixture(reader).documents();
         final var otherSession = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
-        final var staleOpen = assertInstanceOf(ProjectDocuments.Prepared.class,
-                documents.prepare(FILE, read(reader, FILE), () -> false));
+        final var staleOpen =
+                assertInstanceOf(
+                        ProjectDocuments.Prepared.class,
+                        documents.prepare(FILE, read(reader, FILE), () -> false));
         final var preview = deletePreview(documents);
         final var secondPreview = deletePreview(documents);
         assertEquals(FILE.relativePath(), preview.path());
@@ -684,7 +833,9 @@ final class DefaultProjectDocumentsTest {
         assertArrayEquals(original, Files.readAllBytes(path));
     }
 
-    @Test void hierarchyDeletionPreservesDirtyEditorsAndRejectsChangedDiskAndCancelledWork() throws Exception {
+    @Test
+    void hierarchyDeletionPreservesDirtyEditorsAndRejectsChangedDiskAndCancelledWork()
+            throws Exception {
         final var path = Files.writeString(root.resolve(FILE.relativePath()), "original");
         final var documents = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
@@ -704,11 +855,15 @@ final class DefaultProjectDocumentsTest {
         Files.writeString(path, "original");
         assertEquals(SaveStatus.CONFLICT, documents.delete(preview, () -> false).status());
         assertEquals("original", Files.readString(path));
-        assertInstanceOf(ProjectDocuments.DeleteProblem.class, documents.prepareDelete(
-                new ProjectSourceReader.InstalledSource("sdk:missing"), () -> false));
+        assertInstanceOf(
+                ProjectDocuments.DeleteProblem.class,
+                documents.prepareDelete(
+                        new ProjectSourceReader.InstalledSource("sdk:missing"), () -> false));
     }
 
-    @Test void hierarchyDeletionRejectsAnInFlightSaveAndPreservesBothTheFileAndTheDraft() throws Exception {
+    @Test
+    void hierarchyDeletionRejectsAnInFlightSaveAndPreservesBothTheFileAndTheDraft()
+            throws Exception {
         final var path = Files.writeString(root.resolve(FILE.relativePath()), "original");
         final var gate = new ReadGate(reader);
         final var documents = fixture(gate.reader()).documents();
@@ -733,29 +888,38 @@ final class DefaultProjectDocumentsTest {
         }
     }
 
-    @Test void workspaceEditCreatesDirtyBuffersTogetherAndKeepsAnchoredSaveFormats() throws Exception {
+    @Test
+    void workspaceEditCreatesDirtyBuffersTogetherAndKeepsAnchoredSaveFormats() throws Exception {
         final var main = Files.writeString(root.resolve(FILE.relativePath()), "keep original\n");
-        final var second = Files.writeString(root.resolve("src/other.pbs"), "\ufeff😀 original\r\n");
+        final var second =
+                Files.writeString(root.resolve("src/other.pbs"), "\ufeff😀 original\r\n");
         final var documents = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
         final var draft = editor.replace(editor.snapshot().revision(), 0, 0, "draft ");
-        final var edit = new ProjectDocuments.WorkspaceEdit(List.of(draft), List.of(
-                workspaceFile(FILE.relativePath(), draft.text()), workspaceFile("src/other.pbs", "😀 original\n")),
-                cancelled -> true);
+        final var edit =
+                new ProjectDocuments.WorkspaceEdit(
+                        List.of(draft),
+                        List.of(
+                                workspaceFile(FILE.relativePath(), draft.text()),
+                                workspaceFile("src/other.pbs", "😀 original\n")),
+                        cancelled -> true);
         final var preview = workspacePreview(documents, edit);
         assertEquals(List.of(draft), documents.languageDocuments());
         assertEquals(2, preview.files().size());
 
         final var applied = documents.applyWorkspaceEdit(preview, () -> false);
         assertTrue(applied.success(), applied::toString);
-        assertEquals(List.of("draft keep updated\n", "😀 updated\n"),
+        assertEquals(
+                List.of("draft keep updated\n", "😀 updated\n"),
                 applied.files().stream().map(file -> file.after().text()).toList());
         assertTrue(applied.files().stream().allMatch(file -> file.after().dirty()));
         assertEquals(draft, applied.files().getFirst().before());
         assertSame(editor, applied.files().getFirst().editor());
         assertEquals("keep original\n", Files.readString(main));
         assertEquals("\ufeff😀 original\r\n", Files.readString(second));
-        assertEquals(ProjectDocuments.WorkspaceEditStatus.STALE, documents.applyWorkspaceEdit(preview, () -> false).status());
+        assertEquals(
+                ProjectDocuments.WorkspaceEditStatus.STALE,
+                documents.applyWorkspaceEdit(preview, () -> false).status());
 
         final var opened = applied.files().getLast();
         assertSame(opened.editor(), open(documents, reader, new FileEntry("src/other.pbs")));
@@ -763,21 +927,29 @@ final class DefaultProjectDocumentsTest {
         assertEquals("\ufeff😀 updated\r\n", Files.readString(second));
     }
 
-    @Test void workspaceEditAcceptsAnInsertionAtAnExactUtf16Boundary() throws Exception {
+    @Test
+    void workspaceEditAcceptsAnInsertionAtAnExactUtf16Boundary() throws Exception {
         final var path = Files.writeString(root.resolve(FILE.relativePath()), "😀 original\n");
         final var documents = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
         final var initial = editor.snapshot();
-        final var file = new ProjectDocuments.WorkspaceFileEdit(FILE.relativePath(), initial.text(),
-                List.of(new ProjectDocuments.WorkspaceTextEdit(2, 2, "!")));
-        final var edit = new ProjectDocuments.WorkspaceEdit(List.of(initial), List.of(file), ignored -> true);
-        final var applied = documents.applyWorkspaceEdit(workspacePreview(documents, edit), () -> false);
+        final var file =
+                new ProjectDocuments.WorkspaceFileEdit(
+                        FILE.relativePath(),
+                        initial.text(),
+                        List.of(new ProjectDocuments.WorkspaceTextEdit(2, 2, "!")));
+        final var edit =
+                new ProjectDocuments.WorkspaceEdit(
+                        List.of(initial), List.of(file), ignored -> true);
+        final var applied =
+                documents.applyWorkspaceEdit(workspacePreview(documents, edit), () -> false);
         assertTrue(applied.success(), applied::toString);
         assertEquals("😀! original\n", editor.snapshot().text());
         assertEquals("😀 original\n", Files.readString(path));
     }
 
-    @Test void invalidOrProtectedWorkspaceTargetPreventsAnyChange() throws Exception {
+    @Test
+    void invalidOrProtectedWorkspaceTargetPreventsAnyChange() throws Exception {
         final var main = Files.writeString(root.resolve(FILE.relativePath()), "original");
         final var other = Files.writeString(root.resolve("src/other.pbs"), "😀 original");
         final var documents = fixture(reader).documents();
@@ -785,56 +957,83 @@ final class DefaultProjectDocumentsTest {
         final var initial = editor.snapshot();
         final var first = workspaceFile(FILE.relativePath(), initial.text());
         final var valid = workspaceFile("src/other.pbs", "😀 original");
-        final var split = new ProjectDocuments.WorkspaceFileEdit(valid.path(), valid.text(),
-                List.of(new ProjectDocuments.WorkspaceTextEdit(1, 2, "wrong")));
-        final var overlap = new ProjectDocuments.WorkspaceFileEdit(valid.path(), valid.text(),
-                List.of(new ProjectDocuments.WorkspaceTextEdit(3, 7, "a"),
-                        new ProjectDocuments.WorkspaceTextEdit(6, 8, "b")));
+        final var split =
+                new ProjectDocuments.WorkspaceFileEdit(
+                        valid.path(),
+                        valid.text(),
+                        List.of(new ProjectDocuments.WorkspaceTextEdit(1, 2, "wrong")));
+        final var overlap =
+                new ProjectDocuments.WorkspaceFileEdit(
+                        valid.path(),
+                        valid.text(),
+                        List.of(
+                                new ProjectDocuments.WorkspaceTextEdit(3, 7, "a"),
+                                new ProjectDocuments.WorkspaceTextEdit(6, 8, "b")));
         for (final var invalid : List.of(split, overlap)) {
-            assertInstanceOf(ProjectDocuments.WorkspaceEditProblem.class, documents.prepareWorkspaceEdit(
-                    new ProjectDocuments.WorkspaceEdit(List.of(initial), List.of(first, invalid), ignored -> true),
-                    () -> false));
+            assertInstanceOf(
+                    ProjectDocuments.WorkspaceEditProblem.class,
+                    documents.prepareWorkspaceEdit(
+                            new ProjectDocuments.WorkspaceEdit(
+                                    List.of(initial), List.of(first, invalid), ignored -> true),
+                            () -> false));
         }
         Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("r--r--r--"));
-        assertInstanceOf(ProjectDocuments.WorkspaceEditProblem.class, documents.prepareWorkspaceEdit(
-                new ProjectDocuments.WorkspaceEdit(List.of(initial), List.of(first, valid), ignored -> true),
-                () -> false));
+        assertInstanceOf(
+                ProjectDocuments.WorkspaceEditProblem.class,
+                documents.prepareWorkspaceEdit(
+                        new ProjectDocuments.WorkspaceEdit(
+                                List.of(initial), List.of(first, valid), ignored -> true),
+                        () -> false));
         assertEquals(List.of(initial), documents.languageDocuments());
         assertEquals("original", Files.readString(main));
     }
 
-    @Test void workspaceEditRejectsDiskIdentityAndBindingChangesAtApply() throws Exception {
+    @Test
+    void workspaceEditRejectsDiskIdentityAndBindingChangesAtApply() throws Exception {
         Files.writeString(root.resolve(FILE.relativePath()), "original");
         final var other = Files.writeString(root.resolve("src/other.pbs"), "original");
         final var documents = fixture(reader).documents();
         final var editor = open(documents, reader, FILE);
         final var initial = editor.snapshot();
-        final var edit = new ProjectDocuments.WorkspaceEdit(List.of(initial),
-                List.of(workspaceFile(FILE.relativePath(), initial.text()), workspaceFile("src/other.pbs", "original")),
-                ignored -> true);
+        final var edit =
+                new ProjectDocuments.WorkspaceEdit(
+                        List.of(initial),
+                        List.of(
+                                workspaceFile(FILE.relativePath(), initial.text()),
+                                workspaceFile("src/other.pbs", "original")),
+                        ignored -> true);
 
         final var staleDisk = workspacePreview(documents, edit);
         final var displaced = Files.move(other, root.resolve("old.pbs"));
         Files.writeString(other, "original");
-        assertEquals(ProjectDocuments.WorkspaceEditStatus.STALE, documents.applyWorkspaceEdit(staleDisk, () -> false).status());
+        assertEquals(
+                ProjectDocuments.WorkspaceEditStatus.STALE,
+                documents.applyWorkspaceEdit(staleDisk, () -> false).status());
         Files.delete(displaced);
         assertEquals(List.of(initial), documents.languageDocuments());
 
         final var staleRoster = workspacePreview(documents, edit);
         final var opened = open(documents, reader, new FileEntry("src/other.pbs"));
-        assertEquals(ProjectDocuments.WorkspaceEditStatus.STALE, documents.applyWorkspaceEdit(staleRoster, () -> false).status());
+        assertEquals(
+                ProjectDocuments.WorkspaceEditStatus.STALE,
+                documents.applyWorkspaceEdit(staleRoster, () -> false).status());
         assertTrue(opened.close(opened.snapshot().revision(), false));
         assertEquals(List.of(initial), documents.languageDocuments());
 
         final var cancelled = workspacePreview(documents, edit);
-        assertEquals(ProjectDocuments.WorkspaceEditStatus.CANCELLED, documents.applyWorkspaceEdit(cancelled, () -> true).status());
+        assertEquals(
+                ProjectDocuments.WorkspaceEditStatus.CANCELLED,
+                documents.applyWorkspaceEdit(cancelled, () -> true).status());
         final var superseded = workspacePreview(documents, edit);
         final var draft = editor.replace(initial.revision(), 0, 0, "draft ");
-        assertEquals(ProjectDocuments.WorkspaceEditStatus.STALE, documents.applyWorkspaceEdit(superseded, () -> false).status());
+        assertEquals(
+                ProjectDocuments.WorkspaceEditStatus.STALE,
+                documents.applyWorkspaceEdit(superseded, () -> false).status());
         assertEquals(List.of(draft), documents.languageDocuments());
     }
 
-    @Test void projectCloseDuringWorkspaceValidationCancelsBeforePublishingBuffers() throws Exception {
+    @Test
+    void projectCloseDuringWorkspaceValidationCancelsBeforePublishingBuffers() throws Exception {
         Files.writeString(root.resolve(FILE.relativePath()), "original");
         Files.writeString(root.resolve("src/other.pbs"), "original");
         final var fixture = fixture(reader);
@@ -843,25 +1042,32 @@ final class DefaultProjectDocumentsTest {
         final var initial = editor.snapshot();
         final var checking = new CountDownLatch(1);
         final var proceed = new CountDownLatch(1);
-        final var edit = new ProjectDocuments.WorkspaceEdit(List.of(initial), List.of(
-                workspaceFile(FILE.relativePath(), initial.text()), workspaceFile("src/other.pbs", "original")),
-                cancelled -> {
-                    checking.countDown();
-                    try {
-                        return proceed.await(5, TimeUnit.SECONDS);
-                    } catch (InterruptedException stopped) {
-                        Thread.currentThread().interrupt();
-                        return false;
-                    }
-                });
+        final var edit =
+                new ProjectDocuments.WorkspaceEdit(
+                        List.of(initial),
+                        List.of(
+                                workspaceFile(FILE.relativePath(), initial.text()),
+                                workspaceFile("src/other.pbs", "original")),
+                        cancelled -> {
+                            checking.countDown();
+                            try {
+                                return proceed.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException stopped) {
+                                Thread.currentThread().interrupt();
+                                return false;
+                            }
+                        });
         final var preview = workspacePreview(documents, edit);
         try (var worker = Executors.newSingleThreadExecutor()) {
-            final var apply = worker.submit(() -> documents.applyWorkspaceEdit(preview, () -> false));
+            final var apply =
+                    worker.submit(() -> documents.applyWorkspaceEdit(preview, () -> false));
             try {
                 assertTrue(checking.await(5, TimeUnit.SECONDS));
                 final var closing = fixture.automation().closeAsync().toCompletableFuture();
                 proceed.countDown();
-                assertEquals(ProjectDocuments.WorkspaceEditStatus.CANCELLED, apply.get(5, TimeUnit.SECONDS).status());
+                assertEquals(
+                        ProjectDocuments.WorkspaceEditStatus.CANCELLED,
+                        apply.get(5, TimeUnit.SECONDS).status());
                 assertTrue(closing.get(5, TimeUnit.SECONDS).success());
                 assertEquals(List.of(initial), documents.languageDocuments());
             } finally {
@@ -872,14 +1078,19 @@ final class DefaultProjectDocumentsTest {
 
     private static ProjectDocuments.WorkspaceFileEdit workspaceFile(String path, String text) {
         final var offset = text.indexOf("original");
-        return new ProjectDocuments.WorkspaceFileEdit(path, text,
-                List.of(new ProjectDocuments.WorkspaceTextEdit(offset, offset + "original".length(), "updated")));
+        return new ProjectDocuments.WorkspaceFileEdit(
+                path,
+                text,
+                List.of(
+                        new ProjectDocuments.WorkspaceTextEdit(
+                                offset, offset + "original".length(), "updated")));
     }
 
-    private static ProjectDocuments.WorkspaceEditPreview workspacePreview(ProjectDocuments documents,
-            ProjectDocuments.WorkspaceEdit edit) {
+    private static ProjectDocuments.WorkspaceEditPreview workspacePreview(
+            ProjectDocuments documents, ProjectDocuments.WorkspaceEdit edit) {
         final var prepared = documents.prepareWorkspaceEdit(edit, () -> false);
-        return assertInstanceOf(ProjectDocuments.WorkspaceEditPreview.class, prepared, prepared::toString);
+        return assertInstanceOf(
+                ProjectDocuments.WorkspaceEditPreview.class, prepared, prepared::toString);
     }
 
     private static ProjectDocuments.DeletePreview deletePreview(ProjectDocuments documents) {
@@ -887,8 +1098,10 @@ final class DefaultProjectDocumentsTest {
         return assertInstanceOf(ProjectDocuments.DeletePreview.class, prepared, prepared::toString);
     }
 
-    private record Fixture(DefaultProjectDocuments documents, DefaultAutomationSession automation,
-                           ControlledOperations operations) {}
+    private record Fixture(
+            DefaultProjectDocuments documents,
+            DefaultAutomationSession automation,
+            ControlledOperations operations) {}
 
     private Fixture fixture(ProjectSourceReader sourceReader) {
         return fixture(sourceReader, new ProjectSourceFileReader(root));
@@ -896,20 +1109,36 @@ final class DefaultProjectDocumentsTest {
 
     private Fixture fixture(ProjectSourceReader sourceReader, ProjectSourceFileReader files) {
         final var operations = new ControlledOperations();
-        final var automation = new DefaultAutomationSession(root, operations, ignored ->
-                new AutomationConnectionLifecycle.Publication() {
-                    @Override public void publish() {}
-                    @Override public void activate() {}
-                    @Override public void invalidate() {}
-                    @Override public void close() {}
-                });
-        final var documents = new DefaultProjectDocuments(files, sourceReader, operations, automation, phase -> {});
+        final var automation =
+                new DefaultAutomationSession(
+                        root,
+                        operations,
+                        ignored ->
+                                new AutomationConnectionLifecycle.Publication() {
+                                    @Override
+                                    public void publish() {}
+
+                                    @Override
+                                    public void activate() {}
+
+                                    @Override
+                                    public void invalidate() {}
+
+                                    @Override
+                                    public void close() {}
+                                });
+        final var documents =
+                new DefaultProjectDocuments(
+                        files, sourceReader, operations, automation, phase -> {});
         automation.registerDocuments(documents.handoff());
         assertTrue(automation.openProjectConnection().success());
         return new Fixture(documents, automation, operations);
     }
 
-    private static Editor open(ProjectDocuments documents, ProjectSourceReader reader, ProjectSourceReader.Request request) {
+    private static Editor open(
+            ProjectDocuments documents,
+            ProjectSourceReader reader,
+            ProjectSourceReader.Request request) {
         final var prepared = documents.prepare(request, read(reader, request), () -> false);
         assertInstanceOf(ProjectDocuments.Prepared.class, prepared, () -> prepared.toString());
         return documents.open((ProjectDocuments.Prepared) prepared);

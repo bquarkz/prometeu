@@ -1,19 +1,22 @@
 package p.studio.api.assets.metadata;
 
-import p.studio.api.assets.AssetFamily;
-
 import java.nio.file.Path;
+import java.util.List;
+import p.studio.api.assets.AssetFamily;
 
 public interface AssetMetadataService {
     record ScenePalette(String id, String name, boolean published) {}
 
-    java.util.List<ScenePalette> scenePalettes(Path glyphBankRoot);
+    List<ScenePalette> scenePalettes(Path glyphBankRoot);
 
     AssetStudioMetadataSnapshot read(Path assetRoot, AssetFamily assetFamily);
 
-    AssetMetadataWriteResult writeSceneBankMetadata(Path assetRoot, AssetStudioSceneBankMetadata metadata);
+    AssetMetadataWriteResult writeSceneBankMetadata(
+            Path assetRoot, AssetStudioSceneBankMetadata metadata);
 
-    AssetMetadataWriteResult writeGlyphSpecialization(Path assetRoot, AssetStudioGlyphSpecialization specialization);
+    AssetMetadataWriteResult writeGlyphSpecialization(
+            Path assetRoot, AssetStudioGlyphSpecialization specialization);
 
-    AssetMetadataWriteResult writeGlyphMaterialMetadata(Path assetRoot, AssetStudioGlyphMaterialMetadata metadata);
+    AssetMetadataWriteResult writeGlyphMaterialMetadata(
+            Path assetRoot, AssetStudioGlyphMaterialMetadata metadata);
 }

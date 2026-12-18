@@ -1,29 +1,28 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.ArrayList;
 import p.studio.compiler.messages.FESurfaceContext;
+import p.studio.compiler.pbs.PbsGenericDiagnostics;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Model;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Scope;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.TypeView;
 import p.studio.compiler.services.PbsInlineHintSurface;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 final class PbsFlowBodyAnalyzer {
     private final PbsFlowTypeOps typeOps = new PbsFlowTypeOps();
-    private final PbsFlowExpressionAnalyzer expressionAnalyzer = new PbsFlowExpressionAnalyzer(typeOps);
+    private final PbsFlowExpressionAnalyzer expressionAnalyzer =
+            new PbsFlowExpressionAnalyzer(typeOps);
     private final PbsFlowCompletionAnalyzer completionAnalyzer = new PbsFlowCompletionAnalyzer();
-    private final PbsFlowAssignmentAnalyzer assignmentAnalyzer = new PbsFlowAssignmentAnalyzer(
-            typeOps,
-            expressionAnalyzer,
-            this::analyzeBlock);
-    private final PbsFlowCallableBodyAnalyzer callableBodyAnalyzer = new PbsFlowCallableBodyAnalyzer(
-            typeOps,
-            completionAnalyzer,
-            this::analyzeBlock);
-    private PbsFlowStatementAnalyzer.InlineHintCollector inlineHintCollector = PbsFlowStatementAnalyzer.InlineHintCollector.noop();
+    private final PbsFlowAssignmentAnalyzer assignmentAnalyzer =
+            new PbsFlowAssignmentAnalyzer(typeOps, expressionAnalyzer, this::analyzeBlock);
+    private final PbsFlowCallableBodyAnalyzer callableBodyAnalyzer =
+            new PbsFlowCallableBodyAnalyzer(typeOps, completionAnalyzer, this::analyzeBlock);
+    private PbsFlowStatementAnalyzer.InlineHintCollector inlineHintCollector =
+            PbsFlowStatementAnalyzer.InlineHintCollector.noop();
 
     public void validate(
             final PbsAst.File ast,
@@ -36,7 +35,8 @@ final class PbsFlowBodyAnalyzer {
             final var model = Model.from(ast, supplementalTopDecls, feSurfaceContext, diagnostics);
 
             for (final var topDecl : ast.topDecls()) {
-                validateTopDecl(topDecl, model, p.studio.compiler.pbs.PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics));
+                validateTopDecl(
+                        topDecl, model, PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics));
             }
         } finally {
             inlineHintCollector = previousCollector;
@@ -71,7 +71,8 @@ final class PbsFlowBodyAnalyzer {
                 inlineHintCollector);
     }
 
-    private static final class InlineHintsCollector implements PbsFlowStatementAnalyzer.InlineHintCollector {
+    private static final class InlineHintsCollector
+            implements PbsFlowStatementAnalyzer.InlineHintCollector {
         private static final String TYPE_HINT_CATEGORY = "type";
 
         private final ArrayList<PbsInlineHintSurface> hints = new ArrayList<>();
@@ -80,7 +81,9 @@ final class PbsFlowBodyAnalyzer {
         @Override
         public void collect(final PbsAst.LetStatement letStatement, final TypeView inferredType) {
             final var label = formatter.format(inferredType);
-            if (label == null || letStatement.nameSpan() == null || letStatement.nameSpan().isNone()) {
+            if (label == null
+                    || letStatement.nameSpan() == null
+                    || letStatement.nameSpan().isNone()) {
                 return;
             }
             hints.add(new PbsInlineHintSurface(letStatement.nameSpan(), label, TYPE_HINT_CATEGORY));
@@ -92,16 +95,30 @@ final class PbsFlowBodyAnalyzer {
     }
 
     private void validateTopDecl(
-            final PbsAst.TopDecl topDecl,
-            final Model model,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.TopDecl topDecl, final Model model, final DiagnosticSink diagnostics) {
         if (topDecl instanceof PbsAst.GlobalDecl global && global.initializer() != null) {
             var expected = typeOps.typeFromTypeRef(global.explicitType(), model, null);
-            var actual = expressionAnalyzer.analyzeExpression(global.initializer(), new Scope(), expected,
-                    TypeView.unit(), null, null, model, diagnostics, PbsFlowSemanticSupport.ExprUse.VALUE, true,
-                    this::analyzeBlock).type();
-            if (!typeOps.compatible(actual, expected)) p.studio.compiler.source.diagnostics.Diagnostics.error(
-                    diagnostics,"E_SEM_GLOBAL_TYPE_MISMATCH","Global initializer does not match its declared type",global.span());
+            var actual =
+                    expressionAnalyzer
+                            .analyzeExpression(
+                                    global.initializer(),
+                                    new Scope(),
+                                    expected,
+                                    TypeView.unit(),
+                                    null,
+                                    null,
+                                    model,
+                                    diagnostics,
+                                    PbsFlowSemanticSupport.ExprUse.VALUE,
+                                    true,
+                                    this::analyzeBlock)
+                            .type();
+            if (!typeOps.compatible(actual, expected))
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_GLOBAL_TYPE_MISMATCH",
+                        "Global initializer does not match its declared type",
+                        global.span());
             return;
         }
         if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
@@ -109,14 +126,33 @@ final class PbsFlowBodyAnalyzer {
             return;
         }
         if (topDecl instanceof PbsAst.ImplementsDecl implementation) {
-            var ownerType = typeOps.typeFromTypeRef(PbsAst.TypeRef.simple(implementation.ownerName(), implementation.span()), model, null);
+            var ownerType =
+                    typeOps.typeFromTypeRef(
+                            PbsAst.TypeRef.simple(
+                                    implementation.ownerName(), implementation.span()),
+                            model,
+                            null);
             for (var method : implementation.methods()) {
                 var parameters = new ArrayList<PbsAst.Parameter>();
-                parameters.add(new PbsAst.Parameter(implementation.binderName(), PbsAst.TypeRef.simple(implementation.ownerName(), implementation.span()), implementation.span()));
+                parameters.add(
+                        new PbsAst.Parameter(
+                                implementation.binderName(),
+                                PbsAst.TypeRef.simple(
+                                        implementation.ownerName(), implementation.span()),
+                                implementation.span()));
                 parameters.addAll(method.parameters().asList());
-                validateCallableBody(ReadOnlyList.wrap(parameters), method.body(), typeOps.callableReturnType(
-                        method.returnKind(), method.returnType(), method.resultErrorType(), model), errorName(method.resultErrorType()),
-                        ownerType, model, diagnostics);
+                validateCallableBody(
+                        ReadOnlyList.wrap(parameters),
+                        method.body(),
+                        typeOps.callableReturnType(
+                                method.returnKind(),
+                                method.returnType(),
+                                method.resultErrorType(),
+                                model),
+                        errorName(method.resultErrorType()),
+                        ownerType,
+                        model,
+                        diagnostics);
             }
             return;
         }
@@ -180,23 +216,42 @@ final class PbsFlowBodyAnalyzer {
         }
     }
 
-    void validateFieldDefaults(PbsAst.StructDecl structDecl, Model model, DiagnosticSink diagnostics) {
+    void validateFieldDefaults(
+            PbsAst.StructDecl structDecl, Model model, DiagnosticSink diagnostics) {
         final var receiverType = TypeView.struct(structDecl.name());
         for (var field : structDecl.fields()) {
             if (field.defaultValue() == null) continue;
             var value = field.defaultValue();
             if (!isFieldDefaultConstant(value)) {
-                p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, "E_SEM_FIELD_DEFAULT_CONSTANT",
-                        "Field defaults must be literals", value.span());
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_FIELD_DEFAULT_CONSTANT",
+                        "Field defaults must be literals",
+                        value.span());
                 continue;
             }
             var expected = typeOps.typeFromTypeRef(field.typeRef(), model, receiverType);
-            var actual = expressionAnalyzer.analyzeExpression(value, new Scope(), expected,
-                    TypeView.unit(), null, null, model, diagnostics, PbsFlowSemanticSupport.ExprUse.VALUE, true,
-                    this::analyzeBlock).type();
+            var actual =
+                    expressionAnalyzer
+                            .analyzeExpression(
+                                    value,
+                                    new Scope(),
+                                    expected,
+                                    TypeView.unit(),
+                                    null,
+                                    null,
+                                    model,
+                                    diagnostics,
+                                    PbsFlowSemanticSupport.ExprUse.VALUE,
+                                    true,
+                                    this::analyzeBlock)
+                            .type();
             if (!typeOps.compatible(actual, expected)) {
-                p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, "E_SEM_FIELD_DEFAULT_TYPE",
-                        "Field default does not match the declared type", value.span());
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_FIELD_DEFAULT_TYPE",
+                        "Field default does not match the declared type",
+                        value.span());
             }
         }
     }
@@ -205,11 +260,15 @@ final class PbsFlowBodyAnalyzer {
         while (expression instanceof PbsAst.GroupExpr group) expression = group.expression();
         if (expression instanceof PbsAst.UnaryExpr unary && "-".equals(unary.operator())) {
             expression = unary.expression();
-            return expression instanceof PbsAst.IntLiteralExpr || expression instanceof PbsAst.FloatLiteralExpr;
+            return expression instanceof PbsAst.IntLiteralExpr
+                    || expression instanceof PbsAst.FloatLiteralExpr;
         }
-        return expression instanceof PbsAst.IntLiteralExpr || expression instanceof PbsAst.FloatLiteralExpr
-                || expression instanceof PbsAst.BoundedLiteralExpr || expression instanceof PbsAst.StringLiteralExpr
-                || expression instanceof PbsAst.BoolLiteralExpr || expression instanceof PbsAst.NoneExpr;
+        return expression instanceof PbsAst.IntLiteralExpr
+                || expression instanceof PbsAst.FloatLiteralExpr
+                || expression instanceof PbsAst.BoundedLiteralExpr
+                || expression instanceof PbsAst.StringLiteralExpr
+                || expression instanceof PbsAst.BoolLiteralExpr
+                || expression instanceof PbsAst.NoneExpr;
     }
 
     private void validateService(
@@ -218,7 +277,8 @@ final class PbsFlowBodyAnalyzer {
             final DiagnosticSink diagnostics) {
         final var receiverType = TypeView.service(serviceDecl.name());
         for (final var method : serviceDecl.methods()) {
-            if (method.attributes().stream().anyMatch(a -> "IntrinsicCall".equals(a.name()))) continue;
+            if (method.attributes().stream().anyMatch(a -> "IntrinsicCall".equals(a.name())))
+                continue;
             validateCallableBody(
                     method.parameters(),
                     method.body(),
@@ -241,12 +301,7 @@ final class PbsFlowBodyAnalyzer {
             final Model model,
             final DiagnosticSink diagnostics) {
         return new PbsFlowBodyContext(
-                new Scope(),
-                returnType,
-                resultErrorName,
-                receiverType,
-                model,
-                diagnostics);
+                new Scope(), returnType, resultErrorName, receiverType, model, diagnostics);
     }
 
     private void validateCallableBody(
@@ -260,12 +315,7 @@ final class PbsFlowBodyAnalyzer {
         validateCallableBody(
                 parameters,
                 body,
-                newCallableContext(
-                        returnType,
-                        resultErrorName,
-                        receiverType,
-                        model,
-                        diagnostics));
+                newCallableContext(returnType, resultErrorName, receiverType, model, diagnostics));
     }
 
     private String errorName(final PbsAst.TypeRef errorType) {
@@ -287,17 +337,20 @@ final class PbsFlowBodyAnalyzer {
             final TypeView receiverType,
             final Model model,
             final DiagnosticSink diagnostics,
-            final boolean valueContext, final TypeView expectedType) {
-        return statementAnalyzer().analyzeBlock(
-                block,
-                new PbsFlowBodyContext(
-                        outerScope,
-                        returnType,
-                        resultErrorName,
-                        receiverType,
-                        model,
-                        diagnostics),
-                valueContext, expectedType);
+            final boolean valueContext,
+            final TypeView expectedType) {
+        return statementAnalyzer()
+                .analyzeBlock(
+                        block,
+                        new PbsFlowBodyContext(
+                                outerScope,
+                                returnType,
+                                resultErrorName,
+                                receiverType,
+                                model,
+                                diagnostics),
+                        valueContext,
+                        expectedType);
     }
 
     private TypeView analyzeBlock(

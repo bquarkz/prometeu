@@ -10,9 +10,16 @@ public record BaselineVisualTheme(
         List<BaselineTokenStyle> tokenStyles,
         ThemeTone tone) {
 
-    public enum ThemeTone { DARK, LIGHT, UNSPECIFIED }
+    public enum ThemeTone {
+        DARK,
+        LIGHT,
+        UNSPECIFIED
+    }
 
-    public BaselineVisualTheme(String themeId, String displayName, BaselineEditorPalette editorPalette,
+    public BaselineVisualTheme(
+            String themeId,
+            String displayName,
+            BaselineEditorPalette editorPalette,
             List<BaselineTokenStyle> tokenStyles) {
         this(themeId, displayName, editorPalette, tokenStyles, ThemeTone.UNSPECIFIED);
     }
@@ -28,9 +35,7 @@ public record BaselineVisualTheme(
         }
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

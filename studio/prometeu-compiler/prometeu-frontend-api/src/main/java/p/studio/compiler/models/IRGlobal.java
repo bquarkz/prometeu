@@ -1,10 +1,9 @@
 package p.studio.compiler.models;
 
+import java.util.Objects;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
-
-import java.util.Objects;
 
 public record IRGlobal(
         FileId fileId,
@@ -27,9 +26,7 @@ public record IRGlobal(
         hiddenKind = hiddenKind == null ? IRHiddenGlobalKind.NONE : hiddenKind;
         isHidden = isHidden || hiddenKind != IRHiddenGlobalKind.NONE;
         span = span == null ? Span.none() : span;
-        origin = origin == null
-                ? new IRGlobalOrigin(fileId, moduleId, name, span, name)
-                : origin;
+        origin = origin == null ? new IRGlobalOrigin(fileId, moduleId, name, span, name) : origin;
     }
 
     public IRGlobal(

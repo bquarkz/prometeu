@@ -1,13 +1,15 @@
 package p.studio.ui.javafx.code;
 
+import static org.fxmisc.richtext.model.TwoDimensional.Bias.Forward;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.OptionalInt;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import org.fxmisc.richtext.CodeArea;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.api.session.ProjectLanguageService.EditorLayout;
-
-import static org.fxmisc.richtext.model.TwoDimensional.Bias.Forward;
 
 final class CodeIndentation {
     private static final int MAX_INTERACTIVE_INDENT = 4096;
@@ -27,13 +29,23 @@ final class CodeIndentation {
     }
 
     static void onTab(CodeArea area, KeyEvent event, boolean composing) {
-        if (event.isConsumed() || event.getCode() != KeyCode.TAB || !area.isEditable()
-                || area.isDisabled() || composing || event.isControlDown()
-                || event.isAltDown() || event.isMetaDown()) return;
+        if (event.isConsumed()
+                || event.getCode() != KeyCode.TAB
+                || !area.isEditable()
+                || area.isDisabled()
+                || composing
+                || event.isControlDown()
+                || event.isAltDown()
+                || event.isMetaDown()) return;
         if (event.isShiftDown()) {
             unindent(area, event);
         } else {
-            replace(area, event, area.getSelection().getStart(), area.getSelection().getEnd(), "    ");
+            replace(
+                    area,
+                    event,
+                    area.getSelection().getStart(),
+                    area.getSelection().getEnd(),
+                    "    ");
         }
     }
 
@@ -46,7 +58,7 @@ final class CodeIndentation {
         var lastPosition = area.offsetToPosition(end, Forward);
         int last = lastPosition.getMajor();
         if (end > start && lastPosition.getMinor() == 0) last--;
-        var removed = new java.util.ArrayList<RemovedIndent>();
+        var removed = new ArrayList<RemovedIndent>();
         var replacement = new StringBuilder();
         for (int line = first; line <= last; line++) {
             String text = area.getParagraph(line).getText();
@@ -73,16 +85,28 @@ final class CodeIndentation {
         event.consume();
     }
 
-    private static int adjustedPosition(int position, java.util.List<RemovedIndent> removed) {
+    private static int adjustedPosition(int position, List<RemovedIndent> removed) {
         int result = position;
-        for (var indent : removed) result -= Math.min(indent.length(), Math.max(0, position - indent.offset()));
+        for (var indent : removed)
+            result -= Math.min(indent.length(), Math.max(0, position - indent.offset()));
         return result;
     }
 
-    static void onEnter(CodeArea area, KeyEvent event, boolean composing, OptionalInt layout, EditorIndentationSetup indentationSetup) {
-        if (event.isConsumed() || event.getCode() != KeyCode.ENTER || !area.isEditable()
-                || area.isDisabled() || composing || event.isShiftDown() || event.isControlDown()
-                || event.isAltDown() || event.isMetaDown()) {
+    static void onEnter(
+            CodeArea area,
+            KeyEvent event,
+            boolean composing,
+            OptionalInt layout,
+            EditorIndentationSetup indentationSetup) {
+        if (event.isConsumed()
+                || event.getCode() != KeyCode.ENTER
+                || !area.isEditable()
+                || area.isDisabled()
+                || composing
+                || event.isShiftDown()
+                || event.isControlDown()
+                || event.isAltDown()
+                || event.isMetaDown()) {
             return;
         }
 
@@ -91,19 +115,35 @@ final class CodeIndentation {
         String text = area.getParagraph(insertion.getMajor()).getText();
         int indentation = prefixLength(text, insertion.getMinor());
         String prefix = layoutPrefix(layout, indentationSetup);
-        replace(area, event, start, area.getSelection().getEnd(),
+        replace(
+                area,
+                event,
+                start,
+                area.getSelection().getEnd(),
                 "\n" + (prefix == null ? text.substring(0, indentation) : prefix));
     }
 
-    static void onTyped(CodeArea area, KeyEvent event, boolean composing, EditorLayout layout, EditorIndentationSetup indentation) {
-        if (event.isConsumed() || !area.isEditable() || area.isDisabled() || composing
-                || event.isControlDown() || event.isMetaDown() || layout == null
-                || area.getSelection().getLength() != 0 || event.getCharacter().length() != 1) {
+    static void onTyped(
+            CodeArea area,
+            KeyEvent event,
+            boolean composing,
+            EditorLayout layout,
+            EditorIndentationSetup indentation) {
+        if (event.isConsumed()
+                || !area.isEditable()
+                || area.isDisabled()
+                || composing
+                || event.isControlDown()
+                || event.isMetaDown()
+                || layout == null
+                || area.getSelection().getLength() != 0
+                || event.getCharacter().length() != 1) {
             return;
         }
 
         int caret = area.getCaretPosition();
-        String prefix = layoutPrefix(layout.beforeClosing(caret, event.getCharacter()), indentation);
+        String prefix =
+                layoutPrefix(layout.beforeClosing(caret, event.getCharacter()), indentation);
         if (prefix == null) return;
         int column = area.getCaretColumn();
         if (column > MAX_INTERACTIVE_INDENT) return;
@@ -115,7 +155,8 @@ final class CodeIndentation {
     private static String layoutPrefix(OptionalInt level, EditorIndentationSetup indentation) {
         long count = (long) level.orElse(-1) * (indentation.usesTabs() ? 1 : indentation.width());
         return count >= 0 && count <= MAX_INTERACTIVE_INDENT
-                ? (indentation.usesTabs() ? "\t" : " ").repeat((int) count) : null;
+                ? (indentation.usesTabs() ? "\t" : " ").repeat((int) count)
+                : null;
     }
 
     private static void replace(CodeArea area, KeyEvent event, int start, int end, String text) {

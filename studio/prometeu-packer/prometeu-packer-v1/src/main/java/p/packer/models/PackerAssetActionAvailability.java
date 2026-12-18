@@ -1,14 +1,10 @@
 package p.packer.models;
 
+import java.util.Objects;
 import p.packer.messages.assets.AssetAction;
 
-import java.util.Objects;
-
 public record PackerAssetActionAvailability(
-        AssetAction action,
-        boolean enabled,
-        boolean visible,
-        String reason) {
+        AssetAction action, boolean enabled, boolean visible, String reason) {
 
     public PackerAssetActionAvailability {
         Objects.requireNonNull(action, "action");

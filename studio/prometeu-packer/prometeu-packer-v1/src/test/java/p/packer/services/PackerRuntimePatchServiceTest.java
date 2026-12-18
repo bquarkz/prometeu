@@ -1,6 +1,14 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Optional;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.packer.messages.PackerProjectContext;
@@ -10,45 +18,48 @@ import p.packer.repositories.PackerRuntimeAssetMaterializer;
 import p.packer.repositories.PackerRuntimeLoader;
 import p.packer.testing.PackerFixtureLocator;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 final class PackerRuntimePatchServiceTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void afterUpdateAssetContractRefreshesOneAssetProjectionAndCacheState() throws Exception {
         final ObjectMapper mapper = new ObjectMapper();
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("managed"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("managed"));
         writeTilePng(projectRoot.resolve("assets/ui/atlas/tile.png"));
         final var foundation = new PackerWorkspaceFoundation(mapper);
         final var parser = new PackerAssetDeclarationParser(mapper);
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        final var loader = new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer);
+        final var loader =
+                new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer);
         final var patchService = new PackerRuntimePatchService(parser, assetMaterializer);
         final var project = new PackerProjectContext("main", projectRoot);
 
         final var initialSnapshot = loader.load(project, 1L);
         final var registryEntry = initialSnapshot.registry().assets().getFirst();
-        final var updatedSnapshot = patchService.afterUpdateAssetContract(
-                initialSnapshot,
-                2L,
-                projectRoot.resolve("assets/ui/atlas"),
-                projectRoot.resolve("assets/ui/atlas/asset.json"),
-                Optional.of(registryEntry));
+        final var updatedSnapshot =
+                patchService.afterUpdateAssetContract(
+                        initialSnapshot,
+                        2L,
+                        projectRoot.resolve("assets/ui/atlas"),
+                        projectRoot.resolve("assets/ui/atlas/asset.json"),
+                        Optional.of(registryEntry));
 
         assertTrue(updatedSnapshot.cacheState().findAsset(registryEntry.assetId()).isPresent());
-        assertEquals(1, updatedSnapshot.assets().getFirst().walkProjection().buildCandidateFiles().size());
-        assertEquals("tile.png", updatedSnapshot.assets().getFirst().walkProjection().buildCandidateFiles().getFirst().relativePath());
+        assertEquals(
+                1,
+                updatedSnapshot.assets().getFirst().walkProjection().buildCandidateFiles().size());
+        assertEquals(
+                "tile.png",
+                updatedSnapshot
+                        .assets()
+                        .getFirst()
+                        .walkProjection()
+                        .buildCandidateFiles()
+                        .getFirst()
+                        .relativePath());
     }
 
     private Path copyFixture(String relativePath, Path targetRoot) throws Exception {

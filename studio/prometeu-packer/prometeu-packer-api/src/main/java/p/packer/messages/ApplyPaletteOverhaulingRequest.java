@@ -12,8 +12,10 @@ public record ApplyPaletteOverhaulingRequest(
         List<Map<String, Object>> selectedPalettes,
         Set<String> retiredPaletteIds) {
 
-    public ApplyPaletteOverhaulingRequest(PackerProjectContext project, AssetReference assetReference,
-                                         List<Map<String, Object>> selectedPalettes) {
+    public ApplyPaletteOverhaulingRequest(
+            PackerProjectContext project,
+            AssetReference assetReference,
+            List<Map<String, Object>> selectedPalettes) {
         this(project, assetReference, selectedPalettes, Set.of());
     }
 
@@ -21,8 +23,14 @@ public record ApplyPaletteOverhaulingRequest(
         retiredPaletteIds = Set.copyOf(retiredPaletteIds);
         Objects.requireNonNull(project, "project");
         Objects.requireNonNull(assetReference, "assetReference");
-        selectedPalettes = List.copyOf(Objects.requireNonNull(selectedPalettes, "selectedPalettes").stream()
-                .map(palette -> Map.copyOf(new LinkedHashMap<>(Objects.requireNonNull(palette, "palette"))))
-                .toList());
+        selectedPalettes =
+                List.copyOf(
+                        Objects.requireNonNull(selectedPalettes, "selectedPalettes").stream()
+                                .map(palette ->
+                                        Map.copyOf(
+                                                new LinkedHashMap<>(
+                                                        Objects.requireNonNull(
+                                                                palette, "palette"))))
+                                .toList());
     }
 }

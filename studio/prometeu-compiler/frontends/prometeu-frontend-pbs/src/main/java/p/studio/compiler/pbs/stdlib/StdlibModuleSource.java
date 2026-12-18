@@ -1,8 +1,7 @@
 package p.studio.compiler.pbs.stdlib;
 
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.Objects;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public record StdlibModuleSource(
         String project,
@@ -17,13 +16,10 @@ public record StdlibModuleSource(
         barrelSource = Objects.requireNonNull(barrelSource, "barrelSource");
     }
 
-    public record SourceFile(
-            String logicalPath,
-            String source) {
+    public record SourceFile(String logicalPath, String source) {
         public SourceFile {
             logicalPath = Objects.requireNonNull(logicalPath, "logicalPath");
             source = Objects.requireNonNull(source, "source");
         }
     }
 }
-

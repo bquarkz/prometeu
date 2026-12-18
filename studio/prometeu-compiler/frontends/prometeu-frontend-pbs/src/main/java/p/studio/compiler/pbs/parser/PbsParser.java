@@ -6,12 +6,11 @@ import p.studio.compiler.pbs.PbsSemanticKind;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-/**
- * High-level manual parser facade for PBS source files.
- */
+/** High-level manual parser facade for PBS source files. */
 public final class PbsParser {
     public record PresentedSource(PbsAst.File file, Map<Integer, PbsSemanticKind> names) {}
 
@@ -29,9 +28,12 @@ public final class PbsParser {
     private PbsParser(
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics,
-            final ParseMode parseMode, final Map<Integer, PbsSemanticKind> presentation) {
-        this.context = new PbsParserContext(new PbsTokenCursor(tokens), fileId, diagnostics, parseMode, presentation);
+            final DiagnosticSink diagnostics,
+            final ParseMode parseMode,
+            final Map<Integer, PbsSemanticKind> presentation) {
+        this.context =
+                new PbsParserContext(
+                        new PbsTokenCursor(tokens), fileId, diagnostics, parseMode, presentation);
         this.cursor = context.cursor();
 
         final var exprParser = new PbsExprParser(context, this::parseExpressionSurfaceBlock);
@@ -41,36 +43,39 @@ public final class PbsParser {
 
         this.blockParser = new PbsBlockParser(context, exprParser, typeParser);
 
-        final var declarationParser = new PbsDeclarationParser(
-                context,
-                exprParser,
-                attributeParser,
-                typeParser,
-                blockParser::parseBlock,
-                this::consumeDeclarationTerminator,
-                this::synchronizeTopLevel);
+        final var declarationParser =
+                new PbsDeclarationParser(
+                        context,
+                        exprParser,
+                        attributeParser,
+                        typeParser,
+                        blockParser::parseBlock,
+                        this::consumeDeclarationTerminator,
+                        this::synchronizeTopLevel);
         this.topLevelParser = new PbsTopLevelParser(context, attributeParser, declarationParser);
     }
 
     public static PbsAst.File parse(
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         return parse(tokens, fileId, diagnostics, ParseMode.ORDINARY);
     }
 
     public static PbsAst.File parse(
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics,
+            final DiagnosticSink diagnostics,
             final ParseMode parseMode) {
         return new PbsParser(tokens, fileId, diagnostics, parseMode, null).parseFile();
     }
 
-    public static PresentedSource parseForPresentation(ReadOnlyList<PbsToken> tokens, ParseMode parseMode) {
+    public static PresentedSource parseForPresentation(
+            ReadOnlyList<PbsToken> tokens, ParseMode parseMode) {
         final var names = new HashMap<Integer, PbsSemanticKind>();
-        final var file = new PbsParser(tokens, FileId.none(),
-                p.studio.compiler.source.diagnostics.DiagnosticSink.empty(), parseMode, names).parseFile();
+        final var file =
+                new PbsParser(tokens, FileId.none(), DiagnosticSink.empty(), parseMode, names)
+                        .parseFile();
         return new PresentedSource(file, Map.copyOf(names));
     }
 
@@ -82,7 +87,7 @@ public final class PbsParser {
     public static PbsAst.Expression parseExpression(
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         final var parser = new PbsParser(tokens, fileId, diagnostics, ParseMode.ORDINARY, null);
         final var expression = parser.expressionParser.parseExpression();
         return parser.cursor.isAtEnd() && !diagnostics.hasErrors() ? expression : null;
@@ -128,7 +133,10 @@ public final class PbsParser {
             }
         }
         if (depth > 0) {
-            context.report(cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected '}' to close declaration body");
+            context.report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                    "Expected '}' to close declaration body");
         }
         return end;
     }

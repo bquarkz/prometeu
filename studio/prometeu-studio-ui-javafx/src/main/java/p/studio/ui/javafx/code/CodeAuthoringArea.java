@@ -2,7 +2,6 @@ package p.studio.ui.javafx.code;
 
 import java.util.List;
 import java.util.function.IntFunction;
-
 import javafx.beans.InvalidationListener;
 import javafx.beans.value.ChangeListener;
 import javafx.css.CssMetaData;
@@ -19,11 +18,13 @@ import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
 
 final class CodeAuthoringArea extends CodeArea {
-    private static final javafx.css.PseudoClass EXECUTION_LINE = javafx.css.PseudoClass.getPseudoClass("debug-execution");
+    private static final javafx.css.PseudoClass EXECUTION_LINE =
+            javafx.css.PseudoClass.getPseudoClass("debug-execution");
     private static final StyleablePropertyFactory<CodeAuthoringArea> STYLES =
             new StyleablePropertyFactory<>(CodeArea.getClassCssMetaData());
     private static final CssMetaData<CodeAuthoringArea, Paint> GUIDE_PAINT =
-            STYLES.createPaintCssMetaData("-studio-indent-guide-color", area -> area.guidePaint, Color.TRANSPARENT);
+            STYLES.createPaintCssMetaData(
+                    "-studio-indent-guide-color", area -> area.guidePaint, Color.TRANSPARENT);
 
     private final StyleableObjectProperty<Paint> guidePaint =
             new SimpleStyleableObjectProperty<>(GUIDE_PAINT, this, "guidePaint", Color.TRANSPARENT);
@@ -34,20 +35,26 @@ final class CodeAuthoringArea extends CodeArea {
     private IntFunction<Node> breakpointControl = ignored -> null;
     private boolean guidesDirty = true;
     private final InvalidationListener invalidateGuides = observable -> guidesDirty = true;
-    private final ChangeListener<Double> scrollGuides = (observable, previous, current) -> guidesDirty = true;
+    private final ChangeListener<Double> scrollGuides =
+            (observable, previous, current) -> guidesDirty = true;
     private final Runnable paintGuides = this::paintGuides;
-    private final ChangeListener<Scene> moveGuides = (observable, previous, current) -> {
-        if (previous != null) {
-            previous.removePostLayoutPulseListener(paintGuides);
-        }
-        if (current != null) {
-            guidesDirty = true;
-            current.addPostLayoutPulseListener(paintGuides);
-        }
-    };
+    private final ChangeListener<Scene> moveGuides =
+            (observable, previous, current) -> {
+                if (previous != null) {
+                    previous.removePostLayoutPulseListener(paintGuides);
+                }
+                if (current != null) {
+                    guidesDirty = true;
+                    current.addPostLayoutPulseListener(paintGuides);
+                }
+            };
 
     CodeAuthoringArea(int indentationWidth) {
-        setParagraphGraphicFactory(index -> new CodeGutter(lineNumbers.apply(index), foldControl.apply(index), breakpointControl.apply(index)));
+        setParagraphGraphicFactory(index ->
+                new CodeGutter(
+                        lineNumbers.apply(index),
+                        foldControl.apply(index),
+                        breakpointControl.apply(index)));
         guides = new CodeIndentationGuides(indentationWidth);
         getChildren().add(guides);
         sceneProperty().addListener(moveGuides);
@@ -61,7 +68,9 @@ final class CodeAuthoringArea extends CodeArea {
         foldControl = control;
     }
 
-    void breakpointControl(IntFunction<Node> control) { breakpointControl = control; }
+    void breakpointControl(IntFunction<Node> control) {
+        breakpointControl = control;
+    }
 
     void refreshBreakpointGraphics() {
         for (int row = 0; row < getVisibleParagraphs().size(); row++) {
@@ -127,9 +136,14 @@ final class CodeAuthoringArea extends CodeArea {
     private void updateExecutionHighlights() {
         for (int row = 0; row < getVisibleParagraphs().size(); row++) {
             int index = visibleParToAllParIndex(row);
-            if (getParagraphGraphic(index) instanceof CodeGutter gutter && gutter.getParent() != null)
-                gutter.getParent().pseudoClassStateChanged(EXECUTION_LINE,
-                        getParagraph(index).getParagraphStyle().contains("debug-execution-line"));
+            if (getParagraphGraphic(index) instanceof CodeGutter gutter
+                    && gutter.getParent() != null)
+                gutter.getParent()
+                        .pseudoClassStateChanged(
+                                EXECUTION_LINE,
+                                getParagraph(index)
+                                        .getParagraphStyle()
+                                        .contains("debug-execution-line"));
         }
     }
 

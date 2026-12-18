@@ -3,11 +3,7 @@ package p.packer.dtos;
 import java.nio.file.Path;
 import java.util.Objects;
 
-public record PackerEmittedArtifactDTO(
-        String label,
-        Path path,
-        boolean canonical,
-        long sizeBytes) {
+public record PackerEmittedArtifactDTO(String label, Path path, boolean canonical, long sizeBytes) {
 
     public PackerEmittedArtifactDTO {
         label = Objects.requireNonNull(label, "label").trim();

@@ -1,12 +1,12 @@
 package p.studio.ui.javafx.ai;
 
+import java.util.function.*;
 import javafx.event.ActionEvent;
 import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import javafx.stage.*;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.components.StudioText;
-import java.util.function.*;
 
 /** Owned, nonblocking project dialogs. Closing the view cancels any pending edit. */
 final class AiChatDialogs implements AutoCloseable {
@@ -14,7 +14,9 @@ final class AiChatDialogs implements AutoCloseable {
     private Dialog<?> current;
     private boolean closed;
 
-    AiChatDialogs(Supplier<AppearanceContext> contexts) { this.contexts = contexts; }
+    AiChatDialogs(Supplier<AppearanceContext> contexts) {
+        this.contexts = contexts;
+    }
 
     void rename(Window owner, String title, Consumer<String> accepted) {
         if (closed || current != null) return;
@@ -30,16 +32,25 @@ final class AiChatDialogs implements AutoCloseable {
         var error = new StudioText(context, "ai.rename.required");
         error.setId("ai-rename-error");
         error.getStyleClass().add("project-error");
-        error.setVisible(false); error.setManaged(false);
+        error.setVisible(false);
+        error.setManaged(false);
         dialog.getDialogPane().setContent(new VBox(8, dialog.getDialogPane().getContent(), error));
-        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(ActionEvent.ACTION, event -> {
-            if (dialog.getEditor().getText().strip().isEmpty()) {
-                error.setVisible(true); error.setManaged(true); event.consume();
-                if (dialog.getDialogPane().getScene().getWindow() instanceof Stage stage) stage.sizeToScene();
-            }
-        });
+        dialog.getDialogPane()
+                .lookupButton(ButtonType.OK)
+                .addEventFilter(
+                        ActionEvent.ACTION,
+                        event -> {
+                            if (dialog.getEditor().getText().strip().isEmpty()) {
+                                error.setVisible(true);
+                                error.setManaged(true);
+                                event.consume();
+                                if (dialog.getDialogPane().getScene().getWindow()
+                                        instanceof Stage stage) stage.sizeToScene();
+                            }
+                        });
         dialog.setOnHidden(event -> {
-            current = null; context.close();
+            current = null;
+            context.close();
             if (!closed && dialog.getResult() != null) accepted.accept(dialog.getResult());
         });
         dialog.show();
@@ -54,14 +65,20 @@ final class AiChatDialogs implements AutoCloseable {
         prepare(dialog, owner, context, "ai-delete-dialog", "ai.delete.title", "ai.delete");
         context.observe(() -> dialog.setContentText(context.text("ai.delete.confirm", title)));
         dialog.setOnHidden(event -> {
-            current = null; context.close();
+            current = null;
+            context.close();
             if (!closed && dialog.getResult() == ButtonType.OK) accepted.run();
         });
         dialog.show();
     }
 
-    private void prepare(Dialog<?> dialog, Window owner, AppearanceContext context,
-            String id, String titleKey, String confirmKey) {
+    private void prepare(
+            Dialog<?> dialog,
+            Window owner,
+            AppearanceContext context,
+            String id,
+            String titleKey,
+            String confirmKey) {
         current = dialog;
         dialog.initOwner(owner);
         dialog.initModality(Modality.WINDOW_MODAL);
@@ -72,13 +89,16 @@ final class AiChatDialogs implements AutoCloseable {
         context.observe(() -> dialog.setTitle(context.text(titleKey)));
         var confirm = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
         var cancel = (Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL);
-        confirm.setId("ai-dialog-confirm"); cancel.setId("ai-dialog-cancel");
-        confirm.getStyleClass().add("studio-button"); cancel.getStyleClass().add("studio-button");
+        confirm.setId("ai-dialog-confirm");
+        cancel.setId("ai-dialog-cancel");
+        confirm.getStyleClass().add("studio-button");
+        cancel.getStyleClass().add("studio-button");
         context.bindText(confirm, confirmKey);
         context.bindText(cancel, "settings.cancel");
     }
 
-    @Override public void close() {
+    @Override
+    public void close() {
         closed = true;
         if (current != null) current.close();
     }

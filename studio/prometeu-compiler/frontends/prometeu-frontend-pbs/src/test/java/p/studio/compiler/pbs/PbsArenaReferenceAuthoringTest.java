@@ -1,13 +1,37 @@
 package p.studio.compiler.pbs;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.localization.ModuleResources;
+import p.studio.api.localization.ModuleResources.ResourceId;
+import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.BehaviourUI;
 import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.GameObjectUI;
+import p.studio.api.project.EditorScene.GlyphUI;
 import p.studio.api.project.EditorScene.Placement;
 import p.studio.api.project.EditorScene.PropertyKey;
+import p.studio.api.project.EditorScene.Transform;
+import p.studio.api.project.EditorScene.Vector2;
+import p.studio.api.project.LegacyLabelMigration;
+import p.studio.api.project.LegacyLabelMigration.Choice;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
+import p.studio.compiler.models.SourceKind;
+import p.studio.compiler.pbs.ast.PbsAst.FunctionDecl;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
@@ -15,19 +39,11 @@ import p.studio.compiler.source.identifiers.FileId;
 import p.studio.core.project.ProjectSceneFiles;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
-import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 class PbsArenaReferenceAuthoringTest {
     private static final PropertyKey PEER = new PropertyKey("Reader", "peerObject");
     private static final PropertyKey OPTIONAL = new PropertyKey("Reader", "optionalPeer");
-    private static final String SCHEMAS = """
+    private static final String SCHEMAS =
+            """
             [Behaviour(name="Reader")]
             rom ReaderDef {
                 [Field(name="peerObject")]
@@ -42,69 +58,121 @@ class PbsArenaReferenceAuthoringTest {
 
     @TempDir Path project;
 
-    @Test void uiBehaviourSchemasKeepTheirDomainAndRejectDuplicateNames() throws Exception {
+    @Test
+    void uiBehaviourSchemasKeepTheirDomainAndRejectDuplicateNames() throws Exception {
         var src = Files.createDirectory(project.resolve("src"));
         var source = src.resolve("main.pbs");
-        Files.writeString(source, "[BehaviourUI(name=\"Gauge\")] rom GaugeDef { [Field(initial=4)] value: int; }");
+        Files.writeString(
+                source,
+                "[BehaviourUI(name=\"Gauge\")] rom GaugeDef { [Field(initial=4)] value: int; }");
         var schemas = new PbsArenaBehaviours().discover(project, 1, "Game");
-        assertEquals(p.studio.api.project.ArenaBehaviourProvider.Domain.UI, schemas.get("Gauge").domain());
+        assertEquals(ArenaBehaviourProvider.Domain.UI, schemas.get("Gauge").domain());
         assertEquals(4, schemas.get("Gauge").fields().get("value").defaultValue());
-        assertEquals(p.studio.api.project.ArenaBehaviourProvider.Domain.UI, schemas.get("GlyphUI").domain());
-        Files.writeString(source, "[BehaviourUI(name=\"Gauge\")] rom GaugeDef {} [Behaviour(name=\"Gauge\")] rom ArenaGaugeDef {}");
-        assertThrows(IllegalArgumentException.class, () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
+        assertEquals(ArenaBehaviourProvider.Domain.UI, schemas.get("GlyphUI").domain());
+        Files.writeString(
+                source,
+                "[BehaviourUI(name=\"Gauge\")] rom GaugeDef {} [Behaviour(name=\"Gauge\")] rom ArenaGaugeDef {}");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
     }
 
-    @Test void docCanDeclareStableCodeWithoutChangingOriginalMarkdown() {
-        String source = "[Doc(code=\"guide.key\", markdown=\"\"\"Original help\"\"\")] fn help() -> int { return 1; }";
+    @Test
+    void docCanDeclareStableCodeWithoutChangingOriginalMarkdown() {
+        String source =
+                "[Doc(code=\"guide.key\", markdown=\"\"\"Original help\"\"\")] fn help() -> int { return 1; }";
         var diagnostics = DiagnosticSink.empty();
         var id = new FileId(0);
         var ast = PbsParser.parse(PbsLexer.lex(source, id, diagnostics), id, diagnostics);
-        var function = (p.studio.compiler.pbs.ast.PbsAst.FunctionDecl) ast.topDecls().getFirst();
-        assertEquals("guide.key", PbsDocumentationTextBlockNormalizer.codeFromAttributes(function.attributes()));
-        assertEquals("Original help", PbsDocumentationTextBlockNormalizer.fromAttributes(function.attributes()));
-        new PbsFrontendCompiler().compileFile(id, source, diagnostics, p.studio.compiler.models.SourceKind.PROJECT);
+        var function = (FunctionDecl) ast.topDecls().getFirst();
+        assertEquals(
+                "guide.key",
+                PbsDocumentationTextBlockNormalizer.codeFromAttributes(function.attributes()));
+        assertEquals(
+                "Original help",
+                PbsDocumentationTextBlockNormalizer.fromAttributes(function.attributes()));
+        new PbsFrontendCompiler().compileFile(id, source, diagnostics, SourceKind.PROJECT);
         assertFalse(diagnostics.hasErrors(), () -> diagnostics.iterator().next().getMessage());
         var invalid = DiagnosticSink.empty();
-        new PbsFrontendCompiler().compileFile(id, source.replace("guide.key", "   "), invalid,
-                p.studio.compiler.models.SourceKind.PROJECT);
+        new PbsFrontendCompiler()
+                .compileFile(id, source.replace("guide.key", "   "), invalid, SourceKind.PROJECT);
         assertTrue(invalid.hasErrors());
     }
 
-    @Test void behaviourSchemasKeepTheirDeclaringModule() throws Exception {
-        Files.writeString(project.resolve("prometeu.json"), "{\"name\":\"example\",\"language\":\"pbs\"}");
+    @Test
+    void behaviourSchemasKeepTheirDeclaringModule() throws Exception {
+        Files.writeString(
+                project.resolve("prometeu.json"), "{\"name\":\"example\",\"language\":\"pbs\"}");
         var src = Files.createDirectory(project.resolve("src"));
-        Files.writeString(src.resolve("root.pbs"), """
+        Files.writeString(
+                src.resolve("root.pbs"),
+                """
                 [Behaviour(name="Root")] rom RootDef {
                   [Label(code="amount", text="Amount")] amount: int;
                 }
                 """);
         var nested = Files.createDirectory(src.resolve("nested"));
-        Files.writeString(nested.resolve("nested.pbs"), """
+        Files.writeString(
+                nested.resolve("nested.pbs"),
+                """
                 [Behaviour(name="Nested")] rom NestedDef {
                   [Tip(code="amount.tip", text="Original tip")]
                   [Label(code="amount", text="Amount")] amount: int;
                 }
                 """);
-        Files.writeString(Files.createDirectory(src.resolve("i18n")).resolve("pt.properties"), "amount=Raiz\n");
-        Files.writeString(Files.createDirectory(nested.resolve("i18n")).resolve("pt.properties"), "amount=Aninhado\namount.tip=Dica base\n");
+        Files.writeString(
+                Files.createDirectory(src.resolve("i18n")).resolve("pt.properties"),
+                "amount=Raiz\n");
+        Files.writeString(
+                Files.createDirectory(nested.resolve("i18n")).resolve("pt.properties"),
+                "amount=Aninhado\namount.tip=Dica base\n");
         Files.writeString(nested.resolve("i18n/pt-PT.properties"), "amount=Produtor\n");
-        var complement = Files.createDirectories(project.resolve("i18n/complements/example/nested"));
-        Files.writeString(complement.resolve("pt-BR.properties"), "amount=Regional\namount.tip=Dica regional\n");
+        var complement =
+                Files.createDirectories(project.resolve("i18n/complements/example/nested"));
+        Files.writeString(
+                complement.resolve("pt-BR.properties"),
+                "amount=Regional\namount.tip=Dica regional\n");
         Files.writeString(complement.resolve("pt.properties"), "amount=Complemento\n");
         Files.writeString(complement.resolve("pt-PT.properties"), "amount=Consumidor\n");
         var schemas = new PbsArenaBehaviours().discover(project, 1, "Game");
         assertEquals("@example:", schemas.get("Root").module());
         assertEquals("@example:nested", schemas.get("Nested").module());
-        assertEquals("Raiz", schemas.get("Root").fields().get("amount").label(java.util.Locale.forLanguageTag("pt-BR"), "amount"));
-        assertEquals("Regional", schemas.get("Nested").fields().get("amount").label(java.util.Locale.forLanguageTag("pt-BR"), "amount"));
-        assertEquals("Aninhado", schemas.get("Nested").fields().get("amount").label(java.util.Locale.forLanguageTag("pt"), "amount"));
-        assertEquals("Produtor", schemas.get("Nested").fields().get("amount").label(java.util.Locale.forLanguageTag("pt-PT"), "amount"));
-        assertEquals("Dica regional", schemas.get("Nested").fields().get("amount").tip(java.util.Locale.forLanguageTag("pt-BR")));
-        assertEquals("Dica base", schemas.get("Nested").fields().get("amount").tip(java.util.Locale.forLanguageTag("pt-PT")));
-        assertEquals("Original tip", schemas.get("Nested").fields().get("amount").tip(java.util.Locale.ENGLISH));
+        assertEquals(
+                "Raiz",
+                schemas.get("Root")
+                        .fields()
+                        .get("amount")
+                        .label(Locale.forLanguageTag("pt-BR"), "amount"));
+        assertEquals(
+                "Regional",
+                schemas.get("Nested")
+                        .fields()
+                        .get("amount")
+                        .label(Locale.forLanguageTag("pt-BR"), "amount"));
+        assertEquals(
+                "Aninhado",
+                schemas.get("Nested")
+                        .fields()
+                        .get("amount")
+                        .label(Locale.forLanguageTag("pt"), "amount"));
+        assertEquals(
+                "Produtor",
+                schemas.get("Nested")
+                        .fields()
+                        .get("amount")
+                        .label(Locale.forLanguageTag("pt-PT"), "amount"));
+        assertEquals(
+                "Dica regional",
+                schemas.get("Nested").fields().get("amount").tip(Locale.forLanguageTag("pt-BR")));
+        assertEquals(
+                "Dica base",
+                schemas.get("Nested").fields().get("amount").tip(Locale.forLanguageTag("pt-PT")));
+        assertEquals(
+                "Original tip", schemas.get("Nested").fields().get("amount").tip(Locale.ENGLISH));
     }
 
-    @Test void normalizedLocaleCollisionsIdentifyBothCatalogs() throws Exception {
+    @Test
+    void normalizedLocaleCollisionsIdentifyBothCatalogs() throws Exception {
         var src = Files.createDirectory(project.resolve("src"));
         Files.writeString(src.resolve("root.pbs"), "[Behaviour(name=\"Root\")] rom RootDef {}");
         var i18n = Files.createDirectory(src.resolve("i18n"));
@@ -112,153 +180,305 @@ class PbsArenaReferenceAuthoringTest {
         var second = i18n.resolve("pt_BR.properties");
         Files.writeString(first, "amount=Um\n");
         Files.writeString(second, "amount=Dois\n");
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
+        var failure =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
         assertTrue(failure.getMessage().contains(first.toString()));
         assertTrue(failure.getMessage().contains(second.toString()));
     }
 
-    @Test void dependencyModulesKeepSeparateCatalogs() throws Exception {
+    @Test
+    void dependencyModulesKeepSeparateCatalogs() throws Exception {
         var first = Files.createDirectories(project.resolve("first/src"));
         var second = Files.createDirectories(project.resolve("second/src"));
         Files.writeString(first.getParent().resolve("prometeu.json"), "{\"name\":\"first\"}");
         Files.writeString(second.getParent().resolve("prometeu.json"), "{\"name\":\"second\"}");
-        Files.writeString(first.resolve("main.pbs"), "[Behaviour(name=\"First\")] rom FirstDef { [Label(code=\"same\")] value: int; }");
-        Files.writeString(second.resolve("main.pbs"), "[Behaviour(name=\"Second\")] rom SecondDef { [Label(code=\"same\")] value: int; }");
-        Files.writeString(Files.createDirectory(first.resolve("i18n")).resolve("pt.properties"), "same=Primeiro\n");
-        Files.writeString(Files.createDirectory(second.resolve("i18n")).resolve("pt.properties"), "same=Segundo\n");
-        var schemas = new PbsArenaBehaviours().discover(project, 1, "Game", java.util.List.of(first.getParent(), second.getParent()));
-        var pt = java.util.Locale.forLanguageTag("pt");
+        Files.writeString(
+                first.resolve("main.pbs"),
+                "[Behaviour(name=\"First\")] rom FirstDef { [Label(code=\"same\")] value: int; }");
+        Files.writeString(
+                second.resolve("main.pbs"),
+                "[Behaviour(name=\"Second\")] rom SecondDef { [Label(code=\"same\")] value: int; }");
+        Files.writeString(
+                Files.createDirectory(first.resolve("i18n")).resolve("pt.properties"),
+                "same=Primeiro\n");
+        Files.writeString(
+                Files.createDirectory(second.resolve("i18n")).resolve("pt.properties"),
+                "same=Segundo\n");
+        var schemas =
+                new PbsArenaBehaviours()
+                        .discover(
+                                project, 1, "Game", List.of(first.getParent(), second.getParent()));
+        var pt = Locale.forLanguageTag("pt");
         assertEquals("@first:", schemas.get("First").module());
         assertEquals("Primeiro", schemas.get("First").fields().get("value").label(pt, "value"));
         assertEquals("Segundo", schemas.get("Second").fields().get("value").label(pt, "value"));
     }
 
-    @Test void labelCannotConsumeMarkdownInSourceOrPackage() throws Exception {
+    @Test
+    void labelCannotConsumeMarkdownInSourceOrPackage() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"name\":\"lib\"}");
         var src = Files.createDirectory(project.resolve("src"));
-        Files.writeString(src.resolve("main.pbs"), "[Behaviour(name=\"Item\")] rom ItemDef { [Label(code=\"label\")] value: int; }");
+        Files.writeString(
+                src.resolve("main.pbs"),
+                "[Behaviour(name=\"Item\")] rom ItemDef { [Label(code=\"label\")] value: int; }");
         var i18n = Files.createDirectory(src.resolve("i18n"));
         Files.writeString(i18n.resolve("pt.properties"), "label=@markdown:label.md\n");
         Files.writeString(i18n.resolve("label.md"), "# Documento\n");
-        assertThrows(IllegalArgumentException.class, () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
         var published = project.resolve("published");
-        assertThrows(IllegalArgumentException.class, () -> PbsProjectPackage.publish(project, published));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PbsProjectPackage.publish(project, published));
         assertFalse(Files.exists(published));
     }
 
-    @Test void packagedResourcesAreReadFromVersionedIndex() throws Exception {
+    @Test
+    void packagedResourcesAreReadFromVersionedIndex() throws Exception {
         var source = Files.createDirectories(project.resolve("producer/src"));
         Files.writeString(source.getParent().resolve("prometeu.json"), "{\"name\":\"lib\"}");
-        Files.writeString(source.resolve("main.pbs"), "[Behaviour(name=\"Library\")] rom LibraryDef { [Label(code=\"label\")] value: int; }");
+        Files.writeString(
+                source.resolve("main.pbs"),
+                "[Behaviour(name=\"Library\")] rom LibraryDef { [Label(code=\"label\")] value: int; }");
         var i18n = Files.createDirectory(source.resolve("i18n"));
-        Files.writeString(i18n.resolve("pt.properties"), "label=Primeira\nhelp=@markdown:help.md\nhelper.guide=@markdown:help.md\n");
+        Files.writeString(
+                i18n.resolve("pt.properties"),
+                "label=Primeira\nhelp=@markdown:help.md\nhelper.guide=@markdown:help.md\n");
         Files.writeString(i18n.resolve("help.md"), "# Ajuda\n");
-        Files.writeString(Files.createDirectory(i18n.resolve("original")).resolve("guide.md"), "# Original guide\n");
+        Files.writeString(
+                Files.createDirectory(i18n.resolve("original")).resolve("guide.md"),
+                "# Original guide\n");
         var version1 = project.resolve("version1");
         PbsProjectPackage.publish(source.getParent(), version1);
-        var resources = new PbsAuthoringResources(project, java.util.List.of(version1), 1);
-        var helper = new p.studio.api.localization.ModuleResources.ResourceId("@lib:", "help",
-                p.studio.api.localization.ModuleResources.Format.MARKDOWN);
+        var resources = new PbsAuthoringResources(project, List.of(version1), 1);
+        var helper = new ResourceId("@lib:", "help", ModuleResources.Format.MARKDOWN);
         Files.writeString(project.resolve("prometeu.json"), "{\"name\":\"consumer\"}");
-        assertEquals("# Ajuda\n", resources.resolve(helper, java.util.Locale.forLanguageTag("pt"), "Original"));
-        var standalone = resources.helpers().stream().filter(item -> item.resource().module().equals("@lib:")
-                && item.resource().key().equals("helper.guide")).findFirst().orElseThrow();
+        assertEquals(
+                "# Ajuda\n", resources.resolve(helper, Locale.forLanguageTag("pt"), "Original"));
+        var standalone =
+                resources.helpers().stream()
+                        .filter(item ->
+                                item.resource().module().equals("@lib:")
+                                        && item.resource().key().equals("helper.guide"))
+                        .findFirst()
+                        .orElseThrow();
         assertEquals("# Original guide\n", standalone.original());
-        assertEquals("# Ajuda\n", resources.resolve(standalone.resource(), java.util.Locale.forLanguageTag("pt"), standalone.original()));
-        assertEquals("Original", resources.resolve(helper, java.util.Locale.ENGLISH, "Original"));
+        assertEquals(
+                "# Ajuda\n",
+                resources.resolve(
+                        standalone.resource(), Locale.forLanguageTag("pt"), standalone.original()));
+        assertEquals("Original", resources.resolve(helper, Locale.ENGLISH, "Original"));
         var complement = Files.createDirectories(project.resolve("i18n/complements/lib"));
         Files.writeString(complement.resolve("pt_BR.properties"), "help=@markdown:regional.md\n");
         Files.writeString(complement.resolve("regional.md"), "Ajuda regional");
         Files.writeString(complement.resolve("pt.properties"), "help=@markdown:base.md\n");
         Files.writeString(complement.resolve("base.md"), "Complemento base");
-        assertEquals("Ajuda regional", resources.resolve(helper, java.util.Locale.forLanguageTag("pt-BR"), "Original"));
-        assertEquals("# Ajuda\n", resources.resolve(helper, java.util.Locale.forLanguageTag("pt"), "Original"));
-        var color = new p.studio.api.localization.ModuleResources.ResourceId("@core:color", "color.rgb",
-                p.studio.api.localization.ModuleResources.Format.MARKDOWN);
-        assertTrue(resources.resolve(color, java.util.Locale.forLanguageTag("pt-BR"), "Original").contains("vermelho"));
+        assertEquals(
+                "Ajuda regional",
+                resources.resolve(helper, Locale.forLanguageTag("pt-BR"), "Original"));
+        assertEquals(
+                "# Ajuda\n", resources.resolve(helper, Locale.forLanguageTag("pt"), "Original"));
+        var color = new ResourceId("@core:color", "color.rgb", ModuleResources.Format.MARKDOWN);
+        assertTrue(
+                resources
+                        .resolve(color, Locale.forLanguageTag("pt-BR"), "Original")
+                        .contains("vermelho"));
         Files.writeString(i18n.resolve("pt.properties"), "label=Segunda\n");
         var version2 = project.resolve("version2");
         PbsProjectPackage.publish(source.getParent(), version2);
         assertFalse(Files.exists(version1.resolve("src/i18n/pt.properties")));
         var provider = new PbsArenaBehaviours();
-        var pt = java.util.Locale.forLanguageTag("pt");
-        assertEquals("Primeira", provider.discover(project, 1, "Game", java.util.List.of(version1))
-                .get("Library").fields().get("value").label(pt, "value"));
-        assertEquals("Segunda", provider.discover(project, 1, "Game", java.util.List.of(version2))
-                .get("Library").fields().get("value").label(pt, "value"));
+        var pt = Locale.forLanguageTag("pt");
+        assertEquals(
+                "Primeira",
+                provider.discover(project, 1, "Game", List.of(version1))
+                        .get("Library")
+                        .fields()
+                        .get("value")
+                        .label(pt, "value"));
+        assertEquals(
+                "Segunda",
+                provider.discover(project, 1, "Game", List.of(version2))
+                        .get("Library")
+                        .fields()
+                        .get("value")
+                        .label(pt, "value"));
         Files.writeString(i18n.resolve("pt.properties"), "help=@markdown:absent.md\n");
-        assertThrows(IllegalArgumentException.class, () -> PbsProjectPackage.publish(source.getParent(), project.resolve("invalid")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PbsProjectPackage.publish(source.getParent(), project.resolve("invalid")));
         assertFalse(Files.exists(project.resolve("invalid")));
     }
 
-    @Test void publicationCombinesRootsAndKeepsProjectRootLegacySeparate() throws Exception {
+    @Test
+    void publicationCombinesRootsAndKeepsProjectRootLegacySeparate() throws Exception {
         var producer = Files.createDirectory(project.resolve("multi"));
         Files.writeString(producer.resolve("prometeu.json"), "{\"name\":\"lib\"}");
         var first = Files.createDirectories(producer.resolve("one/lights"));
         var second = Files.createDirectories(producer.resolve("two/lights"));
-        Files.writeString(first.resolve("first.pbs"), "[Behaviour(name=\"One\")] rom OneDef { [Label(code=\"one\")] value: int; }");
-        Files.writeString(second.resolve("second.pbs"), "[Behaviour(name=\"Two\")] rom TwoDef { [Label(code=\"two\")] value: int; }");
-        Files.writeString(Files.createDirectory(first.resolve("i18n")).resolve("pt.properties"), "one=Um\n");
-        Files.writeString(Files.createDirectory(second.resolve("i18n")).resolve("pt.properties"), "two=Dois\n");
+        Files.writeString(
+                first.resolve("first.pbs"),
+                "[Behaviour(name=\"One\")] rom OneDef { [Label(code=\"one\")] value: int; }");
+        Files.writeString(
+                second.resolve("second.pbs"),
+                "[Behaviour(name=\"Two\")] rom TwoDef { [Label(code=\"two\")] value: int; }");
+        Files.writeString(
+                Files.createDirectory(first.resolve("i18n")).resolve("pt.properties"), "one=Um\n");
+        Files.writeString(
+                Files.createDirectory(second.resolve("i18n")).resolve("pt.properties"),
+                "two=Dois\n");
         var pkg = project.resolve("multi-package");
-        var ambiguous = assertThrows(IllegalArgumentException.class,
-                () -> PbsProjectPackage.publish(producer, project.resolve("overlap-package"), java.util.List.of(Path.of("."), Path.of("one"))));
+        var ambiguous =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                PbsProjectPackage.publish(
+                                        producer,
+                                        project.resolve("overlap-package"),
+                                        List.of(Path.of("."), Path.of("one"))));
         assertTrue(ambiguous.getMessage().contains("Ambiguous source roots"));
-        var sourceSchemas = new PbsArenaBehaviours().discover(producer, 1, "Game", java.util.List.of(),
-                java.util.List.of(producer.resolve("one"), producer.resolve("two")));
-        var sourceResources = new PbsAuthoringResources(producer, java.util.List.of(), 1,
-                Map.of(producer, java.util.List.of(producer.resolve("one"), producer.resolve("two"))));
-        var oneResource = new p.studio.api.localization.ModuleResources.ResourceId("@lib:lights", "one",
-                p.studio.api.localization.ModuleResources.Format.TEXT);
-        assertEquals("Um", sourceResources.resolve(oneResource, java.util.Locale.forLanguageTag("pt"), "Original"));
-        PbsProjectPackage.publish(producer, pkg, java.util.List.of(Path.of("one"), Path.of("two")));
-        var schemas = new PbsArenaBehaviours().discover(project, 1, "Game", java.util.List.of(pkg));
-        assertEquals("Um", schemas.get("One").fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
-        assertEquals("Dois", schemas.get("Two").fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
-        assertEquals(sourceSchemas.get("One").fields().get("value").labels(), schemas.get("One").fields().get("value").labels());
-        assertEquals(sourceSchemas.get("Two").fields().get("value").labels(), schemas.get("Two").fields().get("value").labels());
+        var sourceSchemas =
+                new PbsArenaBehaviours()
+                        .discover(
+                                producer,
+                                1,
+                                "Game",
+                                List.of(),
+                                List.of(producer.resolve("one"), producer.resolve("two")));
+        var sourceResources =
+                new PbsAuthoringResources(
+                        producer,
+                        List.of(),
+                        1,
+                        Map.of(
+                                producer,
+                                List.of(producer.resolve("one"), producer.resolve("two"))));
+        var oneResource = new ResourceId("@lib:lights", "one", ModuleResources.Format.TEXT);
+        assertEquals(
+                "Um",
+                sourceResources.resolve(oneResource, Locale.forLanguageTag("pt"), "Original"));
+        PbsProjectPackage.publish(producer, pkg, List.of(Path.of("one"), Path.of("two")));
+        var schemas = new PbsArenaBehaviours().discover(project, 1, "Game", List.of(pkg));
+        assertEquals(
+                "Um",
+                schemas.get("One")
+                        .fields()
+                        .get("value")
+                        .label(Locale.forLanguageTag("pt"), "value"));
+        assertEquals(
+                "Dois",
+                schemas.get("Two")
+                        .fields()
+                        .get("value")
+                        .label(Locale.forLanguageTag("pt"), "value"));
+        assertEquals(
+                sourceSchemas.get("One").fields().get("value").labels(),
+                schemas.get("One").fields().get("value").labels());
+        assertEquals(
+                sourceSchemas.get("Two").fields().get("value").labels(),
+                schemas.get("Two").fields().get("value").labels());
         Files.writeString(second.resolve("i18n/pt.properties"), "one=Duplicado\n");
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> PbsProjectPackage.publish(producer, project.resolve("duplicate-package"), java.util.List.of(Path.of("one"), Path.of("two"))));
+        var failure =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                PbsProjectPackage.publish(
+                                        producer,
+                                        project.resolve("duplicate-package"),
+                                        List.of(Path.of("one"), Path.of("two"))));
         assertTrue(failure.getMessage().contains(first.toString()));
         assertTrue(failure.getMessage().contains(second.toString()));
         Files.writeString(second.resolve("i18n/bad!.properties"), "bad=value\n");
-        assertThrows(IllegalArgumentException.class, () -> PbsProjectPackage.publish(producer,
-                project.resolve("invalid-locale-package"), java.util.List.of(Path.of("two"))));
-        assertThrows(IllegalArgumentException.class, () -> new PbsArenaBehaviours().discover(producer, 1, "Game", java.util.List.of(),
-                java.util.List.of(producer.resolve("one"), producer.resolve("two"))));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        PbsProjectPackage.publish(
+                                producer,
+                                project.resolve("invalid-locale-package"),
+                                List.of(Path.of("two"))));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new PbsArenaBehaviours()
+                                .discover(
+                                        producer,
+                                        1,
+                                        "Game",
+                                        List.of(),
+                                        List.of(producer.resolve("one"), producer.resolve("two"))));
 
         var rootProject = Files.createDirectory(project.resolve("root-source"));
         Files.writeString(rootProject.resolve("prometeu.json"), "{\"name\":\"root\"}");
-        Files.writeString(rootProject.resolve("main.pbs"), "[Behaviour(name=\"Root\")] rom RootDef { [Label(code=\"same\", text=\"Original\")] value: int; }");
-        Files.writeString(Files.createDirectories(rootProject.resolve(".workspace/repos/external/src")).resolve("main.pbs"),
+        Files.writeString(
+                rootProject.resolve("main.pbs"),
+                "[Behaviour(name=\"Root\")] rom RootDef { [Label(code=\"same\", text=\"Original\")] value: int; }");
+        Files.writeString(
+                Files.createDirectories(rootProject.resolve(".workspace/repos/external/src"))
+                        .resolve("main.pbs"),
                 "[Behaviour(name=\"Leak\")] rom LeakDef {}");
-        Files.writeString(Files.createDirectory(rootProject.resolve("i18n")).resolve("pt.properties"), "same=Legado\n");
+        Files.writeString(
+                Files.createDirectory(rootProject.resolve("i18n")).resolve("pt.properties"),
+                "same=Legado\n");
         var rootPackage = project.resolve("root-package");
-        var rootSource = new PbsArenaBehaviours().discover(rootProject, 1, "Game", java.util.List.of(), java.util.List.of(rootProject)).get("Root");
-        assertFalse(new PbsArenaBehaviours().discover(rootProject, 1, "Game", java.util.List.of(), java.util.List.of(rootProject)).containsKey("Leak"));
-        PbsProjectPackage.publish(rootProject, rootPackage, java.util.List.of(Path.of(".")));
-        var rootSchema = new PbsArenaBehaviours().discover(project, 1, "Game", java.util.List.of(rootPackage)).get("Root");
-        assertEquals("Original", rootSchema.fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
-        assertEquals("Original", rootSource.fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
+        var rootSource =
+                new PbsArenaBehaviours()
+                        .discover(rootProject, 1, "Game", List.of(), List.of(rootProject))
+                        .get("Root");
+        assertFalse(
+                new PbsArenaBehaviours()
+                        .discover(rootProject, 1, "Game", List.of(), List.of(rootProject))
+                        .containsKey("Leak"));
+        PbsProjectPackage.publish(rootProject, rootPackage, List.of(Path.of(".")));
+        var rootSchema =
+                new PbsArenaBehaviours()
+                        .discover(project, 1, "Game", List.of(rootPackage))
+                        .get("Root");
+        assertEquals(
+                "Original",
+                rootSchema.fields().get("value").label(Locale.forLanguageTag("pt"), "value"));
+        assertEquals(
+                "Original",
+                rootSource.fields().get("value").label(Locale.forLanguageTag("pt"), "value"));
         assertEquals("same=Legado\n", Files.readString(rootProject.resolve("i18n/pt.properties")));
-        var choice = new p.studio.api.project.LegacyLabelMigration.Choice("same", "pt", "@root:", false, "Legado", ".");
-        p.studio.api.project.LegacyLabelMigration.stage(rootProject, "root", java.util.List.of(choice));
-        assertEquals("Original", new PbsArenaBehaviours().discover(rootProject, 1, "Game", java.util.List.of(), java.util.List.of(rootProject))
-                .get("Root").fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
-        p.studio.api.project.LegacyLabelMigration.finish(rootProject, "root", java.util.List.of(choice));
-        assertEquals("Legado", new PbsArenaBehaviours().discover(rootProject, 1, "Game", java.util.List.of(), java.util.List.of(rootProject))
-                .get("Root").fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
+        var choice = new Choice("same", "pt", "@root:", false, "Legado", ".");
+        LegacyLabelMigration.stage(rootProject, "root", List.of(choice));
+        assertEquals(
+                "Original",
+                new PbsArenaBehaviours()
+                        .discover(rootProject, 1, "Game", List.of(), List.of(rootProject))
+                        .get("Root")
+                        .fields()
+                        .get("value")
+                        .label(Locale.forLanguageTag("pt"), "value"));
+        LegacyLabelMigration.finish(rootProject, "root", List.of(choice));
+        assertEquals(
+                "Legado",
+                new PbsArenaBehaviours()
+                        .discover(rootProject, 1, "Game", List.of(), List.of(rootProject))
+                        .get("Root")
+                        .fields()
+                        .get("value")
+                        .label(Locale.forLanguageTag("pt"), "value"));
         var migratedPackage = project.resolve("root-migrated-package");
-        PbsProjectPackage.publish(rootProject, migratedPackage, java.util.List.of(Path.of(".")));
-        assertEquals("Legado", new PbsArenaBehaviours().discover(project, 1, "Game", java.util.List.of(migratedPackage))
-                .get("Root").fields().get("value").label(java.util.Locale.forLanguageTag("pt"), "value"));
+        PbsProjectPackage.publish(rootProject, migratedPackage, List.of(Path.of(".")));
+        assertEquals(
+                "Legado",
+                new PbsArenaBehaviours()
+                        .discover(project, 1, "Game", List.of(migratedPackage))
+                        .get("Root")
+                        .fields()
+                        .get("value")
+                        .label(Locale.forLanguageTag("pt"), "value"));
     }
 
-    @Test void prefabOccurrencesPreserveAndCompileTypedTargetsAfterReopenAndReorder() throws Exception {
+    @Test
+    void prefabOccurrencesPreserveAndCompileTypedTargetsAfterReopenAndReorder() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
-        Files.writeString(Files.createDirectory(project.resolve("src")).resolve("actors.pbs"), SCHEMAS);
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("actors.pbs"), SCHEMAS);
         var arena = ProjectSceneFiles.create(project, "Lab");
         arena.add(null, "rig", "Rig");
         arena.add("rig", "peer", "Light");
@@ -269,8 +489,17 @@ class PbsArenaReferenceAuthoringTest {
         var missing = assertThrows(IllegalArgumentException.class, this::projectArena);
         assertTrue(missing.getMessage().contains("rig.Reader.peerObject"), missing::getMessage);
         var rig = arena.load().getFirst();
-        arena.edit(rig, rig.name(), rig.transform(), Map.of(), Map.of(PEER, new BehaviourReferenceTarget("peer"),
-                OPTIONAL, new BehaviourReferenceTarget("external")), Set.of());
+        arena.edit(
+                rig,
+                rig.name(),
+                rig.transform(),
+                Map.of(),
+                Map.of(
+                        PEER,
+                        new BehaviourReferenceTarget("peer"),
+                        OPTIONAL,
+                        new BehaviourReferenceTarget("external")),
+                Set.of());
 
         var original = arena.createPrefab("rig", "Rig prefab").getFirst();
         var copy = arena.instantiatePrefab(null, "other", original.prefab().asset()).getLast();
@@ -281,13 +510,35 @@ class PbsArenaReferenceAuthoringTest {
         assertEquals(copyPeer, target(copy, PEER));
         assertNull(target(copy, OPTIONAL));
 
-        assertThrows(IllegalArgumentException.class, () -> arena.edit(copy, copy.name(), copy.transform(), Map.of(),
-                Map.of(PEER, new BehaviourReferenceTarget("rig")), Set.of()));
-        var overridden = arena.edit(copy, copy.name(), copy.transform(), Map.of(),
-                Map.of(OPTIONAL, new BehaviourReferenceTarget("peer")), Set.of()).getLast();
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        arena.edit(
+                                copy,
+                                copy.name(),
+                                copy.transform(),
+                                Map.of(),
+                                Map.of(PEER, new BehaviourReferenceTarget("rig")),
+                                Set.of()));
+        var overridden =
+                arena.edit(
+                                copy,
+                                copy.name(),
+                                copy.transform(),
+                                Map.of(),
+                                Map.of(OPTIONAL, new BehaviourReferenceTarget("peer")),
+                                Set.of())
+                        .getLast();
         assertTrue(overridden.references().get(OPTIONAL).overridden());
-        var cleared = arena.edit(overridden, copy.name(), copy.transform(), Map.of(),
-                Map.of(OPTIONAL, new BehaviourReferenceTarget(null)), Set.of()).getLast();
+        var cleared =
+                arena.edit(
+                                overridden,
+                                copy.name(),
+                                copy.transform(),
+                                Map.of(),
+                                Map.of(OPTIONAL, new BehaviourReferenceTarget(null)),
+                                Set.of())
+                        .getLast();
         assertTrue(cleared.references().get(OPTIONAL).overridden());
         assertNull(target(cleared, OPTIONAL));
         arena.edit(cleared, copy.name(), copy.transform(), Map.of(), Map.of(), Set.of(OPTIONAL));
@@ -303,7 +554,10 @@ class PbsArenaReferenceAuthoringTest {
         assertFalse(first.references().get(OPTIONAL).overridden());
 
         var projected = projectArena();
-        var configs = projected.assets().asList().stream().filter(asset -> "ReaderDef".equals(asset.romModel())).toList();
+        var configs =
+                projected.assets().asList().stream()
+                        .filter(asset -> "ReaderDef".equals(asset.romModel()))
+                        .toList();
         assertEquals(Map.of("peerObject", 1, "optionalPeer", -1), configs.getFirst().romValues());
         assertEquals(Map.of("peerObject", 3, "optionalPeer", 4), configs.getLast().romValues());
         var diagnostics = DiagnosticSink.empty();
@@ -311,7 +565,11 @@ class PbsArenaReferenceAuthoringTest {
         var ast = PbsParser.parse(PbsLexer.lex(SCHEMAS, file, diagnostics), file, diagnostics);
         var records = PbsRomWriter.encode(ast, ReadOnlyList.empty(), projected, diagnostics);
         assertFalse(diagnostics.hasErrors(), () -> diagnostics.iterator().next().getMessage());
-        var config = records.asList().stream().filter(record -> record.assetId() == configs.getFirst().assetId()).findFirst().orElseThrow();
+        var config =
+                records.asList().stream()
+                        .filter(record -> record.assetId() == configs.getFirst().assetId())
+                        .findFirst()
+                        .orElseThrow();
         var bytes = ByteBuffer.wrap(config.bytes()).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals(1, bytes.getInt());
         assertEquals(-1, bytes.getInt());
@@ -326,113 +584,251 @@ class PbsArenaReferenceAuthoringTest {
         assertTrue(removed.getMessage().contains("rig.Reader.optionalPeer"), removed::getMessage);
     }
 
-    @Test void infersOnlyTheBankUsedByTheEffectivePrefabMember() throws Exception {
+    @Test
+    void infersOnlyTheBankUsedByTheEffectivePrefabMember() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
-        Files.writeString(Files.createDirectory(project.resolve("src")).resolve("fields.pbs"), """
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("fields.pbs"),
+                """
                 [Behaviour(name="Reader")]
                 rom ReaderDef { [Bank(type=Glyph, route=tile)] tile: TileRef; }
                 """);
         String base = "dbbc3fe4-4d43-4dd0-8950-450a673bdb70";
         String replacement = "4724ba5e-2e5b-4dda-809c-b9e02cd7dc45";
         String prefab = "cea18ce7-c7c4-48b4-9bab-270eff038675";
-        Files.writeString(Files.createDirectory(project.resolve("prefabs")).resolve(prefab + ".json"), """
+        Files.writeString(
+                Files.createDirectory(project.resolve("prefabs")).resolve(prefab + ".json"),
+                """
                 {"name":"Rig","gameObjects":[{"id":"root","name":"Root","children":[
                   {"id":"child","name":"Child","behaviours":["Reader"],"behaviourProperties":{
                     "Reader":{"tile":{"bank":"%s","member":"base"}}}}]}]}
-                """.formatted(base));
-        Files.writeString(Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"), """
+                """
+                        .formatted(base));
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                """
                 {"gameObjects":[{"id":"instance","name":"Rig","prefab":"%s","fieldOverrides":{
                     "child":{"Reader":{"tile":{"bank":"%s","member":"replacement"}}}}}]}
-                """.formatted(prefab, replacement));
-        var definition = new Addressable("assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
-        var bank = new Addressable("assets.graphics", 12, null, Map.of(), Map.of(), "glyph_bank", true,
-                Map.of(), Map.of("tile:replacement", 5));
-        var target = new FESurfaceContext.AssetTarget(12, true, null, bank.address(), bank.bankFamily());
-        var surface = new FESurfaceContext(ReadOnlyList.from(definition, bank), ReadOnlyList.empty(),
-                Map.of(replacement, java.util.List.of(target)));
+                """
+                        .formatted(prefab, replacement));
+        var definition =
+                new Addressable(
+                        "assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        var bank =
+                new Addressable(
+                        "assets.graphics",
+                        12,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "glyph_bank",
+                        true,
+                        Map.of(),
+                        Map.of("tile:replacement", 5));
+        var target =
+                new FESurfaceContext.AssetTarget(12, true, null, bank.address(), bank.bankFamily());
+        var surface =
+                new FESurfaceContext(
+                        ReadOnlyList.from(definition, bank),
+                        ReadOnlyList.empty(),
+                        Map.of(replacement, List.of(target)));
         var assets = new PbsArenaRomAuthoring(project, surface).project().assets().asList();
-        assertEquals(java.util.List.of(Map.of("assetId", 12, "slot", 0, "family", "glyph_bank")),
-                assets.stream().filter(a -> "SceneBankDef".equals(a.romModel())).map(Addressable::romValues).toList());
-        assertEquals(java.util.List.of(Map.of("slot", 0, "index", 5)),
-                assets.stream().filter(a -> "TileRef".equals(a.romModel())).map(Addressable::romValues).toList());
+        assertEquals(
+                List.of(Map.of("assetId", 12, "slot", 0, "family", "glyph_bank")),
+                assets.stream()
+                        .filter(a -> "SceneBankDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+        assertEquals(
+                List.of(Map.of("slot", 0, "index", 5)),
+                assets.stream()
+                        .filter(a -> "TileRef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
     }
 
-    @Test void projectsNestedUiGlyphAndItsBankDependency() throws Exception {
+    @Test
+    void projectsNestedUiGlyphAndItsBankDependency() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
         var scene = ProjectSceneFiles.create(project, "Lab");
-        var bankId = java.util.UUID.randomUUID();
-        var glyph = new p.studio.api.project.EditorScene.GlyphUI(bankId, "heart", "red");
-        var child = new p.studio.api.project.EditorScene.GameObjectUI("child", "Heart", 1, 2, 8, 8,
-                p.studio.api.project.EditorScene.UIPoint.TOP_LEFT, p.studio.api.project.EditorScene.UIPoint.TOP_LEFT,
-                java.util.List.of(new p.studio.api.project.EditorScene.BehaviourUI("glyph", "GlyphUI", glyph, Map.of(), Map.of())), java.util.List.of());
-        var root = new p.studio.api.project.EditorScene.GameObjectUI("root", "Panel", -10, 4, 20, 10,
-                p.studio.api.project.EditorScene.UIPoint.TOP_RIGHT, p.studio.api.project.EditorScene.UIPoint.TOP_RIGHT,
-                java.util.List.of(), java.util.List.of(child));
-        scene.setUI(java.util.List.of(root));
-        var definition = new Addressable("assets.scenes.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
-        var bank = new Addressable("assets.graphics", 12, null, Map.of("tile_size", "8x8"), Map.of(), "glyph_bank", true,
-                Map.of(), Map.of("tile:heart", 5, "palette:red", 2));
-        var target = new FESurfaceContext.AssetTarget(12, true, null, bank.address(), bank.bankFamily());
-        var surface = new FESurfaceContext(ReadOnlyList.from(definition, bank), ReadOnlyList.empty(),
-                Map.of(bankId.toString(), java.util.List.of(target)));
+        var bankId = UUID.randomUUID();
+        var glyph = new GlyphUI(bankId, "heart", "red");
+        var child =
+                new GameObjectUI(
+                        "child",
+                        "Heart",
+                        1,
+                        2,
+                        8,
+                        8,
+                        EditorScene.UIPoint.TOP_LEFT,
+                        EditorScene.UIPoint.TOP_LEFT,
+                        List.of(new BehaviourUI("glyph", "GlyphUI", glyph, Map.of(), Map.of())),
+                        List.of());
+        var root =
+                new GameObjectUI(
+                        "root",
+                        "Panel",
+                        -10,
+                        4,
+                        20,
+                        10,
+                        EditorScene.UIPoint.TOP_RIGHT,
+                        EditorScene.UIPoint.TOP_RIGHT,
+                        List.of(),
+                        List.of(child));
+        scene.setUI(List.of(root));
+        var definition =
+                new Addressable(
+                        "assets.scenes.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        var bank =
+                new Addressable(
+                        "assets.graphics",
+                        12,
+                        null,
+                        Map.of("tile_size", "8x8"),
+                        Map.of(),
+                        "glyph_bank",
+                        true,
+                        Map.of(),
+                        Map.of("tile:heart", 5, "palette:red", 2));
+        var target =
+                new FESurfaceContext.AssetTarget(12, true, null, bank.address(), bank.bankFamily());
+        var surface =
+                new FESurfaceContext(
+                        ReadOnlyList.from(definition, bank),
+                        ReadOnlyList.empty(),
+                        Map.of(bankId.toString(), List.of(target)));
         var assets = new PbsArenaRomAuthoring(project, surface).project().assets().asList();
-        assertEquals(java.util.List.of(Map.of("assetId", 12, "slot", 0, "family", "glyph_bank")),
-                assets.stream().filter(a -> "SceneBankDef".equals(a.romModel())).map(Addressable::romValues).toList());
-        assertEquals(java.util.List.of(Map.of("bank", 0, "glyph", 5, "palette", 2, "size", 8)),
-                assets.stream().filter(a -> "GlyphUIDef".equals(a.romModel())).map(Addressable::romValues).toList());
-        var components = assets.stream().filter(a -> "GameObjectUIDef".equals(a.romModel())).map(Addressable::romValues).toList();
+        assertEquals(
+                List.of(Map.of("assetId", 12, "slot", 0, "family", "glyph_bank")),
+                assets.stream()
+                        .filter(a -> "SceneBankDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+        assertEquals(
+                List.of(Map.of("bank", 0, "glyph", 5, "palette", 2, "size", 8)),
+                assets.stream()
+                        .filter(a -> "GlyphUIDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+        var components =
+                assets.stream()
+                        .filter(a -> "GameObjectUIDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList();
         assertEquals(2, components.size());
         assertEquals("root", components.get(0).get("id"));
         assertEquals(-1, components.get(0).get("parent"));
         assertEquals(0, components.get(1).get("parent"));
         assertEquals(1, components.get(1).get("x"));
-        var missing = new Addressable("assets.graphics", 12, null, Map.of("tile_size", "8x8"), Map.of(), "glyph_bank", true,
-                Map.of(), Map.of("tile:heart", 5));
-        var invalid = new FESurfaceContext(ReadOnlyList.from(definition, missing), ReadOnlyList.empty(),
-                Map.of(bankId.toString(), java.util.List.of(target)));
-        assertThrows(IllegalArgumentException.class, () -> new PbsArenaRomAuthoring(project, invalid).project());
+        var missing =
+                new Addressable(
+                        "assets.graphics",
+                        12,
+                        null,
+                        Map.of("tile_size", "8x8"),
+                        Map.of(),
+                        "glyph_bank",
+                        true,
+                        Map.of(),
+                        Map.of("tile:heart", 5));
+        var invalid =
+                new FESurfaceContext(
+                        ReadOnlyList.from(definition, missing),
+                        ReadOnlyList.empty(),
+                        Map.of(bankId.toString(), List.of(target)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new PbsArenaRomAuthoring(project, invalid).project());
     }
 
-    @Test void dataReferenceSurvivesArenaEditsAndProjectsToRom() throws Exception {
+    @Test
+    void dataReferenceSurvivesArenaEditsAndProjectsToRom() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
-        String source = "[Data] rom EnemyDef { hp: int } [Behaviour(name=\"Reader\")] rom ReaderDef { enemy: EnemyDef; }";
-        Files.writeString(Files.createDirectory(project.resolve("src")).resolve("fields.pbs"), source);
-        var uuid = java.util.UUID.randomUUID();
+        String source =
+                "[Data] rom EnemyDef { hp: int } [Behaviour(name=\"Reader\")] rom ReaderDef { enemy: EnemyDef; }";
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("fields.pbs"), source);
+        var uuid = UUID.randomUUID();
         var root = Files.createDirectories(project.resolve("assets/data/enemy"));
-        Files.writeString(root.resolve("asset.json"), "{\"type\":\"rom\",\"model\":\"EnemyDef\",\"values\":{\"hp\":8},\"asset_uuid\":\"" + uuid + "\"}");
-        Files.writeString(Files.createDirectories(project.resolve("assets/.prometeu")).resolve("index.json"),
-                "{\"assets\":[{\"asset_id\":1,\"asset_uuid\":\"" + uuid + "\",\"root\":\"data/enemy\"}]}");
+        Files.writeString(
+                root.resolve("asset.json"),
+                "{\"type\":\"rom\",\"model\":\"EnemyDef\",\"values\":{\"hp\":8},\"asset_uuid\":\""
+                        + uuid
+                        + "\"}");
+        Files.writeString(
+                Files.createDirectories(project.resolve("assets/.prometeu")).resolve("index.json"),
+                "{\"assets\":[{\"asset_id\":1,\"asset_uuid\":\""
+                        + uuid
+                        + "\",\"root\":\"data/enemy\"}]}");
         var arena = ProjectSceneFiles.create(project, "Lab");
         arena.add(null, "object", "Enemy");
         arena.attach("object", "Reader");
         var object = arena.load().getFirst();
         var key = new PropertyKey("Reader", "enemy");
         var target = BehaviourReferenceTarget.member(uuid, "EnemyDef");
-        arena.edit(object, object.name(), object.transform(), Map.of(), Map.of(key, target), Set.of());
-        assertEquals(target, ProjectSceneFiles.list(project).getFirst().load().getFirst().references().get(key).value());
+        arena.edit(
+                object, object.name(), object.transform(), Map.of(), Map.of(key, target), Set.of());
+        assertEquals(
+                target,
+                ProjectSceneFiles.list(project)
+                        .getFirst()
+                        .load()
+                        .getFirst()
+                        .references()
+                        .get(key)
+                        .value());
         var wrong = BehaviourReferenceTarget.member(uuid, "Wrong");
         var current = arena.load().getFirst();
-        assertThrows(IllegalArgumentException.class, () -> arena.edit(current, current.name(), current.transform(), Map.of(), Map.of(key, wrong), Set.of()));
-        var address = new Addressable("assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        arena.edit(
+                                current,
+                                current.name(),
+                                current.transform(),
+                                Map.of(),
+                                Map.of(key, wrong),
+                                Set.of()));
+        var address =
+                new Addressable(
+                        "assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
         var enemy = new Addressable("assets.data.enemy", 1, "EnemyDef", Map.of("hp", 8));
-        var targetAsset = new FESurfaceContext.AssetTarget(1, true, "EnemyDef", "assets.data.enemy", null);
-        var surface = new FESurfaceContext(ReadOnlyList.from(address, enemy), ReadOnlyList.empty(), Map.of(uuid.toString(), java.util.List.of(targetAsset)));
-        var projected = new PbsArenaRomAuthoring(project, surface.withExperimentalNativeScene()).project();
+        var targetAsset =
+                new FESurfaceContext.AssetTarget(1, true, "EnemyDef", "assets.data.enemy", null);
+        var surface =
+                new FESurfaceContext(
+                        ReadOnlyList.from(address, enemy),
+                        ReadOnlyList.empty(),
+                        Map.of(uuid.toString(), List.of(targetAsset)));
+        var projected =
+                new PbsArenaRomAuthoring(project, surface.withExperimentalNativeScene()).project();
         assertTrue(projected.experimentalNativeScene());
-        var config = projected.assets().stream().filter(a -> "ReaderDef".equals(a.romModel())).findFirst().orElseThrow();
+        var config =
+                projected.assets().stream()
+                        .filter(a -> "ReaderDef".equals(a.romModel()))
+                        .findFirst()
+                        .orElseThrow();
         assertEquals(targetAsset, config.romValues().get("enemy"));
         var diagnostics = DiagnosticSink.empty();
         var file = new FileId(0);
         var ast = PbsParser.parse(PbsLexer.lex(source, file, diagnostics), file, diagnostics);
         var records = PbsRomWriter.encode(ast, ReadOnlyList.empty(), projected, diagnostics);
         assertFalse(diagnostics.hasErrors(), () -> diagnostics.iterator().next().getMessage());
-        var encoded = records.stream().filter(r -> r.assetId() == config.assetId()).findFirst().orElseThrow();
+        var encoded =
+                records.stream()
+                        .filter(r -> r.assetId() == config.assetId())
+                        .findFirst()
+                        .orElseThrow();
         assertEquals(1, ByteBuffer.wrap(encoded.bytes()).order(ByteOrder.LITTLE_ENDIAN).getInt());
     }
 
-    @Test void bankAnnotationChecksFamilyRouteAndFieldType() throws Exception {
+    @Test
+    void bankAnnotationChecksFamilyRouteAndFieldType() throws Exception {
         var file = Files.createDirectory(project.resolve("src")).resolve("fields.pbs");
-        var source = """
+        var source =
+                """
                 [Behaviour(name="Reader")]
                 rom ReaderDef {
                     [Bank(type=Glyph, route=tile)] tile: TileRef;
@@ -446,32 +842,43 @@ class PbsArenaReferenceAuthoringTest {
         assertEquals("tile", fields.get("tile").bankRoute().route);
         assertEquals("palette", fields.get("palette").bankRoute().route);
         assertEquals("sound", fields.get("sound").bankRoute().route);
-        for (var invalid : java.util.List.of(source.replace("route=tile", "route=sound"),
-                source.replace("type=Sfx", "type=Unknown"), source.replace("palette: PaletteRef", "palette: TileRef"))) {
+        for (var invalid :
+                List.of(
+                        source.replace("route=tile", "route=sound"),
+                        source.replace("type=Sfx", "type=Unknown"),
+                        source.replace("palette: PaletteRef", "palette: TileRef"))) {
             Files.writeString(file, invalid);
-            var failure = assertThrows(IllegalArgumentException.class, () -> provider.discover(project, 1, "Game"));
+            var failure =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> provider.discover(project, 1, "Game"));
             assertTrue(failure.getMessage().contains("ReaderDef."), failure::getMessage);
         }
     }
 
-    @Test void spriteRendererIsAnArenaBehaviourWithBoundedOrderingAndGlyphReferences() {
+    @Test
+    void spriteRendererIsAnArenaBehaviourWithBoundedOrderingAndGlyphReferences() {
         var renderer = new PbsArenaBehaviours().discover(project, 1, "Game").get("SpriteRenderer");
         assertNotNull(renderer);
-        assertEquals(p.studio.api.project.ArenaBehaviourProvider.Domain.ARENA, renderer.domain());
+        assertEquals(ArenaBehaviourProvider.Domain.ARENA, renderer.domain());
         assertEquals("tile", renderer.references().get("tile").bankRoute().route);
         assertEquals("palette", renderer.references().get("palette").bankRoute().route);
         assertEquals(3, renderer.fields().get("layer").maximum());
         assertEquals(255, renderer.fields().get("priority").maximum());
-        assertEquals(new p.studio.api.project.EditorScene.Vector2(0, 0), renderer.vectors().get("pivot").defaultValue());
+        assertEquals(new Vector2(0, 0), renderer.vectors().get("pivot").defaultValue());
         assertEquals(0, renderer.vectors().get("pivot").minimum());
-        assertThrows(IllegalArgumentException.class, () -> renderer.vectors().get("pivot").checked(
-                new p.studio.api.project.EditorScene.Vector2(-1, 0)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> renderer.vectors().get("pivot").checked(new Vector2(-1, 0)));
         assertFalse(renderer.fields().containsKey("pivotX"));
     }
 
-    @Test void annotatedVectorRoundTripsAndPrefabOverridesRemainAtomic() throws Exception {
+    @Test
+    void annotatedVectorRoundTripsAndPrefabOverridesRemainAtomic() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
-        Files.writeString(Files.createDirectory(project.resolve("src")).resolve("vector.pbs"), """
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("vector.pbs"),
+                """
                 import { Vec2Def } from @core:math;
                 [Behaviour(name="Mover")] rom MoverDef { [Field(label_en="Offset")] [Vec2] offset: Vec2Def; }
                 """);
@@ -480,9 +887,18 @@ class PbsArenaReferenceAuthoringTest {
         arena.attach("object", "Mover");
         var key = new PropertyKey("Mover", "offset");
         var object = arena.load().getFirst();
-        var vector = new p.studio.api.project.EditorScene.Vector2(12, -9);
-        var transform = new p.studio.api.project.EditorScene.Transform(new p.studio.api.project.EditorScene.Vector2(4, 5), 0, 1, 1);
-        object = arena.edit(object, object.name(), transform, Map.of(), Map.of(), Map.of(key, vector), Set.of()).getFirst();
+        var vector = new Vector2(12, -9);
+        var transform = new Transform(new Vector2(4, 5), 0, 1, 1);
+        object =
+                arena.edit(
+                                object,
+                                object.name(),
+                                transform,
+                                Map.of(),
+                                Map.of(),
+                                Map.of(key, vector),
+                                Set.of())
+                        .getFirst();
         assertEquals(vector, object.vectors().get(key).value());
         var raw = Files.readString(project.resolve("scenes/Lab.json"));
         assertTrue(raw.contains("\"offset\""));
@@ -491,25 +907,57 @@ class PbsArenaReferenceAuthoringTest {
         assertEquals(transform, reopened.load().getFirst().transform());
         var original = reopened.createPrefab("object", "Prefab").getFirst();
         var copy = reopened.instantiatePrefab(null, "copy", original.prefab().asset()).getLast();
-        var override = new p.studio.api.project.EditorScene.Vector2(-2, 31);
-        copy = reopened.edit(copy, copy.name(), copy.transform(), Map.of(), Map.of(), Map.of(key, override), Set.of()).getLast();
+        var override = new Vector2(-2, 31);
+        copy =
+                reopened.edit(
+                                copy,
+                                copy.name(),
+                                copy.transform(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(key, override),
+                                Set.of())
+                        .getLast();
         assertTrue(copy.vectors().get(key).overridden());
-        assertEquals(override, ProjectSceneFiles.list(project).getFirst().load().getLast().vectors().get(key).value());
-        copy = reopened.edit(copy, copy.name(), copy.transform(), Map.of(), Map.of(), Map.of(), Set.of(key)).getLast();
+        assertEquals(
+                override,
+                ProjectSceneFiles.list(project)
+                        .getFirst()
+                        .load()
+                        .getLast()
+                        .vectors()
+                        .get(key)
+                        .value());
+        copy =
+                reopened.edit(
+                                copy,
+                                copy.name(),
+                                copy.transform(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(key))
+                        .getLast();
         assertEquals(vector, copy.vectors().get(key).value());
         assertFalse(copy.vectors().get(key).overridden());
     }
 
-    @Test void rejectsVec2AnnotationOnScalarFields() throws Exception {
-        Files.writeString(Files.createDirectory(project.resolve("src")).resolve("bad.pbs"),
+    @Test
+    void rejectsVec2AnnotationOnScalarFields() throws Exception {
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("bad.pbs"),
                 "[Behaviour(name=\"Bad\")] rom BadDef { [Vec2] coordinate: int; }");
-        assertThrows(IllegalArgumentException.class, () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new PbsArenaBehaviours().discover(project, 1, "Game"));
     }
 
-    @Test void readsLegacySpritePivotAndTransformWithoutRewriting() throws Exception {
+    @Test
+    void readsLegacySpritePivotAndTransformWithoutRewriting() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
         var path = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
-        var source = """
+        var source =
+                """
                 {"gameObjects":[{"id":"rack","name":"Rack","transform":{"x":7,"y":9},
                 "behaviours":["SpriteRenderer"],"behaviourProperties":{"SpriteRenderer":{"pivotX":12,"pivotY":31}}}]}
                 """;
@@ -517,34 +965,56 @@ class PbsArenaReferenceAuthoringTest {
         var arena = ProjectSceneFiles.list(project).getFirst();
         var object = arena.load().getFirst();
         var key = new PropertyKey("SpriteRenderer", "pivot");
-        assertEquals(new p.studio.api.project.EditorScene.Vector2(12, 31), object.vectors().get(key).value());
-        assertEquals(new p.studio.api.project.EditorScene.Vector2(7, 9), object.transform().position());
+        assertEquals(new Vector2(12, 31), object.vectors().get(key).value());
+        assertEquals(new Vector2(7, 9), object.transform().position());
         assertEquals(source, Files.readString(path));
-        var value = new p.studio.api.project.EditorScene.Vector2(8, 24);
-        arena.edit(object, object.name(), object.transform(), Map.of(), Map.of(), Map.of(key, value), Set.of());
+        var value = new Vector2(8, 24);
+        arena.edit(
+                object,
+                object.name(),
+                object.transform(),
+                Map.of(),
+                Map.of(),
+                Map.of(key, value),
+                Set.of());
         assertEquals(value, arena.load().getFirst().vectors().get(key).value());
         assertFalse(Files.readString(path).contains("pivotX"));
         assertFalse(Files.readString(path).contains("pivotY"));
     }
 
-    @Test void readsAndResetsPartialLegacySpritePivotPrefabOverride() throws Exception {
+    @Test
+    void readsAndResetsPartialLegacySpritePivotPrefabOverride() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
         String prefab = "cea18ce7-c7c4-48b4-9bab-270eff038675";
-        Files.writeString(Files.createDirectory(project.resolve("prefabs")).resolve(prefab + ".json"), """
+        Files.writeString(
+                Files.createDirectory(project.resolve("prefabs")).resolve(prefab + ".json"),
+                """
                 {"name":"Rack prefab","gameObjects":[{"id":"root","name":"Rack",
                 "behaviours":["SpriteRenderer"],"behaviourProperties":{"SpriteRenderer":{"pivotX":12,"pivotY":31}}}]}
                 """);
-        Files.writeString(Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"), """
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                """
                 {"gameObjects":[{"id":"rack","name":"Rack","prefab":"%s",
                 "fieldOverrides":{"root":{"SpriteRenderer":{"pivotX":8}}}}]}
-                """.formatted(prefab));
+                """
+                        .formatted(prefab));
         var arena = ProjectSceneFiles.list(project).getFirst();
         var object = arena.load().getFirst();
         var key = new PropertyKey("SpriteRenderer", "pivot");
         assertTrue(object.vectors().get(key).overridden());
-        assertEquals(new p.studio.api.project.EditorScene.Vector2(8, 31), object.vectors().get(key).value());
-        object = arena.edit(object, object.name(), object.transform(), Map.of(), Map.of(), Map.of(), Set.of(key)).getFirst();
-        assertEquals(new p.studio.api.project.EditorScene.Vector2(12, 31), object.vectors().get(key).value());
+        assertEquals(new Vector2(8, 31), object.vectors().get(key).value());
+        object =
+                arena.edit(
+                                object,
+                                object.name(),
+                                object.transform(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(key))
+                        .getFirst();
+        assertEquals(new Vector2(12, 31), object.vectors().get(key).value());
         assertFalse(object.vectors().get(key).overridden());
     }
 
@@ -553,7 +1023,10 @@ class PbsArenaReferenceAuthoringTest {
     }
 
     private FESurfaceContext projectArena() {
-        var address = new Addressable("assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
-        return new PbsArenaRomAuthoring(project, new FESurfaceContext(ReadOnlyList.from(address))).project();
+        var address =
+                new Addressable(
+                        "assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        return new PbsArenaRomAuthoring(project, new FESurfaceContext(ReadOnlyList.from(address)))
+                .project();
     }
 }

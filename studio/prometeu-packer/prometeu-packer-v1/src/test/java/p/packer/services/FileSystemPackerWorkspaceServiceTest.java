@@ -1,12 +1,28 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.packer.events.PackerEvent;
 import p.packer.events.PackerEventKind;
+import p.packer.events.PackerEventSink;
 import p.packer.messages.*;
 import p.packer.messages.assets.*;
 import p.packer.repositories.FileSystemPackerCacheRepository;
@@ -16,28 +32,12 @@ import p.packer.repositories.PackerRuntimeLoader;
 import p.packer.repositories.PackerRuntimeRegistry;
 import p.packer.repositories.PackerRuntimeSnapshotLoader;
 import p.packer.testing.PackerFixtureLocator;
-
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.Comparator;
-import java.util.HexFormat;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-
-import static org.junit.jupiter.api.Assertions.*;
+import p.packer.testing.PackerPreflightTestSupport;
 
 final class FileSystemPackerWorkspaceServiceTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void listsRegisteredAndUnregisteredAssetsFromWorkspaceScan() throws Exception {
@@ -48,20 +48,32 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(2, result.assets().size());
-        assertTrue(result.assets().stream().anyMatch(asset -> asset.state() == PackerAssetState.REGISTERED));
-        assertTrue(result.assets().stream().anyMatch(asset -> asset.state() == PackerAssetState.UNREGISTERED));
-        assertTrue(result.assets().stream().allMatch(asset -> asset.identity().assetUuid() != null && !asset.identity().assetUuid().isBlank()));
+        assertTrue(
+                result.assets().stream()
+                        .anyMatch(asset -> asset.state() == PackerAssetState.REGISTERED));
+        assertTrue(
+                result.assets().stream()
+                        .anyMatch(asset -> asset.state() == PackerAssetState.UNREGISTERED));
+        assertTrue(
+                result.assets().stream()
+                        .allMatch(asset ->
+                                asset.identity().assetUuid() != null
+                                        && !asset.identity().assetUuid().isBlank()));
     }
 
     @Test
     void surfacesMissingRegisteredRootAsStructuralDiagnostic() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/read-missing-root", tempDir.resolve("missing-root"));
+        final Path projectRoot =
+                copyFixture("workspaces/read-missing-root", tempDir.resolve("missing-root"));
         final FileSystemPackerWorkspaceService service = service();
 
         final var result = service.listAssets(new ListAssetsRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("missing asset.json")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(
+                                diagnostic -> diagnostic.message().contains("missing asset.json")));
     }
 
     @Test
@@ -73,7 +85,8 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         assertEquals(1, result.assets().size());
         assertEquals(PackerAssetState.UNREGISTERED, result.assets().getFirst().state());
-        assertEquals(PackerBuildParticipation.EXCLUDED, result.assets().getFirst().buildParticipation());
+        assertEquals(
+                PackerBuildParticipation.EXCLUDED, result.assets().getFirst().buildParticipation());
         assertTrue(result.assets().getFirst().hasDiagnostics());
     }
 
@@ -85,21 +98,28 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
 
-        assertTrue(events.stream().anyMatch(event -> event.kind() == PackerEventKind.ASSET_DISCOVERED));
-        assertTrue(events.stream().anyMatch(event -> event.kind() == PackerEventKind.DIAGNOSTICS_UPDATED));
+        assertTrue(
+                events.stream()
+                        .anyMatch(event -> event.kind() == PackerEventKind.ASSET_DISCOVERED));
+        assertTrue(
+                events.stream()
+                        .anyMatch(event -> event.kind() == PackerEventKind.DIAGNOSTICS_UPDATED));
         assertTrue(events.stream().allMatch(event -> event.sequence() >= 0L));
     }
 
     @Test
     void packSummaryIncludesOnlyRegisteredAssetsIncludedInBuild() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/read-mixed", tempDir.resolve("pack-summary-mixed"));
+        final Path projectRoot =
+                copyFixture("workspaces/read-mixed", tempDir.resolve("pack-summary-mixed"));
         final Path manifestPath = projectRoot.resolve("assets/ui/atlas/asset.json");
         final ObjectNode manifest = (ObjectNode) MAPPER.readTree(manifestPath.toFile());
         manifest.putArray("artifacts").addObject().put("file", "confirm.png").put("index", 0);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getPackWorkspaceSummary(new PackWorkspaceSummaryRequest(project(projectRoot)));
+        final var result =
+                service.getPackWorkspaceSummary(
+                        new PackWorkspaceSummaryRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(1, result.packSummary().totalIncludedAssetCount());
@@ -110,14 +130,17 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void packSummaryExcludesRegisteredAssetsMarkedOutOfBuild() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-summary-excluded"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("pack-summary-excluded"));
         final Path registryPath = projectRoot.resolve("assets/.prometeu/index.json");
         final ObjectNode registry = (ObjectNode) MAPPER.readTree(registryPath.toFile());
         ((ObjectNode) registry.path("assets").get(0)).put("included_in_build", false);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(registryPath.toFile(), registry);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getPackWorkspaceSummary(new PackWorkspaceSummaryRequest(project(projectRoot)));
+        final var result =
+                service.getPackWorkspaceSummary(
+                        new PackWorkspaceSummaryRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(0, result.packSummary().totalIncludedAssetCount());
@@ -126,7 +149,8 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void packSummaryProjectsArtifactCountAndOutputMetadata() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-summary-artifacts"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("pack-summary-artifacts"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path manifestPath = assetRoot.resolve("asset.json");
         final ObjectNode manifest = (ObjectNode) MAPPER.readTree(manifestPath.toFile());
@@ -135,28 +159,51 @@ final class FileSystemPackerWorkspaceServiceTest {
         final ObjectNode output = (ObjectNode) manifest.path("output");
         final ObjectNode metadata = output.putObject("metadata");
         metadata.put("tile_size", "16x16");
-        output.putObject("pipeline").putObject("samples").putObject("1").put("offset", 0).put("length", 64);
+        output.putObject("pipeline")
+                .putObject("samples")
+                .putObject("1")
+                .put("offset", 0)
+                .put("length", 64);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getPackWorkspaceSummary(new PackWorkspaceSummaryRequest(project(projectRoot)));
+        final var result =
+                service.getPackWorkspaceSummary(
+                        new PackWorkspaceSummaryRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(1, result.packSummary().assets().size());
         assertEquals(1, result.packSummary().assets().getFirst().artifactCount());
-        assertEquals(OutputFormatCatalog.GLYPH_INDEXED_V1, result.packSummary().assets().getFirst().outputFormat());
-        assertEquals("16x16", result.packSummary().assets().getFirst().outputMetadata().get("tile_size"));
-        assertEquals(64L, ((Map<?, ?>) ((Map<?, ?>) result.packSummary().assets().getFirst().outputPipeline().get("samples")).get("1")).get("length"));
+        assertEquals(
+                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                result.packSummary().assets().getFirst().outputFormat());
+        assertEquals(
+                "16x16",
+                result.packSummary().assets().getFirst().outputMetadata().get("tile_size"));
+        assertEquals(
+                64L,
+                ((Map<?, ?>)
+                                ((Map<?, ?>)
+                                                result.packSummary()
+                                                        .assets()
+                                                        .getFirst()
+                                                        .outputPipeline()
+                                                        .get("samples"))
+                                        .get("1"))
+                        .get("length"));
         assertEquals(0L, result.packSummary().assets().getFirst().lastModified());
     }
 
     @Test
     void packValidationReturnsGreenWhenIncludedRegisteredAssetsHaveNoBlockers() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-green"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-green"));
         prepareIncludedGlyphBank(projectRoot);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertTrue(result.canPack());
@@ -165,17 +212,26 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void includedEmptyGlyphBankBlocksValidationAndPackingUntilExcluded() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-no-artifacts-excluded"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("pack-no-artifacts-excluded"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var summary = service.getPackWorkspaceSummary(new PackWorkspaceSummaryRequest(project(projectRoot)));
-        final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
-        final var pack = p.packer.testing.PackerPreflightTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
+        final var summary =
+                service.getPackWorkspaceSummary(
+                        new PackWorkspaceSummaryRequest(project(projectRoot)));
+        final var validation =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var pack =
+                PackerPreflightTestSupport.pack(
+                        service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, summary.status());
         assertEquals(PackerOperationStatus.PARTIAL, validation.status());
         assertFalse(validation.canPack());
-        var codes = validation.assets().getFirst().diagnostics().stream().map(d -> d.code()).toList();
+        var codes =
+                validation.assets().getFirst().diagnostics().stream().map(d -> d.code()).toList();
         assertTrue(codes.contains("GLYPH_GROUP_REQUIRED"), codes.toString());
         assertTrue(codes.contains("GLYPH_PALETTE_REQUIRED"), codes.toString());
         assertEquals(PackerOperationStatus.PARTIAL, pack.status());
@@ -183,14 +239,18 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         var registryPath = projectRoot.resolve("assets/.prometeu/index.json");
         var registry = MAPPER.readTree(registryPath.toFile());
-        ((ObjectNode)registry.path("assets").get(0)).put("included_in_build", false);
+        ((ObjectNode) registry.path("assets").get(0)).put("included_in_build", false);
         MAPPER.writeValue(registryPath.toFile(), registry);
-        assertTrue(service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot))).canPack());
+        assertTrue(
+                service.validatePackWorkspace(
+                                new ValidatePackWorkspaceRequest(project(projectRoot)))
+                        .canPack());
     }
 
     @Test
     void packValidationReturnsBlockingDiagnosticsPerIncludedAsset() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-blocked"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-blocked"));
         final Path manifestPath = projectRoot.resolve("assets/ui/atlas/asset.json");
         final ObjectNode manifest = (ObjectNode) MAPPER.readTree(manifestPath.toFile());
         manifest.putArray("artifacts").addObject().put("file", "confirm.png").put("index", 0);
@@ -198,23 +258,35 @@ final class FileSystemPackerWorkspaceServiceTest {
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
         assertEquals(1, result.assets().size());
         assertEquals(1, result.assets().getFirst().assetId());
         assertEquals("atlas", result.assets().getFirst().assetName());
-        assertEquals(projectRoot.resolve("assets/ui/atlas").toAbsolutePath().normalize(), result.assets().getFirst().assetPath());
+        assertEquals(
+                projectRoot.resolve("assets/ui/atlas").toAbsolutePath().normalize(),
+                result.assets().getFirst().assetPath());
         assertEquals(0L, result.assets().getFirst().lastModified());
-        assertTrue(result.assets().getFirst().diagnostics().stream().allMatch(diagnostic -> diagnostic.blocking()));
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("Field 'name' must be a non-blank string")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .allMatch(diagnostic -> diagnostic.blocking()));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains("Field 'name' must be a non-blank string")));
     }
 
     @Test
     void packValidationIgnoresRegisteredAssetsExcludedFromBuild() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-excluded"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("pack-validation-excluded"));
         final Path registryPath = projectRoot.resolve("assets/.prometeu/index.json");
         final ObjectNode registry = (ObjectNode) MAPPER.readTree(registryPath.toFile());
         ((ObjectNode) registry.path("assets").get(0)).put("included_in_build", false);
@@ -225,7 +297,9 @@ final class FileSystemPackerWorkspaceServiceTest {
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertTrue(result.canPack());
@@ -234,7 +308,9 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void packValidationBlocksGlyphBanksWithoutDeclaredPalettes() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-no-palettes"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("pack-validation-no-palettes"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path manifestPath = assetRoot.resolve("asset.json");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
@@ -246,23 +322,33 @@ final class FileSystemPackerWorkspaceServiceTest {
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("must declare at least one palette")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains("must declare at least one palette")));
     }
 
     @Test
     void packWorkspaceRerunsGateOnFreshSnapshotBeforeEmission() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-workspace-rerun-gate"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("pack-workspace-rerun-gate"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path manifestPath = assetRoot.resolve("asset.json");
         prepareIncludedGlyphBank(projectRoot);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var validation =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
         assertEquals(PackerOperationStatus.SUCCESS, validation.status());
 
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
@@ -271,7 +357,9 @@ final class FileSystemPackerWorkspaceServiceTest {
         artifacts.addObject().put("file", "confirm.png").put("index", 0);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
-        final var result = p.packer.testing.PackerPreflightTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                PackerPreflightTestSupport.pack(
+                        service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertEquals("assets.pa", result.result().canonicalArtifactName());
@@ -280,18 +368,21 @@ final class FileSystemPackerWorkspaceServiceTest {
     }
 
     @Test
-    void packValidationRejectsUnspecifiedAudioCompositionWithoutPublishingPartialArtifacts() throws Exception {
+    void packValidationRejectsUnspecifiedAudioCompositionWithoutPublishingPartialArtifacts()
+            throws Exception {
         final Path projectRoot = tempDir.resolve("pack-unsupported-family");
         FileSystemPackerWorkspaceService service = service();
 
-        final var createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "audio/ui-sounds",
-                "ui_sounds",
-                AssetFamilyCatalog.SOUND_BANK,
-                OutputFormatCatalog.SOUND_V1,
-                OutputCodecCatalog.NONE,
-                true));
+        final var createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "audio/ui-sounds",
+                                "ui_sounds",
+                                AssetFamilyCatalog.SOUND_BANK,
+                                OutputFormatCatalog.SOUND_V1,
+                                OutputCodecCatalog.NONE,
+                                true));
         assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
 
         final Path manifestPath = projectRoot.resolve("assets/audio/ui-sounds/asset.json");
@@ -300,13 +391,19 @@ final class FileSystemPackerWorkspaceServiceTest {
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
         service = service();
 
-        final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
-        final var pack = p.packer.testing.PackerPreflightTestSupport.pack(service, new PackWorkspaceRequest(project(projectRoot)));
+        final var validation =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var pack =
+                PackerPreflightTestSupport.pack(
+                        service, new PackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, validation.status());
         assertFalse(validation.canPack());
-        assertTrue(validation.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("Unable to pack audio bank")));
+        assertTrue(
+                validation.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.message().contains("Unable to pack audio bank")));
 
         assertEquals(PackerOperationStatus.PARTIAL, pack.status());
         assertTrue(pack.summary().contains("blocking diagnostics"));
@@ -315,7 +412,10 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void packValidationIncludesBlockingFileScopedTileDiagnostics() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-file-diagnostics"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic",
+                        tempDir.resolve("pack-validation-file-diagnostics"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path manifestPath = assetRoot.resolve("asset.json");
         writeTilePng(assetRoot.resolve("oversized.png"), 32);
@@ -327,24 +427,32 @@ final class FileSystemPackerWorkspaceServiceTest {
         final var palettes = pipeline.putArray("palettes");
         final ObjectNode palette = palettes.addObject();
         palette.put("index", 0);
-        palette.putObject("palette")
-                .putArray("rgba8888").add(0xFF0000FF);
+        palette.putObject("palette").putArray("rgba8888").add(0xFF0000FF);
         final var artifacts = manifest.putArray("artifacts");
         artifacts.addObject().put("file", "oversized.png").put("index", 0);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("Invalid glyph dimensions for oversized.png")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains("Invalid glyph dimensions for oversized.png")));
     }
 
     @Test
     void fragileTileIndicesRemainWarningOnlyForValidation() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("pack-validation-fragile-indices"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic",
+                        tempDir.resolve("pack-validation-fragile-indices"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path manifestPath = assetRoot.resolve("asset.json");
         writeTwoColorTilePng(assetRoot.resolve("checker.png"), 16);
@@ -356,21 +464,27 @@ final class FileSystemPackerWorkspaceServiceTest {
         final var palettes = pipeline.putArray("palettes");
         final ObjectNode palette = palettes.addObject();
         palette.put("index", 0);
-        palette.putObject("palette")
-                .putArray("rgba8888").add(0xFF0000FF);
+        palette.putObject("palette").putArray("rgba8888").add(0xFF0000FF);
         final var artifacts = manifest.putArray("artifacts");
         artifacts.addObject().put("file", "checker.png").put("index", 0);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
         GlyphGroupFixture.attach(MAPPER, assetRoot, 0xFF0000FF, 0x00FF00FF);
         final FileSystemPackerWorkspaceService service = service();
-        final var details = service.getAssetDetails(new GetAssetDetailsRequest(project(projectRoot), AssetReference.forAssetId(1)));
-        final var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var details =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
+        final var validation =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.SUCCESS, validation.status());
         assertTrue(validation.canPack());
-        assertTrue(details.diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("fragile palette indices")));
+        assertTrue(
+                details.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.message().contains("fragile palette indices")));
     }
 
     @Test
@@ -379,19 +493,22 @@ final class FileSystemPackerWorkspaceServiceTest {
         final List<PackerEvent> events = new CopyOnWriteArrayList<>();
         final FileSystemPackerWorkspaceService service = service(events::add);
 
-        final var result = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/new-atlas",
-                "new_atlas",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                true));
+        final var result =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/new-atlas",
+                                "new_atlas",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                true));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertNotNull(result.assetReference());
         assertTrue(Files.isRegularFile(projectRoot.resolve("assets/ui/new-atlas/asset.json")));
-        final String manifestJson = Files.readString(projectRoot.resolve("assets/ui/new-atlas/asset.json"));
+        final String manifestJson =
+                Files.readString(projectRoot.resolve("assets/ui/new-atlas/asset.json"));
         assertTrue(manifestJson.contains("\"asset_uuid\""));
         assertTrue(manifestJson.contains("\"pipeline\""));
 
@@ -400,8 +517,11 @@ final class FileSystemPackerWorkspaceServiceTest {
         assertEquals(PackerAssetState.REGISTERED, snapshot.assets().getFirst().state());
         assertEquals("new_atlas", snapshot.assets().getFirst().identity().assetName());
         assertNotNull(snapshot.assets().getFirst().identity().assetUuid());
-        assertEquals(PackerBuildParticipation.INCLUDED, snapshot.assets().getFirst().buildParticipation());
-        assertTrue(events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_APPLIED));
+        assertEquals(
+                PackerBuildParticipation.INCLUDED,
+                snapshot.assets().getFirst().buildParticipation());
+        assertTrue(
+                events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_APPLIED));
     }
 
     @Test
@@ -409,20 +529,23 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path projectRoot = tempDir.resolve("created-scene-bank");
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "scenes/overworld",
-                "overworld",
-                AssetFamilyCatalog.SCENE_BANK,
-                OutputFormatCatalog.SCENE_TILED_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final var result =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "scenes/overworld",
+                                "overworld",
+                                AssetFamilyCatalog.SCENE_BANK,
+                                OutputFormatCatalog.SCENE_TILED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         final Path assetRoot = projectRoot.resolve("assets/scenes/overworld");
         assertTrue(Files.isRegularFile(assetRoot.resolve("asset.json")));
         assertTrue(Files.isRegularFile(assetRoot.resolve("scene-bank.studio.json")));
-        final var supportFile = MAPPER.readTree(assetRoot.resolve("scene-bank.studio.json").toFile());
+        final var supportFile =
+                MAPPER.readTree(assetRoot.resolve("scene-bank.studio.json").toFile());
         assertEquals(16, supportFile.path("map_width").asInt());
         assertEquals(16, supportFile.path("map_height").asInt());
         assertEquals(4, supportFile.path("layer_count").asInt());
@@ -440,25 +563,34 @@ final class FileSystemPackerWorkspaceServiceTest {
     void packValidationBlocksSceneBankWhenAcceptedRequestArtifactIsMissing() throws Exception {
         final Path projectRoot = tempDir.resolve("scene-pack-missing-request");
         final FileSystemPackerWorkspaceService service = service();
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "scenes/overworld",
-                "overworld",
-                AssetFamilyCatalog.SCENE_BANK,
-                OutputFormatCatalog.SCENE_TILED_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "scenes/overworld",
+                                "overworld",
+                                AssetFamilyCatalog.SCENE_BANK,
+                                OutputFormatCatalog.SCENE_TILED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
 
         assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
         enableSceneLayer(projectRoot.resolve("assets/scenes/overworld/scene-bank.studio.json"));
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
-        assertTrue(result.assets().stream()
-                .flatMap(asset -> asset.diagnostics().stream())
-                .anyMatch(diagnostic -> diagnostic.message().contains("Accepted Scene Bank request artifact is missing")));
+        assertTrue(
+                result.assets().stream()
+                        .flatMap(asset -> asset.diagnostics().stream())
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains(
+                                                "Accepted Scene Bank request artifact is missing")));
     }
 
     @Test
@@ -466,28 +598,32 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path projectRoot = tempDir.resolve("created-details");
         final FileSystemPackerWorkspaceService service = service();
 
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/new-atlas",
-                "new_atlas",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                true));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/new-atlas",
+                                "new_atlas",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                true));
 
         assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
         final AssetReference assetReference = createResult.assetReference();
         assertNotNull(assetReference);
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                assetReference));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(project(projectRoot), assetReference));
 
         assertEquals(PackerOperationStatus.SUCCESS, detailsResult.status());
         assertEquals(PackerAssetState.REGISTERED, detailsResult.details().summary().state());
         assertEquals("new_atlas", detailsResult.details().summary().identity().assetName());
         assertNotNull(detailsResult.details().summary().identity().assetUuid());
-        assertTrue(detailsResult.diagnostics().stream().noneMatch(diagnostic -> diagnostic.blocking()));
+        assertTrue(
+                detailsResult.diagnostics().stream()
+                        .noneMatch(diagnostic -> diagnostic.blocking()));
         var manifest = MAPPER.readTree(createResult.manifestPath().toFile());
         assertEquals(2, manifest.path("schema_version").asInt());
         assertTrue(manifest.path("glyph_slots").isArray());
@@ -498,33 +634,39 @@ final class FileSystemPackerWorkspaceServiceTest {
     void createAssetPatchesLoadedSnapshotWithoutWholeProjectReload() throws Exception {
         final Path projectRoot = tempDir.resolve("created-no-reload");
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/new-atlas",
-                "new_atlas",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                true));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/new-atlas",
+                                "new_atlas",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                true));
 
         assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
         assertEquals(1, loader.loadCount());
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(project(projectRoot), createResult.assetReference()));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), createResult.assetReference()));
         assertEquals(PackerOperationStatus.SUCCESS, detailsResult.status());
         assertEquals(1, loader.loadCount());
     }
 
     @Test
     void listAssetsOnlyReloadsSnapshotWhenHardRefreshIsRequested() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/read-mixed", tempDir.resolve("hard-refresh"));
+        final Path projectRoot =
+                copyFixture("workspaces/read-mixed", tempDir.resolve("hard-refresh"));
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
@@ -538,20 +680,23 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void updatesAssetContractManifestAndReturnsSuccess() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-success"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-success"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                false,
-                OutputCodecCatalog.NONE,
-                Map.of(
-                        "NONE:packMode", "tight",
-                        "NONE:palette", "mono"),
-                Map.of(
-                        "tile_size", "16x16",
-                        "channels", "1")));
+        final var result =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                false,
+                                OutputCodecCatalog.NONE,
+                                Map.of(
+                                        "NONE:packMode", "tight",
+                                        "NONE:palette", "mono"),
+                                Map.of(
+                                        "tile_size", "16x16",
+                                        "channels", "1")));
 
         assertTrue(result.success());
         assertNull(result.errorMessage());
@@ -560,62 +705,86 @@ final class FileSystemPackerWorkspaceServiceTest {
         final var manifest = MAPPER.readTree(manifestPath.toFile());
         assertFalse(manifest.path("preload").path("enabled").asBoolean(true));
         assertEquals("NONE", manifest.path("output").path("codec").asText());
-        assertEquals("tight", manifest.path("output").path("codec_configuration").path("packMode").asText());
-        assertEquals("mono", manifest.path("output").path("codec_configuration").path("palette").asText());
+        assertEquals(
+                "tight",
+                manifest.path("output").path("codec_configuration").path("packMode").asText());
+        assertEquals(
+                "mono",
+                manifest.path("output").path("codec_configuration").path("palette").asText());
         assertEquals("16x16", manifest.path("output").path("metadata").path("tile_size").asText());
         assertEquals("1", manifest.path("output").path("metadata").path("channels").asText());
-        assertTrue(manifest.path("output").path("pipeline").isMissingNode() || manifest.path("output").path("pipeline").isObject());
+        assertTrue(
+                manifest.path("output").path("pipeline").isMissingNode()
+                        || manifest.path("output").path("pipeline").isObject());
     }
 
     @Test
     void updateAssetContractPreservesPipelineMetadataUnderOutput() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-pipeline"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("update-contract-pipeline"));
         final Path manifestPath = projectRoot.resolve("assets/ui/atlas/asset.json");
         final ObjectNode manifest = (ObjectNode) MAPPER.readTree(manifestPath.toFile());
-        final ObjectNode pipelineNode = ((ObjectNode) manifest.path("output")).putObject("pipeline");
+        final ObjectNode pipelineNode =
+                ((ObjectNode) manifest.path("output")).putObject("pipeline");
         pipelineNode.putObject("samples").putObject("1").put("offset", 0).put("length", 64);
         pipelineNode.put("normalized", true);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(manifestPath.toFile(), manifest);
 
         final FileSystemPackerWorkspaceService service = service();
-        final var result = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                false,
-                OutputCodecCatalog.NONE,
-                Map.of("NONE:packMode", "tight"),
-                Map.of("tile_size", "16x16")));
+        final var result =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                false,
+                                OutputCodecCatalog.NONE,
+                                Map.of("NONE:packMode", "tight"),
+                                Map.of("tile_size", "16x16")));
 
         assertTrue(result.success());
 
         final var updatedManifest = MAPPER.readTree(manifestPath.toFile());
         assertTrue(updatedManifest.path("output").path("pipeline").path("normalized").asBoolean());
-        assertEquals(64, updatedManifest.path("output").path("pipeline").path("samples").path("1").path("length").asInt());
+        assertEquals(
+                64,
+                updatedManifest
+                        .path("output")
+                        .path("pipeline")
+                        .path("samples")
+                        .path("1")
+                        .path("length")
+                        .asInt());
     }
 
     @Test
     void updateAssetContractPatchesLoadedSnapshotWithoutWholeProjectReload() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-no-reload"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("update-contract-no-reload"));
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final var updateResult = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                false,
-                OutputCodecCatalog.NONE,
-                Map.of("NONE:packMode", "tight"),
-                Map.of()));
+        final var updateResult =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                false,
+                                OutputCodecCatalog.NONE,
+                                Map.of("NONE:packMode", "tight"),
+                                Map.of()));
 
         assertTrue(updateResult.success());
         assertEquals(1, loader.loadCount());
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
         assertEquals(PackerOperationStatus.SUCCESS, detailsResult.status());
         assertFalse(detailsResult.details().summary().preloadEnabled());
         assertEquals(OutputCodecCatalog.NONE, detailsResult.details().outputCodec());
@@ -623,28 +792,35 @@ final class FileSystemPackerWorkspaceServiceTest {
     }
 
     @Test
-    void updateAssetBuildParticipationPatchesRegistryAndLoadedSnapshotWithoutWholeProjectReload() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-build-participation"));
+    void updateAssetBuildParticipationPatchesRegistryAndLoadedSnapshotWithoutWholeProjectReload()
+            throws Exception {
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("update-build-participation"));
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final var result = service.updateAssetBuildParticipation(new UpdateAssetBuildParticipationRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                false));
+        final var result =
+                service.updateAssetBuildParticipation(
+                        new UpdateAssetBuildParticipationRequest(
+                                project(projectRoot), AssetReference.forAssetId(1), false));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(1, loader.loadCount());
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
-        assertEquals(PackerBuildParticipation.EXCLUDED, detailsResult.details().summary().buildParticipation());
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
+        assertEquals(
+                PackerBuildParticipation.EXCLUDED,
+                detailsResult.details().summary().buildParticipation());
 
-        final var registry = MAPPER.readTree(projectRoot.resolve("assets/.prometeu/index.json").toFile());
+        final var registry =
+                MAPPER.readTree(projectRoot.resolve("assets/.prometeu/index.json").toFile());
         assertFalse(registry.path("assets").get(0).path("included_in_build").asBoolean(true));
     }
 
@@ -653,47 +829,56 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path projectRoot = tempDir.resolve("update-build-participation-scene");
         final FileSystemPackerWorkspaceService service = service();
 
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "scenes/overworld",
-                "overworld",
-                AssetFamilyCatalog.SCENE_BANK,
-                OutputFormatCatalog.SCENE_TILED_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "scenes/overworld",
+                                "overworld",
+                                AssetFamilyCatalog.SCENE_BANK,
+                                OutputFormatCatalog.SCENE_TILED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
 
         assertEquals(PackerOperationStatus.SUCCESS, createResult.status());
 
-        final var result = service.updateAssetBuildParticipation(new UpdateAssetBuildParticipationRequest(
-                project(projectRoot),
-                createResult.assetReference(),
-                true));
+        final var result =
+                service.updateAssetBuildParticipation(
+                        new UpdateAssetBuildParticipationRequest(
+                                project(projectRoot), createResult.assetReference(), true));
 
         assertEquals(PackerOperationStatus.FAILED, result.status());
         assertTrue(result.summary().contains("enable at least one layer"));
     }
 
     @Test
-    void updateAssetContractDropsPersistedBankCompositionWhenContractFingerprintChanges() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-drops-bank"));
+    void updateAssetContractDropsPersistedBankCompositionWhenContractFingerprintChanges()
+            throws Exception {
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("update-contract-drops-bank"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
         writeTilePng(assetRoot.resolve("cancel.png"), 16);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var applyResult = service.applyBankComposition(new ApplyBankCompositionRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of("cancel.png", "confirm.png")));
+        final var applyResult =
+                service.applyBankComposition(
+                        new ApplyBankCompositionRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                List.of("cancel.png", "confirm.png")));
         assertTrue(applyResult.success());
 
-        final var updateResult = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                true,
-                OutputCodecCatalog.NONE,
-                Map.of(),
-                Map.of("tile_size", "32x32")));
+        final var updateResult =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                true,
+                                OutputCodecCatalog.NONE,
+                                Map.of(),
+                                Map.of("tile_size", "32x32")));
         assertTrue(updateResult.success());
 
         final var manifest = MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
@@ -701,28 +886,33 @@ final class FileSystemPackerWorkspaceServiceTest {
         assertTrue(manifest.path("artifacts").isArray());
         assertTrue(manifest.path("artifacts").isEmpty());
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
         assertTrue(detailsResult.details().bankComposition().selectedFiles().isEmpty());
     }
 
     @Test
-    void applyBankCompositionWritesArtifactsAndRefreshesSnapshotWithoutWholeProjectReload() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("apply-bank-composition"));
+    void applyBankCompositionWritesArtifactsAndRefreshesSnapshotWithoutWholeProjectReload()
+            throws Exception {
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("apply-bank-composition"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
         writeTilePng(assetRoot.resolve("cancel.png"), 16);
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final var applyResult = service.applyBankComposition(new ApplyBankCompositionRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of("cancel.png", "confirm.png")));
+        final var applyResult =
+                service.applyBankComposition(
+                        new ApplyBankCompositionRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                List.of("cancel.png", "confirm.png")));
 
         assertTrue(applyResult.success());
         assertNull(applyResult.errorMessage());
@@ -739,61 +929,91 @@ final class FileSystemPackerWorkspaceServiceTest {
         assertEquals(1, manifest.path("artifacts").get(1).path("index").asInt());
         assertTrue(manifest.path("artifacts").get(1).hasNonNull("fingerprint"));
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
         assertEquals(PackerOperationStatus.PARTIAL, detailsResult.status());
-        assertTrue(detailsResult.diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("must declare at least one palette")));
+        assertTrue(
+                detailsResult.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains("must declare at least one palette")));
         assertEquals(
                 List.of("cancel.png", "confirm.png"),
-                detailsResult.details().bankComposition().selectedFiles().stream().map(file -> file.path()).toList());
-        assertNotNull(detailsResult.details().bankComposition().selectedFiles().getFirst().metadata().get("artifactId"));
+                detailsResult.details().bankComposition().selectedFiles().stream()
+                        .map(file -> file.path())
+                        .toList());
+        assertNotNull(
+                detailsResult
+                        .details()
+                        .bankComposition()
+                        .selectedFiles()
+                        .getFirst()
+                        .metadata()
+                        .get("artifactId"));
         assertEquals(1, loader.loadCount());
     }
 
     @Test
     void getAssetDetailsBackfillsLegacyArtifactIdsAndFingerprints() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("legacy-artifact-identity"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("legacy-artifact-identity"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
-        final ObjectNode manifest = (ObjectNode) MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
+        final ObjectNode manifest =
+                (ObjectNode) MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
         final var artifacts = manifest.putArray("artifacts");
-        artifacts.addObject()
-                .put("file", "confirm.png")
-                .put("index", 0);
-        MAPPER.writerWithDefaultPrettyPrinter().writeValue(assetRoot.resolve("asset.json").toFile(), manifest);
+        artifacts.addObject().put("file", "confirm.png").put("index", 0);
+        MAPPER.writerWithDefaultPrettyPrinter()
+                .writeValue(assetRoot.resolve("asset.json").toFile(), manifest);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
 
         final var migrated = MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
         final var migratedArtifact = migrated.path("artifacts").get(0);
         assertTrue(migratedArtifact.hasNonNull("artifact_id"));
         assertTrue(migratedArtifact.hasNonNull("fingerprint"));
-        final var selectedFile = detailsResult.details().bankComposition().selectedFiles().getFirst();
-        assertEquals(migratedArtifact.path("artifact_id").asText(), selectedFile.metadata().get("artifactId"));
-        assertEquals(migratedArtifact.path("fingerprint").asText(), selectedFile.metadata().get("selectedFingerprint"));
+        final var selectedFile =
+                detailsResult.details().bankComposition().selectedFiles().getFirst();
+        assertEquals(
+                migratedArtifact.path("artifact_id").asText(),
+                selectedFile.metadata().get("artifactId"));
+        assertEquals(
+                migratedArtifact.path("fingerprint").asText(),
+                selectedFile.metadata().get("selectedFingerprint"));
     }
 
     @Test
     void packValidationBlocksGlyphMaterialPaletteWhenSchemaVersionIsNewer() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("glyph-material-stale-palette"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic",
+                        tempDir.resolve("glyph-material-stale-palette"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
         final FileSystemPackerWorkspaceService service = service();
 
-        assertTrue(service.applyBankComposition(new ApplyBankCompositionRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of("confirm.png"))).success());
-        assertTrue(service.applyPaletteOverhauling(new ApplyPaletteOverhaulingRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of(Map.of(
-                        "rgba8888", List.of(0xFF0000FF))))).success());
+        assertTrue(
+                service.applyBankComposition(
+                                new ApplyBankCompositionRequest(
+                                        project(projectRoot),
+                                        AssetReference.forAssetId(1),
+                                        List.of("confirm.png")))
+                        .success());
+        assertTrue(
+                service.applyPaletteOverhauling(
+                                new ApplyPaletteOverhaulingRequest(
+                                        project(projectRoot),
+                                        AssetReference.forAssetId(1),
+                                        List.of(Map.of("rgba8888", List.of(0xFF0000FF)))))
+                        .success());
 
         final var manifest = MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
         final var selectedArtifact = manifest.path("artifacts").get(0);
@@ -822,35 +1042,49 @@ final class FileSystemPackerWorkspaceServiceTest {
                     }
                   ]
                 }
-                """.formatted(
-                        selectedArtifact.path("artifact_id").asText(),
-                        selectedArtifact.path("fingerprint").asText()));
+                """
+                        .formatted(
+                                selectedArtifact.path("artifact_id").asText(),
+                                selectedArtifact.path("fingerprint").asText()));
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("is stale because version 1 is older than schema 'schema-1' version 2")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains(
+                                                "is stale because version 1 is older than schema 'schema-1' version 2")));
     }
 
     @Test
     void packValidationBlocksGlyphMaterialSchemaWhenArtifactFingerprintDrifts() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("glyph-material-drift"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("glyph-material-drift"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         final Path tilePath = assetRoot.resolve("confirm.png");
         writeTilePng(tilePath, 16);
         final FileSystemPackerWorkspaceService service = service();
 
-        assertTrue(service.applyBankComposition(new ApplyBankCompositionRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of("confirm.png"))).success());
-        assertTrue(service.applyPaletteOverhauling(new ApplyPaletteOverhaulingRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of(Map.of(
-                        "rgba8888", List.of(0xFF0000FF))))).success());
+        assertTrue(
+                service.applyBankComposition(
+                                new ApplyBankCompositionRequest(
+                                        project(projectRoot),
+                                        AssetReference.forAssetId(1),
+                                        List.of("confirm.png")))
+                        .success());
+        assertTrue(
+                service.applyPaletteOverhauling(
+                                new ApplyPaletteOverhaulingRequest(
+                                        project(projectRoot),
+                                        AssetReference.forAssetId(1),
+                                        List.of(Map.of("rgba8888", List.of(0xFF0000FF)))))
+                        .success());
 
         final var manifest = MAPPER.readTree(assetRoot.resolve("asset.json").toFile());
         final var selectedArtifact = manifest.path("artifacts").get(0);
@@ -879,112 +1113,184 @@ final class FileSystemPackerWorkspaceServiceTest {
                     }
                   ]
                 }
-                """.formatted(
-                        selectedArtifact.path("artifact_id").asText(),
-                        selectedArtifact.path("fingerprint").asText()));
+                """
+                        .formatted(
+                                selectedArtifact.path("artifact_id").asText(),
+                                selectedArtifact.path("fingerprint").asText()));
         writeSolidTilePng(tilePath, 16, 0xFF00FF00);
 
-        final var result = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        final var result =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertFalse(result.canPack());
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("artifact '" + selectedArtifact.path("artifact_id").asText() + "' drifted")));
-        assertTrue(result.assets().getFirst().diagnostics().stream()
-                .anyMatch(diagnostic -> diagnostic.message().contains("palette 'palette-1' is invalid because schema 'schema-1' is inconsistent")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains(
+                                                "artifact '"
+                                                        + selectedArtifact
+                                                                .path("artifact_id")
+                                                                .asText()
+                                                        + "' drifted")));
+        assertTrue(
+                result.assets().getFirst().diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic
+                                        .message()
+                                        .contains(
+                                                "palette 'palette-1' is invalid because schema 'schema-1' is inconsistent")));
     }
 
     @Test
     void applyPaletteOverhaulingWritesPipelinePalettesInOrder() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("apply-palette-overhauling"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("apply-palette-overhauling"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var response = service.applyPaletteOverhauling(new ApplyPaletteOverhaulingRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of(
-                        Map.of(
-                                "rgba8888", List.of(0xFF0000FF, 0x00FF00FF)),
-                        Map.of(
-                                "rgba8888", List.of(0x0000FFFF)))));
+        final var response =
+                service.applyPaletteOverhauling(
+                        new ApplyPaletteOverhaulingRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                List.of(
+                                        Map.of("rgba8888", List.of(0xFF0000FF, 0x00FF00FF)),
+                                        Map.of("rgba8888", List.of(0x0000FFFF)))));
 
         assertTrue(response.success());
 
-        final var manifest = MAPPER.readTree(projectRoot.resolve("assets/ui/atlas/asset.json").toFile());
+        final var manifest =
+                MAPPER.readTree(projectRoot.resolve("assets/ui/atlas/asset.json").toFile());
         assertEquals(2, manifest.path("output").path("pipeline").path("palettes").size());
-        assertEquals(0, manifest.path("output").path("pipeline").path("palettes").get(0).path("index").asInt());
-        assertEquals(0xFF0000FF, manifest.path("output").path("pipeline").path("palettes").get(0).path("palette").path("rgba8888").get(0).asInt());
-        assertEquals(1, manifest.path("output").path("pipeline").path("palettes").get(1).path("index").asInt());
-        assertEquals(0x0000FFFF, manifest.path("output").path("pipeline").path("palettes").get(1).path("palette").path("rgba8888").get(0).asInt());
+        assertEquals(
+                0,
+                manifest.path("output")
+                        .path("pipeline")
+                        .path("palettes")
+                        .get(0)
+                        .path("index")
+                        .asInt());
+        assertEquals(
+                0xFF0000FF,
+                manifest.path("output")
+                        .path("pipeline")
+                        .path("palettes")
+                        .get(0)
+                        .path("palette")
+                        .path("rgba8888")
+                        .get(0)
+                        .asInt());
+        assertEquals(
+                1,
+                manifest.path("output")
+                        .path("pipeline")
+                        .path("palettes")
+                        .get(1)
+                        .path("index")
+                        .asInt());
+        assertEquals(
+                0x0000FFFF,
+                manifest.path("output")
+                        .path("pipeline")
+                        .path("palettes")
+                        .get(1)
+                        .path("palette")
+                        .path("rgba8888")
+                        .get(0)
+                        .asInt());
     }
 
     @Test
     void emptyPaletteSelectionCanBeSavedButBlocksTheBuild() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("apply-palette-overhauling-empty"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic",
+                        tempDir.resolve("apply-palette-overhauling-empty"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var response = service.applyPaletteOverhauling(new ApplyPaletteOverhaulingRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of()));
+        final var response =
+                service.applyPaletteOverhauling(
+                        new ApplyPaletteOverhaulingRequest(
+                                project(projectRoot), AssetReference.forAssetId(1), List.of()));
 
         assertTrue(response.success(), response.errorMessage());
-        var validation = service.validatePackWorkspace(new ValidatePackWorkspaceRequest(project(projectRoot)));
+        var validation =
+                service.validatePackWorkspace(
+                        new ValidatePackWorkspaceRequest(project(projectRoot)));
         assertFalse(validation.canPack());
-        assertTrue(validation.assets().getFirst().diagnostics().stream().anyMatch(d -> "GLYPH_PALETTE_REQUIRED".equals(d.code())));
+        assertTrue(
+                validation.assets().getFirst().diagnostics().stream()
+                        .anyMatch(d -> "GLYPH_PALETTE_REQUIRED".equals(d.code())));
     }
 
     @Test
     void deepSyncPreservesContractDrivenBankInvalidationAfterPatchUpdate() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("deep-sync-bank-composition"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic", tempDir.resolve("deep-sync-bank-composition"));
         final Path assetRoot = projectRoot.resolve("assets/ui/atlas");
         writeTilePng(assetRoot.resolve("confirm.png"), 16);
         writeTilePng(assetRoot.resolve("cancel.png"), 16);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var applyResult = service.applyBankComposition(new ApplyBankCompositionRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                List.of("cancel.png", "confirm.png")));
+        final var applyResult =
+                service.applyBankComposition(
+                        new ApplyBankCompositionRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                List.of("cancel.png", "confirm.png")));
         assertTrue(applyResult.success());
 
-        final var updateResult = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                true,
-                OutputCodecCatalog.NONE,
-                Map.of(),
-                Map.of("tile_size", "32x32")));
+        final var updateResult =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                true,
+                                OutputCodecCatalog.NONE,
+                                Map.of(),
+                                Map.of("tile_size", "32x32")));
         assertTrue(updateResult.success());
 
-        final var patchedDetails = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var patchedDetails =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
         assertTrue(patchedDetails.details().bankComposition().availableFiles().isEmpty());
         assertTrue(patchedDetails.details().bankComposition().selectedFiles().isEmpty());
 
         service.listAssets(new ListAssetsRequest(project(projectRoot), true));
 
-        final var refreshedDetails = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var refreshedDetails =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
         assertTrue(refreshedDetails.details().bankComposition().availableFiles().isEmpty());
         assertTrue(refreshedDetails.details().bankComposition().selectedFiles().isEmpty());
     }
 
     @Test
     void returnsFailureWhenAssetManifestIsMissingOnContractUpdate() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("update-contract-missing-manifest"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/managed-basic",
+                        tempDir.resolve("update-contract-missing-manifest"));
         Files.delete(projectRoot.resolve("assets/ui/atlas/asset.json"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.updateAssetContract(new UpdateAssetContractRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1),
-                true,
-                OutputCodecCatalog.NONE,
-                Map.of(),
-                Map.of()));
+        final var result =
+                service.updateAssetContract(
+                        new UpdateAssetContractRequest(
+                                project(projectRoot),
+                                AssetReference.forAssetId(1),
+                                true,
+                                OutputCodecCatalog.NONE,
+                                Map.of(),
+                                Map.of()));
 
         assertFalse(result.success());
         assertNotNull(result.errorMessage());
@@ -993,12 +1299,15 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void exposesRegisterActionForValidUnregisteredAsset() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("orphan-actions"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("orphan-actions"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getAssetActions(new GetAssetActionsRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
+        final var result =
+                service.getAssetActions(
+                        new GetAssetActionsRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(3, result.actions().size());
@@ -1015,12 +1324,14 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void hidesRegisterActionForRegisteredAsset() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("managed-actions"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("managed-actions"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getAssetActions(new GetAssetActionsRequest(
-                project(projectRoot),
-                AssetReference.forAssetId(1)));
+        final var result =
+                service.getAssetActions(
+                        new GetAssetActionsRequest(
+                                project(projectRoot), AssetReference.forAssetId(1)));
 
         assertEquals(PackerOperationStatus.SUCCESS, result.status());
         assertEquals(2, result.actions().size());
@@ -1032,47 +1343,56 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void registersExistingUnregisteredAssetAndRefreshesRuntimeView() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("register-orphan"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("register-orphan"));
         final List<PackerEvent> events = new CopyOnWriteArrayList<>();
         final FileSystemPackerWorkspaceService service = service(events::add);
 
-        final RegisterAssetResult registerResult = service.registerAsset(new RegisterAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
+        final RegisterAssetResult registerResult =
+                service.registerAsset(
+                        new RegisterAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
 
         assertEquals(PackerOperationStatus.SUCCESS, registerResult.status());
         assertNotNull(registerResult.assetReference());
         assertTrue(registerResult.assetReference().isAssetIdReference());
 
-        final var detailsResult = service.getAssetDetails(new GetAssetDetailsRequest(
-                project(projectRoot),
-                registerResult.assetReference()));
+        final var detailsResult =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), registerResult.assetReference()));
 
         assertEquals(PackerOperationStatus.SUCCESS, detailsResult.status());
         assertEquals(PackerAssetState.REGISTERED, detailsResult.details().summary().state());
         assertEquals("orphan-uuid-1", detailsResult.details().summary().identity().assetUuid());
-        assertTrue(events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_APPLIED));
+        assertTrue(
+                events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_APPLIED));
     }
 
     @Test
     void registerAssetPatchesLoadedSnapshotWithoutWholeProjectReload() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("register-no-reload"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("register-no-reload"));
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final RegisterAssetResult registerResult = service.registerAsset(new RegisterAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
+        final RegisterAssetResult registerResult =
+                service.registerAsset(
+                        new RegisterAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
 
         assertEquals(PackerOperationStatus.SUCCESS, registerResult.status());
         assertEquals(1, loader.loadCount());
 
-        final var actionsResult = service.getAssetActions(new GetAssetActionsRequest(
-                project(projectRoot),
-                registerResult.assetReference()));
+        final var actionsResult =
+                service.getAssetActions(
+                        new GetAssetActionsRequest(
+                                project(projectRoot), registerResult.assetReference()));
         assertEquals(2, actionsResult.actions().size());
         assertEquals(AssetAction.MOVE, actionsResult.actions().get(0).action());
         assertEquals(AssetAction.DELETE, actionsResult.actions().get(1).action());
@@ -1081,12 +1401,15 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void blocksRegisterActionForInvalidDeclaration() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/invalid-missing-fields", tempDir.resolve("invalid-actions"));
+        final Path projectRoot =
+                copyFixture(
+                        "workspaces/invalid-missing-fields", tempDir.resolve("invalid-actions"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final var result = service.getAssetActions(new GetAssetActionsRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("bad")));
+        final var result =
+                service.getAssetActions(
+                        new GetAssetActionsRequest(
+                                project(projectRoot), AssetReference.forRelativeAssetRoot("bad")));
 
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertEquals(3, result.actions().size());
@@ -1104,7 +1427,9 @@ final class FileSystemPackerWorkspaceServiceTest {
         Files.createDirectories(projectRoot.resolve("assets/registered/ui_atlas"));
         Files.createDirectories(projectRoot.resolve("assets/orphans/ui_clone"));
         Files.createDirectories(projectRoot.resolve("assets/.prometeu"));
-        Files.writeString(projectRoot.resolve("assets/registered/ui_atlas/asset.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/registered/ui_atlas/asset.json"),
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "shared-uuid",
@@ -1119,7 +1444,9 @@ final class FileSystemPackerWorkspaceServiceTest {
                   }
                 }
                 """);
-        Files.writeString(projectRoot.resolve("assets/orphans/ui_clone/asset.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/orphans/ui_clone/asset.json"),
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "shared-uuid",
@@ -1134,7 +1461,9 @@ final class FileSystemPackerWorkspaceServiceTest {
                   }
                 }
                 """);
-        Files.writeString(projectRoot.resolve("assets/.prometeu/index.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/.prometeu/index.json"),
+                """
                 {
                   "schema_version": 1,
                   "next_asset_id": 2,
@@ -1150,9 +1479,11 @@ final class FileSystemPackerWorkspaceServiceTest {
                 """);
         final FileSystemPackerWorkspaceService service = service();
 
-        final var actions = service.getAssetActions(new GetAssetActionsRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_clone")));
+        final var actions =
+                service.getAssetActions(
+                        new GetAssetActionsRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_clone")));
         assertEquals(3, actions.actions().size());
         assertEquals(AssetAction.REGISTER, actions.actions().get(0).action());
         assertFalse(actions.actions().get(0).enabled());
@@ -1161,9 +1492,11 @@ final class FileSystemPackerWorkspaceServiceTest {
         assertTrue(actions.actions().get(1).enabled());
         assertEquals(AssetAction.DELETE, actions.actions().get(2).action());
 
-        final RegisterAssetResult registerResult = service.registerAsset(new RegisterAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_clone")));
+        final RegisterAssetResult registerResult =
+                service.registerAsset(
+                        new RegisterAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_clone")));
         assertEquals(PackerOperationStatus.FAILED, registerResult.status());
         assertNull(registerResult.assetReference());
     }
@@ -1173,20 +1506,23 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path projectRoot = tempDir.resolve("delete-registered");
         final FileSystemPackerWorkspaceService service = service();
 
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/delete-me",
-                "delete_me",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/delete-me",
+                                "delete_me",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
         final Path assetRoot = projectRoot.resolve("assets/ui/delete-me");
         Files.writeString(assetRoot.resolve("atlas.png"), "fixture");
 
-        final DeleteAssetResult deleteResult = service.deleteAsset(new DeleteAssetRequest(
-                project(projectRoot),
-                createResult.assetReference()));
+        final DeleteAssetResult deleteResult =
+                service.deleteAsset(
+                        new DeleteAssetRequest(
+                                project(projectRoot), createResult.assetReference()));
 
         assertEquals(PackerOperationStatus.SUCCESS, deleteResult.status());
         assertTrue(Files.isDirectory(assetRoot));
@@ -1201,20 +1537,24 @@ final class FileSystemPackerWorkspaceServiceTest {
     void movesRegisteredAssetAndKeepsRegisteredIdentity() throws Exception {
         final Path projectRoot = tempDir.resolve("move-registered");
         final FileSystemPackerWorkspaceService service = service();
-        final CreateAssetResult createResult = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/source-atlas",
-                "source_atlas",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                true));
+        final CreateAssetResult createResult =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/source-atlas",
+                                "source_atlas",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                true));
         Files.writeString(projectRoot.resolve("assets/ui/source-atlas/atlas.png"), "fixture");
 
-        final MoveAssetResult moveResult = service.moveAsset(new MoveAssetRequest(
-                project(projectRoot),
-                createResult.assetReference(),
-                "ui/renamed-atlas"));
+        final MoveAssetResult moveResult =
+                service.moveAsset(
+                        new MoveAssetRequest(
+                                project(projectRoot),
+                                createResult.assetReference(),
+                                "ui/renamed-atlas"));
 
         assertEquals(PackerOperationStatus.SUCCESS, moveResult.status());
         assertEquals(createResult.assetReference(), moveResult.assetReference());
@@ -1222,43 +1562,68 @@ final class FileSystemPackerWorkspaceServiceTest {
         assertTrue(Files.isRegularFile(projectRoot.resolve("assets/ui/renamed-atlas/asset.json")));
         assertTrue(Files.isRegularFile(projectRoot.resolve("assets/ui/renamed-atlas/atlas.png")));
 
-        final var details = service.getAssetDetails(new GetAssetDetailsRequest(project(projectRoot), createResult.assetReference()));
+        final var details =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), createResult.assetReference()));
         assertEquals(PackerOperationStatus.SUCCESS, details.status());
         assertEquals(PackerAssetState.REGISTERED, details.details().summary().state());
-        assertEquals(projectRoot.resolve("assets/ui/renamed-atlas").toAbsolutePath().normalize(), details.details().summary().identity().assetRoot());
+        assertEquals(
+                projectRoot.resolve("assets/ui/renamed-atlas").toAbsolutePath().normalize(),
+                details.details().summary().identity().assetRoot());
     }
 
     @Test
     void movesUnregisteredAssetAndReturnsNewRootReference() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("move-unregistered"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("move-unregistered"));
         final FileSystemPackerWorkspaceService service = service();
         Files.writeString(projectRoot.resolve("assets/orphans/ui_sounds/readme.txt"), "keep");
 
-        final MoveAssetResult moveResult = service.moveAsset(new MoveAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
-                "recovered/ui_sounds_renamed"));
+        final MoveAssetResult moveResult =
+                service.moveAsset(
+                        new MoveAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
+                                "recovered/ui_sounds_renamed"));
 
         assertEquals(PackerOperationStatus.SUCCESS, moveResult.status());
-        assertEquals(AssetReference.forRelativeAssetRoot("recovered/ui_sounds_renamed"), moveResult.assetReference());
-        assertTrue(Files.isRegularFile(projectRoot.resolve("assets/recovered/ui_sounds_renamed/asset.json")));
-        assertTrue(Files.isRegularFile(projectRoot.resolve("assets/recovered/ui_sounds_renamed/readme.txt")));
+        assertEquals(
+                AssetReference.forRelativeAssetRoot("recovered/ui_sounds_renamed"),
+                moveResult.assetReference());
+        assertTrue(
+                Files.isRegularFile(
+                        projectRoot.resolve("assets/recovered/ui_sounds_renamed/asset.json")));
+        assertTrue(
+                Files.isRegularFile(
+                        projectRoot.resolve("assets/recovered/ui_sounds_renamed/readme.txt")));
 
-        final var details = service.getAssetDetails(new GetAssetDetailsRequest(project(projectRoot), moveResult.assetReference()));
+        final var details =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), moveResult.assetReference()));
         assertEquals(PackerOperationStatus.SUCCESS, details.status());
         assertEquals(PackerAssetState.UNREGISTERED, details.details().summary().state());
-        assertEquals(projectRoot.resolve("assets/recovered/ui_sounds_renamed").toAbsolutePath().normalize(), details.details().summary().identity().assetRoot());
+        assertEquals(
+                projectRoot
+                        .resolve("assets/recovered/ui_sounds_renamed")
+                        .toAbsolutePath()
+                        .normalize(),
+                details.details().summary().identity().assetRoot());
     }
 
     @Test
     void blocksMoveOutsideAssetsRoot() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("move-outside"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("move-outside"));
         final FileSystemPackerWorkspaceService service = service();
 
-        final MoveAssetResult moveResult = service.moveAsset(new MoveAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
-                "../outside/ui_sounds"));
+        final MoveAssetResult moveResult =
+                service.moveAsset(
+                        new MoveAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
+                                "../outside/ui_sounds"));
 
         assertEquals(PackerOperationStatus.FAILED, moveResult.status());
         assertNull(moveResult.assetReference());
@@ -1268,27 +1633,31 @@ final class FileSystemPackerWorkspaceServiceTest {
     void blocksMoveWhenTargetAlreadyContainsAssetManifest() throws Exception {
         final Path projectRoot = tempDir.resolve("move-target-asset");
         final FileSystemPackerWorkspaceService service = service();
-        final CreateAssetResult source = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/source",
-                "source",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                false));
-        final CreateAssetResult target = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "ui/target",
-                "target",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.GLYPH_INDEXED_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final CreateAssetResult source =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/source",
+                                "source",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
+        final CreateAssetResult target =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "ui/target",
+                                "target",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
 
-        final MoveAssetResult moveResult = service.moveAsset(new MoveAssetRequest(
-                project(projectRoot),
-                source.assetReference(),
-                "ui/target"));
+        final MoveAssetResult moveResult =
+                service.moveAsset(
+                        new MoveAssetRequest(
+                                project(projectRoot), source.assetReference(), "ui/target"));
 
         assertEquals(PackerOperationStatus.FAILED, moveResult.status());
         assertNull(moveResult.assetReference());
@@ -1297,36 +1666,45 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     @Test
     void moveAssetPatchesLoadedSnapshotWithoutWholeProjectReload() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("move-no-reload"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("move-no-reload"));
         final CountingLoader loader = countingLoader();
-        final FileSystemPackerWorkspaceService service = service(ignored -> { }, loader);
+        final FileSystemPackerWorkspaceService service = service(ignored -> {}, loader);
 
         service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(1, loader.loadCount());
 
-        final MoveAssetResult moveResult = service.moveAsset(new MoveAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
-                "recovered/ui_sounds_moved"));
+        final MoveAssetResult moveResult =
+                service.moveAsset(
+                        new MoveAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds"),
+                                "recovered/ui_sounds_moved"));
 
         assertEquals(PackerOperationStatus.SUCCESS, moveResult.status());
         assertEquals(1, loader.loadCount());
 
-        final var details = service.getAssetDetails(new GetAssetDetailsRequest(project(projectRoot), moveResult.assetReference()));
+        final var details =
+                service.getAssetDetails(
+                        new GetAssetDetailsRequest(
+                                project(projectRoot), moveResult.assetReference()));
         assertEquals(PackerOperationStatus.SUCCESS, details.status());
         assertEquals(1, loader.loadCount());
     }
 
     @Test
     void deletesUnregisteredAssetJsonAndRemovesItFromSnapshot() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/orphan-valid", tempDir.resolve("delete-unregistered"));
+        final Path projectRoot =
+                copyFixture("workspaces/orphan-valid", tempDir.resolve("delete-unregistered"));
         final FileSystemPackerWorkspaceService service = service();
         final Path assetRoot = projectRoot.resolve("assets/orphans/ui_sounds");
         Files.writeString(assetRoot.resolve("notes.txt"), "keep me");
 
-        final DeleteAssetResult deleteResult = service.deleteAsset(new DeleteAssetRequest(
-                project(projectRoot),
-                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
+        final DeleteAssetResult deleteResult =
+                service.deleteAsset(
+                        new DeleteAssetRequest(
+                                project(projectRoot),
+                                AssetReference.forRelativeAssetRoot("orphans/ui_sounds")));
 
         assertEquals(PackerOperationStatus.SUCCESS, deleteResult.status());
         assertTrue(Files.isDirectory(assetRoot));
@@ -1343,19 +1721,22 @@ final class FileSystemPackerWorkspaceServiceTest {
         final List<PackerEvent> events = new CopyOnWriteArrayList<>();
         final FileSystemPackerWorkspaceService service = service(events::add);
 
-        final var result = service.createAsset(new CreateAssetRequest(
-                project(projectRoot),
-                "audio/bad",
-                "bad_asset",
-                AssetFamilyCatalog.GLYPH_BANK,
-                OutputFormatCatalog.SOUND_V1,
-                OutputCodecCatalog.NONE,
-                false));
+        final var result =
+                service.createAsset(
+                        new CreateAssetRequest(
+                                project(projectRoot),
+                                "audio/bad",
+                                "bad_asset",
+                                AssetFamilyCatalog.GLYPH_BANK,
+                                OutputFormatCatalog.SOUND_V1,
+                                OutputCodecCatalog.NONE,
+                                false));
 
         assertEquals(PackerOperationStatus.FAILED, result.status());
         assertNull(result.assetReference());
         assertTrue(result.summary().contains("not supported"));
-        assertTrue(events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_FAILED));
+        assertTrue(
+                events.stream().anyMatch(event -> event.kind() == PackerEventKind.ACTION_FAILED));
     }
 
     @Test
@@ -1363,22 +1744,28 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path projectRoot = tempDir.resolve("concurrent-create");
         final FileSystemPackerWorkspaceService service = service();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            final Future<CreateAssetResult> first = executor.submit(() -> service.createAsset(new CreateAssetRequest(
-                    project(projectRoot),
-                    "ui/atlas-a",
-                    "atlas_a",
-                    AssetFamilyCatalog.GLYPH_BANK,
-                    OutputFormatCatalog.GLYPH_INDEXED_V1,
-                    OutputCodecCatalog.NONE,
-                    true)));
-            final Future<CreateAssetResult> second = executor.submit(() -> service.createAsset(new CreateAssetRequest(
-                    project(projectRoot),
-                    "ui/atlas-b",
-                    "atlas_b",
-                    AssetFamilyCatalog.GLYPH_BANK,
-                    OutputFormatCatalog.GLYPH_INDEXED_V1,
-                    OutputCodecCatalog.NONE,
-                    false)));
+            final Future<CreateAssetResult> first =
+                    executor.submit(() ->
+                            service.createAsset(
+                                    new CreateAssetRequest(
+                                            project(projectRoot),
+                                            "ui/atlas-a",
+                                            "atlas_a",
+                                            AssetFamilyCatalog.GLYPH_BANK,
+                                            OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                            OutputCodecCatalog.NONE,
+                                            true)));
+            final Future<CreateAssetResult> second =
+                    executor.submit(() ->
+                            service.createAsset(
+                                    new CreateAssetRequest(
+                                            project(projectRoot),
+                                            "ui/atlas-b",
+                                            "atlas_b",
+                                            AssetFamilyCatalog.GLYPH_BANK,
+                                            OutputFormatCatalog.GLYPH_INDEXED_V1,
+                                            OutputCodecCatalog.NONE,
+                                            false)));
 
             assertEquals(PackerOperationStatus.SUCCESS, first.get().status());
             assertEquals(PackerOperationStatus.SUCCESS, second.get().status());
@@ -1386,7 +1773,13 @@ final class FileSystemPackerWorkspaceServiceTest {
 
         final var snapshot = service.listAssets(new ListAssetsRequest(project(projectRoot)));
         assertEquals(2, snapshot.assets().size());
-        assertEquals(2, new HashSet<>(snapshot.assets().stream().map(asset -> asset.identity().assetId()).toList()).size());
+        assertEquals(
+                2,
+                new HashSet<>(
+                                snapshot.assets().stream()
+                                        .map(asset -> asset.identity().assetId())
+                                        .toList())
+                        .size());
     }
 
     private PackerProjectContext project(Path root) {
@@ -1398,34 +1791,38 @@ final class FileSystemPackerWorkspaceServiceTest {
         final Path root = copyFixture("workspaces/managed-basic", tempDir.resolve("plan-invalid"));
         final var plan = service().planPackWorkspace(project(root));
         assertTrue(plan.preload().isEmpty());
-        assertTrue(plan.diagnostics().stream().anyMatch(d -> d.blocking() && "GLYPH_GROUP_REQUIRED".equals(d.code())));
-        assertTrue(plan.diagnostics().stream().anyMatch(d -> d.blocking() && "GLYPH_PALETTE_REQUIRED".equals(d.code())));
+        assertTrue(
+                plan.diagnostics().stream()
+                        .anyMatch(d -> d.blocking() && "GLYPH_GROUP_REQUIRED".equals(d.code())));
+        assertTrue(
+                plan.diagnostics().stream()
+                        .anyMatch(d -> d.blocking() && "GLYPH_PALETTE_REQUIRED".equals(d.code())));
         assertFalse(Files.exists(root.resolve("build/assets.pa")));
     }
 
     private FileSystemPackerWorkspaceService service() {
-        return service(ignored -> { });
+        return service(ignored -> {});
     }
 
-    private FileSystemPackerWorkspaceService service(p.packer.events.PackerEventSink eventSink) {
+    private FileSystemPackerWorkspaceService service(PackerEventSink eventSink) {
         return service(eventSink, countingLoader());
     }
 
     private FileSystemPackerWorkspaceService service(
-            p.packer.events.PackerEventSink eventSink,
-            PackerRuntimeSnapshotLoader loader) {
+            PackerEventSink eventSink, PackerRuntimeSnapshotLoader loader) {
         final var mapper = new ObjectMapper();
-        final var foundation = new p.packer.services.PackerWorkspaceFoundation(mapper);
-        final var parser = new p.packer.services.PackerAssetDeclarationParser(mapper);
+        final var foundation = new PackerWorkspaceFoundation(mapper);
+        final var parser = new PackerAssetDeclarationParser(mapper);
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
         final var runtimeRegistry = new PackerRuntimeRegistry(loader);
-        final var resolver = new p.packer.services.PackerAssetReferenceResolver(foundation.lookup());
-        final var detailsService = new p.packer.services.PackerAssetDetailsService(runtimeRegistry, resolver);
-        final var actionReadService = new p.packer.services.PackerAssetActionReadService(runtimeRegistry, resolver, foundation.lookup());
-        final var runtimePatchService = new p.packer.services.PackerRuntimePatchService(parser, assetMaterializer);
-        final var writeCoordinator = new p.packer.services.PackerProjectWriteCoordinator();
+        final var resolver = new PackerAssetReferenceResolver(foundation.lookup());
+        final var detailsService = new PackerAssetDetailsService(runtimeRegistry, resolver);
+        final var actionReadService =
+                new PackerAssetActionReadService(runtimeRegistry, resolver, foundation.lookup());
+        final var runtimePatchService = new PackerRuntimePatchService(parser, assetMaterializer);
+        final var writeCoordinator = new PackerProjectWriteCoordinator();
         return new FileSystemPackerWorkspaceService(
                 new ObjectMapper(),
                 foundation,
@@ -1440,12 +1837,13 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     private CountingLoader countingLoader() {
         final var mapper = new ObjectMapper();
-        final var foundation = new p.packer.services.PackerWorkspaceFoundation(mapper);
-        final var parser = new p.packer.services.PackerAssetDeclarationParser(mapper);
+        final var foundation = new PackerWorkspaceFoundation(mapper);
+        final var parser = new PackerAssetDeclarationParser(mapper);
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        return new CountingLoader(new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer));
+        return new CountingLoader(
+                new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer));
     }
 
     private static final class CountingLoader implements PackerRuntimeSnapshotLoader {
@@ -1457,7 +1855,8 @@ final class FileSystemPackerWorkspaceServiceTest {
         }
 
         @Override
-        public synchronized p.packer.models.PackerRuntimeSnapshot load(PackerProjectContext project, long generation) {
+        public synchronized p.packer.models.PackerRuntimeSnapshot load(
+                PackerProjectContext project, long generation) {
             loadCount += 1;
             return delegate.load(project, generation);
         }
@@ -1486,12 +1885,21 @@ final class FileSystemPackerWorkspaceServiceTest {
     private void prepareIncludedGlyphBank(Path root) throws Exception {
         var bank = root.resolve("assets/ui/atlas");
         var file = bank.resolve("asset.json");
-        var manifest = (ObjectNode)MAPPER.readTree(file.toFile());
+        var manifest = (ObjectNode) MAPPER.readTree(file.toFile());
         writeTilePng(bank.resolve("base.png"), 16);
-        ((ObjectNode)manifest.path("output")).putObject("metadata").put("tile_size", "16x16").put("specialization", "tilemap");
+        ((ObjectNode) manifest.path("output"))
+                .putObject("metadata")
+                .put("tile_size", "16x16")
+                .put("specialization", "tilemap");
         manifest.putArray("artifacts").addObject().put("file", "base.png").put("index", 0);
-        ((ObjectNode)manifest.path("output")).putObject("pipeline").putArray("palettes").addObject()
-                .put("index", 0).putObject("palette").putArray("rgba8888").add(0xFF0000FF);
+        ((ObjectNode) manifest.path("output"))
+                .putObject("pipeline")
+                .putArray("palettes")
+                .addObject()
+                .put("index", 0)
+                .putObject("palette")
+                .putArray("rgba8888")
+                .add(0xFF0000FF);
         MAPPER.writeValue(file.toFile(), manifest);
         GlyphGroupFixture.attach(MAPPER, bank, 0xFF0000FF);
     }
@@ -1502,7 +1910,8 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     private void writeSolidTilePng(Path path, int tileSize, int argb) throws Exception {
         Files.createDirectories(path.getParent());
-        final BufferedImage image = new BufferedImage(tileSize, tileSize, BufferedImage.TYPE_INT_ARGB);
+        final BufferedImage image =
+                new BufferedImage(tileSize, tileSize, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < tileSize; y += 1) {
             for (int x = 0; x < tileSize; x += 1) {
                 image.setRGB(x, y, argb);
@@ -1513,7 +1922,8 @@ final class FileSystemPackerWorkspaceServiceTest {
 
     private void writeTwoColorTilePng(Path path, int tileSize) throws Exception {
         Files.createDirectories(path.getParent());
-        final BufferedImage image = new BufferedImage(tileSize, tileSize, BufferedImage.TYPE_INT_ARGB);
+        final BufferedImage image =
+                new BufferedImage(tileSize, tileSize, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < tileSize; y += 1) {
             for (int x = 0; x < tileSize; x += 1) {
                 image.setRGB(x, y, (x + y) % 2 == 0 ? 0xFFFF0000 : 0xFF00FF00);
@@ -1527,7 +1937,8 @@ final class FileSystemPackerWorkspaceServiceTest {
     }
 
     private String fingerprint(Path path) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
+        return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
     }
 
     private void enableSceneLayer(Path supportFilePath) throws Exception {
@@ -1574,8 +1985,7 @@ final class FileSystemPackerWorkspaceServiceTest {
     }
 
     private static int readLeShort(byte[] bytes, int offset) {
-        return (bytes[offset] & 0xFF)
-                | ((bytes[offset + 1] & 0xFF) << 8);
+        return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8);
     }
 
     private static long readLeLong(byte[] bytes, int offset) {

@@ -4,6 +4,7 @@
 Pass --runtime to check provider links against a local read-only checkout;
 otherwise those references are reported separately.
 """
+
 import argparse
 import json
 import re
@@ -46,8 +47,8 @@ def anchors(text):
 def verify(root, runtime, collections=None, reference_index=None):
     root = root.resolve()
     tracked = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=root, text=True).split("\0")
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root, text=True
+    ).split("\0")
     files = {root / name for name in tracked if name.endswith(".md")}
     files.add(root / "AGENTS.md")
     if collections:
@@ -58,9 +59,14 @@ def verify(root, runtime, collections=None, reference_index=None):
                 print(f"Invalid or missing collection: {name}")
                 return True
             selected.append(path)
-        files = {path for path in files if any(
-            path.resolve() == item or (item.is_dir() and path.resolve().is_relative_to(item))
-            for item in selected)}
+        files = {
+            path
+            for path in files
+            if any(
+                path.resolve() == item or (item.is_dir() and path.resolve().is_relative_to(item))
+                for item in selected
+            )
+        }
     files = sorted(path for path in files if path.is_file())
     failures = []
     references = None
@@ -78,11 +84,13 @@ def verify(root, runtime, collections=None, reference_index=None):
             link = link.strip().strip("<>")
             if link.startswith("doc:page/"):
                 installed_count += 1
-                page, _, fragment = link[len("doc:page/"):].partition("#")
+                page, _, fragment = link[len("doc:page/") :].partition("#")
                 page = unquote(page)
                 if references is not None:
                     resource = references.get(page)
-                    target = (reference_index.parent.parent / resource).resolve() if resource else None
+                    target = (
+                        (reference_index.parent.parent / resource).resolve() if resource else None
+                    )
                     if target is None or not target.is_file():
                         failures.append(f"{relative}: missing installed page {link}")
                     elif fragment and unquote(fragment) not in anchors(target.read_text()):
@@ -113,21 +121,39 @@ def verify(root, runtime, collections=None, reference_index=None):
     for failure in failures:
         print(failure)
     mode = "checked" if runtime else "classified; use --runtime to check"
-    print(f"Markdown: {len(files)} files; {local_count} local links; "
-          f"{provider_count} provider links ({mode}); "
-          f"{installed_count} installed page links "
-          f"({'index/resource checked' if references is not None else 'index/resource unverified; use --reference-index'}; browser navigation unverified); "
-          f"{len(failures)} failures")
+    print(
+        f"Markdown: {len(files)} files; {local_count} local links; "
+        f"{provider_count} provider links ({mode}); "
+        f"{installed_count} installed page links "
+        f"({'index/resource checked' if references is not None else 'index/resource unverified; use --reference-index'}; browser navigation unverified); "
+        f"{len(failures)} failures"
+    )
     return bool(failures)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True, help="Repository whose Markdown files should be checked")
+    parser.add_argument(
+        "--root", type=Path, required=True, help="Repository whose Markdown files should be checked"
+    )
     parser.add_argument("--runtime", type=Path)
-    parser.add_argument("--collection", action="append", metavar="PATH",
-                        help="Markdown file or directory relative to root; repeat to select multiple collections")
-    parser.add_argument("--reference-index", type=Path,
-                        help="generated PBS index for resource IDs/anchors; does not verify browser navigation")
+    parser.add_argument(
+        "--collection",
+        action="append",
+        metavar="PATH",
+        help="Markdown file or directory relative to root; repeat to select multiple collections",
+    )
+    parser.add_argument(
+        "--reference-index",
+        type=Path,
+        help="generated PBS index for resource IDs/anchors; does not verify browser navigation",
+    )
     args = parser.parse_args()
-    raise SystemExit(verify(args.root.resolve(), args.runtime.resolve() if args.runtime else None, args.collection, args.reference_index.resolve() if args.reference_index else None))
+    raise SystemExit(
+        verify(
+            args.root.resolve(),
+            args.runtime.resolve() if args.runtime else None,
+            args.collection,
+            args.reference_index.resolve() if args.reference_index else None,
+        )
+    )

@@ -26,9 +26,7 @@ public record FrontendWorkspaceSymbol(
         }
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

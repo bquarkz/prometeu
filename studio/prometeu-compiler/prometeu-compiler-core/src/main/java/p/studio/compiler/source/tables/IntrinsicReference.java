@@ -2,9 +2,7 @@ package p.studio.compiler.source.tables;
 
 import java.util.Objects;
 
-public record IntrinsicReference(
-        String canonicalName,
-        long canonicalVersion) {
+public record IntrinsicReference(String canonicalName, long canonicalVersion) {
 
     public IntrinsicReference {
         canonicalName = Objects.requireNonNull(canonicalName, "canonicalName");

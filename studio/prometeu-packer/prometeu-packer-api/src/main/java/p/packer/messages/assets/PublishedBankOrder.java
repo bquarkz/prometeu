@@ -9,8 +9,10 @@ import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 /** The dense order used by glyph and palette payloads and references in the same build. */
-public record PublishedBankOrder<T>(Map<Integer, Integer> bySlot, Map<String, Integer> byId, List<T> rows) {
-    public static <T> PublishedBankOrder<T> from(Iterable<T> members, ToIntFunction<T> slot, Function<T, String> id) {
+public record PublishedBankOrder<T>(
+        Map<Integer, Integer> bySlot, Map<String, Integer> byId, List<T> rows) {
+    public static <T> PublishedBankOrder<T> from(
+            Iterable<T> members, ToIntFunction<T> slot, Function<T, String> id) {
         var ordered = new ArrayList<T>();
         members.forEach(ordered::add);
         ordered.sort(Comparator.comparingInt(slot));

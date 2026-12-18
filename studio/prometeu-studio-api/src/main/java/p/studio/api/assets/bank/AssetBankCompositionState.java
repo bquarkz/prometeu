@@ -1,10 +1,9 @@
 package p.studio.api.assets.bank;
 
-import p.studio.api.assets.AssetCapacityState;
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
-
 import java.util.List;
 import java.util.Objects;
+import p.studio.api.assets.AssetCapacityState;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 public record AssetBankCompositionState(
         boolean editing,

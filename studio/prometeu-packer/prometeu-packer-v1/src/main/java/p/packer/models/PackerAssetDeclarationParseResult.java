@@ -4,8 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record PackerAssetDeclarationParseResult(
-        PackerAssetDeclaration declaration,
-        List<PackerDiagnostic> diagnostics) {
+        PackerAssetDeclaration declaration, List<PackerDiagnostic> diagnostics) {
 
     public PackerAssetDeclarationParseResult {
         diagnostics = List.copyOf(Objects.requireNonNull(diagnostics, "diagnostics"));

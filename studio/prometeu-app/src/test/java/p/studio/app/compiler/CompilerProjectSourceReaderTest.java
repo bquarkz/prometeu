@@ -1,5 +1,21 @@
 package p.studio.app.compiler;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.api.project.ProjectSourceReader.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.ProjectBundledSources;
@@ -18,35 +34,20 @@ import p.studio.compiler.models.ProjectOrganization.DocumentRef;
 import p.studio.compiler.services.FrontendPhaseService;
 import p.studio.compiler.services.FrontendProvider;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.Arrays;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static p.studio.api.project.ProjectSourceReader.*;
-
 class CompilerProjectSourceReaderTest {
-    private static final String MANIFEST = """
+    private static final String MANIFEST =
+            """
             {"name":"Fixture","version":"1","target":"Game","manifest_version":2,"app_id":"12345678-1234-4234-8234-1234deadbeef","identity_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
             """;
     private static final int VIEWER_LIMIT = 4 * 1024 * 1024;
 
-    @TempDir
-    Path root;
+    @TempDir Path root;
 
     @Test
     void opensTheSameLocalIdentityFromFilesAndCurrentSolutionAdmission() throws IOException {
-        write("prometeu.json", """
+        write(
+                "prometeu.json",
+                """
                 {"name":"Fixture","version":"1","target":"Game","manifest_version":2,"app_id":"12345678-1234-4234-8234-1234deadbeef","identity_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                  "testTargets":{"schemaVersion":1,"targets":[
                    {"id":"checks","entrypoint":"tests/check.pbs","sourceRoots":["tests"],
@@ -58,10 +59,13 @@ class CompilerProjectSourceReaderTest {
         final var outsideSourceRoots = write("other/readable.pbs", "readable\n");
         final var project = reference("pbs");
         final var service = new CompilerProjectSourceReader(project);
-        final var row = new CompilerProjectSolution(project).scan(() -> false).occurrences().stream()
-                .map(occurrence -> occurrence.source())
-                .filter(source -> source.relativePath().equals(relativePath))
-                .findFirst().orElseThrow();
+        final var row =
+                new CompilerProjectSolution(project)
+                        .scan(() -> false).occurrences().stream()
+                                .map(occurrence -> occurrence.source())
+                                .filter(source -> source.relativePath().equals(relativePath))
+                                .findFirst()
+                                .orElseThrow();
 
         final var files = snapshot(service, new FileEntry(relativePath));
         final var solution = snapshot(service, new SolutionSource(row.id()));
@@ -72,20 +76,27 @@ class CompilerProjectSourceReaderTest {
         assertEquals(LineEndings.CRLF, files.format().lineEndings());
         assertNotEquals(row.id(), files.id());
 
-        assertEquals(new Problem(Issue.NOT_ADMITTED), service.read(new SolutionSource(relativePath), () -> false));
+        assertEquals(
+                new Problem(Issue.NOT_ADMITTED),
+                service.read(new SolutionSource(relativePath), () -> false));
         final var unrelatedId = DocumentRef.forPath(outsideSourceRoots.toRealPath()).value();
-        assertEquals(new Problem(Issue.NOT_ADMITTED), service.read(new SolutionSource(unrelatedId), () -> false));
+        assertEquals(
+                new Problem(Issue.NOT_ADMITTED),
+                service.read(new SolutionSource(unrelatedId), () -> false));
 
         write("prometeu.json", MANIFEST);
         assertTrue(Files.isRegularFile(testFile));
-        assertEquals(new Problem(Issue.NOT_ADMITTED), service.read(new SolutionSource(row.id()), () -> false));
+        assertEquals(
+                new Problem(Issue.NOT_ADMITTED),
+                service.read(new SolutionSource(row.id()), () -> false));
         final var unadmitted = snapshot(service, new FileEntry(relativePath));
         assertEquals(files.id(), unadmitted.id());
         assertEquals("text", unadmitted.languageId());
     }
 
     @Test
-    void filesRemainAvailableAsTextWhenAdmissionCannotRunAndRetainManagedOwnership() throws IOException {
+    void filesRemainAvailableAsTextWhenAdmissionCannotRunAndRetainManagedOwnership()
+            throws IOException {
         write("prometeu.json", "manifest currently invalid\n");
         write("README", "visible extensionless text\n");
         write("events.NDJSON", "{\"event\":1}\n{\"event\":2}\n");
@@ -107,16 +118,20 @@ class CompilerProjectSourceReaderTest {
         final var notes = snapshot(service, new FileEntry("notes.MD"));
         assertEquals("markdown", notes.languageId());
         assertEquals("# Notes\n", notes.text());
-        assertEquals(new Problem(Issue.UNAVAILABLE), service.read(new SolutionSource("unknown"), () -> false));
-        assertThrows(CancellationException.class,
+        assertEquals(
+                new Problem(Issue.UNAVAILABLE),
+                service.read(new SolutionSource("unknown"), () -> false));
+        assertThrows(
+                CancellationException.class,
                 () -> service.read(new FileEntry("README"), () -> true));
     }
 
     @Test
     void preparesExactUtf16RangesAndProviderThemesForTheAdmittedSnapshot() throws IOException {
         write("prometeu.json", MANIFEST);
-        final var text = "\"astral 😀\" let answer = 42;\r\n"
-                + "\"\"\"alpha\rbravo\ncharlie\"\"\"\rreturn 1;\n";
+        final var text =
+                "\"astral 😀\" let answer = 42;\r\n"
+                        + "\"\"\"alpha\rbravo\ncharlie\"\"\"\rreturn 1;\n";
         final var path = write("src/main.pbs", "\ufeff" + text);
         final var reader = new CompilerProjectSourceReader(reference("pbs"));
         final var request = new FileEntry("src/main.pbs");
@@ -136,12 +151,18 @@ class CompilerProjectSourceReaderTest {
         assertSpan(initial, 3, 0, 10, "pbs-string");
         assertSpan(initial, 4, 0, 6, "pbs-keyword");
         assertEquals("pbs-default", initial.defaultThemeId());
-        assertEquals(List.of(ThemeTone.DARK, ThemeTone.LIGHT),
+        assertEquals(
+                List.of(ThemeTone.DARK, ThemeTone.LIGHT),
                 initial.themes().stream().map(ViewTheme::tone).toList());
-        assertEquals("#7fb8ff", initial.themes().getFirst().stylesBySemanticKey().get("pbs-keyword").foreground());
+        assertEquals(
+                "#7fb8ff",
+                initial.themes().getFirst().stylesBySemanticKey().get("pbs-keyword").foreground());
         assertFalse(initial.diagnosticsAvailable());
         assertTrue(initial.diagnostics().isEmpty());
-        assertTrue(reader.readPrepared(new FileEntry("prometeu.json"), () -> false).initial().isEmpty());
+        assertTrue(
+                reader.readPrepared(new FileEntry("prometeu.json"), () -> false)
+                        .initial()
+                        .isEmpty());
     }
 
     @Test
@@ -151,10 +172,14 @@ class CompilerProjectSourceReaderTest {
         final var roots = new CompilerProjectBundledSources(project).scan(() -> false).roots();
         final var sdk = sourceRows(roots.getFirst(), "gfx");
         final var core = sourceRows(roots.getLast(), "color");
-        final var sdkMain = service.readPrepared(new InstalledSource(sdk.getFirst().id()), () -> false);
-        final var sdkExports = service.readPrepared(new InstalledSource(sdk.getLast().id()), () -> false);
-        final var coreMain = service.readPrepared(new InstalledSource(core.getFirst().id()), () -> false);
-        final var coreExports = service.readPrepared(new InstalledSource(core.getLast().id()), () -> false);
+        final var sdkMain =
+                service.readPrepared(new InstalledSource(sdk.getFirst().id()), () -> false);
+        final var sdkExports =
+                service.readPrepared(new InstalledSource(sdk.getLast().id()), () -> false);
+        final var coreMain =
+                service.readPrepared(new InstalledSource(core.getFirst().id()), () -> false);
+        final var coreExports =
+                service.readPrepared(new InstalledSource(core.getLast().id()), () -> false);
         final var sdkSource = assertInstanceOf(Snapshot.class, sdkMain.result());
         final var sdkBarrel = assertInstanceOf(Snapshot.class, sdkExports.result());
         final var coreSource = assertInstanceOf(Snapshot.class, coreMain.result());
@@ -174,9 +199,14 @@ class CompilerProjectSourceReaderTest {
         assertSpan(sdkExports.initial().orElseThrow(), 0, 0, 3, "pbs-keyword");
         assertSpan(coreMain.initial().orElseThrow(), 4, 0, 7, "pbs-keyword");
         assertSpan(coreExports.initial().orElseThrow(), 0, 0, 3, "pbs-keyword");
-        assertEquals(4L, List.of(sdkSource, sdkBarrel, coreSource, coreBarrel)
-                .stream().map(Snapshot::id).distinct().count());
-        assertEquals(new Problem(Issue.NOT_ADMITTED),
+        assertEquals(
+                4L,
+                List.of(sdkSource, sdkBarrel, coreSource, coreBarrel).stream()
+                        .map(Snapshot::id)
+                        .distinct()
+                        .count());
+        assertEquals(
+                new Problem(Issue.NOT_ADMITTED),
                 service.read(new InstalledSource(sdkSource.path()), () -> false));
     }
 
@@ -188,38 +218,67 @@ class CompilerProjectSourceReaderTest {
         final var initialCalls = new AtomicInteger();
         final var cancelled = new AtomicBoolean();
         final var duringInitial = new AtomicReference<Runnable>(() -> {});
-        final var member = fixtureMember("main.fixture", new byte[]{'f', 'n'}, opened, closed, () -> {});
-        final var spec = FrontendSpec.builder().languageId(languageId)
-                .bundledSources(Optional.of((major, target, checkCancelled) -> List.of(
-                        new FrontendBundledSources.Module(FrontendBundledSources.Family.SDK, List.of("fixture"),
-                                List.of(member)))))
-                .semanticPresentation(FrontendRegistryService.getDefaultFrontendSpec().getSemanticPresentation())
-                .semanticTokenProvider(new FrontendSemanticTokenProvider() {
-                    @Override public List<FrontendSemanticToken> tokenize(String documentText) {
-                        throw new AssertionError("Raw or prepared reads must not request full tokens");
+        final var member =
+                fixtureMember("main.fixture", new byte[] {'f', 'n'}, opened, closed, () -> {});
+        final var spec =
+                FrontendSpec.builder()
+                        .languageId(languageId)
+                        .bundledSources(
+                                Optional.of((major, target, checkCancelled) ->
+                                        List.of(
+                                                new FrontendBundledSources.Module(
+                                                        FrontendBundledSources.Family.SDK,
+                                                        List.of("fixture"),
+                                                        List.of(member)))))
+                        .semanticPresentation(
+                                FrontendRegistryService.getDefaultFrontendSpec()
+                                        .getSemanticPresentation())
+                        .semanticTokenProvider(
+                                new FrontendSemanticTokenProvider() {
+                                    @Override
+                                    public List<FrontendSemanticToken> tokenize(
+                                            String documentText) {
+                                        throw new AssertionError(
+                                                "Raw or prepared reads must not request full tokens");
+                                    }
+
+                                    @Override
+                                    public List<FrontendSemanticToken> initialTokens(
+                                            String documentText,
+                                            int limit,
+                                            Runnable checkCancelled) {
+                                        initialCalls.incrementAndGet();
+                                        assertEquals("fn", documentText);
+                                        duringInitial.get().run();
+                                        checkCancelled.run();
+                                        return List.of(
+                                                new FrontendSemanticToken(0, 2, "pbs-keyword"));
+                                    }
+                                })
+                        .build();
+        FrontendRegistryService.register(
+                new FrontendProvider() {
+                    @Override
+                    public FrontendSpec specification() {
+                        return spec;
                     }
 
                     @Override
-                    public List<FrontendSemanticToken> initialTokens(String documentText, int limit, Runnable checkCancelled) {
-                        initialCalls.incrementAndGet();
-                        assertEquals("fn", documentText);
-                        duringInitial.get().run();
-                        checkCancelled.run();
-                        return List.of(new FrontendSemanticToken(0, 2, "pbs-keyword"));
+                    public FrontendPhaseService compiler() {
+                        throw new AssertionError(
+                                "Preparation must not invoke the project compiler");
                     }
-                })
-                .build();
-        FrontendRegistryService.register(new FrontendProvider() {
-            @Override public FrontendSpec specification() { return spec; }
-            @Override public FrontendPhaseService compiler() {
-                throw new AssertionError("Preparation must not invoke the project compiler");
-            }
-        });
+                });
         try {
             final var project = reference(languageId);
             final var reader = new CompilerProjectSourceReader(project);
-            final var rows = sourceRows(new CompilerProjectBundledSources(project).scan(() -> false).roots().getFirst(),
-                    "fixture");
+            final var rows =
+                    sourceRows(
+                            new CompilerProjectBundledSources(project)
+                                    .scan(() -> false)
+                                    .roots()
+                                    .getFirst(),
+                            "fixture");
             final var denied = reader.readPrepared(new InstalledSource("unadmitted"), () -> false);
             assertEquals(new Problem(Issue.NOT_ADMITTED), denied.result());
             assertTrue(denied.initial().isEmpty());
@@ -232,12 +291,16 @@ class CompilerProjectSourceReaderTest {
             assertEquals(2, opened.get());
             assertEquals(2, closed.get());
 
-            duringInitial.set(() -> { throw new IllegalStateException("presentation unavailable"); });
+            duringInitial.set(() -> {
+                throw new IllegalStateException("presentation unavailable");
+            });
             final var fallback = reader.readPrepared(request, () -> false);
             assertEquals(raw, fallback.result());
             assertTrue(fallback.initial().isEmpty());
             duringInitial.set(() -> cancelled.set(true));
-            assertThrows(CancellationException.class, () -> reader.readPrepared(request, cancelled::get));
+            assertThrows(
+                    CancellationException.class,
+                    () -> reader.readPrepared(request, cancelled::get));
             assertEquals(3, initialCalls.get());
             assertEquals(4, opened.get());
             assertEquals(4, closed.get());
@@ -246,14 +309,20 @@ class CompilerProjectSourceReaderTest {
         }
     }
 
-    private static void assertSpan(ViewPresentation presentation, int line, int from, int to, String key) {
-        assertTrue(presentation.spans().stream().anyMatch(span -> span.start().equals(new Position(line, from))
-                && span.end().equals(new Position(line, to)) && span.semanticKey().equals(key)),
+    private static void assertSpan(
+            ViewPresentation presentation, int line, int from, int to, String key) {
+        assertTrue(
+                presentation.spans().stream()
+                        .anyMatch(span ->
+                                span.start().equals(new Position(line, from))
+                                        && span.end().equals(new Position(line, to))
+                                        && span.semanticKey().equals(key)),
                 () -> "Missing " + key + " at " + line + ":" + from + ".." + to);
     }
 
     @Test
-    void onlyOpensMatchedCapabilitiesAndClosesStreamsOnSuccessFailureAndCancellation() throws Exception {
+    void onlyOpensMatchedCapabilitiesAndClosesStreamsOnSuccessFailureAndCancellation()
+            throws Exception {
         final var languageId = "installed-content-fixture";
         final var opened = new AtomicInteger();
         final var closed = new AtomicInteger();
@@ -266,42 +335,73 @@ class CompilerProjectSourceReaderTest {
         boundary[boundary.length - 2] = '\r';
         boundary[boundary.length - 1] = '\n';
         final var tooLarge = Arrays.copyOf(boundary, VIEWER_LIMIT + 1);
-        final List<FrontendBundledSources.Source> members = List.of(
-                new FrontendBundledSources.Source("metadata.fixture", FrontendBundledSources.Role.SOURCE),
-                fixtureMember("boundary.fixture", boundary, opened, closed, () -> {}),
-                fixtureMember("too-large.fixture", tooLarge, opened, closed, () -> {}),
-                fixtureMember("invalid.fixture", new byte[]{(byte) 0xc3, 0x28}, opened, closed, () -> {}),
-                fixtureMember("cancel.fixture", boundary, opened, closed, () -> cancel.set(true)));
-        final var spec = FrontendSpec.builder().languageId(languageId)
-                .bundledSources(Optional.of((major, target, checkCancelled) -> List.of(
-                        new FrontendBundledSources.Module(FrontendBundledSources.Family.SDK, List.of("fixture"), members))))
-                .build();
-        FrontendRegistryService.register(new FrontendProvider() {
-            @Override
-            public FrontendSpec specification() {
-                return spec;
-            }
+        final List<FrontendBundledSources.Source> members =
+                List.of(
+                        new FrontendBundledSources.Source(
+                                "metadata.fixture", FrontendBundledSources.Role.SOURCE),
+                        fixtureMember("boundary.fixture", boundary, opened, closed, () -> {}),
+                        fixtureMember("too-large.fixture", tooLarge, opened, closed, () -> {}),
+                        fixtureMember(
+                                "invalid.fixture",
+                                new byte[] {(byte) 0xc3, 0x28},
+                                opened,
+                                closed,
+                                () -> {}),
+                        fixtureMember(
+                                "cancel.fixture",
+                                boundary,
+                                opened,
+                                closed,
+                                () -> cancel.set(true)));
+        final var spec =
+                FrontendSpec.builder()
+                        .languageId(languageId)
+                        .bundledSources(
+                                Optional.of((major, target, checkCancelled) ->
+                                        List.of(
+                                                new FrontendBundledSources.Module(
+                                                        FrontendBundledSources.Family.SDK,
+                                                        List.of("fixture"),
+                                                        members))))
+                        .build();
+        FrontendRegistryService.register(
+                new FrontendProvider() {
+                    @Override
+                    public FrontendSpec specification() {
+                        return spec;
+                    }
 
-            @Override
-            public FrontendPhaseService compiler() {
-                throw new AssertionError("Opening installed text must not request the compiler");
-            }
-        });
+                    @Override
+                    public FrontendPhaseService compiler() {
+                        throw new AssertionError(
+                                "Opening installed text must not request the compiler");
+                    }
+                });
         try {
             final var project = reference(languageId);
             final var reader = new CompilerProjectSourceReader(project);
-            final var rows = sourceRows(new CompilerProjectBundledSources(project).scan(() -> false).roots().getFirst(),
-                    "fixture");
+            final var rows =
+                    sourceRows(
+                            new CompilerProjectBundledSources(project)
+                                    .scan(() -> false)
+                                    .roots()
+                                    .getFirst(),
+                            "fixture");
             assertEquals(5, rows.size());
             assertEquals(0, opened.get());
-            assertEquals(new Problem(Issue.UNAVAILABLE),
+            assertEquals(
+                    new Problem(Issue.UNAVAILABLE),
                     reader.read(installedRequest(rows, "metadata.fixture"), () -> false));
-            assertEquals(new Problem(Issue.NOT_ADMITTED),
+            assertEquals(
+                    new Problem(Issue.NOT_ADMITTED),
                     reader.read(new InstalledSource("fixture/boundary.fixture"), () -> false));
             assertEquals(0, opened.get());
-            final var otherSelection = new ProjectReference("Fixture", "1", languageId, 2, ProjectTarget.Game, root);
-            assertEquals(new Problem(Issue.NOT_ADMITTED), new CompilerProjectSourceReader(otherSelection)
-                    .read(installedRequest(rows, "boundary.fixture"), () -> false));
+            final var otherSelection =
+                    new ProjectReference("Fixture", "1", languageId, 2, ProjectTarget.Game, root);
+            assertEquals(
+                    new Problem(Issue.NOT_ADMITTED),
+                    new CompilerProjectSourceReader(otherSelection)
+                            .read(installedRequest(rows, "boundary.fixture"), () -> false));
             assertEquals(0, opened.get());
 
             final var exact = snapshot(reader, installedRequest(rows, "boundary.fixture"));
@@ -310,13 +410,17 @@ class CompilerProjectSourceReaderTest {
             assertTrue(exact.format().utf8Bom());
             assertTrue(exact.format().finalTerminator());
             assertEquals(LineEndings.CRLF, exact.format().lineEndings());
-            assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(boundary)),
+            assertEquals(
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(boundary)),
                     exact.format().sha256());
-            assertEquals(new Problem(Issue.TOO_LARGE),
+            assertEquals(
+                    new Problem(Issue.TOO_LARGE),
                     reader.read(installedRequest(rows, "too-large.fixture"), () -> false));
-            assertEquals(new Problem(Issue.INVALID_UTF8),
+            assertEquals(
+                    new Problem(Issue.INVALID_UTF8),
                     reader.read(installedRequest(rows, "invalid.fixture"), () -> false));
-            assertThrows(CancellationException.class,
+            assertThrows(
+                    CancellationException.class,
                     () -> reader.read(installedRequest(rows, "cancel.fixture"), cancel::get));
             assertEquals(4, opened.get());
             assertEquals(4, closed.get());
@@ -325,29 +429,44 @@ class CompilerProjectSourceReaderTest {
         }
     }
 
-    private static FrontendBundledSources.Source fixtureMember(String name, byte[] bytes, AtomicInteger opened,
-            AtomicInteger closed, Runnable onOpen) {
-        return new FrontendBundledSources.Source(name, FrontendBundledSources.Role.SOURCE, Optional.of(() -> {
-            opened.incrementAndGet();
-            onOpen.run();
-            return new ByteArrayInputStream(bytes) {
-                @Override
-                public void close() {
-                    closed.incrementAndGet();
-                }
-            };
-        }));
+    private static FrontendBundledSources.Source fixtureMember(
+            String name,
+            byte[] bytes,
+            AtomicInteger opened,
+            AtomicInteger closed,
+            Runnable onOpen) {
+        return new FrontendBundledSources.Source(
+                name,
+                FrontendBundledSources.Role.SOURCE,
+                Optional.of(() -> {
+                    opened.incrementAndGet();
+                    onOpen.run();
+                    return new ByteArrayInputStream(bytes) {
+                        @Override
+                        public void close() {
+                            closed.incrementAndGet();
+                        }
+                    };
+                }));
     }
 
     private static List<ProjectBundledSources.Source> sourceRows(
             ProjectBundledSources.Root root, String module) {
-        return root.modules().stream().filter(entry -> entry.pathSegments().equals(List.of(module)))
-                .findFirst().orElseThrow().sources();
+        return root.modules().stream()
+                .filter(entry -> entry.pathSegments().equals(List.of(module)))
+                .findFirst()
+                .orElseThrow()
+                .sources();
     }
 
-    private static InstalledSource installedRequest(List<ProjectBundledSources.Source> rows,
-            String name) {
-        return new InstalledSource(rows.stream().filter(row -> row.name().equals(name)).findFirst().orElseThrow().id());
+    private static InstalledSource installedRequest(
+            List<ProjectBundledSources.Source> rows, String name) {
+        return new InstalledSource(
+                rows.stream()
+                        .filter(row -> row.name().equals(name))
+                        .findFirst()
+                        .orElseThrow()
+                        .id());
     }
 
     private static Snapshot snapshot(CompilerProjectSourceReader reader, Request request) {

@@ -13,11 +13,20 @@ public final class CompilerProjectSourceCreation implements ProjectSourceCreatio
 
     private CompilerProjectSourceCreation(List<FrontendSourceTemplate> templates) {
         this.templates = List.copyOf(templates);
-        if (this.templates.stream().map(FrontendSourceTemplate::id).distinct().count() != this.templates.size()) {
+        if (this.templates.stream().map(FrontendSourceTemplate::id).distinct().count()
+                != this.templates.size()) {
             throw new IllegalArgumentException("Duplicate frontend source template identifier");
         }
-        kinds = this.templates.stream().map(template -> new Kind(template.id(), template.label(),
-                template.suggestedBasename(), template.extension(), template.fixedBasename())).toList();
+        kinds =
+                this.templates.stream()
+                        .map(template ->
+                                new Kind(
+                                        template.id(),
+                                        template.label(),
+                                        template.suggestedBasename(),
+                                        template.extension(),
+                                        template.fixedBasename()))
+                        .toList();
     }
 
     public static Optional<ProjectSourceCreation> forProject(ProjectReference project) {
@@ -27,7 +36,10 @@ public final class CompilerProjectSourceCreation implements ProjectSourceCreatio
                 .map(CompilerProjectSourceCreation::new);
     }
 
-    @Override public List<Kind> kinds() { return kinds; }
+    @Override
+    public List<Kind> kinds() {
+        return kinds;
+    }
 
     @Override
     public String render(String kindId, String basename) {

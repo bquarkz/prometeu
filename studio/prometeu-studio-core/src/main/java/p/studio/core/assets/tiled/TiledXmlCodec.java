@@ -1,15 +1,5 @@
 package p.studio.core.assets.tiled;
 
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
-
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.transform.OutputKeys;
-import javax.xml.transform.TransformerFactory;
-import javax.xml.transform.dom.DOMSource;
-import javax.xml.transform.stream.StreamResult;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +8,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
 public final class TiledXmlCodec {
     public TiledMapDocument readMap(Path path) throws IOException {
@@ -26,8 +25,10 @@ public final class TiledXmlCodec {
         if (!"map".equals(root.getTagName())) {
             throw new IOException("TMX root element must be <map>.");
         }
-        if (!"0".equals(root.getAttribute("infinite")) && !root.getAttribute("infinite").isBlank()) {
-            throw new TiledUnsupportedFeatureException("Infinite maps are not supported in wave 1.");
+        if (!"0".equals(root.getAttribute("infinite"))
+                && !root.getAttribute("infinite").isBlank()) {
+            throw new TiledUnsupportedFeatureException(
+                    "Infinite maps are not supported in wave 1.");
         }
         rejectMapUnsupportedChildren(root);
         return new TiledMapDocument(
@@ -98,19 +99,21 @@ public final class TiledXmlCodec {
         final List<TiledTilesetTile> tiles = new ArrayList<>();
         for (Element tileElement : children(root, "tile")) {
             if (child(tileElement, "animation") != null) {
-                throw new TiledUnsupportedFeatureException("Tiled animations are not supported in wave 1.");
+                throw new TiledUnsupportedFeatureException(
+                        "Tiled animations are not supported in wave 1.");
             }
             final Element imageElement = child(tileElement, "image");
             if (imageElement == null) {
                 throw new IOException("TSX tile must contain an <image> element.");
             }
-            tiles.add(new TiledTilesetTile(
-                    intAttribute(tileElement, "id", 0),
-                    imageElement.getAttribute("source"),
-                    intAttribute(imageElement, "width", 0),
-                    intAttribute(imageElement, "height", 0),
-                    readProperties(child(tileElement, "properties")),
-                    readEmbeddedObjectLayer(tileElement)));
+            tiles.add(
+                    new TiledTilesetTile(
+                            intAttribute(tileElement, "id", 0),
+                            imageElement.getAttribute("source"),
+                            intAttribute(imageElement, "width", 0),
+                            intAttribute(imageElement, "height", 0),
+                            readProperties(child(tileElement, "properties")),
+                            readEmbeddedObjectLayer(tileElement)));
         }
         tiles.sort(Comparator.comparingInt(TiledTilesetTile::id));
         return new TiledTilesetDocument(
@@ -167,7 +170,8 @@ public final class TiledXmlCodec {
         } catch (TiledUnsupportedFeatureException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new IOException("Unable to parse Tiled XML: " + exception.getMessage(), exception);
+            throw new IOException(
+                    "Unable to parse Tiled XML: " + exception.getMessage(), exception);
         }
     }
 
@@ -175,20 +179,23 @@ public final class TiledXmlCodec {
         try {
             return DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
         } catch (Exception exception) {
-            throw new IOException("Unable to create XML document: " + exception.getMessage(), exception);
+            throw new IOException(
+                    "Unable to create XML document: " + exception.getMessage(), exception);
         }
     }
 
     private void writeDocument(Path path, Document document) throws IOException {
         try {
-            Files.createDirectories(Objects.requireNonNull(path, "path").toAbsolutePath().normalize().getParent());
+            Files.createDirectories(
+                    Objects.requireNonNull(path, "path").toAbsolutePath().normalize().getParent());
             final var transformer = TransformerFactory.newInstance().newTransformer();
             transformer.setOutputProperty(OutputKeys.INDENT, "yes");
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
             transformer.transform(new DOMSource(document), new StreamResult(path.toFile()));
         } catch (Exception exception) {
-            throw new IOException("Unable to write Tiled XML: " + exception.getMessage(), exception);
+            throw new IOException(
+                    "Unable to write Tiled XML: " + exception.getMessage(), exception);
         }
     }
 
@@ -196,7 +203,8 @@ public final class TiledXmlCodec {
         for (Element child : childElements(root)) {
             final String tag = child.getTagName();
             if ("imagelayer".equals(tag) || "group".equals(tag) || "template".equals(tag)) {
-                throw new TiledUnsupportedFeatureException("Unsupported TMX feature in wave 1: " + tag);
+                throw new TiledUnsupportedFeatureException(
+                        "Unsupported TMX feature in wave 1: " + tag);
             }
         }
     }
@@ -204,8 +212,11 @@ public final class TiledXmlCodec {
     private void rejectTilesetUnsupportedChildren(Element root) {
         for (Element child : childElements(root)) {
             final String tag = child.getTagName();
-            if ("wangsets".equals(tag) || "tileoffset".equals(tag) || "transformations".equals(tag)) {
-                throw new TiledUnsupportedFeatureException("Unsupported TSX feature in wave 1: " + tag);
+            if ("wangsets".equals(tag)
+                    || "tileoffset".equals(tag)
+                    || "transformations".equals(tag)) {
+                throw new TiledUnsupportedFeatureException(
+                        "Unsupported TSX feature in wave 1: " + tag);
             }
         }
     }
@@ -214,11 +225,13 @@ public final class TiledXmlCodec {
         final List<TiledTilesetReference> tilesets = new ArrayList<>();
         for (Element tilesetElement : children(root, "tileset")) {
             if (!tilesetElement.hasAttribute("source")) {
-                throw new TiledUnsupportedFeatureException("Inline tilesets are not supported in wave 1.");
+                throw new TiledUnsupportedFeatureException(
+                        "Inline tilesets are not supported in wave 1.");
             }
-            tilesets.add(new TiledTilesetReference(
-                    intAttribute(tilesetElement, "firstgid", 1),
-                    tilesetElement.getAttribute("source")));
+            tilesets.add(
+                    new TiledTilesetReference(
+                            intAttribute(tilesetElement, "firstgid", 1),
+                            tilesetElement.getAttribute("source")));
         }
         return List.copyOf(tilesets);
     }
@@ -227,16 +240,19 @@ public final class TiledXmlCodec {
         final List<TiledTileLayer> layers = new ArrayList<>();
         for (Element layerElement : children(root, "layer")) {
             final Element dataElement = child(layerElement, "data");
-            if (dataElement == null || !"csv".equalsIgnoreCase(dataElement.getAttribute("encoding"))) {
-                throw new TiledUnsupportedFeatureException("Wave 1 supports only CSV tile layer encoding.");
+            if (dataElement == null
+                    || !"csv".equalsIgnoreCase(dataElement.getAttribute("encoding"))) {
+                throw new TiledUnsupportedFeatureException(
+                        "Wave 1 supports only CSV tile layer encoding.");
             }
-            layers.add(new TiledTileLayer(
-                    intAttribute(layerElement, "id", 0),
-                    layerElement.getAttribute("name"),
-                    intAttribute(layerElement, "width", 0),
-                    intAttribute(layerElement, "height", 0),
-                    parseCsvData(dataElement.getTextContent()),
-                    readProperties(child(layerElement, "properties"))));
+            layers.add(
+                    new TiledTileLayer(
+                            intAttribute(layerElement, "id", 0),
+                            layerElement.getAttribute("name"),
+                            intAttribute(layerElement, "width", 0),
+                            intAttribute(layerElement, "height", 0),
+                            parseCsvData(dataElement.getTextContent()),
+                            readProperties(child(layerElement, "properties"))));
         }
         return List.copyOf(layers);
     }
@@ -258,18 +274,24 @@ public final class TiledXmlCodec {
         final List<TiledObjectData> objects = new ArrayList<>();
         for (Element objectElement : children(objectGroup, "object")) {
             final Element polygon = child(objectElement, "polygon");
-            if (child(objectElement, "ellipse") != null || child(objectElement, "point") != null || child(objectElement, "polyline") != null) {
-                throw new TiledUnsupportedFeatureException("Unsupported object-layer geometry in wave 1.");
+            if (child(objectElement, "ellipse") != null
+                    || child(objectElement, "point") != null
+                    || child(objectElement, "polyline") != null) {
+                throw new TiledUnsupportedFeatureException(
+                        "Unsupported object-layer geometry in wave 1.");
             }
-            objects.add(new TiledObjectData(
-                    intAttribute(objectElement, "id", 0),
-                    objectElement.getAttribute("name"),
-                    doubleAttribute(objectElement, "x", 0.0d),
-                    doubleAttribute(objectElement, "y", 0.0d),
-                    doubleAttribute(objectElement, "width", 0.0d),
-                    doubleAttribute(objectElement, "height", 0.0d),
-                    polygon == null ? List.of() : parsePolygon(polygon.getAttribute("points")),
-                    readProperties(child(objectElement, "properties"))));
+            objects.add(
+                    new TiledObjectData(
+                            intAttribute(objectElement, "id", 0),
+                            objectElement.getAttribute("name"),
+                            doubleAttribute(objectElement, "x", 0.0d),
+                            doubleAttribute(objectElement, "y", 0.0d),
+                            doubleAttribute(objectElement, "width", 0.0d),
+                            doubleAttribute(objectElement, "height", 0.0d),
+                            polygon == null
+                                    ? List.of()
+                                    : parsePolygon(polygon.getAttribute("points")),
+                            readProperties(child(objectElement, "properties"))));
         }
         return new TiledObjectLayer(
                 intAttribute(objectGroup, "id", 0),
@@ -317,7 +339,8 @@ public final class TiledXmlCodec {
         return objectGroup;
     }
 
-    private void appendProperties(Document document, Element parent, List<TiledProperty> properties) {
+    private void appendProperties(
+            Document document, Element parent, List<TiledProperty> properties) {
         if (properties.isEmpty()) {
             return;
         }
@@ -340,12 +363,13 @@ public final class TiledXmlCodec {
         }
         final List<TiledProperty> properties = new ArrayList<>();
         for (Element propertyElement : children(propertiesElement, "property")) {
-            properties.add(new TiledProperty(
-                    propertyElement.getAttribute("name"),
-                    propertyElement.getAttribute("type"),
-                    propertyElement.hasAttribute("value")
-                            ? propertyElement.getAttribute("value")
-                            : propertyElement.getTextContent()));
+            properties.add(
+                    new TiledProperty(
+                            propertyElement.getAttribute("name"),
+                            propertyElement.getAttribute("type"),
+                            propertyElement.hasAttribute("value")
+                                    ? propertyElement.getAttribute("value")
+                                    : propertyElement.getTextContent()));
         }
         return List.copyOf(properties);
     }
@@ -371,7 +395,8 @@ public final class TiledXmlCodec {
             }
             final String[] pair = normalized.split(",");
             if (pair.length != 2) {
-                throw new TiledUnsupportedFeatureException("Invalid polygon point format in Tiled XML.");
+                throw new TiledUnsupportedFeatureException(
+                        "Invalid polygon point format in Tiled XML.");
             }
             parsed.add(new TiledPoint(Double.parseDouble(pair[0]), Double.parseDouble(pair[1])));
         }

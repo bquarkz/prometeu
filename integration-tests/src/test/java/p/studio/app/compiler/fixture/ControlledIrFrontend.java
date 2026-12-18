@@ -8,17 +8,25 @@ import p.studio.utilities.structures.ReadOnlySet;
 public final class ControlledIrFrontend implements FrontendProvider {
     public static final String LANGUAGE_ID = "controlled-ir";
 
-    private final FrontendSpec specification = FrontendSpec.builder()
-            .languageId(LANGUAGE_ID)
-            .allowedExtensions(ReadOnlySet.from("synth"))
-            .sourceRoots(ReadOnlySet.from("src"))
-            .build();
+    private final FrontendSpec specification =
+            FrontendSpec.builder()
+                    .languageId(LANGUAGE_ID)
+                    .allowedExtensions(ReadOnlySet.from("synth"))
+                    .sourceRoots(ReadOnlySet.from("src"))
+                    .build();
     private final ControlledIrPhase compiler;
 
-    public ControlledIrFrontend() { this(false); }
+    public ControlledIrFrontend() {
+        this(false);
+    }
 
-    public ControlledIrFrontend(boolean invalidRet) { this(invalidRet, false); }
-    public ControlledIrFrontend(boolean invalidRet, boolean noInstructionOrigin) { compiler = new ControlledIrPhase(invalidRet, noInstructionOrigin); }
+    public ControlledIrFrontend(boolean invalidRet) {
+        this(invalidRet, false);
+    }
+
+    public ControlledIrFrontend(boolean invalidRet, boolean noInstructionOrigin) {
+        compiler = new ControlledIrPhase(invalidRet, noInstructionOrigin);
+    }
 
     @Override
     public FrontendSpec specification() {

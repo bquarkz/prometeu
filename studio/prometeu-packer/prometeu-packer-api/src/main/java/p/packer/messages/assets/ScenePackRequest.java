@@ -3,13 +3,17 @@ package p.packer.messages.assets;
 import java.util.List;
 import java.util.Objects;
 
-public record ScenePackRequest(
-        int version,
-        List<ScenePackLayerRequest> layers) {
+public record ScenePackRequest(int version, List<ScenePackLayerRequest> layers) {
 
     public List<SceneLayerBank> publishedLayerBanks() {
-        return SceneLayerBank.publishedBanks(layers.stream().map(layer -> new SceneLayerBank(layer.active(),
-                layer.glyphBankUuid() == null ? layer.glyphAssetId() : null, layer.glyphBankUuid())).toList());
+        return SceneLayerBank.publishedBanks(
+                layers.stream()
+                        .map(layer ->
+                                new SceneLayerBank(
+                                        layer.active(),
+                                        layer.glyphBankUuid() == null ? layer.glyphAssetId() : null,
+                                        layer.glyphBankUuid()))
+                        .toList());
     }
 
     public ScenePackRequest {

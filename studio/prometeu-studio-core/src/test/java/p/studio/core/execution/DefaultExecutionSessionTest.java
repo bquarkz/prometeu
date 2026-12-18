@@ -1,5 +1,9 @@
 package p.studio.core.execution;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.time.Instant;
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import p.studio.api.execution.ExecutionLogSeverity;
 import p.studio.api.execution.ExecutionLogSource;
@@ -8,11 +12,6 @@ import p.studio.api.execution.ExecutionState;
 import p.studio.api.shipper.ShipperLogEntry;
 import p.studio.api.shipper.ShipperLogSeverity;
 import p.studio.api.shipper.ShipperLogSource;
-
-import java.time.Instant;
-import java.util.ArrayList;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 final class DefaultExecutionSessionTest {
     @Test
@@ -23,7 +22,9 @@ final class DefaultExecutionSessionTest {
         assertThrows(IllegalStateException.class, session::transitionToRunning);
 
         session.beginPreparationCycle();
-        session.appendShipperLog(new ShipperLogEntry(ShipperLogSource.BUILD, ShipperLogSeverity.INFO, "Compiler started", now));
+        session.appendShipperLog(
+                new ShipperLogEntry(
+                        ShipperLogSource.BUILD, ShipperLogSeverity.INFO, "Compiler started", now));
         session.appendRuntimeLog(ExecutionLogSeverity.ERROR, "Runtime failed", now.plusSeconds(1));
         session.transitionToPrepareFailed();
 

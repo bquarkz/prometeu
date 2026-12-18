@@ -1,5 +1,6 @@
 package p.studio.compiler.source.diagnostics;
 
+import java.util.Objects;
 import lombok.Getter;
 import p.studio.compiler.source.Span;
 
@@ -17,8 +18,9 @@ public class RelatedSpan {
     public RelatedSpan(String message, Span span, String relation, String role) {
         this.message = message;
         this.span = span;
-        this.relation = java.util.Objects.requireNonNull(relation);
-        if (!"context".equals(role)) throw new IllegalArgumentException("related locations are context only");
+        this.relation = Objects.requireNonNull(relation);
+        if (!"context".equals(role))
+            throw new IllegalArgumentException("related locations are context only");
         this.role = role;
     }
 }

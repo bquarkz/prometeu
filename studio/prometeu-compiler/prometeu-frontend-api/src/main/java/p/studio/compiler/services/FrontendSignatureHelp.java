@@ -3,9 +3,7 @@ package p.studio.compiler.services;
 import java.util.List;
 
 public record FrontendSignatureHelp(
-        List<FrontendSignature> signatures,
-        int activeSignature,
-        int activeParameter) {
+        List<FrontendSignature> signatures, int activeSignature, int activeParameter) {
 
     public FrontendSignatureHelp {
         signatures = signatures == null ? List.of() : List.copyOf(signatures);

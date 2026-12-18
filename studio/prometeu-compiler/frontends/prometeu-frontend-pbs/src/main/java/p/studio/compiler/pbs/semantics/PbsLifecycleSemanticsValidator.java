@@ -1,9 +1,10 @@
 package p.studio.compiler.pbs.semantics;
 
-import p.studio.compiler.pbs.ast.PbsAst;
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.*;
+import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsLifecycleSemanticsValidator {
     private static final String ATTR_INIT_ALLOWED = "InitAllowed";
@@ -11,7 +12,7 @@ public final class PbsLifecycleSemanticsValidator {
     public void validate(
             final PbsAst.File ast,
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         final var initFunctions = new ArrayList<PbsAst.FunctionDecl>();
         for (final var topDecl : ast.topDecls()) {
             if (!(topDecl instanceof PbsAst.FunctionDecl functionDecl)) {
@@ -28,7 +29,11 @@ public final class PbsLifecycleSemanticsValidator {
 
         if (initFunctions.size() > 1) {
             for (int i = 1; i < initFunctions.size(); i++) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_DUPLICATE_FILE_INIT.name(), "pbs.E_SEM_DUPLICATE_FILE_INIT", java.util.Map.of(), "A source file may declare at most one [Init] function",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_DUPLICATE_FILE_INIT.name(),
+                        "pbs.E_SEM_DUPLICATE_FILE_INIT",
+                        java.util.Map.of(),
+                        "A source file may declare at most one [Init] function",
                         initFunctions.get(i).span());
             }
         }
@@ -40,44 +45,49 @@ public final class PbsLifecycleSemanticsValidator {
     }
 
     private void validateLifecycleSignature(
-            final PbsAst.FunctionDecl functionDecl,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final PbsAst.FunctionDecl functionDecl, final DiagnosticSink diagnostics) {
         if (functionDecl.lifecycleMarker() == PbsAst.LifecycleMarker.MEMCARD_BOOT) {
-            final var valid = functionDecl.typeParameters().isEmpty()
-                    && functionDecl.parameters().size() == 1
-                    && functionDecl.parameters().getFirst().typeRef().kind() == PbsAst.TypeRefKind.SIMPLE
-                    && "long".equals(functionDecl.parameters().getFirst().typeRef().name())
-                    && functionDecl.returnKind() == PbsAst.ReturnKind.PLAIN
-                    && functionDecl.returnType() != null
-                    && functionDecl.returnType().kind() == PbsAst.TypeRefKind.SIMPLE
-                    && "int".equals(functionDecl.returnType().name())
-                    && functionDecl.resultErrorType() == null;
+            final var valid =
+                    functionDecl.typeParameters().isEmpty()
+                            && functionDecl.parameters().size() == 1
+                            && functionDecl.parameters().getFirst().typeRef().kind()
+                                    == PbsAst.TypeRefKind.SIMPLE
+                            && "long".equals(functionDecl.parameters().getFirst().typeRef().name())
+                            && functionDecl.returnKind() == PbsAst.ReturnKind.PLAIN
+                            && functionDecl.returnType() != null
+                            && functionDecl.returnType().kind() == PbsAst.TypeRefKind.SIMPLE
+                            && "int".equals(functionDecl.returnType().name())
+                            && functionDecl.resultErrorType() == null;
             if (!valid) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_INVALID_LIFECYCLE_SIGNATURE.name(), "pbs.semantic.E_SEM_INVALID_LIFECYCLE_SIGNATURE.15", java.util.Map.of(), "[MemcardBoot] requires a non-generic top-level function '(context: long) -> int'",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_INVALID_LIFECYCLE_SIGNATURE.name(),
+                        "pbs.semantic.E_SEM_INVALID_LIFECYCLE_SIGNATURE.15",
+                        java.util.Map.of(),
+                        "[MemcardBoot] requires a non-generic top-level function '(context: long) -> int'",
                         functionDecl.span());
             }
             return;
         }
-        final var valid = functionDecl.typeParameters().isEmpty()
-                && functionDecl.parameters().isEmpty()
-                && functionDecl.returnKind() == PbsAst.ReturnKind.EXPLICIT_UNIT
-                && functionDecl.returnType() != null
-                && functionDecl.returnType().kind() == PbsAst.TypeRefKind.UNIT
-                && functionDecl.resultErrorType() == null;
+        final var valid =
+                functionDecl.typeParameters().isEmpty()
+                        && functionDecl.parameters().isEmpty()
+                        && functionDecl.returnKind() == PbsAst.ReturnKind.EXPLICIT_UNIT
+                        && functionDecl.returnType() != null
+                        && functionDecl.returnType().kind() == PbsAst.TypeRefKind.UNIT
+                        && functionDecl.resultErrorType() == null;
         if (valid) {
             return;
         }
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_INVALID_LIFECYCLE_SIGNATURE.name(),
-                "Lifecycle functions marked with [%s] must be non-generic with signature 'fn name() -> void'".formatted(
-                        functionDecl.lifecycleMarker().attributeName()),
+                "Lifecycle functions marked with [%s] must be non-generic with signature 'fn name() -> void'"
+                        .formatted(functionDecl.lifecycleMarker().attributeName()),
                 functionDecl.span());
     }
 
     private HostPolicy hostPolicy(
-            final PbsAst.File ast,
-            final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls) {
+            final PbsAst.File ast, final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls) {
         final var methodsByOwner = new HashMap<String, Set<String>>();
         final var initAllowedByOwner = new HashMap<String, Set<String>>();
         collectHostPolicy(ast.topDecls(), methodsByOwner, initAllowedByOwner);
@@ -94,9 +104,13 @@ public final class PbsLifecycleSemanticsValidator {
                 continue;
             }
             for (final var signature : hostDecl.signatures()) {
-                methodsByOwner.computeIfAbsent(hostDecl.name(), ignored -> new HashSet<>()).add(signature.name());
+                methodsByOwner
+                        .computeIfAbsent(hostDecl.name(), ignored -> new HashSet<>())
+                        .add(signature.name());
                 if (hasInitAllowed(signature.attributes())) {
-                    initAllowedByOwner.computeIfAbsent(hostDecl.name(), ignored -> new HashSet<>()).add(signature.name());
+                    initAllowedByOwner
+                            .computeIfAbsent(hostDecl.name(), ignored -> new HashSet<>())
+                            .add(signature.name());
                 }
             }
         }
@@ -114,7 +128,7 @@ public final class PbsLifecycleSemanticsValidator {
     private void validateInitBody(
             final PbsAst.Block block,
             final HostPolicy hostPolicy,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         if (block == null) {
             return;
         }
@@ -127,7 +141,7 @@ public final class PbsLifecycleSemanticsValidator {
     private void validateStatement(
             final PbsAst.Statement statement,
             final HostPolicy hostPolicy,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         if (statement instanceof PbsAst.LetStatement letStatement) {
             validateExpression(letStatement.initializer(), hostPolicy, diagnostics);
             return;
@@ -168,7 +182,7 @@ public final class PbsLifecycleSemanticsValidator {
     private void validateExpression(
             final PbsAst.Expression expression,
             final HostPolicy hostPolicy,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         if (expression == null) {
             return;
         }
@@ -259,7 +273,7 @@ public final class PbsLifecycleSemanticsValidator {
     private void validateHostCall(
             final PbsAst.CallExpr callExpr,
             final HostPolicy hostPolicy,
-            final p.studio.compiler.source.diagnostics.DiagnosticSink diagnostics) {
+            final DiagnosticSink diagnostics) {
         if (!(callExpr.callee() instanceof PbsAst.MemberExpr memberExpr)) {
             return;
         }
@@ -272,18 +286,16 @@ public final class PbsLifecycleSemanticsValidator {
         if (hostPolicy.isInitAllowed(receiverIdentifier.name(), memberExpr.memberName())) {
             return;
         }
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_INIT_HOST_CALL_NOT_ALLOWED.name(),
-                "Host call '%s.%s' is not allowed during [Init] without InitAllowed".formatted(
-                        receiverIdentifier.name(),
-                        memberExpr.memberName()),
+                "Host call '%s.%s' is not allowed during [Init] without InitAllowed"
+                        .formatted(receiverIdentifier.name(), memberExpr.memberName()),
                 callExpr.span());
     }
 
     private record HostPolicy(
-            Map<String, Set<String>> methodsByOwner,
-            Map<String, Set<String>> initAllowedByOwner) {
+            Map<String, Set<String>> methodsByOwner, Map<String, Set<String>> initAllowedByOwner) {
         boolean isHostMethod(final String owner, final String method) {
             return methodsByOwner.getOrDefault(owner, Set.of()).contains(method);
         }

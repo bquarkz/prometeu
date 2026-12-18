@@ -1,10 +1,9 @@
 package p.packer.messages;
 
+import java.util.Objects;
 import p.packer.messages.assets.AssetFamilyCatalog;
 import p.packer.messages.assets.OutputCodecCatalog;
 import p.packer.messages.assets.OutputFormatCatalog;
-
-import java.util.Objects;
 
 public record CreateAssetRequest(
         PackerProjectContext project,

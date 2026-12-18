@@ -3,20 +3,23 @@ package p.packer.repositories;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
 import p.packer.PackerWorkspacePaths;
 import p.packer.exceptions.PackerRegistryException;
 import p.packer.messages.PackerProjectContext;
+import p.packer.messages.diagnostics.PackerDiagnosticCategory;
+import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
 import p.packer.models.PackerAssetCacheEntry;
 import p.packer.models.PackerDiagnostic;
 import p.packer.models.PackerFileCacheEntry;
 import p.packer.models.PackerWorkspaceCacheState;
-import p.packer.messages.diagnostics.PackerDiagnosticCategory;
-import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
 
 public final class FileSystemPackerCacheRepository {
     private final ObjectMapper mapper;
@@ -25,20 +28,23 @@ public final class FileSystemPackerCacheRepository {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
     }
 
-    /** Compare persisted representations: freshly produced metadata contains typed records,
-     * while metadata loaded from JSON contains maps and lists. */
+    /**
+     * Compare persisted representations: freshly produced metadata contains typed records, while
+     * metadata loaded from JSON contains maps and lists.
+     */
     public boolean equivalent(PackerWorkspaceCacheState left, PackerWorkspaceCacheState right) {
         try {
             return Arrays.equals(serializedDigest(left), serializedDigest(right));
-        } catch (IOException | java.security.NoSuchAlgorithmException failure) {
+        } catch (IOException | NoSuchAlgorithmException failure) {
             throw new PackerRegistryException("Unable to compare cache states", failure);
         }
     }
 
-    private byte[] serializedDigest(PackerWorkspaceCacheState state) throws IOException, java.security.NoSuchAlgorithmException {
-        var digest=java.security.MessageDigest.getInstance("SHA-256");
-        try(var output=new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),digest)) {
-            mapper.writeValue(output,state);
+    private byte[] serializedDigest(PackerWorkspaceCacheState state)
+            throws IOException, NoSuchAlgorithmException {
+        var digest = MessageDigest.getInstance("SHA-256");
+        try (var output = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
+            mapper.writeValue(output, state);
         }
         return digest.digest();
     }
@@ -50,12 +56,15 @@ public final class FileSystemPackerCacheRepository {
         }
 
         try {
-            final CacheDocument document = mapper.readValue(cachePath.toFile(), CacheDocument.class);
-            final int schemaVersion = document.schemaVersion <= 0
-                    ? PackerWorkspaceCacheState.CURRENT_SCHEMA_VERSION
-                    : document.schemaVersion;
+            final CacheDocument document =
+                    mapper.readValue(cachePath.toFile(), CacheDocument.class);
+            final int schemaVersion =
+                    document.schemaVersion <= 0
+                            ? PackerWorkspaceCacheState.CURRENT_SCHEMA_VERSION
+                            : document.schemaVersion;
             if (schemaVersion != PackerWorkspaceCacheState.CURRENT_SCHEMA_VERSION) {
-                throw new PackerRegistryException("Unsupported cache schema_version: " + schemaVersion);
+                throw new PackerRegistryException(
+                        "Unsupported cache schema_version: " + schemaVersion);
             }
             final List<PackerAssetCacheEntry> assets = new ArrayList<>();
             if (document.assets != null) {
@@ -69,25 +78,30 @@ public final class FileSystemPackerCacheRepository {
                             if (file == null) {
                                 continue;
                             }
-                            files.add(new PackerFileCacheEntry(
-                                    normalizeRelativePath(file.relativePath),
-                                    file.mimeType,
-                                    file.size,
-                                    file.lastModified,
-                                    file.fingerprint,
-                                    file.metadata == null ? Map.of() : file.metadata,
-                                    loadDiagnostics(file.diagnostics)));
+                            files.add(
+                                    new PackerFileCacheEntry(
+                                            normalizeRelativePath(file.relativePath),
+                                            file.mimeType,
+                                            file.size,
+                                            file.lastModified,
+                                            file.fingerprint,
+                                            file.metadata == null ? Map.of() : file.metadata,
+                                            loadDiagnostics(file.diagnostics)));
                         }
                     }
                     validateAssetId(asset.assetId);
                     validateDuplicateRelativePaths(asset.assetId, files);
-                    assets.add(new PackerAssetCacheEntry(asset.assetId, asset.contractFingerprint, files));
+                    assets.add(
+                            new PackerAssetCacheEntry(
+                                    asset.assetId, asset.contractFingerprint, files));
                 }
             }
             validateDuplicateAssetIds(assets);
-            return new PackerWorkspaceCacheState(schemaVersion, assets.stream()
-                    .sorted(Comparator.comparingInt(PackerAssetCacheEntry::assetId))
-                    .toList());
+            return new PackerWorkspaceCacheState(
+                    schemaVersion,
+                    assets.stream()
+                            .sorted(Comparator.comparingInt(PackerAssetCacheEntry::assetId))
+                            .toList());
         } catch (IOException exception) {
             throw new PackerRegistryException("Unable to load cache: " + cachePath, exception);
         }
@@ -98,26 +112,32 @@ public final class FileSystemPackerCacheRepository {
         final Path directory = PackerWorkspacePaths.registryDirectory(project);
         final PackerWorkspaceCacheState safeState = Objects.requireNonNull(state, "state");
         validateDuplicateAssetIds(safeState.assets());
-        safeState.assets().forEach(asset -> validateDuplicateRelativePaths(asset.assetId(), asset.files()));
+        safeState
+                .assets()
+                .forEach(asset -> validateDuplicateRelativePaths(asset.assetId(), asset.files()));
         try {
             Files.createDirectories(directory);
             final CacheDocument document = new CacheDocument();
             document.schemaVersion = safeState.schemaVersion();
-            document.assets = safeState.assets().stream()
-                    .map(asset -> new CacheAssetDocument(
-                            asset.assetId(),
-                            asset.contractFingerprint(),
-                            asset.files().stream()
-                                    .map(file -> new CacheFileDocument(
-                                            file.relativePath(),
-                                            file.mimeType(),
-                                            file.size(),
-                                            file.lastModified(),
-                                            file.fingerprint(),
-                                            file.metadata(),
-                                            saveDiagnostics(file.diagnostics())))
-                                    .toList()))
-                    .toList();
+            document.assets =
+                    safeState.assets().stream()
+                            .map(asset ->
+                                    new CacheAssetDocument(
+                                            asset.assetId(),
+                                            asset.contractFingerprint(),
+                                            asset.files().stream()
+                                                    .map(file ->
+                                                            new CacheFileDocument(
+                                                                    file.relativePath(),
+                                                                    file.mimeType(),
+                                                                    file.size(),
+                                                                    file.lastModified(),
+                                                                    file.fingerprint(),
+                                                                    file.metadata(),
+                                                                    saveDiagnostics(
+                                                                            file.diagnostics())))
+                                                    .toList()))
+                            .toList();
             mapper.writerWithDefaultPrettyPrinter().writeValue(cachePath.toFile(), document);
         } catch (IOException exception) {
             throw new PackerRegistryException("Unable to save cache: " + cachePath, exception);
@@ -130,15 +150,23 @@ public final class FileSystemPackerCacheRepository {
         }
         final List<PackerDiagnostic> loaded = new ArrayList<>();
         for (CacheDiagnosticDocument diagnostic : diagnostics) {
-            if (diagnostic == null || diagnostic.severity == null || diagnostic.category == null || diagnostic.message == null) {
+            if (diagnostic == null
+                    || diagnostic.severity == null
+                    || diagnostic.category == null
+                    || diagnostic.message == null) {
                 continue;
             }
-            loaded.add(new PackerDiagnostic(
-                    diagnostic.severity,
-                    diagnostic.category,
-                    diagnostic.message,
-                    diagnostic.evidencePath == null || diagnostic.evidencePath.isBlank() ? null : Path.of(diagnostic.evidencePath),
-                    diagnostic.blocking,diagnostic.code,diagnostic.context));
+            loaded.add(
+                    new PackerDiagnostic(
+                            diagnostic.severity,
+                            diagnostic.category,
+                            diagnostic.message,
+                            diagnostic.evidencePath == null || diagnostic.evidencePath.isBlank()
+                                    ? null
+                                    : Path.of(diagnostic.evidencePath),
+                            diagnostic.blocking,
+                            diagnostic.code,
+                            diagnostic.context));
         }
         return List.copyOf(loaded);
     }
@@ -148,12 +176,17 @@ public final class FileSystemPackerCacheRepository {
             return List.of();
         }
         return diagnostics.stream()
-                .map(diagnostic -> new CacheDiagnosticDocument(
-                        diagnostic.severity(),
-                        diagnostic.category(),
-                        diagnostic.message(),
-                        diagnostic.evidencePath() == null ? null : diagnostic.evidencePath().toString(),
-                        diagnostic.blocking(),diagnostic.code(),diagnostic.context()))
+                .map(diagnostic ->
+                        new CacheDiagnosticDocument(
+                                diagnostic.severity(),
+                                diagnostic.category(),
+                                diagnostic.message(),
+                                diagnostic.evidencePath() == null
+                                        ? null
+                                        : diagnostic.evidencePath().toString(),
+                                diagnostic.blocking(),
+                                diagnostic.code(),
+                                diagnostic.context()))
                 .toList();
     }
 
@@ -162,7 +195,8 @@ public final class FileSystemPackerCacheRepository {
         for (PackerAssetCacheEntry asset : assets) {
             validateAssetId(asset.assetId());
             if (!assetIds.add(asset.assetId())) {
-                throw new PackerRegistryException("Duplicate asset_id in cache: " + asset.assetId());
+                throw new PackerRegistryException(
+                        "Duplicate asset_id in cache: " + asset.assetId());
             }
         }
     }
@@ -172,7 +206,8 @@ public final class FileSystemPackerCacheRepository {
         for (PackerFileCacheEntry file : files) {
             final String relativePath = normalizeRelativePath(file.relativePath());
             if (!relativePaths.add(relativePath)) {
-                throw new PackerRegistryException("Duplicate cached file path for asset_id " + assetId + ": " + relativePath);
+                throw new PackerRegistryException(
+                        "Duplicate cached file path for asset_id " + assetId + ": " + relativePath);
             }
         }
     }
@@ -184,13 +219,15 @@ public final class FileSystemPackerCacheRepository {
     }
 
     private String normalizeRelativePath(String relativePath) {
-        final String normalized = Objects.requireNonNull(relativePath, "relativePath").trim().replace('\\', '/');
+        final String normalized =
+                Objects.requireNonNull(relativePath, "relativePath").trim().replace('\\', '/');
         if (normalized.isBlank()) {
             throw new PackerRegistryException("Cached relative path must not be blank");
         }
         final Path normalizedPath = Path.of(normalized).normalize();
         if (normalizedPath.isAbsolute() || normalizedPath.startsWith("..")) {
-            throw new PackerRegistryException("Cached relative path is outside the trusted asset boundary: " + normalized);
+            throw new PackerRegistryException(
+                    "Cached relative path is outside the trusted asset boundary: " + normalized);
         }
         return normalizedPath.toString().replace('\\', '/');
     }
@@ -208,8 +245,7 @@ public final class FileSystemPackerCacheRepository {
     private record CacheAssetDocument(
             @JsonProperty("asset_id") int assetId,
             @JsonProperty("contract_fingerprint") String contractFingerprint,
-            @JsonProperty("files") List<CacheFileDocument> files) {
-    }
+            @JsonProperty("files") List<CacheFileDocument> files) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CacheFileDocument(
@@ -219,8 +255,7 @@ public final class FileSystemPackerCacheRepository {
             @JsonProperty("last_modified") long lastModified,
             @JsonProperty("fingerprint") String fingerprint,
             @JsonProperty("metadata") Map<String, Object> metadata,
-            @JsonProperty("diagnostics") List<CacheDiagnosticDocument> diagnostics) {
-    }
+            @JsonProperty("diagnostics") List<CacheDiagnosticDocument> diagnostics) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CacheDiagnosticDocument(
@@ -229,6 +264,6 @@ public final class FileSystemPackerCacheRepository {
             @JsonProperty("message") String message,
             @JsonProperty("evidence_path") String evidencePath,
             @JsonProperty("blocking") boolean blocking,
-            @JsonProperty("code") String code, @JsonProperty("context") Map<String,Object> context) {
-    }
+            @JsonProperty("code") String code,
+            @JsonProperty("context") Map<String, Object> context) {}
 }

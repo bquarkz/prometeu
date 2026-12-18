@@ -1,5 +1,8 @@
 package p.studio.compiler.specs;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FrontendPhaseContext;
@@ -11,9 +14,6 @@ import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.utilities.logs.LogAggregator;
 import p.studio.utilities.structures.ReadOnlySet;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class FrontendProviderBoundaryTest {
 
     @Test
@@ -21,19 +21,22 @@ class FrontendProviderBoundaryTest {
         final FrontendProvider provider = new CompileOnlyFrontendProvider();
 
         assertTrue(provider.languageService().isEmpty());
-        assertNotNull(provider.compiler().compile(
-                null,
-                DiagnosticSink.empty(),
-                LogAggregator.empty(),
-                BuildingIssueSink.empty()));
+        assertNotNull(
+                provider.compiler()
+                        .compile(
+                                null,
+                                DiagnosticSink.empty(),
+                                LogAggregator.empty(),
+                                BuildingIssueSink.empty()));
     }
 
     private static final class CompileOnlyFrontendProvider implements FrontendProvider {
-        private final FrontendSpec specification = FrontendSpec.builder()
-                .languageId("compile-only")
-                .allowedExtensions(ReadOnlySet.from("co"))
-                .sourceRoots(ReadOnlySet.from("src"))
-                .build();
+        private final FrontendSpec specification =
+                FrontendSpec.builder()
+                        .languageId("compile-only")
+                        .allowedExtensions(ReadOnlySet.from("co"))
+                        .sourceRoots(ReadOnlySet.from("src"))
+                        .build();
         private final FrontendPhaseService compiler = new CompileOnlyFrontendPhaseService();
 
         @Override

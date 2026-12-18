@@ -1,15 +1,11 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import p.packer.messages.*;
-import p.packer.repositories.*;
-
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -20,8 +16,13 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
-
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.stream.StreamSupport;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import p.packer.messages.*;
+import p.packer.repositories.*;
+import p.packer.testing.NativePackerTestSupport;
 
 /** Producer contract checks only: no runtime executable or runtime decoder. */
 final class PackerAssetContractTestNativeIntegration {
@@ -51,15 +52,21 @@ final class PackerAssetContractTestNativeIntegration {
         registry(16909060, 99, 33, 7);
         final Envelope packed = pack();
         final JsonNode entries = packed.header().path("asset_table");
-        assertEquals(List.of(7, 33, 99, 16909060),
-                java.util.stream.StreamSupport.stream(entries.spliterator(), false)
-                        .map(e -> e.path("asset_id").asInt()).toList());
-        assertEquals(JSON.readTree("""
-                [{"asset_id":7,"slot":0},{"asset_id":99,"slot":0},{"asset_id":16909060,"slot":1}]
-                """), packed.header().path("preload"));
+        assertEquals(
+                List.of(7, 33, 99, 16909060),
+                StreamSupport.stream(entries.spliterator(), false)
+                        .map(e -> e.path("asset_id").asInt())
+                        .toList());
+        assertEquals(
+                JSON.readTree(
+                        """
+                        [{"asset_id":7,"slot":0},{"asset_id":99,"slot":0},{"asset_id":16909060,"slot":1}]
+                        """),
+                packed.header().path("preload"));
         int end = 0;
         for (JsonNode entry : entries) {
-            assertEquals(end, entry.path("offset").asInt(), "offset is payload-relative and contiguous");
+            assertEquals(
+                    end, entry.path("offset").asInt(), "offset is payload-relative and contiguous");
             assertEquals("NONE", entry.path("codec").asText());
             if (entry.path("asset_id").asInt() == 99) {
                 assertEquals("TILEMAP", entry.path("bank_type").asText());
@@ -80,7 +87,10 @@ final class PackerAssetContractTestNativeIntegration {
             }
             end += entry.path("size").asInt();
         }
-        assertEquals(packed.bytes().length, packed.payloadOffset() + end, "no unaddressed/trailing payload");
+        assertEquals(
+                packed.bytes().length,
+                packed.payloadOffset() + end,
+                "no unaddressed/trailing payload");
     }
 
     @Test
@@ -91,7 +101,8 @@ final class PackerAssetContractTestNativeIntegration {
         var manifest = (ObjectNode) JSON.readTree(path.toFile());
         manifest.put("schema_version", 2);
         manifest.putArray("palette_slots").add("palette-0");
-        ((ObjectNode) manifest.path("output").path("pipeline").path("palettes").get(0)).put("palette_id", "palette-0");
+        ((ObjectNode) manifest.path("output").path("pipeline").path("palettes").get(0))
+                .put("palette_id", "palette-0");
         var slots = manifest.putArray("glyph_slots");
         for (int i = 0; i < 65536; i++) slots.add("retired-" + i);
         slots.add(manifest.path("artifacts").get(0).path("artifact_id").asText());
@@ -142,17 +153,18 @@ final class PackerAssetContractTestNativeIntegration {
         manifest.withArray("artifacts").addObject().put("file", "extra.png").put("index", 1);
         JSON.writeValue(path.toFile(), manifest);
         GlyphGroupFixture.attach(JSON, bank, COLORS);
-        var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
+        var result = NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.PARTIAL, result.status());
         assertTrue(result.result().emittedArtifacts().isEmpty());
     }
 
     private Envelope pack() throws Exception {
-        final var result = p.packer.testing.NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
+        final var result =
+                NativePackerTestSupport.pack(service(), new PackWorkspaceRequest(project()));
         assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.toString());
         final byte[] bytes = Files.readAllBytes(projectRoot.resolve("build/assets.pa"));
         final ByteBuffer prelude = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        assertArrayEquals(new byte[]{'A', 'S', 'P', 'A'}, Arrays.copyOf(bytes, 4));
+        assertArrayEquals(new byte[] {'A', 'S', 'P', 'A'}, Arrays.copyOf(bytes, 4));
         assertEquals(1, prelude.getInt(4));
         int headerLength = prelude.getInt(8);
         assertTrue(headerLength > 0);
@@ -160,8 +172,12 @@ final class PackerAssetContractTestNativeIntegration {
         assertArrayEquals(new byte[12], Arrays.copyOfRange(bytes, 20, 32));
         int payloadOffset = Math.toIntExact(prelude.getLong(12));
         JsonNode header = JSON.readTree(Arrays.copyOfRange(bytes, 32, payloadOffset));
-        assertEquals(JSON.readTree(projectRoot.resolve("build/asset_table.json").toFile()), header.path("asset_table"));
-        assertEquals(JSON.readTree(projectRoot.resolve("build/preload.json").toFile()), header.path("preload"));
+        assertEquals(
+                JSON.readTree(projectRoot.resolve("build/asset_table.json").toFile()),
+                header.path("asset_table"));
+        assertEquals(
+                JSON.readTree(projectRoot.resolve("build/preload.json").toFile()),
+                header.path("preload"));
         return new Envelope(bytes, header, payloadOffset);
     }
 
@@ -183,7 +199,8 @@ final class PackerAssetContractTestNativeIntegration {
         }
         byte[] colors = hex("glyph-colors.hex");
         for (int palette = 0; palette < palettes; palette++) {
-            System.arraycopy(colors, 0, expected, 12 + tileSize * tileSize + palette * 96, colors.length);
+            System.arraycopy(
+                    colors, 0, expected, 12 + tileSize * tileSize + palette * 96, colors.length);
         }
         return expected;
     }
@@ -191,7 +208,9 @@ final class PackerAssetContractTestNativeIntegration {
     private void glyph(int id, int tileSize, int palettes, boolean preload) throws Exception {
         ObjectNode manifest = manifest(id, "glyph_bank", "GLYPH/indexed_v1", preload);
         ObjectNode output = (ObjectNode) manifest.path("output");
-        output.putObject("metadata").put("tile_size", tileSize + "x" + tileSize).put("specialization", "tilemap");
+        output.putObject("metadata")
+                .put("tile_size", tileSize + "x" + tileSize)
+                .put("specialization", "tilemap");
         ArrayNode table = output.putObject("pipeline").putArray("palettes");
         for (int p = 0; p < palettes; p++) {
             ObjectNode palette = table.addObject().put("index", p);
@@ -212,23 +231,45 @@ final class PackerAssetContractTestNativeIntegration {
     }
 
     private void scene(int id) throws Exception {
-        JSON.writeValue(asset(id).resolve("asset.json").toFile(), manifest(id, "scene_bank", "SCENE/tilemap_v1", true));
-        ObjectNode request = JSON.createObjectNode().put("schema_version", 1).put("format", "SCENE/tilemap_v1").put("version", 1);
+        JSON.writeValue(
+                asset(id).resolve("asset.json").toFile(),
+                manifest(id, "scene_bank", "SCENE/tilemap_v1", true));
+        ObjectNode request =
+                JSON.createObjectNode()
+                        .put("schema_version", 1)
+                        .put("format", "SCENE/tilemap_v1")
+                        .put("version", 1);
         ArrayNode layers = request.putArray("layers");
         for (int i = 0; i < 4; i++) {
-            ObjectNode layer = layers.addObject().put("active", true).put("glyph_asset_id", 16909060)
-                    .put("tile_size", 8).put("parallax_factor_x", 1.0).put("parallax_factor_y", 0.5)
-                    .put("width", 1).put("height", 1);
-            layer.putArray("tiles").addObject().put("active", true).put("glyph_id", i)
-                    .put("palette_id", 0).put("flip_x", (i & 1) != 0).put("flip_y", (i & 2) != 0);
+            ObjectNode layer =
+                    layers.addObject()
+                            .put("active", true)
+                            .put("glyph_asset_id", 16909060)
+                            .put("tile_size", 8)
+                            .put("parallax_factor_x", 1.0)
+                            .put("parallax_factor_y", 0.5)
+                            .put("width", 1)
+                            .put("height", 1);
+            layer.putArray("tiles")
+                    .addObject()
+                    .put("active", true)
+                    .put("glyph_id", i)
+                    .put("palette_id", 0)
+                    .put("flip_x", (i & 1) != 0)
+                    .put("flip_y", (i & 2) != 0);
         }
         JSON.writeValue(asset(id).resolve("scene-bank.pack-request.json").toFile(), request);
     }
 
-    private ObjectNode manifest(int id, String type, String format, boolean preload) throws Exception {
+    private ObjectNode manifest(int id, String type, String format, boolean preload)
+            throws Exception {
         Files.createDirectories(asset(id));
-        ObjectNode manifest = JSON.createObjectNode().put("schema_version", 1).put("asset_uuid", "contract-" + id)
-                .put("name", "asset_" + id).put("type", type);
+        ObjectNode manifest =
+                JSON.createObjectNode()
+                        .put("schema_version", 1)
+                        .put("asset_uuid", "contract-" + id)
+                        .put("name", "asset_" + id)
+                        .put("type", type);
         manifest.putObject("output").put("format", format).put("codec", "NONE");
         manifest.putObject("preload").put("enabled", preload);
         return manifest;
@@ -237,18 +278,34 @@ final class PackerAssetContractTestNativeIntegration {
     private void registry(int... ids) throws Exception {
         Path path = projectRoot.resolve("assets/.prometeu/index.json");
         Files.createDirectories(path.getParent());
-        ObjectNode registry = JSON.createObjectNode().put("schema_version", 1).put("next_asset_id", 16909061);
+        ObjectNode registry =
+                JSON.createObjectNode().put("schema_version", 1).put("next_asset_id", 16909061);
         ArrayNode assets = registry.putArray("assets");
-        for (int id : ids) assets.addObject().put("asset_id", id).put("asset_uuid", "contract-" + id)
-                .put("root", "asset-" + id).put("included_in_build", true);
+        for (int id : ids)
+            assets.addObject()
+                    .put("asset_id", id)
+                    .put("asset_uuid", "contract-" + id)
+                    .put("root", "asset-" + id)
+                    .put("included_in_build", true);
         JSON.writeValue(path.toFile(), registry);
     }
 
-    private Path asset(int id) { return projectRoot.resolve("assets/asset-" + id); }
-    private PackerProjectContext project() { return new PackerProjectContext("contract", projectRoot); }
+    private Path asset(int id) {
+        return projectRoot.resolve("assets/asset-" + id);
+    }
+
+    private PackerProjectContext project() {
+        return new PackerProjectContext("contract", projectRoot);
+    }
+
     private byte[] hex(String name) throws Exception {
-        try (var input = Objects.requireNonNull(getClass().getResourceAsStream("/fixtures/contracts/" + name))) {
-            return HexFormat.of().parseHex(new String(input.readAllBytes(), StandardCharsets.UTF_8).replaceAll("\\s", ""));
+        try (var input =
+                Objects.requireNonNull(
+                        getClass().getResourceAsStream("/fixtures/contracts/" + name))) {
+            return HexFormat.of()
+                    .parseHex(
+                            new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                                    .replaceAll("\\s", ""));
         }
     }
 
@@ -257,12 +314,19 @@ final class PackerAssetContractTestNativeIntegration {
         var parser = new PackerAssetDeclarationParser(JSON);
         var cache = new FileSystemPackerCacheRepository(JSON);
         var materializer = new PackerRuntimeAssetMaterializer(new PackerAssetWalker(JSON));
-        var registry = new PackerRuntimeRegistry(new PackerRuntimeLoader(foundation, parser, cache, materializer));
+        var registry =
+                new PackerRuntimeRegistry(
+                        new PackerRuntimeLoader(foundation, parser, cache, materializer));
         var resolver = new PackerAssetReferenceResolver(foundation.lookup());
-        return new FileSystemPackerWorkspaceService(JSON, foundation,
+        return new FileSystemPackerWorkspaceService(
+                JSON,
+                foundation,
                 new PackerAssetDetailsService(registry, resolver),
                 new PackerAssetActionReadService(registry, resolver, foundation.lookup()),
-                new PackerRuntimePatchService(parser, materializer), registry, cache,
-                new PackerProjectWriteCoordinator(), event -> {});
+                new PackerRuntimePatchService(parser, materializer),
+                registry,
+                cache,
+                new PackerProjectWriteCoordinator(),
+                event -> {});
     }
 }

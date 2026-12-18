@@ -3,6 +3,7 @@
 Start the host with --debug test-cartridges/dummy-boy --port 17959 first.
 This finite smoke observes progress; its timeout is not a realtime guarantee.
 """
+
 import json
 import socket
 import time
@@ -12,6 +13,7 @@ def run():
     with socket.create_connection(("127.0.0.1", 17959), timeout=10) as connection:
         connection.settimeout(10)
         with connection.makefile("rb") as incoming:
+
             def send(kind):
                 connection.sendall((json.dumps({"type": kind}) + "\n").encode())
 
@@ -56,11 +58,18 @@ def run():
                 send("resume")
                 resumed = await_progress(stepped["frame_index"])
                 assert resumed["frame_index"] > stepped["frame_index"], (stepped, resumed)
-            print(json.dumps({
-                "result": "pass", "cycles": 32,
-                "first_frame": first["frame_index"], "last_frame": resumed["frame_index"],
-                "last_pc": resumed["pc"],
-            }), flush=True)
+            print(
+                json.dumps(
+                    {
+                        "result": "pass",
+                        "cycles": 32,
+                        "first_frame": first["frame_index"],
+                        "last_frame": resumed["frame_index"],
+                        "last_pc": resumed["pc"],
+                    }
+                ),
+                flush=True,
+            )
             send("resume")
 
 

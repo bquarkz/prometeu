@@ -8,6 +8,8 @@ public record AssetStudioMetadataSnapshot(
         AssetStudioGlyphMaterialMetadata glyphMaterialMetadata) {
 
     public AssetStudioMetadataSnapshot {
-        glyphSpecialization = Objects.requireNonNullElse(glyphSpecialization, AssetStudioGlyphSpecialization.NONE);
+        glyphSpecialization =
+                Objects.requireNonNullElse(
+                        glyphSpecialization, AssetStudioGlyphSpecialization.NONE);
     }
 }

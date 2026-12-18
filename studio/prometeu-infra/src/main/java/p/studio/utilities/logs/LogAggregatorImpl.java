@@ -1,13 +1,12 @@
 package p.studio.utilities.logs;
 
-import org.slf4j.Logger;
-
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import org.slf4j.Logger;
 
 class LogAggregatorImpl implements LogAggregator {
-    private final static String LINE_PATTERN = "%s %s \n";
+    private static final String LINE_PATTERN = "%s %s \n";
 
     private final Consumer<String> logConsumer;
     private final Map<String, LogAggregator> cache = new ConcurrentHashMap<>();
@@ -52,8 +51,7 @@ class LogAggregatorImpl implements LogAggregator {
 
     @Override
     public LogAggregator using(final Logger logger) {
-        return cache
-                .computeIfAbsent(logger.getName(), __ -> buildNewLogAggregator(logger));
+        return cache.computeIfAbsent(logger.getName(), __ -> buildNewLogAggregator(logger));
     }
 
     private LogAggregator buildNewLogAggregator(Logger logger) {

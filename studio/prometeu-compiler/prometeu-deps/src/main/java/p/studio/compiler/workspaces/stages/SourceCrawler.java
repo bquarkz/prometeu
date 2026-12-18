@@ -1,9 +1,5 @@
 package p.studio.compiler.workspaces.stages;
 
-import org.apache.commons.io.FilenameUtils;
-import org.apache.commons.lang3.StringUtils;
-import p.studio.utilities.structures.ReadOnlySet;
-
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Path;
@@ -12,31 +8,26 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.lang3.StringUtils;
+import p.studio.utilities.structures.ReadOnlySet;
 
 final class SourceCrawler extends SimpleFileVisitor<Path> {
 
-    private static final Set<String> IGNORED_DIRS = Set.of(
-            ".git",
-            ".prometeu",
-            ".workspace",
-            "target",
-            "build",
-            "out",
-            "node_modules"
-    );
+    private static final Set<String> IGNORED_DIRS =
+            Set.of(".git", ".prometeu", ".workspace", "target", "build", "out", "node_modules");
 
     private final ReadOnlySet<String> allowedExtensions;
     private final List<Path> paths;
     private final Runnable checkCancelled;
     private Path traversalRoot;
 
-    public SourceCrawler(
-            final ReadOnlySet<String> allowedExtensions,
-            final List<Path> paths) {
+    public SourceCrawler(final ReadOnlySet<String> allowedExtensions, final List<Path> paths) {
         this(allowedExtensions, paths, () -> {});
     }
 
-    SourceCrawler(ReadOnlySet<String> allowedExtensions, List<Path> paths, Runnable checkCancelled) {
+    SourceCrawler(
+            ReadOnlySet<String> allowedExtensions, List<Path> paths, Runnable checkCancelled) {
         this.allowedExtensions = allowedExtensions;
         this.paths = paths;
         this.checkCancelled = checkCancelled;
@@ -79,13 +70,13 @@ final class SourceCrawler extends SimpleFileVisitor<Path> {
     }
 
     @Override
-    public FileVisitResult postVisitDirectory(Path directory, IOException failure) throws IOException {
+    public FileVisitResult postVisitDirectory(Path directory, IOException failure)
+            throws IOException {
         checkCancelled.run();
         return super.postVisitDirectory(directory, failure);
     }
 
-    private static boolean isAllowedPath(
-            final Path path) {
+    private static boolean isAllowedPath(final Path path) {
         for (Path part : path) {
             if (IGNORED_DIRS.contains(part.toString())) {
                 return false;
@@ -95,8 +86,7 @@ final class SourceCrawler extends SimpleFileVisitor<Path> {
     }
 
     private static boolean hasAllowedExt(
-            final Path path,
-            final ReadOnlySet<String> allowedExtensions) {
+            final Path path, final ReadOnlySet<String> allowedExtensions) {
 
         final var fileName = path.getFileName();
         if (Objects.isNull(fileName)) {

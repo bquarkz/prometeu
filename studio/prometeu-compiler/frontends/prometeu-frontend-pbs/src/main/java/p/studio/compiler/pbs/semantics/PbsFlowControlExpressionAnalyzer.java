@@ -1,14 +1,14 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.ExprResult;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Kind;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.TypeView;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
-
-import java.util.HashSet;
-import java.util.Set;
 
 final class PbsFlowControlExpressionAnalyzer {
     @FunctionalInterface
@@ -18,7 +18,8 @@ final class PbsFlowControlExpressionAnalyzer {
 
     @FunctionalInterface
     interface BlockAnalysisDelegate {
-        TypeView analyze(PbsAst.Block block, PbsFlowExpressionContext context, boolean valueContext);
+        TypeView analyze(
+                PbsAst.Block block, PbsFlowExpressionContext context, boolean valueContext);
     }
 
     private final PbsFlowTypeOps typeOps;
@@ -35,15 +36,19 @@ final class PbsFlowControlExpressionAnalyzer {
     }
 
     TypeView analyzeSwitchExpression(
-            final PbsAst.SwitchExpr switchExpr,
-            final PbsFlowExpressionContext context) {
+            final PbsAst.SwitchExpr switchExpr, final PbsFlowExpressionContext context) {
         final var model = context.model();
         final var diagnostics = context.diagnostics();
         final var selector = analyzeValueExpression(switchExpr.selector(), context, null).type();
 
-        final var selectorComparable = typeOps.isScalarComparable(selector) || selector.kind() == Kind.ENUM;
+        final var selectorComparable =
+                typeOps.isScalarComparable(selector) || selector.kind() == Kind.ENUM;
         if (!selectorComparable) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_SELECTOR_INVALID.name(), "pbs.E_SEM_SWITCH_SELECTOR_INVALID", java.util.Map.of(), "Switch selector type is not supported",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_SWITCH_SELECTOR_INVALID.name(),
+                    "pbs.E_SEM_SWITCH_SELECTOR_INVALID",
+                    Map.of(),
+                    "Switch selector type is not supported",
                     switchExpr.selector().span());
         }
 
@@ -61,24 +66,40 @@ final class PbsFlowControlExpressionAnalyzer {
                     if (wildcardCount == 1) {
                         wildcardKind = wildcardPattern.kind();
                     } else if (wildcardKind != wildcardPattern.kind()) {
-                        diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(), "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.32", java.util.Map.of(), "Switch wildcard arms cannot mix 'default' and '_'",
+                        diagnostics.error(
+                                PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(),
+                                "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.32",
+                                Map.of(),
+                                "Switch wildcard arms cannot mix 'default' and '_'",
                                 arm.pattern().span());
                     } else {
-                        diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(), "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.31", java.util.Map.of(), "Duplicate switch wildcard pattern",
+                        diagnostics.error(
+                                PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(),
+                                "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.31",
+                                Map.of(),
+                                "Duplicate switch wildcard pattern",
                                 arm.pattern().span());
                     }
                 }
             } else {
                 final var patternKey = switchPatternKey(arm.pattern());
                 if (!seenPatterns.add(patternKey)) {
-                    diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(), "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.30", java.util.Map.of(), "Duplicate switch pattern",
+                    diagnostics.error(
+                            PbsSemanticsErrors.E_SEM_SWITCH_DUPLICATE_PATTERN.name(),
+                            "pbs.semantic.E_SEM_SWITCH_DUPLICATE_PATTERN.30",
+                            Map.of(),
+                            "Duplicate switch pattern",
                             arm.pattern().span());
                 }
             }
 
             final var patternType = switchPatternType(arm.pattern(), model, diagnostics);
             if (patternType != null && !typeOps.compatible(patternType, selector)) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_PATTERN_TYPE_MISMATCH.name(), "pbs.semantic.E_SEM_SWITCH_PATTERN_TYPE_MISMATCH.33", java.util.Map.of(), "Switch pattern is not compatible with selector type",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_SWITCH_PATTERN_TYPE_MISMATCH.name(),
+                        "pbs.semantic.E_SEM_SWITCH_PATTERN_TYPE_MISMATCH.33",
+                        Map.of(),
+                        "Switch pattern is not compatible with selector type",
                         arm.pattern().span());
             }
 
@@ -86,7 +107,11 @@ final class PbsFlowControlExpressionAnalyzer {
             if (armType == null) {
                 armType = currentArmType;
             } else if (!typeOps.compatible(currentArmType, armType)) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_ARM_TYPE_MISMATCH.name(), "pbs.E_SEM_SWITCH_ARM_TYPE_MISMATCH", java.util.Map.of(), "Switch arm block types must be compatible",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_SWITCH_ARM_TYPE_MISMATCH.name(),
+                        "pbs.E_SEM_SWITCH_ARM_TYPE_MISMATCH",
+                        Map.of(),
+                        "Switch arm block types must be compatible",
                         arm.span());
             }
         }
@@ -100,7 +125,8 @@ final class PbsFlowControlExpressionAnalyzer {
                     for (final var arm : switchExpr.arms()) {
                         if (arm.pattern() instanceof PbsAst.EnumCaseSwitchPattern enumCasePattern
                                 && enumCasePattern.path().segments().size() == 2
-                                && selector.name().equals(enumCasePattern.path().segments().getFirst())) {
+                                && selector.name()
+                                        .equals(enumCasePattern.path().segments().getFirst())) {
                             covered.add(enumCasePattern.path().segments().get(1));
                         }
                     }
@@ -108,7 +134,11 @@ final class PbsFlowControlExpressionAnalyzer {
                 }
             }
             if (!exhaustive) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_SWITCH_NON_EXHAUSTIVE.name(), "pbs.E_SEM_SWITCH_NON_EXHAUSTIVE", java.util.Map.of(), "Switch expression in value position must be exhaustive",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_SWITCH_NON_EXHAUSTIVE.name(),
+                        "pbs.E_SEM_SWITCH_NON_EXHAUSTIVE",
+                        Map.of(),
+                        "Switch expression in value position must be exhaustive",
                         switchExpr.span());
             }
         }
@@ -123,41 +153,62 @@ final class PbsFlowControlExpressionAnalyzer {
     }
 
     TypeView analyzeHandleExpression(
-            final PbsAst.HandleExpr handleExpr,
-            final PbsFlowExpressionContext context) {
+            final PbsAst.HandleExpr handleExpr, final PbsFlowExpressionContext context) {
         final var model = context.model();
         final var diagnostics = context.diagnostics();
         final var resultErrorName = context.resultErrorName();
         final var sourceType = analyzeValueExpression(handleExpr.value(), context, null).type();
         if (sourceType.kind() != Kind.RESULT) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_NON_RESULT.name(), "pbs.E_SEM_HANDLE_NON_RESULT", java.util.Map.of(), "Handle requires result expression",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_HANDLE_NON_RESULT.name(),
+                    "pbs.E_SEM_HANDLE_NON_RESULT",
+                    Map.of(),
+                    "Handle requires result expression",
                     handleExpr.value().span());
             return TypeView.unknown();
         }
         if (resultErrorName == null) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(), "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.12", java.util.Map.of(), "Handle requires enclosing callable with result return",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
+                    "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.12",
+                    Map.of(),
+                    "Handle requires enclosing callable with result return",
                     handleExpr.span());
         }
 
-        final var sourceErrorName = sourceType.errorType() == null ? null : sourceType.errorType().name();
-        final var sourceCases = sourceErrorName == null ? Set.<String>of() : model.errors.getOrDefault(sourceErrorName, Set.of());
-        final var sourcePayloadType = sourceType.inner() == null ? TypeView.unknown() : sourceType.inner();
+        final var sourceErrorName =
+                sourceType.errorType() == null ? null : sourceType.errorType().name();
+        final var sourceCases =
+                sourceErrorName == null
+                        ? Set.<String>of()
+                        : model.errors.getOrDefault(sourceErrorName, Set.of());
+        final var sourcePayloadType =
+                sourceType.inner() == null ? TypeView.unknown() : sourceType.inner();
         final var matchedCases = new HashSet<String>();
         var hasWildcard = false;
 
         for (final var arm : handleExpr.arms()) {
             if (arm.pattern() instanceof PbsAst.WildcardHandlePattern) {
                 hasWildcard = true;
-            } else if (arm.pattern() instanceof PbsAst.ErrorPathHandlePattern errorPathHandlePattern) {
+            } else if (arm.pattern()
+                    instanceof PbsAst.ErrorPathHandlePattern errorPathHandlePattern) {
                 final var segments = errorPathHandlePattern.path().segments();
                 if (segments.size() == 2) {
                     final var errorName = segments.getFirst();
                     final var caseName = segments.get(1);
                     if (!errorName.equals(sourceErrorName) || !sourceCases.contains(caseName)) {
-                        diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(), "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.9", java.util.Map.of(), "Handle arm pattern does not match source result error type",
+                        diagnostics.error(
+                                PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
+                                "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.9",
+                                Map.of(),
+                                "Handle arm pattern does not match source result error type",
                                 arm.pattern().span());
                     } else if (!matchedCases.add(caseName)) {
-                        diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(), "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.8", java.util.Map.of(), "Handle arm duplicates same error case pattern",
+                        diagnostics.error(
+                                PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
+                                "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.8",
+                                Map.of(),
+                                "Handle arm duplicates same error case pattern",
                                 arm.pattern().span());
                     }
                 }
@@ -165,7 +216,11 @@ final class PbsFlowControlExpressionAnalyzer {
 
             if (arm.remapTarget() != null) {
                 if (!matchesTargetError(arm.remapTarget(), resultErrorName, model)) {
-                    diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(), "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.11", java.util.Map.of(), "Handle remap target must match enclosing callable result error type",
+                    diagnostics.error(
+                            PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
+                            "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.11",
+                            Map.of(),
+                            "Handle remap target must match enclosing callable result error type",
                             arm.remapTarget().span());
                 }
                 continue;
@@ -174,7 +229,11 @@ final class PbsFlowControlExpressionAnalyzer {
         }
 
         if (!hasWildcard && !sourceCases.isEmpty() && !matchedCases.containsAll(sourceCases)) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(), "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.10", java.util.Map.of(), "Handle mapping is not exhaustive for source result error cases",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
+                    "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.10",
+                    Map.of(),
+                    "Handle mapping is not exhaustive for source result error cases",
                     handleExpr.span());
         }
 
@@ -189,7 +248,11 @@ final class PbsFlowControlExpressionAnalyzer {
             final DiagnosticSink diagnostics) {
         final var resultErrorName = context.resultErrorName();
         if (arm.block() == null) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name(), "pbs.semantic.E_SEM_HANDLE_ARM_TERMINAL_INVALID.7", java.util.Map.of(), "Handle block arm must terminate with 'ok(...)' or 'err(E.case)'",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name(),
+                    "pbs.semantic.E_SEM_HANDLE_ARM_TERMINAL_INVALID.7",
+                    Map.of(),
+                    "Handle block arm must terminate with 'ok(...)' or 'err(E.case)'",
                     arm.span());
             return;
         }
@@ -197,10 +260,16 @@ final class PbsFlowControlExpressionAnalyzer {
         final var block = arm.block();
         final var terminal = unwrapGroup(block.tailExpression());
         if (terminal instanceof PbsAst.OkExpr okExpr) {
-            final var payloadBlock = new PbsAst.Block(block.statements(), okExpr.value(), block.span());
-            final var actualPayloadType = blockAnalysisDelegate.analyze(payloadBlock, context, true);
+            final var payloadBlock =
+                    new PbsAst.Block(block.statements(), okExpr.value(), block.span());
+            final var actualPayloadType =
+                    blockAnalysisDelegate.analyze(payloadBlock, context, true);
             if (!typeOps.compatible(actualPayloadType, sourcePayloadType)) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.name(), "pbs.semantic.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.28", java.util.Map.of(), "Handle arm 'ok(...)' payload is incompatible with source result payload type",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.name(),
+                        "pbs.semantic.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.28",
+                        Map.of(),
+                        "Handle arm 'ok(...)' payload is incompatible with source result payload type",
                         okExpr.value().span());
             }
             return;
@@ -209,8 +278,13 @@ final class PbsFlowControlExpressionAnalyzer {
         if (terminal instanceof PbsAst.ErrExpr errExpr) {
             final var statementsOnly = new PbsAst.Block(block.statements(), null, block.span());
             blockAnalysisDelegate.analyze(statementsOnly, context, false);
-            if (resultErrorName != null && !matchesTargetError(errExpr.errorPath(), resultErrorName, model)) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name(), "pbs.semantic.E_SEM_RESULT_ERROR_LABEL_INVALID.23", java.util.Map.of(), "Error label in handle arm 'err(...)' does not match enclosing result error type",
+            if (resultErrorName != null
+                    && !matchesTargetError(errExpr.errorPath(), resultErrorName, model)) {
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name(),
+                        "pbs.semantic.E_SEM_RESULT_ERROR_LABEL_INVALID.23",
+                        Map.of(),
+                        "Error label in handle arm 'err(...)' does not match enclosing result error type",
                         errExpr.errorPath().span());
             }
             return;
@@ -222,7 +296,11 @@ final class PbsFlowControlExpressionAnalyzer {
         } else {
             blockAnalysisDelegate.analyze(block, context, true);
         }
-        diagnostics.error(PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name(), "pbs.semantic.E_SEM_HANDLE_ARM_TERMINAL_INVALID.7", java.util.Map.of(), "Handle block arm must terminate with 'ok(...)' or 'err(E.case)'",
+        diagnostics.error(
+                PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name(),
+                "pbs.semantic.E_SEM_HANDLE_ARM_TERMINAL_INVALID.7",
+                Map.of(),
+                "Handle block arm must terminate with 'ok(...)' or 'err(E.case)'",
                 block.span());
     }
 
@@ -255,7 +333,8 @@ final class PbsFlowControlExpressionAnalyzer {
             final var caseName = segments.get(1);
             final var enumCases = model.enums.get(enumName);
             if (enumCases == null || !enumCases.contains(caseName)) {
-                Diagnostics.error(diagnostics,
+                Diagnostics.error(
+                        diagnostics,
                         PbsSemanticsErrors.E_SEM_SWITCH_PATTERN_TYPE_MISMATCH.name(),
                         "Enum case pattern '%s.%s' does not resolve".formatted(enumName, caseName),
                         enumCaseSwitchPattern.span());
@@ -265,7 +344,8 @@ final class PbsFlowControlExpressionAnalyzer {
         }
         if (pattern instanceof PbsAst.LiteralSwitchPattern literalSwitchPattern) {
             final var literal = literalSwitchPattern.literal();
-            if (literal instanceof PbsAst.IntLiteralExpr || literal instanceof PbsAst.BoundedLiteralExpr) {
+            if (literal instanceof PbsAst.IntLiteralExpr
+                    || literal instanceof PbsAst.BoundedLiteralExpr) {
                 return TypeView.intType();
             }
             if (literal instanceof PbsAst.FloatLiteralExpr) {
@@ -291,7 +371,9 @@ final class PbsFlowControlExpressionAnalyzer {
         final var errorName = path.segments().getFirst();
         final var caseName = path.segments().get(1);
         final var targetCases = model.errors.get(errorName);
-        return resultErrorName.equals(errorName) && targetCases != null && targetCases.contains(caseName);
+        return resultErrorName.equals(errorName)
+                && targetCases != null
+                && targetCases.contains(caseName);
     }
 
     private PbsAst.Expression unwrapGroup(final PbsAst.Expression expression) {

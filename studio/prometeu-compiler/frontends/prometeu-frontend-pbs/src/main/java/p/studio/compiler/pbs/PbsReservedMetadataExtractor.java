@@ -1,13 +1,13 @@
 package p.studio.compiler.pbs;
 
+import java.util.*;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import p.studio.compiler.models.IRReservedMetadata;
 import p.studio.compiler.models.SourceKind;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsBuiltinLayoutResolver;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.*;
-import java.util.stream.Collectors;
 
 public final class PbsReservedMetadataExtractor {
     private static final String ATTR_HOST = "Host";
@@ -17,13 +17,17 @@ public final class PbsReservedMetadataExtractor {
     private static final String ATTR_BUILTIN_CONST = "BuiltinConst";
     private static final String ATTR_ASSET_LOWERING = "AssetLowering";
 
-    public IRReservedMetadata extract(
-            final PbsAst.File ast,
-            final SourceKind sourceKind) {
+    public IRReservedMetadata extract(final PbsAst.File ast, final SourceKind sourceKind) {
         if (sourceKind != SourceKind.SDK_INTERFACE) {
-            if (ast.topDecls().stream().anyMatch(d -> d instanceof PbsAst.FunctionDecl f
-                    && f.lifecycleMarker() == PbsAst.LifecycleMarker.MEMCARD_BOOT)) {
-                return new IRReservedMetadata(ReadOnlyList.empty(), ReadOnlyList.empty(), ReadOnlyList.empty(),
+            if (ast.topDecls().stream()
+                    .anyMatch(d ->
+                            d instanceof PbsAst.FunctionDecl f
+                                    && f.lifecycleMarker()
+                                            == PbsAst.LifecycleMarker.MEMCARD_BOOT)) {
+                return new IRReservedMetadata(
+                        ReadOnlyList.empty(),
+                        ReadOnlyList.empty(),
+                        ReadOnlyList.empty(),
                         ReadOnlyList.from("memcard"));
             }
             return IRReservedMetadata.empty();
@@ -32,10 +36,13 @@ public final class PbsReservedMetadataExtractor {
         final var hostMethodBindings = new ArrayList<IRReservedMetadata.HostMethodBinding>();
         final var builtinTypeSurfaces = new ArrayList<IRReservedMetadata.BuiltinTypeSurface>();
         final var builtinConstSurfaces = new ArrayList<IRReservedMetadata.BuiltinConstSurface>();
-        final var inferredLayoutsByName = PbsBuiltinLayoutResolver.resolve(ast).layouts().stream()
-                .collect(Collectors.toMap(
-                        PbsBuiltinLayoutResolver.ResolvedBuiltinLayout::sourceTypeName,
-                        layout -> layout));
+        final var inferredLayoutsByName =
+                PbsBuiltinLayoutResolver.resolve(ast).layouts().stream()
+                        .collect(
+                                Collectors.toMap(
+                                        PbsBuiltinLayoutResolver.ResolvedBuiltinLayout
+                                                ::sourceTypeName,
+                                        layout -> layout));
 
         for (final var topDecl : ast.topDecls()) {
             if (topDecl instanceof PbsAst.HostDecl hostDecl) {
@@ -43,13 +50,20 @@ public final class PbsReservedMetadataExtractor {
                 continue;
             }
             if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
-                extractBuiltinTypeSurface(builtinTypeDecl, inferredLayoutsByName, builtinTypeSurfaces);
+                extractBuiltinTypeSurface(
+                        builtinTypeDecl, inferredLayoutsByName, builtinTypeSurfaces);
                 continue;
             }
             if (topDecl instanceof PbsAst.ServiceDecl service) {
-                for (var constant : service.constants()) extractBuiltinConstSurface(
-                        new PbsAst.ConstDecl(service.name() + "." + constant.name(), constant.explicitType(),
-                                constant.initializer(), constant.attributes(), constant.span()), builtinConstSurfaces);
+                for (var constant : service.constants())
+                    extractBuiltinConstSurface(
+                            new PbsAst.ConstDecl(
+                                    service.name() + "." + constant.name(),
+                                    constant.explicitType(),
+                                    constant.initializer(),
+                                    constant.attributes(),
+                                    constant.span()),
+                            builtinConstSurfaces);
             }
             if (topDecl instanceof PbsAst.ConstDecl constDecl) {
                 extractBuiltinConstSurface(constDecl, builtinConstSurfaces);
@@ -75,25 +89,32 @@ public final class PbsReservedMetadataExtractor {
             final var abiModule = stringArgument(hostMetadata, "module").orElse("");
             final var abiMethod = stringArgument(hostMetadata, "name").orElse(signature.name());
             final var abiVersion = longArgument(hostMetadata, "version").orElse(0L);
-            final var capabilityAttribute = firstAttributeNamed(signature.attributes(), ATTR_CAPABILITY);
+            final var capabilityAttribute =
+                    firstAttributeNamed(signature.attributes(), ATTR_CAPABILITY);
             final var capabilities = new ArrayList<String>();
             for (final var attribute : signature.attributes()) {
-                if (ATTR_CAPABILITY.equals(attribute.name())) capabilities.add(stringArgument(attribute, "name").orElse(""));
+                if (ATTR_CAPABILITY.equals(attribute.name()))
+                    capabilities.add(stringArgument(attribute, "name").orElse(""));
             }
-            final var assetLoweringAttribute = firstAttributeNamed(signature.attributes(), ATTR_ASSET_LOWERING);
-            hostMethodBindings.add(new IRReservedMetadata.HostMethodBinding(
-                    hostDecl.name(),
-                    signature.name(),
-                    abiModule,
-                    abiMethod,
-                    abiVersion,
-                    PbsCallableSlotCounter.returnSlots(signature.returnKind(), signature.returnType()),
-                    assetLoweringAttribute.isPresent()
-                            ? safeToInteger(longArgument(assetLoweringAttribute.get(), "param").orElse(-1L))
-                            : null,
-                    capabilityAttribute.isPresent(),
-                    ReadOnlyList.wrap(capabilities),
-                    signature.span()));
+            final var assetLoweringAttribute =
+                    firstAttributeNamed(signature.attributes(), ATTR_ASSET_LOWERING);
+            hostMethodBindings.add(
+                    new IRReservedMetadata.HostMethodBinding(
+                            hostDecl.name(),
+                            signature.name(),
+                            abiModule,
+                            abiMethod,
+                            abiVersion,
+                            PbsCallableSlotCounter.returnSlots(
+                                    signature.returnKind(), signature.returnType()),
+                            assetLoweringAttribute.isPresent()
+                                    ? safeToInteger(
+                                            longArgument(assetLoweringAttribute.get(), "param")
+                                                    .orElse(-1L))
+                                    : null,
+                            capabilityAttribute.isPresent(),
+                            ReadOnlyList.wrap(capabilities),
+                            signature.span()));
         }
     }
 
@@ -101,75 +122,89 @@ public final class PbsReservedMetadataExtractor {
             final PbsAst.BuiltinTypeDecl builtinTypeDecl,
             final Map<String, PbsBuiltinLayoutResolver.ResolvedBuiltinLayout> inferredLayoutsByName,
             final List<IRReservedMetadata.BuiltinTypeSurface> builtinTypeSurfaces) {
-        final var builtinTypeAttribute = firstAttributeNamed(builtinTypeDecl.attributes(), ATTR_BUILTIN_TYPE);
+        final var builtinTypeAttribute =
+                firstAttributeNamed(builtinTypeDecl.attributes(), ATTR_BUILTIN_TYPE);
         if (builtinTypeAttribute.isEmpty()) {
             return;
         }
 
         final var builtinTypeMetadata = builtinTypeAttribute.get();
-        final var canonicalTypeName = stringArgument(builtinTypeMetadata, "name").orElse(builtinTypeDecl.name());
+        final var canonicalTypeName =
+                stringArgument(builtinTypeMetadata, "name").orElse(builtinTypeDecl.name());
         final var canonicalVersion = longArgument(builtinTypeMetadata, "version").orElse(0L);
         final var inferredLayout = inferredLayoutsByName.get(builtinTypeDecl.name());
 
-        final var fields = new ArrayList<IRReservedMetadata.BuiltinFieldSurface>(builtinTypeDecl.fields().size());
+        final var fields =
+                new ArrayList<IRReservedMetadata.BuiltinFieldSurface>(
+                        builtinTypeDecl.fields().size());
         for (int i = 0; i < builtinTypeDecl.fields().size(); i++) {
             final var field = builtinTypeDecl.fields().get(i);
-            final var slotStart = inferredLayout != null && i < inferredLayout.fields().size()
-                    ? inferredLayout.fields().get(i).slotStart()
-                    : i;
-            fields.add(new IRReservedMetadata.BuiltinFieldSurface(
-                    field.name(),
-                    typeSurfaceKey(field.typeRef()),
-                    slotStart,
-                    field.span()));
+            final var slotStart =
+                    inferredLayout != null && i < inferredLayout.fields().size()
+                            ? inferredLayout.fields().get(i).slotStart()
+                            : i;
+            fields.add(
+                    new IRReservedMetadata.BuiltinFieldSurface(
+                            field.name(),
+                            typeSurfaceKey(field.typeRef()),
+                            slotStart,
+                            field.span()));
         }
 
-        final var intrinsics = new ArrayList<IRReservedMetadata.IntrinsicSurface>(builtinTypeDecl.signatures().size());
+        final var intrinsics =
+                new ArrayList<IRReservedMetadata.IntrinsicSurface>(
+                        builtinTypeDecl.signatures().size());
         for (final var signature : builtinTypeDecl.signatures()) {
-            final var intrinsicAttribute = firstAttributeNamed(signature.attributes(), ATTR_INTRINSIC_CALL);
+            final var intrinsicAttribute =
+                    firstAttributeNamed(signature.attributes(), ATTR_INTRINSIC_CALL);
             if (intrinsicAttribute.isEmpty()) {
                 continue;
             }
             final var intrinsicMetadata = intrinsicAttribute.get();
-            final var intrinsicName = stringArgument(intrinsicMetadata, "name").orElse(signature.name());
-            intrinsics.add(new IRReservedMetadata.IntrinsicSurface(
-                    signature.name(),
-                    canonicalIntrinsicName(canonicalTypeName, intrinsicName),
-                    longArgument(intrinsicMetadata, "version").orElse(canonicalVersion),
-                    signature.parameters().size(),
-                    PbsCallableSlotCounter.returnSlots(signature.returnKind(), signature.returnType()),
-                    signature.span()));
+            final var intrinsicName =
+                    stringArgument(intrinsicMetadata, "name").orElse(signature.name());
+            intrinsics.add(
+                    new IRReservedMetadata.IntrinsicSurface(
+                            signature.name(),
+                            canonicalIntrinsicName(canonicalTypeName, intrinsicName),
+                            longArgument(intrinsicMetadata, "version").orElse(canonicalVersion),
+                            signature.parameters().size(),
+                            PbsCallableSlotCounter.returnSlots(
+                                    signature.returnKind(), signature.returnType()),
+                            signature.span()));
         }
 
-        builtinTypeSurfaces.add(new IRReservedMetadata.BuiltinTypeSurface(
-                builtinTypeDecl.name(),
-                canonicalTypeName,
-                canonicalVersion,
-                ReadOnlyList.wrap(fields),
-                ReadOnlyList.wrap(intrinsics),
-                builtinTypeDecl.span()));
+        builtinTypeSurfaces.add(
+                new IRReservedMetadata.BuiltinTypeSurface(
+                        builtinTypeDecl.name(),
+                        canonicalTypeName,
+                        canonicalVersion,
+                        ReadOnlyList.wrap(fields),
+                        ReadOnlyList.wrap(intrinsics),
+                        builtinTypeDecl.span()));
     }
 
     private void extractBuiltinConstSurface(
             final PbsAst.ConstDecl constDecl,
             final List<IRReservedMetadata.BuiltinConstSurface> builtinConstSurfaces) {
-        final var builtinConstAttribute = firstAttributeNamed(constDecl.attributes(), ATTR_BUILTIN_CONST);
+        final var builtinConstAttribute =
+                firstAttributeNamed(constDecl.attributes(), ATTR_BUILTIN_CONST);
         if (builtinConstAttribute.isEmpty()) {
             return;
         }
 
         final var builtinConstMetadata = builtinConstAttribute.get();
-        builtinConstSurfaces.add(new IRReservedMetadata.BuiltinConstSurface(
-                constDecl.name(),
-                stringArgument(builtinConstMetadata, "target").orElse(""),
-                stringArgument(builtinConstMetadata, "name").orElse(constDecl.name()),
-                longArgument(builtinConstMetadata, "version").orElse(0L),
-                constDecl.span()));
+        builtinConstSurfaces.add(
+                new IRReservedMetadata.BuiltinConstSurface(
+                        constDecl.name(),
+                        stringArgument(builtinConstMetadata, "target").orElse(""),
+                        stringArgument(builtinConstMetadata, "name").orElse(constDecl.name()),
+                        longArgument(builtinConstMetadata, "version").orElse(0L),
+                        constDecl.span()));
     }
 
     private Optional<PbsAst.Attribute> firstAttributeNamed(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String attributeName) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String attributeName) {
         for (final var attribute : attributes) {
             if (attributeName.equals(attribute.name())) {
                 return Optional.of(attribute);
@@ -179,8 +214,7 @@ public final class PbsReservedMetadataExtractor {
     }
 
     private Optional<String> stringArgument(
-            final PbsAst.Attribute attribute,
-            final String argumentName) {
+            final PbsAst.Attribute attribute, final String argumentName) {
         final var argument = findArgument(attribute, argumentName);
         if (argument.isEmpty()) {
             return Optional.empty();
@@ -191,9 +225,7 @@ public final class PbsReservedMetadataExtractor {
         return Optional.empty();
     }
 
-    private OptionalLong longArgument(
-            final PbsAst.Attribute attribute,
-            final String argumentName) {
+    private OptionalLong longArgument(final PbsAst.Attribute attribute, final String argumentName) {
         final var argument = findArgument(attribute, argumentName);
         if (argument.isEmpty()) {
             return OptionalLong.empty();
@@ -205,8 +237,7 @@ public final class PbsReservedMetadataExtractor {
     }
 
     private Optional<PbsAst.AttributeArgument> findArgument(
-            final PbsAst.Attribute attribute,
-            final String argumentName) {
+            final PbsAst.Attribute attribute, final String argumentName) {
         for (final var argument : attribute.arguments()) {
             if (argumentName.equals(argument.name())) {
                 return Optional.of(argument);
@@ -226,8 +257,7 @@ public final class PbsReservedMetadataExtractor {
     }
 
     private String canonicalIntrinsicName(
-            final String canonicalTypeName,
-            final String intrinsicName) {
+            final String canonicalTypeName, final String intrinsicName) {
         final var normalizedTypeName = canonicalTypeName == null ? "" : canonicalTypeName.trim();
         final var normalizedIntrinsicName = intrinsicName == null ? "" : intrinsicName.trim();
         if (normalizedIntrinsicName.isBlank()) {
@@ -249,7 +279,13 @@ public final class PbsReservedMetadataExtractor {
         return switch (typeRef.kind()) {
             case SIMPLE -> "simple:" + typeRef.surface();
             case SELF -> "self";
-            case FN -> "Fn(" + typeRef.fields().stream().map(f -> typeSurfaceKey(f.typeRef())).collect(java.util.stream.Collectors.joining(",")) + ") -> " + typeSurfaceKey(typeRef.inner());
+            case FN ->
+                    "Fn("
+                            + typeRef.fields().stream()
+                                    .map(f -> typeSurfaceKey(f.typeRef()))
+                                    .collect(Collectors.joining(","))
+                            + ") -> "
+                            + typeSurfaceKey(typeRef.inner());
             case ARRAY -> "array(" + typeSurfaceKey(typeRef.inner()) + ")";
             case ROM_ARRAY -> "rom_array(" + typeSurfaceKey(typeRef.inner()) + ")";
             case ROM_TABLE -> "rom_table";
@@ -257,10 +293,13 @@ public final class PbsReservedMetadataExtractor {
             case OPTIONAL -> "optional(" + typeSurfaceKey(typeRef.inner()) + ")";
             case UNIT -> "unit";
             case GROUP -> "group(" + typeSurfaceKey(typeRef.inner()) + ")";
-            case NAMED_TUPLE -> "tuple(" + typeRef.fields().stream()
-                    .map(field -> typeSurfaceKey(field.typeRef()))
-                    .reduce((left, right) -> left + "," + right)
-                    .orElse("") + ")";
+            case NAMED_TUPLE ->
+                    "tuple("
+                            + typeRef.fields().stream()
+                                    .map(field -> typeSurfaceKey(field.typeRef()))
+                                    .reduce((left, right) -> left + "," + right)
+                                    .orElse("")
+                            + ")";
             case ERROR -> "error";
         };
     }
@@ -270,7 +309,8 @@ public final class PbsReservedMetadataExtractor {
         final var required = new LinkedHashSet<String>();
         for (final var hostBinding : hostMethodBindings) {
             for (var capability : hostBinding.requiredCapabilities()) {
-                if (capability != null && !capability.isBlank()) required.add(capability.trim().toLowerCase(java.util.Locale.ROOT));
+                if (capability != null && !capability.isBlank())
+                    required.add(capability.trim().toLowerCase(Locale.ROOT));
             }
         }
         return ReadOnlyList.wrap(required.stream().toList());

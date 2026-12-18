@@ -9,9 +9,20 @@ import java.util.function.BooleanSupplier;
 public interface ProjectBundledSources {
     Snapshot scan(BooleanSupplier cancelled);
 
-    enum Family { SDK, CORE }
-    enum State { AVAILABLE, UNAVAILABLE }
-    enum Role { SOURCE, MODULE_SURFACE }
+    enum Family {
+        SDK,
+        CORE
+    }
+
+    enum State {
+        AVAILABLE,
+        UNAVAILABLE
+    }
+
+    enum Role {
+        SOURCE,
+        MODULE_SURFACE
+    }
 
     record Selection(String languageId, int stdlibVersion, ProjectTarget target) {}
 

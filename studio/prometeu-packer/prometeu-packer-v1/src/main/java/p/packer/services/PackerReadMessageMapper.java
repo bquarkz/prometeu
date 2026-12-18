@@ -1,17 +1,17 @@
 package p.packer.services;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import p.packer.dtos.*;
 import p.packer.messages.assets.OutputCodecCatalog;
 import p.packer.models.*;
 
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
 public final class PackerReadMessageMapper {
-    private PackerReadMessageMapper() {
-    }
+    private PackerReadMessageMapper() {}
 
     public static PackerAssetSummaryDTO toAssetSummaryDTO(PackerAssetSummary summary) {
         return new PackerAssetSummaryDTO(
@@ -34,26 +34,36 @@ public final class PackerReadMessageMapper {
                 toCodecConfigurationFieldDTOs(details.metadataFields()),
                 normalizeMetadata(details.outputPipeline()),
                 toBankCompositionDetailsDTO(details.bankComposition()),
-                details.pipelinePalettes().stream().map(PackerReadMessageMapper::normalizeMetadata).toList(),
+                details.pipelinePalettes().stream()
+                        .map(PackerReadMessageMapper::normalizeMetadata)
+                        .toList(),
                 toDiagnosticDTOs(details.diagnostics()));
     }
 
     public static Map<String, Object> normalizeMetadata(Map<String, ?> metadata) {
-        return metadata.entrySet().stream().collect(Collectors.toMap(
-                Map.Entry::getKey,
-                entry -> normalizeMetadataValue(entry.getValue()),
-                (left, right) -> left,
-                java.util.LinkedHashMap::new));
+        return metadata.entrySet().stream()
+                .collect(
+                        Collectors.toMap(
+                                Map.Entry::getKey,
+                                entry -> normalizeMetadataValue(entry.getValue()),
+                                (left, right) -> left,
+                                LinkedHashMap::new));
     }
 
-    private static PackerBankCompositionDetailsDTO toBankCompositionDetailsDTO(PackerBankCompositionDetails details) {
+    private static PackerBankCompositionDetailsDTO toBankCompositionDetailsDTO(
+            PackerBankCompositionDetails details) {
         return new PackerBankCompositionDetailsDTO(
-                details.availableFiles().stream().map(PackerReadMessageMapper::toBankCompositionFileDTO).toList(),
-                details.selectedFiles().stream().map(PackerReadMessageMapper::toBankCompositionFileDTO).toList(),
+                details.availableFiles().stream()
+                        .map(PackerReadMessageMapper::toBankCompositionFileDTO)
+                        .toList(),
+                details.selectedFiles().stream()
+                        .map(PackerReadMessageMapper::toBankCompositionFileDTO)
+                        .toList(),
                 details.measuredBankSizeBytes());
     }
 
-    private static PackerBankCompositionFileDTO toBankCompositionFileDTO(PackerBankCompositionFile file) {
+    private static PackerBankCompositionFileDTO toBankCompositionFileDTO(
+            PackerBankCompositionFile file) {
         return new PackerBankCompositionFileDTO(
                 file.path(),
                 file.displayName(),
@@ -72,12 +82,15 @@ public final class PackerReadMessageMapper {
         }
         if (value instanceof JsonNode jsonNode) {
             if (jsonNode.isObject()) {
-                final java.util.LinkedHashMap<String, Object> normalized = new java.util.LinkedHashMap<>();
-                jsonNode.fields().forEachRemaining(entry -> normalized.put(entry.getKey(), normalizeMetadataValue(entry.getValue())));
+                final LinkedHashMap<String, Object> normalized = new LinkedHashMap<>();
+                jsonNode.fields()
+                        .forEachRemaining(entry ->
+                                normalized.put(
+                                        entry.getKey(), normalizeMetadataValue(entry.getValue())));
                 return Map.copyOf(normalized);
             }
             if (jsonNode.isArray()) {
-                final java.util.List<Object> normalized = new java.util.ArrayList<>();
+                final List<Object> normalized = new ArrayList<>();
                 jsonNode.forEach(item -> normalized.add(normalizeMetadataValue(item)));
                 return List.copyOf(normalized);
             }
@@ -99,7 +112,7 @@ public final class PackerReadMessageMapper {
             return jsonNode.toString();
         }
         if (value instanceof PackerTileIndexedV1 tile) {
-            final List<Integer> paletteIndices = new java.util.ArrayList<>(tile.paletteIndices().length);
+            final List<Integer> paletteIndices = new ArrayList<>(tile.paletteIndices().length);
             for (byte paletteIndex : tile.paletteIndices()) {
                 paletteIndices.add(Byte.toUnsignedInt(paletteIndex));
             }
@@ -109,47 +122,47 @@ public final class PackerReadMessageMapper {
                     "paletteIndices", List.copyOf(paletteIndices));
         }
         if (value instanceof PackerPaletteV1 palette) {
-            final List<Integer> rgba8888 = new java.util.ArrayList<>(palette.rgba8888().length);
+            final List<Integer> rgba8888 = new ArrayList<>(palette.rgba8888().length);
             for (int rgba : palette.rgba8888()) {
                 rgba8888.add(rgba);
             }
-            return Map.of(
-                    "rgba8888", List.copyOf(rgba8888));
+            return Map.of("rgba8888", List.copyOf(rgba8888));
         }
         if (value instanceof Map<?, ?> nestedMap) {
-            final java.util.LinkedHashMap<String, Object> normalized = new java.util.LinkedHashMap<>();
-            nestedMap.forEach((key, nestedValue) -> normalized.put(String.valueOf(key), normalizeMetadataValue(nestedValue)));
+            final LinkedHashMap<String, Object> normalized = new LinkedHashMap<>();
+            nestedMap.forEach((key, nestedValue) ->
+                    normalized.put(String.valueOf(key), normalizeMetadataValue(nestedValue)));
             return Map.copyOf(normalized);
         }
         if (value instanceof Iterable<?> iterable) {
-            final java.util.List<Object> normalized = new java.util.ArrayList<>();
+            final List<Object> normalized = new ArrayList<>();
             iterable.forEach(item -> normalized.add(normalizeMetadataValue(item)));
             return List.copyOf(normalized);
         }
         if (value.getClass().isArray()) {
             if (value instanceof int[] intArray) {
-                final java.util.List<Integer> normalized = new java.util.ArrayList<>(intArray.length);
+                final List<Integer> normalized = new ArrayList<>(intArray.length);
                 for (int item : intArray) {
                     normalized.add(item);
                 }
                 return List.copyOf(normalized);
             }
             if (value instanceof short[] shortArray) {
-                final java.util.List<Integer> normalized = new java.util.ArrayList<>(shortArray.length);
+                final List<Integer> normalized = new ArrayList<>(shortArray.length);
                 for (short item : shortArray) {
                     normalized.add(Short.toUnsignedInt(item));
                 }
                 return List.copyOf(normalized);
             }
             if (value instanceof byte[] byteArray) {
-                final java.util.List<Integer> normalized = new java.util.ArrayList<>(byteArray.length);
+                final List<Integer> normalized = new ArrayList<>(byteArray.length);
                 for (byte item : byteArray) {
                     normalized.add(Byte.toUnsignedInt(item));
                 }
                 return List.copyOf(normalized);
             }
             if (value instanceof Object[] objectArray) {
-                final java.util.List<Object> normalized = new java.util.ArrayList<>(objectArray.length);
+                final List<Object> normalized = new ArrayList<>(objectArray.length);
                 for (Object item : objectArray) {
                     normalized.add(normalizeMetadataValue(item));
                 }
@@ -159,7 +172,8 @@ public final class PackerReadMessageMapper {
         return String.valueOf(value);
     }
 
-    public static List<PackerAssetSummaryDTO> toAssetSummaryDTOs(List<PackerAssetSummary> summaries) {
+    public static List<PackerAssetSummaryDTO> toAssetSummaryDTOs(
+            List<PackerAssetSummary> summaries) {
         return summaries.stream().map(PackerReadMessageMapper::toAssetSummaryDTO).toList();
     }
 
@@ -180,16 +194,25 @@ public final class PackerReadMessageMapper {
                 identity.assetRoot());
     }
 
-    private static Map<OutputCodecCatalog, List<PackerCodecConfigurationFieldDTO>> toCodecConfigurationFieldsByCodecDTO(
-            Map<OutputCodecCatalog, List<PackerCodecConfigurationField>> fieldsByCodec) {
-        return fieldsByCodec.entrySet().stream().collect(Collectors.toMap(
-                Map.Entry::getKey,
-                entry -> entry.getValue().stream().map(PackerReadMessageMapper::toCodecConfigurationFieldDTO).toList(),
-                (left, right) -> left,
-                java.util.LinkedHashMap::new));
+    private static Map<OutputCodecCatalog, List<PackerCodecConfigurationFieldDTO>>
+            toCodecConfigurationFieldsByCodecDTO(
+                    Map<OutputCodecCatalog, List<PackerCodecConfigurationField>> fieldsByCodec) {
+        return fieldsByCodec.entrySet().stream()
+                .collect(
+                        Collectors.toMap(
+                                Map.Entry::getKey,
+                                entry ->
+                                        entry.getValue().stream()
+                                                .map(
+                                                        PackerReadMessageMapper
+                                                                ::toCodecConfigurationFieldDTO)
+                                                .toList(),
+                                (left, right) -> left,
+                                LinkedHashMap::new));
     }
 
-    private static PackerCodecConfigurationFieldDTO toCodecConfigurationFieldDTO(PackerCodecConfigurationField field) {
+    private static PackerCodecConfigurationFieldDTO toCodecConfigurationFieldDTO(
+            PackerCodecConfigurationField field) {
         return new PackerCodecConfigurationFieldDTO(
                 field.key(),
                 field.label(),
@@ -210,15 +233,14 @@ public final class PackerReadMessageMapper {
                 diagnostic.category(),
                 diagnostic.message(),
                 diagnostic.evidencePath(),
-                diagnostic.blocking(),diagnostic.code(),diagnostic.context());
+                diagnostic.blocking(),
+                diagnostic.code(),
+                diagnostic.context());
     }
 
     private static PackerAssetActionAvailabilityDTO toAssetActionAvailabilityDTO(
             PackerAssetActionAvailability action) {
         return new PackerAssetActionAvailabilityDTO(
-                action.action(),
-                action.enabled(),
-                action.visible(),
-                action.reason());
+                action.action(), action.enabled(), action.visible(), action.reason());
     }
 }

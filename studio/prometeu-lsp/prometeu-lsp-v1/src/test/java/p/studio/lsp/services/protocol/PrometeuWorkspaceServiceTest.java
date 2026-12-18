@@ -1,13 +1,19 @@
 package p.studio.lsp.services.protocol;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.WorkspaceSymbolParams;
 import org.junit.jupiter.api.Test;
 import p.studio.lsp.messages.BaselineCompletion;
 import p.studio.lsp.messages.BaselineDefinition;
 import p.studio.lsp.messages.BaselineDocumentAnalysis;
-import p.studio.lsp.messages.BaselineDocumentSymbols;
 import p.studio.lsp.messages.BaselineDocumentSymbolKind;
+import p.studio.lsp.messages.BaselineDocumentSymbols;
 import p.studio.lsp.messages.BaselineHover;
 import p.studio.lsp.messages.BaselineReferences;
 import p.studio.lsp.messages.BaselineSemanticTokens;
@@ -18,13 +24,6 @@ import p.studio.lsp.messages.BaselineWorkspaceSymbols;
 import p.studio.lsp.messages.LspProjectContext;
 import p.studio.lsp.services.LanguageServiceBridge;
 import p.studio.lsp.services.protocol.mapping.ProtocolMessageMapper;
-
-import java.nio.file.Path;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class PrometeuWorkspaceServiceTest {
 
@@ -54,9 +53,7 @@ final class PrometeuWorkspaceServiceTest {
 
         @Override
         public BaselineDocumentAnalysis analyzeDocument(
-                final LspProjectContext context,
-                final String documentUri,
-                final String text) {
+                final LspProjectContext context, final String documentUri, final String text) {
             throw new UnsupportedOperationException();
         }
 
@@ -103,28 +100,27 @@ final class PrometeuWorkspaceServiceTest {
 
         @Override
         public BaselineDocumentSymbols documentSymbols(
-                final LspProjectContext context,
-                final String documentUri,
-                final String text) {
+                final LspProjectContext context, final String documentUri, final String text) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         public BaselineWorkspaceSymbols workspaceSymbols(
-                final LspProjectContext context,
-                final String query) {
+                final LspProjectContext context, final String query) {
             lastContext = context;
             lastQuery = query;
-            return new BaselineWorkspaceSymbols(List.of(new BaselineWorkspaceSymbol(
-                    "blend",
-                    BaselineDocumentSymbolKind.METHOD,
-                    "",
-                    "Vec",
-                    "file:///tmp/demo.pbs",
-                    0,
-                    0,
-                    0,
-                    5)));
+            return new BaselineWorkspaceSymbols(
+                    List.of(
+                            new BaselineWorkspaceSymbol(
+                                    "blend",
+                                    BaselineDocumentSymbolKind.METHOD,
+                                    "",
+                                    "Vec",
+                                    "file:///tmp/demo.pbs",
+                                    0,
+                                    0,
+                                    0,
+                                    5)));
         }
 
         @Override
@@ -139,9 +135,7 @@ final class PrometeuWorkspaceServiceTest {
 
         @Override
         public BaselineSemanticTokens semanticTokens(
-                final LspProjectContext context,
-                final String documentUri,
-                final String text) {
+                final LspProjectContext context, final String documentUri, final String text) {
             throw new UnsupportedOperationException();
         }
 
@@ -171,7 +165,8 @@ final class PrometeuWorkspaceServiceTest {
                 final LspProjectContext context,
                 final String documentUri,
                 final String text,
-                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic> diagnostics) {
+                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic>
+                        diagnostics) {
             throw new UnsupportedOperationException();
         }
 
@@ -185,14 +180,14 @@ final class PrometeuWorkspaceServiceTest {
         private final List<SymbolInformation> workspaceSymbols = List.of(new SymbolInformation());
 
         @Override
-        public org.eclipse.lsp4j.InitializeResult mapInitializeResult(final BaselineServerDescription description) {
+        public org.eclipse.lsp4j.InitializeResult mapInitializeResult(
+                final BaselineServerDescription description) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         public org.eclipse.lsp4j.PublishDiagnosticsParams mapDiagnostics(
-                final String uri,
-                final BaselineDocumentAnalysis analysis) {
+                final String uri, final BaselineDocumentAnalysis analysis) {
             throw new UnsupportedOperationException();
         }
 
@@ -217,7 +212,8 @@ final class PrometeuWorkspaceServiceTest {
         }
 
         @Override
-        public List<org.eclipse.lsp4j.DocumentSymbol> mapDocumentSymbols(final BaselineDocumentSymbols symbols) {
+        public List<org.eclipse.lsp4j.DocumentSymbol> mapDocumentSymbols(
+                final BaselineDocumentSymbols symbols) {
             throw new UnsupportedOperationException();
         }
 
@@ -228,22 +224,26 @@ final class PrometeuWorkspaceServiceTest {
 
         @Override
         public org.eclipse.lsp4j.jsonrpc.messages.Either3<
-                org.eclipse.lsp4j.Range,
-                org.eclipse.lsp4j.PrepareRenameResult,
-                org.eclipse.lsp4j.PrepareRenameDefaultBehavior> mapPrepareRename(
-                final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
+                        org.eclipse.lsp4j.Range,
+                        org.eclipse.lsp4j.PrepareRenameResult,
+                        org.eclipse.lsp4j.PrepareRenameDefaultBehavior>
+                mapPrepareRename(final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public org.eclipse.lsp4j.WorkspaceEdit mapRename(final p.studio.lsp.messages.BaselineRename rename) {
+        public org.eclipse.lsp4j.WorkspaceEdit mapRename(
+                final p.studio.lsp.messages.BaselineRename rename) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public java.util.List<org.eclipse.lsp4j.jsonrpc.messages.Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>> mapCodeActions(
-                final p.studio.lsp.messages.BaselineCodeActions actions,
-                final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
+        public java.util.List<
+                        org.eclipse.lsp4j.jsonrpc.messages.Either<
+                                org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>>
+                mapCodeActions(
+                        final p.studio.lsp.messages.BaselineCodeActions actions,
+                        final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
             throw new UnsupportedOperationException();
         }
 
@@ -253,12 +253,14 @@ final class PrometeuWorkspaceServiceTest {
         }
 
         @Override
-        public org.eclipse.lsp4j.SignatureHelp mapSignatureHelp(final BaselineSignatureHelp signatureHelp) {
+        public org.eclipse.lsp4j.SignatureHelp mapSignatureHelp(
+                final BaselineSignatureHelp signatureHelp) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public org.eclipse.lsp4j.SemanticTokens mapSemanticTokens(final BaselineSemanticTokens semanticTokens) {
+        public org.eclipse.lsp4j.SemanticTokens mapSemanticTokens(
+                final BaselineSemanticTokens semanticTokens) {
             throw new UnsupportedOperationException();
         }
 

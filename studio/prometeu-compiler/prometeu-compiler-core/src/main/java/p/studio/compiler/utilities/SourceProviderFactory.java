@@ -13,18 +13,19 @@ public interface SourceProviderFactory {
     SourceProvider create(Path path);
 
     static SourceProviderFactory filesystem() {
-        return path -> new SourceProvider() {
+        return path ->
+                new SourceProvider() {
 
-            private volatile byte[] cachedBytes = null;
+                    private volatile byte[] cachedBytes = null;
 
-            @Override
-            public byte[] read() throws IOException {
-                if (Objects.isNull(cachedBytes)) {
-                    cachedBytes = Files.readAllBytes(path);
-                }
-                return cachedBytes;
-            }
-        };
+                    @Override
+                    public byte[] read() throws IOException {
+                        if (Objects.isNull(cachedBytes)) {
+                            cachedBytes = Files.readAllBytes(path);
+                        }
+                        return cachedBytes;
+                    }
+                };
     }
 
     static SourceProviderFactory overlayUtf8(final Map<Path, String> overrides) {
@@ -32,14 +33,14 @@ public interface SourceProviderFactory {
         for (final var entry : Objects.requireNonNull(overrides, "overrides").entrySet()) {
             bytesByPath.put(
                     normalize(entry.getKey()),
-                    Objects.requireNonNull(entry.getValue(), "override text").getBytes(StandardCharsets.UTF_8));
+                    Objects.requireNonNull(entry.getValue(), "override text")
+                            .getBytes(StandardCharsets.UTF_8));
         }
         return overlay(bytesByPath, filesystem());
     }
 
     static SourceProviderFactory overlay(
-            final Map<Path, byte[]> overrides,
-            final SourceProviderFactory fallback) {
+            final Map<Path, byte[]> overrides, final SourceProviderFactory fallback) {
         final Map<Path, byte[]> normalizedOverrides = new HashMap<>();
         for (final var entry : Objects.requireNonNull(overrides, "overrides").entrySet()) {
             normalizedOverrides.put(

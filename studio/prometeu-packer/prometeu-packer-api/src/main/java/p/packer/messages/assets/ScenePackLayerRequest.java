@@ -14,9 +14,25 @@ public record ScenePackLayerRequest(
         List<ScenePackTileRequest> tiles,
         String glyphBankUuid) {
 
-    public ScenePackLayerRequest(boolean active, int glyphAssetId, int tileSize, float parallaxFactorX,
-                                float parallaxFactorY, int width, int height, List<ScenePackTileRequest> tiles) {
-        this(active, glyphAssetId, tileSize, parallaxFactorX, parallaxFactorY, width, height, tiles, null);
+    public ScenePackLayerRequest(
+            boolean active,
+            int glyphAssetId,
+            int tileSize,
+            float parallaxFactorX,
+            float parallaxFactorY,
+            int width,
+            int height,
+            List<ScenePackTileRequest> tiles) {
+        this(
+                active,
+                glyphAssetId,
+                tileSize,
+                parallaxFactorX,
+                parallaxFactorY,
+                width,
+                height,
+                tiles,
+                null);
     }
 
     public ScenePackLayerRequest {

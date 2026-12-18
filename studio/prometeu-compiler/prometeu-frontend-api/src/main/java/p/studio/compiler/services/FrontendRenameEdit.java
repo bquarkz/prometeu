@@ -3,11 +3,7 @@ package p.studio.compiler.services;
 import java.nio.file.Path;
 import java.util.Objects;
 
-public record FrontendRenameEdit(
-        Path path,
-        int startOffset,
-        int endOffset,
-        String newText) {
+public record FrontendRenameEdit(Path path, int startOffset, int endOffset, String newText) {
 
     public FrontendRenameEdit {
         path = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();

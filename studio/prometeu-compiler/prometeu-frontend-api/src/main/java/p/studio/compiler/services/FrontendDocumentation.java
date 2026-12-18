@@ -2,9 +2,7 @@ package p.studio.compiler.services;
 
 import java.util.Objects;
 
-public record FrontendDocumentation(
-        FrontendDocumentationFormat format,
-        String text) {
+public record FrontendDocumentation(FrontendDocumentationFormat format, String text) {
 
     public FrontendDocumentation {
         format = Objects.requireNonNull(format, "format");

@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
-
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.event.EventTarget;
@@ -27,10 +26,22 @@ import p.studio.api.project.ProjectSourceReader;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeBundledSources extends BorderPane {
-    enum Status { LOADING, AVAILABLE, UNAVAILABLE }
+    enum Status {
+        LOADING,
+        AVAILABLE,
+        UNAVAILABLE
+    }
 
-    record Row(String id, String label, String path, Family family, CodeIcon icon,
-               ProjectBundledSources.Role role, Status status, String diagnostic, List<Row> children) {}
+    record Row(
+            String id,
+            String label,
+            String path,
+            Family family,
+            CodeIcon icon,
+            ProjectBundledSources.Role role,
+            Status status,
+            String diagnostic,
+            List<Row> children) {}
 
     private static final class ModuleBranch {
         private final Map<String, ModuleBranch> children = new LinkedHashMap<>();
@@ -56,24 +67,36 @@ final class CodeBundledSources extends BorderPane {
         this(appearance, selection, null, new CodeDocumentDiagnostics(), ignored -> {});
     }
 
-    CodeBundledSources(AppearanceContext appearance, ProjectBundledSources.Selection selection,
-                       List<String> initialExpansion, CodeDocumentDiagnostics documentDiagnostics,
-                       Consumer<List<String>> onExpansionChanged) {
+    CodeBundledSources(
+            AppearanceContext appearance,
+            ProjectBundledSources.Selection selection,
+            List<String> initialExpansion,
+            CodeDocumentDiagnostics documentDiagnostics,
+            Consumer<List<String>> onExpansionChanged) {
         this.appearance = appearance;
         this.selection = selection;
         this.documentDiagnostics = documentDiagnostics;
-        expansion = new CodeTreeExpansion<>(appearance, tree, "dependencies", Row::id, initialExpansion, onExpansionChanged);
+        expansion =
+                new CodeTreeExpansion<>(
+                        appearance,
+                        tree,
+                        "dependencies",
+                        Row::id,
+                        initialExpansion,
+                        onExpansionChanged);
         setId("code-bundled-sources");
         setMinSize(0, 0);
         getStyleClass().add("code-navigation");
         filter.setId("code-bundled-sources-filter");
-        filter.addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+        filter.addEventFilter(
+                InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
                 event -> composing = !event.getComposed().isEmpty());
-        filter.focusedProperty().addListener((observable, before, focused) -> {
-            if (!focused) {
-                composing = false;
-            }
-        });
+        filter.focusedProperty()
+                .addListener((observable, before, focused) -> {
+                    if (!focused) {
+                        composing = false;
+                    }
+                });
         tree.setId("code-bundled-sources-tree");
         tree.setShowRoot(false);
         tree.setMinSize(0, 0);
@@ -95,18 +118,20 @@ final class CodeBundledSources extends BorderPane {
         setTop(heading);
         setCenter(tree);
 
-        final ChangeListener<String> filterChanged = (observable, before, after) -> {
-            final boolean nextFiltering = !after.isBlank();
-            if (!filtering && !nextFiltering) {
-                return;
-            }
-            if (!filtering) {
-                beforeFilterSelection = selectedId();
-            }
-            final var requestedSelection = nextFiltering ? selectedId() : beforeFilterSelection;
-            filtering = nextFiltering;
-            rebuild(requestedSelection);
-        };
+        final ChangeListener<String> filterChanged =
+                (observable, before, after) -> {
+                    final boolean nextFiltering = !after.isBlank();
+                    if (!filtering && !nextFiltering) {
+                        return;
+                    }
+                    if (!filtering) {
+                        beforeFilterSelection = selectedId();
+                    }
+                    final var requestedSelection =
+                            nextFiltering ? selectedId() : beforeFilterSelection;
+                    filtering = nextFiltering;
+                    rebuild(requestedSelection);
+                };
         filter.textProperty().addListener(filterChanged);
         appearance.observe(() -> {
             filter.setPromptText(appearance.text("code.sources.filter.prompt"));
@@ -132,7 +157,8 @@ final class CodeBundledSources extends BorderPane {
     }
 
     private void indexDiagnostics() {
-        descendantDiagnostics = documentDiagnostics.descendants(roots, Row::id, Row::children, this::diagnostics);
+        descendantDiagnostics =
+                documentDiagnostics.descendants(roots, Row::id, Row::children, this::diagnostics);
     }
 
     private CodeDocumentDiagnostics.Observation diagnostics(Row row) {
@@ -172,7 +198,8 @@ final class CodeBundledSources extends BorderPane {
     }
 
     private static boolean containsSource(List<Row> rows, String id) {
-        return rows.stream().anyMatch(row -> isSource(row, id) || containsSource(row.children(), id));
+        return rows.stream()
+                .anyMatch(row -> isSource(row, id) || containsSource(row.children(), id));
     }
 
     private static TreeItem<Row> findSource(TreeItem<Row> branch, String id) {
@@ -196,7 +223,10 @@ final class CodeBundledSources extends BorderPane {
     }
 
     private boolean open(Row row) {
-        if (openSource == null || row == null || row.role() == null || row.status() != Status.AVAILABLE) {
+        if (openSource == null
+                || row == null
+                || row.role() == null
+                || row.status() != Status.AVAILABLE) {
             return false;
         }
         openSource.accept(new ProjectSourceReader.InstalledSource(row.id()));
@@ -228,12 +258,27 @@ final class CodeBundledSources extends BorderPane {
         for (final var family : Family.values()) {
             final var found = byFamily.get(family);
             final var name = family == Family.SDK ? "SDK" : "Core";
-            final var available = found != null && found.state() == ProjectBundledSources.State.AVAILABLE;
-            final var children = available ? familyChildren(family, found.modules()) : List.<Row>of();
-            final var rowStatus = available ? Status.AVAILABLE : state == Status.LOADING ? Status.LOADING : Status.UNAVAILABLE;
-            rows.add(new Row("family:" + family.name(), name, null, family,
-                    family == Family.SDK ? CodeIcon.DEPENDENCY_SDK : CodeIcon.DEPENDENCY_CORE, null, rowStatus,
-                    found == null ? null : found.diagnostic().orElse(null), children));
+            final var available =
+                    found != null && found.state() == ProjectBundledSources.State.AVAILABLE;
+            final var children =
+                    available ? familyChildren(family, found.modules()) : List.<Row>of();
+            final var rowStatus =
+                    available
+                            ? Status.AVAILABLE
+                            : state == Status.LOADING ? Status.LOADING : Status.UNAVAILABLE;
+            rows.add(
+                    new Row(
+                            "family:" + family.name(),
+                            name,
+                            null,
+                            family,
+                            family == Family.SDK
+                                    ? CodeIcon.DEPENDENCY_SDK
+                                    : CodeIcon.DEPENDENCY_CORE,
+                            null,
+                            rowStatus,
+                            found == null ? null : found.diagnostic().orElse(null),
+                            children));
         }
         roots = List.copyOf(rows);
         indexDiagnostics();
@@ -241,7 +286,8 @@ final class CodeBundledSources extends BorderPane {
         refreshStatus();
     }
 
-    private static List<Row> familyChildren(Family family, List<ProjectBundledSources.Module> modules) {
+    private static List<Row> familyChildren(
+            Family family, List<ProjectBundledSources.Module> modules) {
         final var root = new ModuleBranch();
         for (final var module : modules) {
             var branch = root;
@@ -253,22 +299,41 @@ final class CodeBundledSources extends BorderPane {
         return moduleChildren(root, family, List.of());
     }
 
-    private static List<Row> moduleChildren(ModuleBranch branch, Family family, List<String> segments) {
+    private static List<Row> moduleChildren(
+            ModuleBranch branch, Family family, List<String> segments) {
         final var children = new ArrayList<Row>();
         for (final var entry : branch.children.entrySet()) {
             final var nested = new ArrayList<>(segments);
             nested.add(entry.getKey());
             final var node = entry.getValue();
             final var id = node.module == null ? groupId(family, nested) : node.module.id();
-            children.add(new Row(id, entry.getKey(), logicalPath(family, nested), family,
-                    node.module == null ? CodeIcon.FILES : CodeIcon.MODULE, null, Status.AVAILABLE, null,
-                    moduleChildren(node, family, nested)));
+            children.add(
+                    new Row(
+                            id,
+                            entry.getKey(),
+                            logicalPath(family, nested),
+                            family,
+                            node.module == null ? CodeIcon.FILES : CodeIcon.MODULE,
+                            null,
+                            Status.AVAILABLE,
+                            null,
+                            moduleChildren(node, family, nested)));
         }
         if (branch.module != null) {
             for (final var source : branch.module.sources()) {
-                children.add(new Row(source.id(), source.name(), logicalPath(family, segments) + "/" + source.name(),
-                        family, source.role() == ProjectBundledSources.Role.MODULE_SURFACE ? CodeIcon.SURFACE_FILE : CodeIcon.FILE,
-                        source.role(), Status.AVAILABLE, null, List.of()));
+                children.add(
+                        new Row(
+                                source.id(),
+                                source.name(),
+                                logicalPath(family, segments) + "/" + source.name(),
+                                family,
+                                source.role() == ProjectBundledSources.Role.MODULE_SURFACE
+                                        ? CodeIcon.SURFACE_FILE
+                                        : CodeIcon.FILE,
+                                source.role(),
+                                Status.AVAILABLE,
+                                null,
+                                List.of()));
             }
         }
         return List.copyOf(children);
@@ -281,7 +346,8 @@ final class CodeBundledSources extends BorderPane {
 
     private static String groupId(Family family, List<String> segments) {
         final var id = new StringBuilder("folder:").append(family.name());
-        segments.forEach(segment -> id.append(':').append(segment.length()).append(':').append(segment));
+        segments.forEach(
+                segment -> id.append(':').append(segment.length()).append(':').append(segment));
         return id.toString();
     }
 
@@ -305,7 +371,8 @@ final class CodeBundledSources extends BorderPane {
     }
 
     private TreeItem<Row> branch(Row row, String query, boolean fixedRoot) {
-        final boolean matches = query.isEmpty() || contains(row.label(), query) || contains(row.path(), query);
+        final boolean matches =
+                query.isEmpty() || contains(row.label(), query) || contains(row.path(), query);
         final var item = new TreeItem<>(row);
         for (final var child : row.children()) {
             final var branch = branch(child, matches ? "" : query, false);
@@ -353,7 +420,8 @@ final class CodeBundledSources extends BorderPane {
         final var row = item == null ? null : item.getValue();
         if (row == null) {
             final var label = appearance.text("code.dependencies");
-            return new CodeSources.SelectionInfo(label, label + "\n" + provenance(), List.of(CodeIcon.DEPENDENCIES));
+            return new CodeSources.SelectionInfo(
+                    label, label + "\n" + provenance(), List.of(CodeIcon.DEPENDENCIES));
         }
         final var parts = description(row);
         final var icons = new ArrayList<>(List.of(row.icon(), CodeIcon.LOCK_BADGE));
@@ -364,7 +432,8 @@ final class CodeBundledSources extends BorderPane {
             final var detail = String.join("\n", parts) + "\n" + row.diagnostic();
             return new CodeSources.SelectionInfo(String.join(" · ", parts), detail, icons);
         }
-        return new CodeSources.SelectionInfo(String.join(" · ", parts), String.join("\n", parts), icons);
+        return new CodeSources.SelectionInfo(
+                String.join(" · ", parts), String.join("\n", parts), icons);
     }
 
     private List<String> description(Row row) {
@@ -372,8 +441,11 @@ final class CodeBundledSources extends BorderPane {
         parts.add(row.path() == null ? row.label() : row.path());
         parts.add(appearance.text("code.bundled.readOnly"));
         if (row.role() != null) {
-            parts.add(appearance.text(row.role() == ProjectBundledSources.Role.MODULE_SURFACE
-                    ? "code.solution.surface" : "code.solution.source"));
+            parts.add(
+                    appearance.text(
+                            row.role() == ProjectBundledSources.Role.MODULE_SURFACE
+                                    ? "code.solution.surface"
+                                    : "code.solution.source"));
         }
         parts.add(provenance());
         if (row.status() == Status.LOADING) {
@@ -385,15 +457,20 @@ final class CodeBundledSources extends BorderPane {
     }
 
     private String provenance() {
-        return appearance.text("code.bundled.provenance", selection.languageId(),
-                Integer.toString(selection.stdlibVersion()), selection.target().name());
+        return appearance.text(
+                "code.bundled.provenance",
+                selection.languageId(),
+                Integer.toString(selection.stdlibVersion()),
+                selection.target().name());
     }
 
     private final class SourceCell extends CodeTreeCell<CodeBundledSources.Row> {
         SourceCell() {
             super(appearance);
             setOnMouseClicked(event -> {
-                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && open(getItem())) {
+                if (event.getButton() == MouseButton.PRIMARY
+                        && event.getClickCount() == 2
+                        && open(getItem())) {
                     event.consume();
                 }
             });
@@ -405,15 +482,18 @@ final class CodeBundledSources extends BorderPane {
             final var details = description(row);
             if (row.status() == CodeBundledSources.Status.UNAVAILABLE) {
                 statuses.add(CodeTreeCell.Status.ERROR);
-                final var message = row.diagnostic() == null
-                        ? appearance.text("code.bundled.unavailable") : row.diagnostic();
+                final var message =
+                        row.diagnostic() == null
+                                ? appearance.text("code.bundled.unavailable")
+                                : row.diagnostic();
                 details.add(appearance.text("code.tree.ownError", message));
             }
             final var observation = diagnostics(row);
             if (observation != null) {
                 observation.issues().describeAnalysis(appearance, statuses, details);
             }
-            descendantDiagnostics.getOrDefault(row.id(), CodeTreeCell.Issues.NONE)
+            descendantDiagnostics
+                    .getOrDefault(row.id(), CodeTreeCell.Issues.NONE)
                     .describeDescendantAnalysis(appearance, statuses, details);
             return new CodeTreeCell.Row(row.label(), row.icon(), statuses, details);
         }

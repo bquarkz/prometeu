@@ -2,10 +2,12 @@ package p.studio.compiler.irbackend.protobuf;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.protobuf.ByteString;
+import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
-
 import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
 import p.studio.compiler.models.*;
+import p.studio.compiler.models.registry.IRRegistry;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.identifiers.*;
 import p.studio.utilities.structures.ReadOnlyList;
@@ -51,7 +53,7 @@ class WireContractTest {
 
     @Test
     void encoderRejectsUnpairedSurrogateRatherThanSubstitution() {
-        var facts = new java.util.LinkedHashMap<String, Object>();
+        var facts = new LinkedHashMap<String, Object>();
         facts.put("text", "\ud800");
         var f =
                 new IRBackendExecutableFunction(
@@ -73,7 +75,7 @@ class WireContractTest {
                                         null,
                                         Span.none())),
                         Span.none(),
-                        p.studio.compiler.models.registry.IRRegistry.FunctionMetadata.empty(),
+                        IRRegistry.FunctionMetadata.empty(),
                         facts);
         var graph =
                 IRBackend.builder()
@@ -100,9 +102,7 @@ class WireContractTest {
         var good =
                 bad.toBuilder()
                         .setRomAssets(
-                                0,
-                                bad.getRomAssets(0).toBuilder()
-                                        .setPayload(com.google.protobuf.ByteString.EMPTY))
+                                0, bad.getRomAssets(0).toBuilder().setPayload(ByteString.EMPTY))
                         .build();
         assertEquals(0, GraphCodec.decode(good).getRomAssets().get(0).byteSize());
     }

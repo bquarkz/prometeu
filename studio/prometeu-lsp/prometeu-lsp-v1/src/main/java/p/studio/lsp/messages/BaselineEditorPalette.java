@@ -14,16 +14,15 @@ public record BaselineEditorPalette(
     public BaselineEditorPalette {
         baseForeground = requireText(baseForeground, "baseForeground");
         selectionBackground = requireText(selectionBackground, "selectionBackground");
-        activeHighlightBackground = requireText(activeHighlightBackground, "activeHighlightBackground");
+        activeHighlightBackground =
+                requireText(activeHighlightBackground, "activeHighlightBackground");
         lineNumberForeground = requireText(lineNumberForeground, "lineNumberForeground");
         statusChipBackground = requireText(statusChipBackground, "statusChipBackground");
         statusChipBorder = requireText(statusChipBorder, "statusChipBorder");
         statusChipForeground = requireText(statusChipForeground, "statusChipForeground");
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

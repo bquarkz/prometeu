@@ -14,16 +14,18 @@ public class App extends Application {
     @Override
     public void init() throws Exception {
         super.init();
-        applicationContext = new SpringApplicationBuilder(StudioApplicationConfiguration.class)
-                .web(WebApplicationType.NONE)
-                .headless(false)
-                .run();
+        applicationContext =
+                new SpringApplicationBuilder(StudioApplicationConfiguration.class)
+                        .web(WebApplicationType.NONE)
+                        .headless(false)
+                        .run();
         applicationContext.getBean(StudioUiFactory.class).prepareInteractive();
     }
 
     @Override
     public void start(Stage stage) {
-        studioWindowCoordinator = applicationContext.getBean(StudioUiFactory.class).createInteractive(stage);
+        studioWindowCoordinator =
+                applicationContext.getBean(StudioUiFactory.class).createInteractive(stage);
         studioWindowCoordinator.showLauncher();
     }
 

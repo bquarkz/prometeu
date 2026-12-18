@@ -1,25 +1,23 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.HashSet;
+import java.util.Map;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Kind;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Model;
-import p.studio.compiler.source.diagnostics.Diagnostics;
-
-import java.util.HashSet;
 
 final class PbsFlowCompletionAnalyzer {
-    void validateCallableCompletion(
-            final PbsAst.Block body,
-            final PbsFlowBodyContext context) {
+    void validateCallableCompletion(final PbsAst.Block body, final PbsFlowBodyContext context) {
         final var returnType = context.returnType();
         final var model = context.model();
         final var diagnostics = context.diagnostics();
         final var returnKind = returnType.kind();
         final var enforceResultCompletion = returnKind == Kind.RESULT;
-        final var enforcePlainNonUnitCompletion = returnKind != Kind.RESULT
-                && returnKind != Kind.UNIT
-                && returnKind != Kind.OPTIONAL
-                && returnKind != Kind.UNKNOWN;
+        final var enforcePlainNonUnitCompletion =
+                returnKind != Kind.RESULT
+                        && returnKind != Kind.UNIT
+                        && returnKind != Kind.OPTIONAL
+                        && returnKind != Kind.UNKNOWN;
 
         if (!enforceResultCompletion && !enforcePlainNonUnitCompletion) {
             return;
@@ -29,18 +27,24 @@ final class PbsFlowCompletionAnalyzer {
         }
 
         if (enforceResultCompletion) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name(), "pbs.E_SEM_POSSIBLE_FALLTHROUGH_RESULT", java.util.Map.of(), "Possible fallthrough in result callable body; all paths must return explicitly",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name(),
+                    "pbs.E_SEM_POSSIBLE_FALLTHROUGH_RESULT",
+                    Map.of(),
+                    "Possible fallthrough in result callable body; all paths must return explicitly",
                     body.span());
             return;
         }
 
-        diagnostics.error(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT.name(), "pbs.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT", java.util.Map.of(), "Possible fallthrough in plain non-unit callable body; all paths must return explicitly",
+        diagnostics.error(
+                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT.name(),
+                "pbs.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT",
+                Map.of(),
+                "Possible fallthrough in plain non-unit callable body; all paths must return explicitly",
                 body.span());
     }
 
-    private boolean blockAlwaysReturns(
-            final PbsAst.Block block,
-            final Model model) {
+    private boolean blockAlwaysReturns(final PbsAst.Block block, final Model model) {
         if (block == null) {
             return false;
         }
@@ -53,9 +57,7 @@ final class PbsFlowCompletionAnalyzer {
         return expressionAlwaysReturns(block.tailExpression(), model);
     }
 
-    private boolean statementAlwaysReturns(
-            final PbsAst.Statement statement,
-            final Model model) {
+    private boolean statementAlwaysReturns(final PbsAst.Statement statement, final Model model) {
         if (statement instanceof PbsAst.ReturnStatement) {
             return true;
         }
@@ -65,7 +67,9 @@ final class PbsFlowCompletionAnalyzer {
             if (ifStatement.elseBlock() != null) {
                 elseReturns = blockAlwaysReturns(ifStatement.elseBlock(), model);
             } else {
-                elseReturns = ifStatement.elseIf() != null && statementAlwaysReturns(ifStatement.elseIf(), model);
+                elseReturns =
+                        ifStatement.elseIf() != null
+                                && statementAlwaysReturns(ifStatement.elseIf(), model);
             }
             return thenReturns && elseReturns;
         }
@@ -75,23 +79,21 @@ final class PbsFlowCompletionAnalyzer {
         return false;
     }
 
-    private boolean expressionAlwaysReturns(
-            final PbsAst.Expression expression,
-            final Model model) {
+    private boolean expressionAlwaysReturns(final PbsAst.Expression expression, final Model model) {
         return switch (expression) {
-            case PbsAst.GroupExpr groupExpr -> expressionAlwaysReturns(groupExpr.expression(), model);
+            case PbsAst.GroupExpr groupExpr ->
+                    expressionAlwaysReturns(groupExpr.expression(), model);
             case PbsAst.BlockExpr blockExpr -> blockAlwaysReturns(blockExpr.block(), model);
-            case PbsAst.IfExpr ifExpr -> blockAlwaysReturns(ifExpr.thenBlock(), model)
-                    && expressionAlwaysReturns(ifExpr.elseExpression(), model);
+            case PbsAst.IfExpr ifExpr ->
+                    blockAlwaysReturns(ifExpr.thenBlock(), model)
+                            && expressionAlwaysReturns(ifExpr.elseExpression(), model);
             case PbsAst.SwitchExpr switchExpr -> switchAlwaysReturns(switchExpr, model);
             case PbsAst.HandleExpr handleExpr -> handleAlwaysReturns(handleExpr, model);
             case null, default -> false;
         };
     }
 
-    private boolean handleAlwaysReturns(
-            final PbsAst.HandleExpr handleExpr,
-            final Model model) {
+    private boolean handleAlwaysReturns(final PbsAst.HandleExpr handleExpr, final Model model) {
         if (expressionAlwaysReturns(handleExpr.value(), model)) {
             return true;
         }
@@ -106,9 +108,7 @@ final class PbsFlowCompletionAnalyzer {
         return true;
     }
 
-    private boolean handleArmAlwaysReturns(
-            final PbsAst.HandleArm arm,
-            final Model model) {
+    private boolean handleArmAlwaysReturns(final PbsAst.HandleArm arm, final Model model) {
         if (arm.remapTarget() != null) {
             return true;
         }
@@ -122,9 +122,7 @@ final class PbsFlowCompletionAnalyzer {
         return false;
     }
 
-    private boolean isKnownErrorPath(
-            final PbsAst.ErrorPath path,
-            final Model model) {
+    private boolean isKnownErrorPath(final PbsAst.ErrorPath path, final Model model) {
         if (path == null || path.segments().size() != 2) {
             return false;
         }
@@ -134,9 +132,7 @@ final class PbsFlowCompletionAnalyzer {
         return errorCases != null && errorCases.contains(caseName);
     }
 
-    private boolean switchAlwaysReturns(
-            final PbsAst.SwitchExpr switchExpr,
-            final Model model) {
+    private boolean switchAlwaysReturns(final PbsAst.SwitchExpr switchExpr, final Model model) {
         if (switchExpr.arms().isEmpty()) {
             return false;
         }
@@ -151,9 +147,7 @@ final class PbsFlowCompletionAnalyzer {
         return true;
     }
 
-    private boolean switchIsExhaustive(
-            final PbsAst.SwitchExpr switchExpr,
-            final Model model) {
+    private boolean switchIsExhaustive(final PbsAst.SwitchExpr switchExpr, final Model model) {
         for (final var arm : switchExpr.arms()) {
             if (arm.pattern() instanceof PbsAst.WildcardSwitchPattern) {
                 return true;

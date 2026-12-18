@@ -3,16 +3,15 @@ package p.packer.repositories;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import p.packer.exceptions.PackerRegistryException;
-import p.packer.messages.PackerProjectContext;
-import p.packer.models.PackerRegistryEntry;
-import p.packer.models.PackerRegistryState;
-import p.packer.PackerWorkspacePaths;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import p.packer.PackerWorkspacePaths;
+import p.packer.exceptions.PackerRegistryException;
+import p.packer.messages.PackerProjectContext;
+import p.packer.models.PackerRegistryEntry;
+import p.packer.models.PackerRegistryState;
 
 public final class FileSystemPackerRegistryRepository implements PackerRegistryRepository {
     private static final int REGISTRY_SCHEMA_VERSION = 1;
@@ -31,10 +30,13 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
         }
 
         try {
-            final RegistryDocument document = mapper.readValue(registryPath.toFile(), RegistryDocument.class);
-            final int schemaVersion = document.schemaVersion <= 0 ? REGISTRY_SCHEMA_VERSION : document.schemaVersion;
+            final RegistryDocument document =
+                    mapper.readValue(registryPath.toFile(), RegistryDocument.class);
+            final int schemaVersion =
+                    document.schemaVersion <= 0 ? REGISTRY_SCHEMA_VERSION : document.schemaVersion;
             if (schemaVersion != REGISTRY_SCHEMA_VERSION) {
-                throw new PackerRegistryException("Unsupported registry schema_version: " + schemaVersion);
+                throw new PackerRegistryException(
+                        "Unsupported registry schema_version: " + schemaVersion);
             }
             final List<PackerRegistryEntry> entries = new ArrayList<>();
             if (document.assets != null) {
@@ -42,23 +44,32 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
                     if (asset == null) {
                         continue;
                     }
-                    entries.add(new PackerRegistryEntry(
-                            asset.assetId,
-                            asset.assetUuid,
-                            normalizeRoot(asset.root),
-                            asset.includedInBuild == null || asset.includedInBuild));
+                    entries.add(
+                            new PackerRegistryEntry(
+                                    asset.assetId,
+                                    asset.assetUuid,
+                                    normalizeRoot(asset.root),
+                                    asset.includedInBuild == null || asset.includedInBuild));
                 }
             }
             validateEntries(entries);
-            final int nextAssetId = document.nextAssetId > 0
-                    ? document.nextAssetId
-                    : entries.stream().mapToInt(PackerRegistryEntry::assetId).max().orElse(0) + 1;
+            final int nextAssetId =
+                    document.nextAssetId > 0
+                            ? document.nextAssetId
+                            : entries.stream()
+                                            .mapToInt(PackerRegistryEntry::assetId)
+                                            .max()
+                                            .orElse(0)
+                                    + 1;
             return new PackerRegistryState(
                     schemaVersion,
                     nextAssetId,
-                    entries.stream().sorted(Comparator.comparingInt(PackerRegistryEntry::assetId)).toList());
+                    entries.stream()
+                            .sorted(Comparator.comparingInt(PackerRegistryEntry::assetId))
+                            .toList());
         } catch (IOException exception) {
-            throw new p.packer.exceptions.PackerRegistryException("Unable to load registry: " + registryPath, exception);
+            throw new p.packer.exceptions.PackerRegistryException(
+                    "Unable to load registry: " + registryPath, exception);
         }
     }
 
@@ -71,7 +82,8 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
             Files.createDirectories(registryDirectory);
             Files.write(registryPath, encode(state));
         } catch (IOException exception) {
-            throw new p.packer.exceptions.PackerRegistryException("Unable to save registry: " + registryPath, exception);
+            throw new p.packer.exceptions.PackerRegistryException(
+                    "Unable to save registry: " + registryPath, exception);
         }
     }
 
@@ -79,13 +91,15 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
         final RegistryDocument document = new RegistryDocument();
         document.schemaVersion = state.schemaVersion();
         document.nextAssetId = state.nextAssetId();
-        document.assets = state.assets().stream()
-                .map(entry -> new RegistryAssetDocument(
-                        entry.assetId(),
-                        entry.assetUuid(),
-                        entry.root(),
-                        entry.includedInBuild()))
-                .toList();
+        document.assets =
+                state.assets().stream()
+                        .map(entry ->
+                                new RegistryAssetDocument(
+                                        entry.assetId(),
+                                        entry.assetUuid(),
+                                        entry.root(),
+                                        entry.includedInBuild()))
+                        .toList();
         return mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(document);
     }
 
@@ -99,13 +113,16 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
         final Set<String> roots = new HashSet<>();
         for (PackerRegistryEntry entry : entries) {
             if (!assetIds.add(entry.assetId())) {
-                throw new PackerRegistryException("Duplicate asset_id in registry: " + entry.assetId());
+                throw new PackerRegistryException(
+                        "Duplicate asset_id in registry: " + entry.assetId());
             }
             if (!assetUuids.add(entry.assetUuid())) {
-                throw new PackerRegistryException("Duplicate asset_uuid in registry: " + entry.assetUuid());
+                throw new PackerRegistryException(
+                        "Duplicate asset_uuid in registry: " + entry.assetUuid());
             }
             if (!roots.add(entry.root())) {
-                throw new PackerRegistryException("Duplicate asset root in registry: " + entry.root());
+                throw new PackerRegistryException(
+                        "Duplicate asset root in registry: " + entry.root());
             }
         }
     }
@@ -117,7 +134,8 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
         final String normalized = root.trim().replace('\\', '/');
         final Path normalizedPath = Path.of(normalized).normalize();
         if (normalizedPath.isAbsolute() || normalizedPath.startsWith("..")) {
-            throw new PackerRegistryException("Registry asset root is outside the trusted assets boundary: " + normalized);
+            throw new PackerRegistryException(
+                    "Registry asset root is outside the trusted assets boundary: " + normalized);
         }
         return normalized;
     }
@@ -139,6 +157,5 @@ public final class FileSystemPackerRegistryRepository implements PackerRegistryR
             @JsonProperty("asset_id") int assetId,
             @JsonProperty("asset_uuid") String assetUuid,
             @JsonProperty("root") String root,
-            @JsonProperty("included_in_build") Boolean includedInBuild) {
-    }
+            @JsonProperty("included_in_build") Boolean includedInBuild) {}
 }

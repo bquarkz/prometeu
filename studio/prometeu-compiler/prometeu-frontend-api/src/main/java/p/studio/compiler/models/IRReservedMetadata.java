@@ -1,9 +1,8 @@
 package p.studio.compiler.models;
 
+import java.util.Objects;
 import p.studio.compiler.source.Span;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.Objects;
 
 public record IRReservedMetadata(
         ReadOnlyList<HostMethodBinding> hostMethodBindings,
@@ -13,9 +12,12 @@ public record IRReservedMetadata(
 
     public IRReservedMetadata {
         hostMethodBindings = hostMethodBindings == null ? ReadOnlyList.empty() : hostMethodBindings;
-        builtinTypeSurfaces = builtinTypeSurfaces == null ? ReadOnlyList.empty() : builtinTypeSurfaces;
-        builtinConstSurfaces = builtinConstSurfaces == null ? ReadOnlyList.empty() : builtinConstSurfaces;
-        requiredCapabilities = requiredCapabilities == null ? ReadOnlyList.empty() : requiredCapabilities;
+        builtinTypeSurfaces =
+                builtinTypeSurfaces == null ? ReadOnlyList.empty() : builtinTypeSurfaces;
+        builtinConstSurfaces =
+                builtinConstSurfaces == null ? ReadOnlyList.empty() : builtinConstSurfaces;
+        requiredCapabilities =
+                requiredCapabilities == null ? ReadOnlyList.empty() : requiredCapabilities;
     }
 
     public static IRReservedMetadata empty() {
@@ -37,13 +39,30 @@ public record IRReservedMetadata(
             boolean capabilityDeclared,
             ReadOnlyList<String> requiredCapabilities,
             Span span) {
-        public HostMethodBinding(String ownerName, String sourceMethodName, String abiModule,
-                String abiMethod, long abiVersion, int retSlots, Integer assetLoweringParam,
-                boolean capabilityDeclared, String requiredCapability, Span span) {
-            this(ownerName, sourceMethodName, abiModule, abiMethod, abiVersion, retSlots,
-                    assetLoweringParam, capabilityDeclared,
-                    ReadOnlyList.from(requiredCapability == null ? "" : requiredCapability), span);
+        public HostMethodBinding(
+                String ownerName,
+                String sourceMethodName,
+                String abiModule,
+                String abiMethod,
+                long abiVersion,
+                int retSlots,
+                Integer assetLoweringParam,
+                boolean capabilityDeclared,
+                String requiredCapability,
+                Span span) {
+            this(
+                    ownerName,
+                    sourceMethodName,
+                    abiModule,
+                    abiMethod,
+                    abiVersion,
+                    retSlots,
+                    assetLoweringParam,
+                    capabilityDeclared,
+                    ReadOnlyList.from(requiredCapability == null ? "" : requiredCapability),
+                    span);
         }
+
         public HostMethodBinding {
             ownerName = Objects.requireNonNull(ownerName, "ownerName");
             sourceMethodName = Objects.requireNonNull(sourceMethodName, "sourceMethodName");
@@ -55,7 +74,8 @@ public record IRReservedMetadata(
             if (assetLoweringParam != null && assetLoweringParam < 0) {
                 throw new IllegalArgumentException("assetLoweringParam must be non-negative");
             }
-            requiredCapabilities = requiredCapabilities == null ? ReadOnlyList.empty() : requiredCapabilities;
+            requiredCapabilities =
+                    requiredCapabilities == null ? ReadOnlyList.empty() : requiredCapabilities;
             span = Objects.requireNonNull(span, "span");
         }
     }
@@ -77,13 +97,11 @@ public record IRReservedMetadata(
     }
 
     public record BuiltinFieldSurface(
-            String fieldName,
-            String declaredTypeSurface,
-            long slotStart,
-            Span span) {
+            String fieldName, String declaredTypeSurface, long slotStart, Span span) {
         public BuiltinFieldSurface {
             fieldName = Objects.requireNonNull(fieldName, "fieldName");
-            declaredTypeSurface = Objects.requireNonNull(declaredTypeSurface, "declaredTypeSurface");
+            declaredTypeSurface =
+                    Objects.requireNonNull(declaredTypeSurface, "declaredTypeSurface");
             span = Objects.requireNonNull(span, "span");
         }
     }

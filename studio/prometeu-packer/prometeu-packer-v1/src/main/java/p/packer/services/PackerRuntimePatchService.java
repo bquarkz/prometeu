@@ -1,11 +1,10 @@
 package p.packer.services;
 
-import p.packer.models.*;
-import p.packer.repositories.PackerRuntimeAssetMaterializer;
-
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
+import p.packer.models.*;
+import p.packer.repositories.PackerRuntimeAssetMaterializer;
 
 public final class PackerRuntimePatchService {
     private final PackerAssetDeclarationParser declarationParser;
@@ -26,22 +25,31 @@ public final class PackerRuntimePatchService {
             Path assetRoot,
             Path manifestPath) {
         final PackerAssetDeclarationParseResult parsed = declarationParser.parse(manifestPath);
-        final List<PackerRuntimeAsset> updatedAssets = new ArrayList<>(snapshot.assets().stream()
-                .filter(candidate -> !candidate.assetRoot().equals(assetRoot.toAbsolutePath().normalize()))
-                .toList());
-        final var materialized = assetMaterializer.materialize(
-                assetRoot,
-                manifestPath,
-                Optional.of(entry),
-                parsed,
-                snapshot.cacheState().findAsset(entry.assetId()));
+        final List<PackerRuntimeAsset> updatedAssets =
+                new ArrayList<>(
+                        snapshot.assets().stream()
+                                .filter(candidate ->
+                                        !candidate
+                                                .assetRoot()
+                                                .equals(assetRoot.toAbsolutePath().normalize()))
+                                .toList());
+        final var materialized =
+                assetMaterializer.materialize(
+                        assetRoot,
+                        manifestPath,
+                        Optional.of(entry),
+                        parsed,
+                        snapshot.cacheState().findAsset(entry.assetId()));
         updatedAssets.add(materialized.runtimeAsset());
-        updatedAssets.sort(Comparator.comparing(asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
+        updatedAssets.sort(
+                Comparator.comparing(
+                        asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
         return new PackerRuntimeSnapshot(
                 generation,
                 updatedRegistry,
                 updatedAssets,
-                mergeCacheState(snapshot.cacheState(), updatedRegistry, materialized.assetCacheEntry()));
+                mergeCacheState(
+                        snapshot.cacheState(), updatedRegistry, materialized.assetCacheEntry()));
     }
 
     public PackerRuntimeSnapshot afterRegisterAsset(
@@ -55,12 +63,13 @@ public final class PackerRuntimePatchService {
         Optional<PackerAssetCacheEntry> refreshedCacheEntry = Optional.empty();
         for (PackerRuntimeAsset asset : snapshot.assets()) {
             if (asset.assetRoot().equals(assetRoot.toAbsolutePath().normalize())) {
-                final var materialized = assetMaterializer.materialize(
-                        asset.assetRoot(),
-                        asset.manifestPath(),
-                        Optional.of(entry),
-                        asset.parsedDeclaration(),
-                        snapshot.cacheState().findAsset(entry.assetId()));
+                final var materialized =
+                        assetMaterializer.materialize(
+                                asset.assetRoot(),
+                                asset.manifestPath(),
+                                Optional.of(entry),
+                                asset.parsedDeclaration(),
+                                snapshot.cacheState().findAsset(entry.assetId()));
                 updatedAssets.add(materialized.runtimeAsset());
                 refreshedCacheEntry = materialized.assetCacheEntry();
                 patched = true;
@@ -69,7 +78,8 @@ public final class PackerRuntimePatchService {
             }
         }
         if (!patched) {
-            throw new IllegalStateException("Unable to patch runtime snapshot for unregistered asset: " + assetRoot);
+            throw new IllegalStateException(
+                    "Unable to patch runtime snapshot for unregistered asset: " + assetRoot);
         }
         return new PackerRuntimeSnapshot(
                 generation,
@@ -83,9 +93,11 @@ public final class PackerRuntimePatchService {
             long generation,
             PackerRegistryState updatedRegistry,
             Path assetRoot) {
-        final List<PackerRuntimeAsset> updatedAssets = snapshot.assets().stream()
-                .filter(asset -> !asset.assetRoot().equals(assetRoot.toAbsolutePath().normalize()))
-                .toList();
+        final List<PackerRuntimeAsset> updatedAssets =
+                snapshot.assets().stream()
+                        .filter(asset ->
+                                !asset.assetRoot().equals(assetRoot.toAbsolutePath().normalize()))
+                        .toList();
         return new PackerRuntimeSnapshot(
                 generation,
                 updatedRegistry,
@@ -101,18 +113,21 @@ public final class PackerRuntimePatchService {
             Path sourceRoot,
             Path targetRoot,
             Path targetManifestPath) {
-        final PackerAssetDeclarationParseResult parsed = declarationParser.parse(targetManifestPath);
+        final PackerAssetDeclarationParseResult parsed =
+                declarationParser.parse(targetManifestPath);
         final List<PackerRuntimeAsset> updatedAssets = new ArrayList<>();
         boolean patched = false;
         Optional<PackerAssetCacheEntry> refreshedCacheEntry = Optional.empty();
         for (PackerRuntimeAsset asset : snapshot.assets()) {
             if (asset.assetRoot().equals(sourceRoot.toAbsolutePath().normalize())) {
-                final var materialized = assetMaterializer.materialize(
-                        targetRoot,
-                        targetManifestPath,
-                        updatedRegistryEntry,
-                        parsed,
-                        updatedRegistryEntry.flatMap(entry -> snapshot.cacheState().findAsset(entry.assetId())));
+                final var materialized =
+                        assetMaterializer.materialize(
+                                targetRoot,
+                                targetManifestPath,
+                                updatedRegistryEntry,
+                                parsed,
+                                updatedRegistryEntry.flatMap(
+                                        entry -> snapshot.cacheState().findAsset(entry.assetId())));
                 updatedAssets.add(materialized.runtimeAsset());
                 refreshedCacheEntry = materialized.assetCacheEntry();
                 patched = true;
@@ -121,9 +136,12 @@ public final class PackerRuntimePatchService {
             }
         }
         if (!patched) {
-            throw new IllegalStateException("Unable to patch runtime snapshot for moved asset: " + sourceRoot);
+            throw new IllegalStateException(
+                    "Unable to patch runtime snapshot for moved asset: " + sourceRoot);
         }
-        updatedAssets.sort(Comparator.comparing(asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
+        updatedAssets.sort(
+                Comparator.comparing(
+                        asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
         return new PackerRuntimeSnapshot(
                 generation,
                 updatedRegistry,
@@ -143,12 +161,15 @@ public final class PackerRuntimePatchService {
         Optional<PackerAssetCacheEntry> refreshedCacheEntry = Optional.empty();
         for (PackerRuntimeAsset asset : snapshot.assets()) {
             if (asset.assetRoot().equals(assetRoot.toAbsolutePath().normalize())) {
-                final var materialized = assetMaterializer.materialize(
-                        asset.assetRoot(),
-                        asset.manifestPath(),
-                        asset.registryEntry(),
-                        parsed,
-                        asset.registryEntry().flatMap(entry -> snapshot.cacheState().findAsset(entry.assetId())));
+                final var materialized =
+                        assetMaterializer.materialize(
+                                asset.assetRoot(),
+                                asset.manifestPath(),
+                                asset.registryEntry(),
+                                parsed,
+                                asset.registryEntry()
+                                        .flatMap(entry ->
+                                                snapshot.cacheState().findAsset(entry.assetId())));
                 updatedAssets.add(materialized.runtimeAsset());
                 refreshedCacheEntry = materialized.assetCacheEntry();
                 patched = true;
@@ -157,15 +178,19 @@ public final class PackerRuntimePatchService {
             }
         }
         if (!patched) {
-            final var materialized = assetMaterializer.materialize(
-                    assetRoot,
-                    manifestPath,
-                    registryEntry,
-                    parsed,
-                    registryEntry.flatMap(entry -> snapshot.cacheState().findAsset(entry.assetId())));
+            final var materialized =
+                    assetMaterializer.materialize(
+                            assetRoot,
+                            manifestPath,
+                            registryEntry,
+                            parsed,
+                            registryEntry.flatMap(
+                                    entry -> snapshot.cacheState().findAsset(entry.assetId())));
             updatedAssets.add(materialized.runtimeAsset());
             refreshedCacheEntry = materialized.assetCacheEntry();
-            updatedAssets.sort(Comparator.comparing(asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
+            updatedAssets.sort(
+                    Comparator.comparing(
+                            asset -> asset.assetRoot().toString(), String.CASE_INSENSITIVE_ORDER));
         }
         return new PackerRuntimeSnapshot(
                 generation,
@@ -185,19 +210,18 @@ public final class PackerRuntimePatchService {
     }
 
     private PackerWorkspaceCacheState pruneCacheState(
-            PackerWorkspaceCacheState currentCacheState,
-            PackerRegistryState registry) {
+            PackerWorkspaceCacheState currentCacheState, PackerRegistryState registry) {
         final Map<Integer, PackerAssetCacheEntry> byAssetId = new LinkedHashMap<>();
         currentCacheState.assets().forEach(entry -> byAssetId.put(entry.assetId(), entry));
         return pruneCacheEntries(byAssetId, registry);
     }
 
     private PackerWorkspaceCacheState pruneCacheEntries(
-            Map<Integer, PackerAssetCacheEntry> byAssetId,
-            PackerRegistryState registry) {
-        final Set<Integer> activeAssetIds = registry.assets().stream()
-                .map(PackerRegistryEntry::assetId)
-                .collect(Collectors.toSet());
+            Map<Integer, PackerAssetCacheEntry> byAssetId, PackerRegistryState registry) {
+        final Set<Integer> activeAssetIds =
+                registry.assets().stream()
+                        .map(PackerRegistryEntry::assetId)
+                        .collect(Collectors.toSet());
         return new PackerWorkspaceCacheState(
                 PackerWorkspaceCacheState.CURRENT_SCHEMA_VERSION,
                 byAssetId.values().stream()

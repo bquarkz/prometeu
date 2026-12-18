@@ -1,16 +1,16 @@
 package p.studio.ui.javafx.assets;
 
-import p.assets.AssetNamespace;
-import javafx.geometry.Pos;
-import javafx.scene.control.*;
-import javafx.scene.layout.*;
-import p.studio.ui.javafx.appearance.AppearanceContext;
-import p.studio.ui.javafx.code.CodeIcon;
-import p.studio.ui.javafx.components.StudioIconButton;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import javafx.geometry.Pos;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import p.assets.AssetNamespace;
+import p.studio.ui.javafx.appearance.AppearanceContext;
+import p.studio.ui.javafx.code.CodeIcon;
+import p.studio.ui.javafx.components.StudioIconButton;
 
 /** Common workarea commands, with a slot for type-specific import and selection tools. */
 final class AssetToolbar<B> extends FlowPane {
@@ -53,12 +53,17 @@ final class AssetToolbar<B> extends FlowPane {
         showDestinations(banks, bankLabel);
     }
 
-    void showDestinations(List<B> banks, Function<B,String> label) {
-        destinations.getItems().setAll(banks.stream().map(bank -> {
-            var item = new MenuItem(label.apply(bank));
-            item.setOnAction(event -> append.accept(bank));
-            return item;
-        }).toList());
+    void showDestinations(List<B> banks, Function<B, String> label) {
+        destinations
+                .getItems()
+                .setAll(
+                        banks.stream()
+                                .map(bank -> {
+                                    var item = new MenuItem(label.apply(bank));
+                                    item.setOnAction(event -> append.accept(bank));
+                                    return item;
+                                })
+                                .toList());
         destinations.setDisable(banks.isEmpty());
     }
 

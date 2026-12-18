@@ -3,10 +3,7 @@ package p.packer.models;
 import java.util.Objects;
 
 public record PackerRegistryEntry(
-        int assetId,
-        String assetUuid,
-        String root,
-        boolean includedInBuild) {
+        int assetId, String assetUuid, String root, boolean includedInBuild) {
 
     public PackerRegistryEntry(int assetId, String assetUuid, String root) {
         this(assetId, assetUuid, root, true);

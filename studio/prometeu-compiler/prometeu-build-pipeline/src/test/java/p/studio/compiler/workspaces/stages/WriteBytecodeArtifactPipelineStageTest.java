@@ -1,40 +1,40 @@
 package p.studio.compiler.workspaces.stages;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.compiler.messages.BuilderPipelineConfig;
 import p.studio.compiler.models.BuilderPipelineContext;
+import p.studio.compiler.source.diagnostics.FailureKind;
 import p.studio.utilities.logs.LogAggregator;
-import p.studio.utilities.structures.ReadOnlyList;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class WriteBytecodeArtifactPipelineStageTest {
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void ioFailureMustBeInfrastructureWithStructuredOutputPath() throws Exception {
         var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
         ctx.rootProjectPathCanon = tempDir;
-        ctx.bytecodeBytes = new byte[] { 1 };
+        ctx.bytecodeBytes = new byte[] {1};
         Files.writeString(tempDir.resolve("build"), "blocks output directory");
         var issues = new WriteBytecodeArtifactPipelineStage().run(ctx, LogAggregator.empty());
         var issue = issues.asCollection().iterator().next();
         assertEquals("MARSHAL_ARTIFACT_WRITE_FAILED", issue.getCode());
-        assertEquals(p.studio.compiler.source.diagnostics.FailureKind.INFRASTRUCTURE_FAILURE, issue.getContext().failureKind());
-        assertEquals(tempDir.resolve("build/program.pbx").toString(), issue.getContext().parameters().get("outputPath"));
+        assertEquals(FailureKind.INFRASTRUCTURE_FAILURE, issue.getContext().failureKind());
+        assertEquals(
+                tempDir.resolve("build/program.pbx").toString(),
+                issue.getContext().parameters().get("outputPath"));
         assertNull(ctx.bytecodeArtifactPath);
     }
 
     @Test
     void runMustFailWhenRootProjectPathIsMissing() {
         final var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
-        ctx.bytecodeBytes = new byte[] { 0x01 };
+        ctx.bytecodeBytes = new byte[] {0x01};
 
         final var issues = new WriteBytecodeArtifactPipelineStage().run(ctx, LogAggregator.empty());
         final var firstIssue = issues.asCollection().iterator().next();
@@ -61,7 +61,7 @@ class WriteBytecodeArtifactPipelineStageTest {
     void runMustWriteBuildProgramPbxFromByteArray() throws Exception {
         final var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
         ctx.rootProjectPathCanon = tempDir;
-        ctx.bytecodeBytes = new byte[] { 0x50, 0x42, 0x58, 0x00 };
+        ctx.bytecodeBytes = new byte[] {0x50, 0x42, 0x58, 0x00};
 
         final var issues = new WriteBytecodeArtifactPipelineStage().run(ctx, LogAggregator.empty());
         final var outputPath = tempDir.resolve("build").resolve("program.pbx");
@@ -77,10 +77,11 @@ class WriteBytecodeArtifactPipelineStageTest {
         final var ctx = BuilderPipelineContext.fromConfig(new BuilderPipelineConfig(false, "."));
         ctx.rootProjectPathCanon = tempDir;
 
-
         final var issues = new WriteBytecodeArtifactPipelineStage().run(ctx, LogAggregator.empty());
         assertTrue(issues.hasErrors());
-        assertEquals("MARSHAL_FORMAT_STAGE_INPUT_MISSING", issues.asCollection().iterator().next().getCode());
+        assertEquals(
+                "MARSHAL_FORMAT_STAGE_INPUT_MISSING",
+                issues.asCollection().iterator().next().getCode());
         assertNull(ctx.bytecodeArtifactPath);
     }
 }

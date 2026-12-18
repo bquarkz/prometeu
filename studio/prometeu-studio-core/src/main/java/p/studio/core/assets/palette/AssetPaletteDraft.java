@@ -1,10 +1,9 @@
 package p.studio.core.assets.palette;
 
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 record AssetPaletteDraft(
         List<AssetWorkspaceBankCompositionFile> previewTileFiles,
@@ -17,7 +16,8 @@ record AssetPaletteDraft(
     private static final int MAX_SELECTED = 64;
 
     AssetPaletteDraft {
-        previewTileFiles = List.copyOf(Objects.requireNonNull(previewTileFiles, "previewTileFiles"));
+        previewTileFiles =
+                List.copyOf(Objects.requireNonNull(previewTileFiles, "previewTileFiles"));
         allFiles = List.copyOf(Objects.requireNonNull(allFiles, "allFiles"));
         availableFiles = List.copyOf(Objects.requireNonNull(availableFiles, "availableFiles"));
         selectedFiles = List.copyOf(Objects.requireNonNull(selectedFiles, "selectedFiles"));
@@ -40,12 +40,20 @@ record AssetPaletteDraft(
             return this;
         }
 
-        final List<AssetWorkspaceBankCompositionFile> nextAvailable = new ArrayList<>(availableFiles);
+        final List<AssetWorkspaceBankCompositionFile> nextAvailable =
+                new ArrayList<>(availableFiles);
         nextAvailable.removeAll(accepted);
         final List<AssetWorkspaceBankCompositionFile> nextSelected = new ArrayList<>(selectedFiles);
         nextSelected.addAll(accepted);
-        final String nextPreviewPalettePath = previewPalettePath == null ? accepted.getFirst().path() : previewPalettePath;
-        return new AssetPaletteDraft(previewTileFiles, allFiles, nextAvailable, nextSelected, previewTilePath, nextPreviewPalettePath);
+        final String nextPreviewPalettePath =
+                previewPalettePath == null ? accepted.getFirst().path() : previewPalettePath;
+        return new AssetPaletteDraft(
+                previewTileFiles,
+                allFiles,
+                nextAvailable,
+                nextSelected,
+                previewTilePath,
+                nextPreviewPalettePath);
     }
 
     AssetPaletteDraft moveToAvailable(List<AssetWorkspaceBankCompositionFile> files) {
@@ -61,28 +69,50 @@ record AssetPaletteDraft(
 
         final List<AssetWorkspaceBankCompositionFile> nextSelected = new ArrayList<>(selectedFiles);
         nextSelected.removeAll(removed);
-        final List<AssetWorkspaceBankCompositionFile> nextAvailable = new ArrayList<>(availableFiles);
+        final List<AssetWorkspaceBankCompositionFile> nextAvailable =
+                new ArrayList<>(availableFiles);
         nextAvailable.addAll(removed);
-        final String nextPreviewPalettePath = removed.stream().anyMatch(file -> file.path().equals(previewPalettePath))
-                ? nextSelected.getFirst().path()
-                : previewPalettePath;
-        return new AssetPaletteDraft(previewTileFiles, allFiles, nextAvailable, nextSelected, previewTilePath, nextPreviewPalettePath);
+        final String nextPreviewPalettePath =
+                removed.stream().anyMatch(file -> file.path().equals(previewPalettePath))
+                        ? nextSelected.getFirst().path()
+                        : previewPalettePath;
+        return new AssetPaletteDraft(
+                previewTileFiles,
+                allFiles,
+                nextAvailable,
+                nextSelected,
+                previewTilePath,
+                nextPreviewPalettePath);
     }
 
     AssetPaletteDraft selectPreviewTile(String path) {
         final String normalized = normalize(path);
-        if (normalized == null || previewTileFiles.stream().noneMatch(file -> file.path().equals(normalized))) {
+        if (normalized == null
+                || previewTileFiles.stream().noneMatch(file -> file.path().equals(normalized))) {
             return this;
         }
-        return new AssetPaletteDraft(previewTileFiles, allFiles, availableFiles, selectedFiles, normalized, previewPalettePath);
+        return new AssetPaletteDraft(
+                previewTileFiles,
+                allFiles,
+                availableFiles,
+                selectedFiles,
+                normalized,
+                previewPalettePath);
     }
 
     AssetPaletteDraft selectPreviewPalette(String path) {
         final String normalized = normalize(path);
-        if (normalized == null || allFiles.stream().noneMatch(file -> file.path().equals(normalized))) {
+        if (normalized == null
+                || allFiles.stream().noneMatch(file -> file.path().equals(normalized))) {
             return this;
         }
-        return new AssetPaletteDraft(previewTileFiles, allFiles, availableFiles, selectedFiles, previewTilePath, normalized);
+        return new AssetPaletteDraft(
+                previewTileFiles,
+                allFiles,
+                availableFiles,
+                selectedFiles,
+                previewTilePath,
+                normalized);
     }
 
     private static String normalize(String path) {

@@ -1,18 +1,16 @@
 package p.studio.core.assets.schema;
 
+import java.util.*;
 import p.studio.api.assets.AssetFamily;
-import p.studio.api.assets.workspace.AssetWorkspaceAssetDetails;
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 import p.studio.api.assets.metadata.AssetStudioGlyphMaterialArtifactBinding;
 import p.studio.api.assets.metadata.AssetStudioGlyphMaterialMetadata;
-import p.studio.api.assets.metadata.AssetStudioGlyphMaterialPalette;
 import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchema;
 import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchemaStatus;
 import p.studio.api.assets.schema.AssetColorSchemaRules;
 import p.studio.api.assets.schema.AssetColorSchemaSession;
 import p.studio.api.assets.schema.AssetColorSchemaState;
-
-import java.util.*;
+import p.studio.api.assets.workspace.AssetWorkspaceAssetDetails;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSession {
     private final AssetColorSchemaRules rules;
@@ -85,7 +83,8 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
         if (!ready()) {
             return;
         }
-        final AssetColorSchemaDraft selected = schemaId == null ? AssetColorSchemaDraft.noSelection() : sourceDraft(schemaId);
+        final AssetColorSchemaDraft selected =
+                schemaId == null ? AssetColorSchemaDraft.noSelection() : sourceDraft(schemaId);
         if (editing) {
             draft = selected.asUpdateDraft(rules);
         } else {
@@ -106,7 +105,10 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
         if (!editing || draft == null) {
             return;
         }
-        draft = draft.existingSchema() ? draft.markForRemoval() : AssetColorSchemaDraft.noSelection();
+        draft =
+                draft.existingSchema()
+                        ? draft.markForRemoval()
+                        : AssetColorSchemaDraft.noSelection();
     }
 
     @Override
@@ -140,7 +142,8 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
     @Override
     public AssetColorSchemaState state() {
         if (draft == null) {
-            return new AssetColorSchemaState(false, false, null, false, false, List.of(), List.of(), List.of());
+            return new AssetColorSchemaState(
+                    false, false, null, false, false, List.of(), List.of(), List.of());
         }
         return new AssetColorSchemaState(
                 editing,
@@ -177,7 +180,8 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
     public List<AssetWorkspaceBankCompositionFile> availableTilesForCreate() {
         final Set<String> reservedArtifactIds = new HashSet<>();
         for (AssetStudioGlyphMaterialSchema schema : schemas()) {
-            schema.artifactBindings().forEach(binding -> reservedArtifactIds.add(binding.artifactId()));
+            schema.artifactBindings()
+                    .forEach(binding -> reservedArtifactIds.add(binding.artifactId()));
         }
         return selectedTiles().stream()
                 .filter(file -> !reservedArtifactIds.contains(rules.artifactId(file)))
@@ -189,23 +193,29 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
         if (schema == null) {
             return availableTilesForCreate();
         }
-        final Set<String> current = schema.artifactBindings().stream()
-                .map(AssetStudioGlyphMaterialArtifactBinding::artifactId)
-                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        final Set<String> current =
+                schema.artifactBindings().stream()
+                        .map(AssetStudioGlyphMaterialArtifactBinding::artifactId)
+                        .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         final Set<String> reservedElsewhere = new HashSet<>();
         for (AssetStudioGlyphMaterialSchema candidate : schemas()) {
             if (candidate.schemaId().equals(schemaId)) {
                 continue;
             }
-            candidate.artifactBindings().forEach(binding -> reservedElsewhere.add(binding.artifactId()));
+            candidate
+                    .artifactBindings()
+                    .forEach(binding -> reservedElsewhere.add(binding.artifactId()));
         }
         return selectedTiles().stream()
-                .filter(file -> current.contains(rules.artifactId(file)) || !reservedElsewhere.contains(rules.artifactId(file)))
+                .filter(file ->
+                        current.contains(rules.artifactId(file))
+                                || !reservedElsewhere.contains(rules.artifactId(file)))
                 .toList();
     }
 
     public boolean canRemove(String schemaId) {
-        return metadata().palettes().stream().noneMatch(palette -> palette.schemaId().equals(schemaId));
+        return metadata().palettes().stream()
+                .noneMatch(palette -> palette.schemaId().equals(schemaId));
     }
 
     public Optional<AssetStudioGlyphMaterialSchema> findSchema(String schemaId) {
@@ -218,7 +228,8 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
             List<String> orderedColors) {
         final AssetStudioGlyphMaterialMetadata current = metadata();
         final AssetStudioGlyphMaterialSchema existing = current.findSchema(schemaId).orElse(null);
-        final AssetStudioGlyphMaterialSchema next = buildSchema(schemaId, existing, assignedTiles, orderedColors);
+        final AssetStudioGlyphMaterialSchema next =
+                buildSchema(schemaId, existing, assignedTiles, orderedColors);
         final List<AssetStudioGlyphMaterialSchema> schemas = new ArrayList<>();
         boolean replaced = false;
         for (AssetStudioGlyphMaterialSchema schema : current.schemas()) {
@@ -232,8 +243,11 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
         if (!replaced) {
             schemas.add(next);
         }
-        schemas.sort(Comparator.comparing(AssetStudioGlyphMaterialSchema::schemaId, String.CASE_INSENSITIVE_ORDER));
-        return new AssetStudioGlyphMaterialMetadata(schemas, current.palettes(), current.supportFile());
+        schemas.sort(
+                Comparator.comparing(
+                        AssetStudioGlyphMaterialSchema::schemaId, String.CASE_INSENSITIVE_ORDER));
+        return new AssetStudioGlyphMaterialMetadata(
+                schemas, current.palettes(), current.supportFile());
     }
 
     public AssetStudioGlyphMaterialMetadata removeSchema(String schemaId) {
@@ -241,15 +255,20 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
             throw new IllegalStateException("Schema is still referenced by one or more palettes.");
         }
         final AssetStudioGlyphMaterialMetadata current = metadata();
-        final List<AssetStudioGlyphMaterialSchema> schemas = current.schemas().stream()
-                .filter(schema -> !schema.schemaId().equals(schemaId))
-                .toList();
-        return new AssetStudioGlyphMaterialMetadata(schemas, current.palettes(), current.supportFile());
+        final List<AssetStudioGlyphMaterialSchema> schemas =
+                current.schemas().stream()
+                        .filter(schema -> !schema.schemaId().equals(schemaId))
+                        .toList();
+        return new AssetStudioGlyphMaterialMetadata(
+                schemas, current.palettes(), current.supportFile());
     }
 
     public String nextSchemaId() {
         int next = 1;
-        final Set<String> ids = schemas().stream().map(AssetStudioGlyphMaterialSchema::schemaId).collect(java.util.stream.Collectors.toSet());
+        final Set<String> ids =
+                schemas().stream()
+                        .map(AssetStudioGlyphMaterialSchema::schemaId)
+                        .collect(java.util.stream.Collectors.toSet());
         while (ids.contains("schema-" + next)) {
             next += 1;
         }
@@ -262,32 +281,48 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
 
     private AssetColorSchemaDraft sourceDraft(String schemaId) {
         final AssetStudioGlyphMaterialSchema schema = findSchema(schemaId).orElse(null);
-        final List<AssetWorkspaceBankCompositionFile> selectableTiles = schema == null
-                ? availableTilesForCreate()
-                : availableTilesForEdit(schema.schemaId());
-        final Set<String> assignedArtifactIds = schema == null
-                ? Set.of()
-                : schema.artifactBindings().stream()
-                        .map(AssetStudioGlyphMaterialArtifactBinding::artifactId)
-                        .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
-        final List<AssetWorkspaceBankCompositionFile> assignedTiles = selectableTiles.stream()
-                .filter(file -> assignedArtifactIds.contains(rules.artifactId(file)))
-                .toList();
-        final List<AssetWorkspaceBankCompositionFile> availableTiles = selectableTiles.stream()
-                .filter(file -> !assignedArtifactIds.contains(rules.artifactId(file)))
-                .toList();
-        final List<String> preferredColors = schema == null
-                ? List.of()
-                : schema.materialIndices().entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .map(Map.Entry::getValue)
+        final List<AssetWorkspaceBankCompositionFile> selectableTiles =
+                schema == null
+                        ? availableTilesForCreate()
+                        : availableTilesForEdit(schema.schemaId());
+        final Set<String> assignedArtifactIds =
+                schema == null
+                        ? Set.of()
+                        : schema.artifactBindings().stream()
+                                .map(AssetStudioGlyphMaterialArtifactBinding::artifactId)
+                                .collect(
+                                        java.util.stream.Collectors.toCollection(
+                                                LinkedHashSet::new));
+        final List<AssetWorkspaceBankCompositionFile> assignedTiles =
+                selectableTiles.stream()
+                        .filter(file -> assignedArtifactIds.contains(rules.artifactId(file)))
                         .toList();
-        return new AssetColorSchemaDraft(schemaId, schema != null, false, availableTiles, assignedTiles,
-                preferredColors, schema == null);
+        final List<AssetWorkspaceBankCompositionFile> availableTiles =
+                selectableTiles.stream()
+                        .filter(file -> !assignedArtifactIds.contains(rules.artifactId(file)))
+                        .toList();
+        final List<String> preferredColors =
+                schema == null
+                        ? List.of()
+                        : schema.materialIndices().entrySet().stream()
+                                .sorted(Map.Entry.comparingByKey())
+                                .map(Map.Entry::getValue)
+                                .toList();
+        return new AssetColorSchemaDraft(
+                schemaId,
+                schema != null,
+                false,
+                availableTiles,
+                assignedTiles,
+                preferredColors,
+                schema == null);
     }
 
     private String defaultSchemaId() {
-        return schemas().stream().map(AssetStudioGlyphMaterialSchema::schemaId).findFirst().orElse(null);
+        return schemas().stream()
+                .map(AssetStudioGlyphMaterialSchema::schemaId)
+                .findFirst()
+                .orElse(null);
     }
 
     private AssetStudioGlyphMaterialSchema buildSchema(
@@ -299,19 +334,24 @@ public final class DefaultAssetColorSchemaSession implements AssetColorSchemaSes
         for (int index = 0; index < orderedColors.size(); index += 1) {
             materialIndices.put(index, normalizeHtmlColor(orderedColors.get(index)));
         }
-        final List<AssetStudioGlyphMaterialArtifactBinding> bindings = assignedTiles.stream()
-                .map(file -> new AssetStudioGlyphMaterialArtifactBinding(rules.artifactId(file), rules.fingerprint(file)))
-                .toList();
-        final boolean unchanged = existing != null
-                && existing.materialIndices().equals(materialIndices)
-                && existing.artifactBindings().equals(bindings);
-        final int version = existing == null
-                ? 1
-                : unchanged ? existing.version() : existing.version() + 1;
-        final AssetStudioGlyphMaterialSchemaStatus status = existing == null || !unchanged
-                ? AssetStudioGlyphMaterialSchemaStatus.OK
-                : existing.status();
-        return new AssetStudioGlyphMaterialSchema(schemaId, status, version, materialIndices, bindings);
+        final List<AssetStudioGlyphMaterialArtifactBinding> bindings =
+                assignedTiles.stream()
+                        .map(file ->
+                                new AssetStudioGlyphMaterialArtifactBinding(
+                                        rules.artifactId(file), rules.fingerprint(file)))
+                        .toList();
+        final boolean unchanged =
+                existing != null
+                        && existing.materialIndices().equals(materialIndices)
+                        && existing.artifactBindings().equals(bindings);
+        final int version =
+                existing == null ? 1 : unchanged ? existing.version() : existing.version() + 1;
+        final AssetStudioGlyphMaterialSchemaStatus status =
+                existing == null || !unchanged
+                        ? AssetStudioGlyphMaterialSchemaStatus.OK
+                        : existing.status();
+        return new AssetStudioGlyphMaterialSchema(
+                schemaId, status, version, materialIndices, bindings);
     }
 
     private static String normalizeHtmlColor(String color) {

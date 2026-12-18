@@ -1,8 +1,8 @@
 package p.studio.compiler.source.tables;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
 
 class IntrinsicTableTest {
 
@@ -23,6 +23,8 @@ class IntrinsicTableTest {
     @Test
     void shouldRejectInvalidIntrinsicReferenceContract() {
         assertThrows(IllegalArgumentException.class, () -> new IntrinsicReference("", 1));
-        assertThrows(IllegalArgumentException.class, () -> new IntrinsicReference("core.color.pack", -1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new IntrinsicReference("core.color.pack", -1));
     }
 }

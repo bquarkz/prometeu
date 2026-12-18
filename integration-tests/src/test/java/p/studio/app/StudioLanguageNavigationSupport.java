@@ -1,69 +1,38 @@
 package p.studio.app;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import javafx.application.Platform;
-import javafx.geometry.Bounds;
-import javafx.geometry.Orientation;
-import javafx.geometry.Rectangle2D;
-import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.SnapshotParameters;
-import javafx.scene.canvas.Canvas;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.HBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Polygon;
-import javafx.scene.control.*;
-import javafx.scene.input.*;
-import javafx.scene.shape.SVGPath;
-import javafx.scene.text.Text;
-import javafx.stage.Stage;
-import javafx.stage.Screen;
-import javafx.stage.Window;
-import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
-import p.studio.api.ai.*;
-import p.studio.api.automation.*;
-import p.studio.api.execution.*;
-import p.studio.api.preferences.*;
-import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
-import p.studio.api.project.*;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentsState;
-import p.studio.api.project.ProjectLocalStudioState.CodeEditorState;
-import p.studio.api.session.*;
-import p.studio.app.compiler.CompilerProjectBundledSources;
-import p.studio.app.compiler.CompilerProjectSolution;
-import p.studio.app.operation.ExecutorOperationExecutor;
-import p.studio.core.execution.DefaultExecutionSession;
-import p.studio.core.project.*;
-import p.studio.core.session.DefaultProjectSessionFactory;
-import p.studio.core.session.LspLifecyclePort;
-import p.studio.core.session.ProjectAgentConnection;
-import p.studio.ui.javafx.appearance.*;
-import p.studio.ui.javafx.i18n.StudioLanguage;
-import p.studio.ui.javafx.preferences.SettingsStore;
-import p.studio.ui.javafx.window.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.app.StudioDesktopEditorSupport.*;
+import static p.studio.app.StudioDesktopTreeSupport.*;
+import static p.studio.app.StudioDesktopUiSupport.*;
+import static p.studio.app.StudioDesktopWindowSupport.*;
+import static p.studio.app.StudioLanguageNavigationSupport.*;
+import static p.studio.app.StudioSourcePumpSupport.*;
 
-import java.lang.reflect.Proxy;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.function.*;
-import java.util.stream.Stream;
-
-import static org.junit.jupiter.api.Assertions.*;
-
-import static p.studio.app.StudioDesktopWindowSupport.*;
-import static p.studio.app.StudioDesktopUiSupport.*;
-import static p.studio.app.StudioDesktopTreeSupport.*;
-import static p.studio.app.StudioDesktopEditorSupport.*;
-import static p.studio.app.StudioSourcePumpSupport.*;
-import static p.studio.app.StudioLanguageNavigationSupport.*;
+import javafx.geometry.Point2D;
+import javafx.scene.Node;
+import javafx.scene.control.*;
+import javafx.scene.input.*;
+import javafx.scene.robot.Robot;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+import org.junit.jupiter.api.*;
+import p.studio.api.ai.*;
+import p.studio.api.automation.*;
+import p.studio.api.execution.*;
+import p.studio.api.preferences.*;
+import p.studio.api.project.*;
+import p.studio.api.session.*;
+import p.studio.core.project.*;
+import p.studio.ui.javafx.appearance.*;
+import p.studio.ui.javafx.window.*;
 
 final class StudioLanguageNavigationSupport {
-    static javafx.geometry.Point2D movePointerTo(javafx.scene.robot.Robot robot, Node node) {
+    static Point2D movePointerTo(Robot robot, Node node) {
         var bounds = node.getBoundsInLocal();
         var point = node.localToScreen(bounds.getCenterX(), bounds.getCenterY());
         assertNotNull(point);
@@ -85,18 +54,24 @@ final class StudioLanguageNavigationSupport {
     }
 
     static void awaitSymbolResults(Stage picker) throws Exception {
-        await(() -> fx(() -> {
-            var list = (ListView<?>) picker.getScene().lookup("#code-symbol-results");
-            if (!list.getItems().isEmpty()) return true;
-            String message = ((Label) list.getPlaceholder()).getText();
-            assertTrue(message.contains("Looking up symbols"), () -> "Expected symbols: " + message);
-            return false;
-        }));
+        await(() ->
+                fx(() -> {
+                    var list = (ListView<?>) picker.getScene().lookup("#code-symbol-results");
+                    if (!list.getItems().isEmpty()) return true;
+                    String message = ((Label) list.getPlaceholder()).getText();
+                    assertTrue(
+                            message.contains("Looking up symbols"),
+                            () -> "Expected symbols: " + message);
+                    return false;
+                }));
     }
 
-    static void controlClickCharacter(javafx.scene.robot.Robot robot, Node editor, int offset) throws Exception {
-        await(() -> fx(() -> visibleInWindow(editor) && !editor.isDisabled()
-                && definitionClickBounds(editor, offset).isPresent()));
+    static void controlClickCharacter(Robot robot, Node editor, int offset) throws Exception {
+        await(() ->
+                fx(() ->
+                        visibleInWindow(editor)
+                                && !editor.isDisabled()
+                                && definitionClickBounds(editor, offset).isPresent()));
         fx(() -> {
             var bounds = definitionClickBounds(editor, offset).orElseThrow();
             robot.mouseMove(bounds.getCenterX(), bounds.getCenterY());
@@ -105,7 +80,7 @@ final class StudioLanguageNavigationSupport {
         });
     }
 
-    static void nativeControlClick(javafx.scene.robot.Robot robot) {
+    static void nativeControlClick(Robot robot) {
         robot.keyPress(KeyCode.CONTROL);
         try {
             robot.mouseClick(MouseButton.PRIMARY);
@@ -115,7 +90,10 @@ final class StudioLanguageNavigationSupport {
     }
 
     static void awaitDefinitionNotice(Stage stage) throws Exception {
-        await(() -> fx(() -> ((Label) stage.getScene().lookup("#code-document-access")).getTooltip() != null));
+        await(() ->
+                fx(() ->
+                        ((Label) stage.getScene().lookup("#code-document-access")).getTooltip()
+                                != null));
     }
 
     static ContextMenu definitionChooser() {
@@ -127,26 +105,44 @@ final class StudioLanguageNavigationSupport {
     }
 
     static ContextMenu navigationChooser(String id) {
-        return Window.getWindows().stream().filter(Window::isShowing).filter(ContextMenu.class::isInstance)
-                .map(ContextMenu.class::cast).filter(menu -> id.equals(menu.getId()))
-                .findFirst().orElse(null);
+        return Window.getWindows().stream()
+                .filter(Window::isShowing)
+                .filter(ContextMenu.class::isInstance)
+                .map(ContextMenu.class::cast)
+                .filter(menu -> id.equals(menu.getId()))
+                .findFirst()
+                .orElse(null);
     }
 
     static List<MenuItem> usageRows(ContextMenu chooser) {
-        return chooser.getItems().stream().filter(row -> !row.isDisable() && !(row instanceof SeparatorMenuItem)).toList();
+        return chooser.getItems().stream()
+                .filter(row -> !row.isDisable() && !(row instanceof SeparatorMenuItem))
+                .toList();
     }
 
-    static ProjectLanguageService.DefinitionResult projectDefinition(Path target, String text,
-            int startLine, int startCharacter, int endLine, int endCharacter) throws Exception {
+    static ProjectLanguageService.DefinitionResult projectDefinition(
+            Path target,
+            String text,
+            int startLine,
+            int startCharacter,
+            int endLine,
+            int endCharacter)
+            throws Exception {
         var path = "src/" + target.getFileName();
-        var location = new ProjectLanguageService.DefinitionTarget("local:" + target.toRealPath(), path,
-                new ProjectSourceReader.SolutionSource(target.toRealPath().toString()), text,
-                new ProjectLanguageService.Position(startLine, startCharacter),
-                new ProjectLanguageService.Position(endLine, endCharacter));
-        return new ProjectLanguageService.DefinitionResult(ProjectLanguageService.DefinitionStatus.FOUND, List.of(location));
+        var location =
+                new ProjectLanguageService.DefinitionTarget(
+                        "local:" + target.toRealPath(),
+                        path,
+                        new ProjectSourceReader.SolutionSource(target.toRealPath().toString()),
+                        text,
+                        new ProjectLanguageService.Position(startLine, startCharacter),
+                        new ProjectLanguageService.Position(endLine, endCharacter));
+        return new ProjectLanguageService.DefinitionResult(
+                ProjectLanguageService.DefinitionStatus.FOUND, List.of(location));
     }
 
-    static void assertUnchangedDefinitionAttempt(Stage stage, Node origin, int tabs) throws Exception {
+    static void assertUnchangedDefinitionAttempt(Stage stage, Node origin, int tabs)
+            throws Exception {
         fx(() -> {
             assertSame(origin, activeDocumentEditor(stage));
             assertEquals(6, editorCall(origin, "getAnchor"));
@@ -164,7 +160,8 @@ final class StudioLanguageNavigationSupport {
 
     static void selectLayoutFixtureScale(Stage preferences, double scale) {
         var control = textSizeControl(preferences);
-        // Keep exercising legacy layout sizes that are supported but no longer offered as new presets.
+        // Keep exercising legacy layout sizes that are supported but no longer offered as new
+        // presets.
         if (!control.getItems().contains(scale)) {
             control.getItems().add(scale);
         }
@@ -172,7 +169,25 @@ final class StudioLanguageNavigationSupport {
     }
 
     static void doubleClickSource(TreeCell<?> cell) {
-        cell.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, MouseButton.PRIMARY, 2,
-                false, false, false, false, false, false, false, false, false, true, null));
+        cell.fireEvent(
+                new MouseEvent(
+                        MouseEvent.MOUSE_CLICKED,
+                        1,
+                        1,
+                        1,
+                        1,
+                        MouseButton.PRIMARY,
+                        2,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        true,
+                        null));
     }
 }

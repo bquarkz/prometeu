@@ -1,21 +1,20 @@
 package p.studio.core.assets.bank;
 
-import p.studio.api.assets.workspace.*;
-
-import org.junit.jupiter.api.Test;
-import p.studio.api.assets.AssetConfigurationField;
-import p.studio.api.assets.AssetReference;
-import p.studio.api.assets.AssetFamily;
-import p.studio.api.assets.AssetCapacityLevel;
-import p.studio.api.assets.AssetCapacityPolicy;
-import p.studio.api.assets.AssetCapacityState;
-import p.studio.api.assets.metadata.AssetStudioGlyphSpecialization;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+import p.studio.api.assets.AssetCapacityLevel;
+import p.studio.api.assets.AssetCapacityPolicy;
+import p.studio.api.assets.AssetCapacityState;
+import p.studio.api.assets.AssetConfigurationField;
+import p.studio.api.assets.AssetFamily;
+import p.studio.api.assets.AssetReference;
+import p.studio.api.assets.metadata.AssetStudioGlyphSpecialization;
+import p.studio.api.assets.workspace.*;
 
 final class DefaultAssetBankCompositionSessionTest {
     private DefaultAssetBankCompositionSession coordinator() {
@@ -113,12 +112,12 @@ final class DefaultAssetBankCompositionSessionTest {
                 "NONE",
                 List.of("NONE"),
                 Map.of("NONE", List.of()),
-                List.of(new AssetConfigurationField("tile_size", "Tile Size", "TEXT", tileSize, true, List.of())),
+                List.of(
+                        new AssetConfigurationField(
+                                "tile_size", "Tile Size", "TEXT", tileSize, true, List.of())),
                 Map.of(),
                 new AssetWorkspaceBankCompositionDetails(
-                        files("tile", fileCount, 1024L),
-                        List.of(),
-                        0L),
+                        files("tile", fileCount, 1024L), List.of(), 0L),
                 List.of(),
                 null,
                 null,
@@ -135,13 +134,17 @@ final class DefaultAssetBankCompositionSessionTest {
                 List.of("NONE"),
                 Map.of("NONE", List.of()),
                 List.of(),
-                Map.of("samples", Map.of(
-                        "1", Map.of("offset", 0L, "length", firstSize),
-                        "2", Map.of("offset", firstSize, "length", secondSize))),
+                Map.of(
+                        "samples",
+                        Map.of(
+                                "1", Map.of("offset", 0L, "length", firstSize),
+                                "2", Map.of("offset", firstSize, "length", secondSize))),
                 new AssetWorkspaceBankCompositionDetails(
                         List.of(
-                                new AssetWorkspaceBankCompositionFile("a.wav", "a.wav", firstSize, 1L, null, Map.of()),
-                                new AssetWorkspaceBankCompositionFile("b.wav", "b.wav", secondSize, 1L, null, Map.of())),
+                                new AssetWorkspaceBankCompositionFile(
+                                        "a.wav", "a.wav", firstSize, 1L, null, Map.of()),
+                                new AssetWorkspaceBankCompositionFile(
+                                        "b.wav", "b.wav", secondSize, 1L, null, Map.of())),
                         List.of(),
                         0L),
                 List.of(),
@@ -152,14 +155,15 @@ final class DefaultAssetBankCompositionSessionTest {
     }
 
     private List<AssetWorkspaceBankCompositionFile> files(String prefix, int count, long size) {
-        return java.util.stream.IntStream.range(0, count)
-                .mapToObj(index -> new AssetWorkspaceBankCompositionFile(
-                        prefix + "-" + index + ".png",
-                        prefix + "-" + index + ".png",
-                        size,
-                        1L,
-                        null,
-                        Map.of()))
+        return IntStream.range(0, count)
+                .mapToObj(index ->
+                        new AssetWorkspaceBankCompositionFile(
+                                prefix + "-" + index + ".png",
+                                prefix + "-" + index + ".png",
+                                size,
+                                1L,
+                                null,
+                                Map.of()))
                 .toList();
     }
 
@@ -179,16 +183,28 @@ final class DefaultAssetBankCompositionSessionTest {
 
     private static final class TestCapacityPolicy implements AssetCapacityPolicy {
         @Override
-        public AssetCapacityState evaluate(AssetFamily family, int count, Map<String, String> metadata,
-                Map<String, Object> pipeline, long usedBytes) {
+        public AssetCapacityState evaluate(
+                AssetFamily family,
+                int count,
+                Map<String, String> metadata,
+                Map<String, Object> pipeline,
+                long usedBytes) {
             if (family == AssetFamily.GLYPH_BANK) {
                 final int maximum = maxArtifactsForGlyphBank(metadata);
-                return new AssetCapacityState((double) count / maximum, AssetCapacityLevel.SAFE,
-                        count >= maximum, count + " / " + maximum, "");
+                return new AssetCapacityState(
+                        (double) count / maximum,
+                        AssetCapacityLevel.SAFE,
+                        count >= maximum,
+                        count + " / " + maximum,
+                        "");
             }
             final long maximum = 1024L * 1024L;
-            return new AssetCapacityState((double) usedBytes / maximum, AssetCapacityLevel.SAFE,
-                    usedBytes >= maximum, usedBytes + " / " + maximum + " bytes", "");
+            return new AssetCapacityState(
+                    (double) usedBytes / maximum,
+                    AssetCapacityLevel.SAFE,
+                    usedBytes >= maximum,
+                    usedBytes + " / " + maximum + " bytes",
+                    "");
         }
 
         @Override

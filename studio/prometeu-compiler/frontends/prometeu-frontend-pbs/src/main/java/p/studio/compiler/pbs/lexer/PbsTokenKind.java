@@ -1,8 +1,6 @@
 package p.studio.compiler.pbs.lexer;
 
-/**
- * Token kinds produced by the PBS lexer.
- */
+/** Token kinds produced by the PBS lexer. */
 public enum PbsTokenKind {
     // End of file marker.
     EOF,

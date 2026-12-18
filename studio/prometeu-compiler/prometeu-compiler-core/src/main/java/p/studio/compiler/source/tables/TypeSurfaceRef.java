@@ -2,8 +2,7 @@ package p.studio.compiler.source.tables;
 
 import java.util.Objects;
 
-public record TypeSurfaceRef(
-        String surface) {
+public record TypeSurfaceRef(String surface) {
     public TypeSurfaceRef {
         surface = Objects.requireNonNull(surface, "surface");
         if (surface.isBlank()) {

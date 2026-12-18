@@ -1,6 +1,15 @@
 package p.studio.compiler.pbs.semantics;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import p.studio.compiler.messages.Addressable;
+import p.studio.compiler.messages.FESurfaceContext;
+import p.studio.compiler.pbs.PbsDocumentFormatter;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
@@ -8,34 +17,55 @@ import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 final class PbsEditorialSupportServiceTest {
     private final PbsEditorialSupportService service = new PbsEditorialSupportService();
 
-    @Test void completesFamiliesMembersAndDeclaredDataFields() {
+    @Test
+    void completesFamiliesMembersAndDeclaredDataFields() {
         var path = "enemies.octorok";
-        var sound = new p.studio.compiler.messages.Addressable("assets.sfx." + path, 1, null,
-                java.util.Map.of(), java.util.Map.of(), "sound_bank", true, java.util.Map.of("sound:hit", 0));
-        var glyph = new p.studio.compiler.messages.Addressable("assets.glyph." + path, 2);
-        var data = new p.studio.compiler.messages.Addressable("assets.data." + path, 3, "Enemy", java.util.Map.of());
-        var surface = new p.studio.compiler.messages.FESurfaceContext(ReadOnlyList.from(sound, glyph, data));
-        String source = "rom Enemy { hp: int } fn read() -> int { return @@assets.data.enemies.octorok.hp; }";
+        var sound =
+                new Addressable(
+                        "assets.sfx." + path,
+                        1,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "sound_bank",
+                        true,
+                        Map.of("sound:hit", 0));
+        var glyph = new Addressable("assets.glyph." + path, 2);
+        var data = new Addressable("assets.data." + path, 3, "Enemy", Map.of());
+        var surface = new FESurfaceContext(ReadOnlyList.from(sound, glyph, data));
+        String source =
+                "rom Enemy { hp: int } fn read() -> int { return @@assets.data.enemies.octorok.hp; }";
         var ast = parseOrdinary(source);
-        for (var entry : java.util.Map.of("@@assets.", List.of("data", "glyph", "sfx"),
-                "@@assets.sfx.", List.of("enemies"), "@@assets.data." + path + ".", List.of("hp"),
-                "@@assets.sfx." + path + "/sound:", List.of("hit")).entrySet()) {
+        for (var entry :
+                Map.of(
+                                "@@assets.",
+                                List.of("data", "glyph", "sfx"),
+                                "@@assets.sfx.",
+                                List.of("enemies"),
+                                "@@assets.data." + path + ".",
+                                List.of("hp"),
+                                "@@assets.sfx." + path + "/sound:",
+                                List.of("hit"))
+                        .entrySet()) {
             String text = source.replace("@@assets.data.enemies.octorok.hp", entry.getKey());
-            var result = service.completionWithRange(text, ast, ReadOnlyList.empty(), surface, text.indexOf(";"));
-            assertEquals(entry.getValue(), result.candidates().stream().map(PbsEditorialCompletionCandidate::label).toList());
+            var result =
+                    service.completionWithRange(
+                            text, ast, ReadOnlyList.empty(), surface, text.indexOf(";"));
+            assertEquals(
+                    entry.getValue(),
+                    result.candidates().stream()
+                            .map(PbsEditorialCompletionCandidate::label)
+                            .toList());
         }
     }
 
-    @Test void bankRelocationPreservesMemberSelectorsAndIgnoresText() {
-        String source = """
+    @Test
+    void bankRelocationPreservesMemberSelectorsAndIgnoresText() {
+        String source =
+                """
                 fn frame() {
                     let bank = assets.sfx.drums;
                     let other = @@assets.sfx.drums;
@@ -44,59 +74,89 @@ final class PbsEditorialSupportServiceTest {
                     // @@assets.sfx.drums
                 }
                 """;
-        var bank = new p.studio.compiler.messages.Addressable("assets.sfx.drums", 8, null,
-                java.util.Map.of(), java.util.Map.of(), "sound_bank", true, java.util.Map.of("sound:kick", 4));
-        var document = new PbsEditorialSupportService.EditorialDocument(source, parseOrdinary(source),
-                ReadOnlyList.empty(), new p.studio.compiler.messages.FESurfaceContext(ReadOnlyList.from(bank)));
+        var bank =
+                new Addressable(
+                        "assets.sfx.drums",
+                        8,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "sound_bank",
+                        true,
+                        Map.of("sound:kick", 4));
+        var document =
+                new PbsEditorialSupportService.EditorialDocument(
+                        source,
+                        parseOrdinary(source),
+                        ReadOnlyList.empty(),
+                        new FESurfaceContext(ReadOnlyList.from(bank)));
         var uses = service.assetReferences(document, 8);
         var rewritten = new StringBuilder(source);
-        uses.stream().sorted(java.util.Comparator.comparingLong(use -> -use.span().getStart())).forEach(use ->
-                rewritten.replace((int) use.span().getStart(), (int) use.span().getEnd(),
-                        (use.prefixed() ? "@@" : "") + "assets.sfx.kit"));
+        uses.stream()
+                .sorted(Comparator.comparingLong(use -> -use.span().getStart()))
+                .forEach(use ->
+                        rewritten.replace(
+                                (int) use.span().getStart(),
+                                (int) use.span().getEnd(),
+                                (use.prefixed() ? "@@" : "") + "assets.sfx.kit"));
         assertEquals(3, uses.size());
         assertTrue(rewritten.toString().contains("let kick = @@assets.sfx.kit/sound:kick;"));
         assertTrue(rewritten.toString().contains("let bank = assets.sfx.kit;"));
         assertTrue(rewritten.toString().contains("let other = @@assets.sfx.kit;"));
     }
 
-    @Test void serviceConstantsHaveCompletionHoverAndDefinition() {
-        String source = "declare service Settings { declare const answer: int = 42; } fn main() -> int { return Settings.answer; }";
+    @Test
+    void serviceConstantsHaveCompletionHoverAndDefinition() {
+        String source =
+                "declare service Settings { declare const answer: int = 42; } fn main() -> int { return Settings.answer; }";
         var ast = parseOrdinary(source);
         int use = source.indexOf("Settings.answer");
-        assertTrue(service.completion(source, ast, ReadOnlyList.empty(), use+9).stream().anyMatch(c -> c.label().equals("answer") && c.kind() == PbsEditorialSymbolKind.CONST));
-        assertTrue(service.hover(source, ast, ReadOnlyList.empty(), use+10).isPresent());
-        assertFalse(service.definition(source, ast, ReadOnlyList.empty(), use+10).isEmpty());
+        assertTrue(
+                service.completion(source, ast, ReadOnlyList.empty(), use + 9).stream()
+                        .anyMatch(c ->
+                                c.label().equals("answer")
+                                        && c.kind() == PbsEditorialSymbolKind.CONST));
+        assertTrue(service.hover(source, ast, ReadOnlyList.empty(), use + 10).isPresent());
+        assertFalse(service.definition(source, ast, ReadOnlyList.empty(), use + 10).isEmpty());
     }
 
     @Test
     void closuresExposeCapturedObjectsAndOwnParameters() {
-        String source = """
-            declare struct Counter(pub mut value: int);
-            fn main() {
-                let counter = new Counter(40);
-                let f = fn [counter](delta: int) -> int {
-                    counter.value += delta;
-                    return counter.value;
-                };
-                let answer = f(2);
-            }
-            """;
+        String source =
+                """
+                declare struct Counter(pub mut value: int);
+                fn main() {
+                    let counter = new Counter(40);
+                    let f = fn [counter](delta: int) -> int {
+                        counter.value += delta;
+                        return counter.value;
+                    };
+                    let answer = f(2);
+                }
+                """;
         var ast = parseOrdinary(source);
         int use = source.indexOf("counter.value");
-        assertTrue(service.hover(source,ast,ReadOnlyList.empty(),use).isPresent());
-        assertTrue(service.completion(source,ast,ReadOnlyList.empty(),use+8).stream().anyMatch(c -> c.label().equals("value")));
-        assertFalse(service.definition(source,ast,ReadOnlyList.empty(),source.indexOf("delta;")).isEmpty());
-        var rename = service.rename(source,ast,ReadOnlyList.empty(),use,"state");
-        assertTrue(rename.allowed(),rename.refusal());
-        assertEquals(4,rename.sites().size(),rename.sites().toString());
-        var parameter = service.rename(source,ast,ReadOnlyList.empty(),source.indexOf("delta;"),"amount");
-        assertTrue(parameter.allowed(),parameter.refusal());
-        assertEquals(2,parameter.sites().size(),parameter.sites().toString());
+        assertTrue(service.hover(source, ast, ReadOnlyList.empty(), use).isPresent());
+        assertTrue(
+                service.completion(source, ast, ReadOnlyList.empty(), use + 8).stream()
+                        .anyMatch(c -> c.label().equals("value")));
+        assertFalse(
+                service.definition(source, ast, ReadOnlyList.empty(), source.indexOf("delta;"))
+                        .isEmpty());
+        var rename = service.rename(source, ast, ReadOnlyList.empty(), use, "state");
+        assertTrue(rename.allowed(), rename.refusal());
+        assertEquals(4, rename.sites().size(), rename.sites().toString());
+        var parameter =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("delta;"), "amount");
+        assertTrue(parameter.allowed(), parameter.refusal());
+        assertEquals(2, parameter.sites().size(), parameter.sites().toString());
     }
 
     @Test
     void iterateElementHasCompletionAndDefinition() {
-        String source = """
+        String source =
+                """
                 declare struct Enemy(pub hp: int);
                 fn main() {
                     let enemies = new array<Enemy>(2);
@@ -105,17 +165,22 @@ final class PbsEditorialSupportServiceTest {
                 """;
         var ast = parseOrdinary(source);
         int use = source.indexOf("enemy.hp");
-        var completions = service.completion(source, ast, ReadOnlyList.empty(), use + "enemy.".length());
-        assertTrue(completions.stream().anyMatch(candidate -> candidate.label().equals("hp")), completions::toString);
+        var completions =
+                service.completion(source, ast, ReadOnlyList.empty(), use + "enemy.".length());
+        assertTrue(
+                completions.stream().anyMatch(candidate -> candidate.label().equals("hp")),
+                completions::toString);
         assertFalse(service.definition(source, ast, ReadOnlyList.empty(), use).isEmpty());
         var locals = service.completion(source, ast, ReadOnlyList.empty(), use);
         assertTrue(locals.stream().anyMatch(candidate -> candidate.label().equals("enemy")));
-        assertTrue(locals.stream().noneMatch(candidate -> candidate.label().startsWith("$iterate_")));
+        assertTrue(
+                locals.stream().noneMatch(candidate -> candidate.label().startsWith("$iterate_")));
     }
 
     @Test
     void arrayAndOptionalBindingShareEditorialScope() {
-        String source = """
+        String source =
+                """
                 declare struct Enemy(pub hp: int) { fn health() -> int { return this.hp; } }
                 fn main() {
                   let enemies = new array<Enemy>(2);
@@ -127,52 +192,76 @@ final class PbsEditorialSupportServiceTest {
         int argumentType = source.indexOf("<Enemy>") + 1;
         assertFalse(service.definition(source, ast, ReadOnlyList.empty(), argumentType).isEmpty());
         assertTrue(service.hover(source, ast, ReadOnlyList.empty(), argumentType).isPresent());
-        var typeRename = service.rename(source, ast, ReadOnlyList.empty(), argumentType, "Opponent");
+        var typeRename =
+                service.rename(source, ast, ReadOnlyList.empty(), argumentType, "Opponent");
         assertTrue(typeRename.allowed(), typeRename.refusal());
         assertEquals(2, typeRename.sites().size());
-        var formatted = p.studio.compiler.pbs.PbsDocumentFormatter.format(source);
-        assertEquals(formatted, p.studio.compiler.pbs.PbsDocumentFormatter.format(formatted));
+        var formatted = PbsDocumentFormatter.format(source);
+        assertEquals(formatted, PbsDocumentFormatter.format(formatted));
         parseOrdinary(formatted);
         int use = source.indexOf("enemy.health");
         assertFalse(service.definition(source, ast, ReadOnlyList.empty(), use).isEmpty());
         assertTrue(service.hover(source, ast, ReadOnlyList.empty(), use).isPresent());
-        assertTrue(service.completion(source, ast, ReadOnlyList.empty(), use + "enemy.".length()).stream()
-                .anyMatch(item -> item.label().equals("health")));
+        assertTrue(
+                service
+                        .completion(source, ast, ReadOnlyList.empty(), use + "enemy.".length())
+                        .stream()
+                        .anyMatch(item -> item.label().equals("health")));
         var rename = service.rename(source, ast, ReadOnlyList.empty(), use, "selected");
         assertTrue(rename.allowed(), rename.refusal());
         assertEquals(2, rename.sites().size(), rename.sites().toString());
-        var declarationRename = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("enemy ="), "selected");
+        var declarationRename =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("enemy ="), "selected");
         assertTrue(declarationRename.allowed(), declarationRename.refusal());
         assertEquals(2, declarationRename.sites().size());
         int clear = source.indexOf("enemies.clear") + "enemies.".length();
-        assertTrue(service.completion(source, ast, ReadOnlyList.empty(), clear).stream()
-                .anyMatch(item -> item.label().equals("length")));
+        assertTrue(
+                service.completion(source, ast, ReadOnlyList.empty(), clear).stream()
+                        .anyMatch(item -> item.label().equals("length")));
         assertTrue(service.hover(source, ast, ReadOnlyList.empty(), clear).isPresent());
     }
 
     @Test
     void receiverMatrixHandlesNestedCallsVariablesParenthesesAndRecovery() {
-        final String declarations = """
+        final String declarations =
+                """
                 declare struct Button() { fn down(value: int) -> bool { return true; } }
                 declare struct Pad() { fn left() -> Button { return new Button(); } }
                 fn pad(value: int) -> Pad { return new Pad(); }
                 fn number() -> int { return 1; }
                 """;
-        for (final String receiver : List.of("pad(number()).left()", "(pad(1).left())", "typed", "inferred")) {
+        for (final String receiver :
+                List.of("pad(number()).left()", "(pad(1).left())", "typed", "inferred")) {
             for (final String suffix : List.of("down(1);", "down(", "")) {
-                final String source = declarations + """
-                        fn main() -> void {
-                          let typed: Button = new Button();
-                          let inferred = pad(1).left();
-                        """ + receiver + "." + suffix + "\n}\ndeclare ;";
+                final String source =
+                        declarations
+                                + """
+                                fn main() -> void {
+                                  let typed: Button = new Button();
+                                  let inferred = pad(1).left();
+                                """
+                                + receiver
+                                + "."
+                                + suffix
+                                + "\n}\ndeclare ;";
                 final var ast = parseAllowingErrors(source);
                 final int member = source.lastIndexOf(receiver + ".") + receiver.length() + 1;
-                assertTrue(service.completion(source, ast, ReadOnlyList.empty(), member).stream()
-                        .anyMatch(item -> item.label().equals("down")), receiver + "/" + suffix);
+                assertTrue(
+                        service.completion(source, ast, ReadOnlyList.empty(), member).stream()
+                                .anyMatch(item -> item.label().equals("down")),
+                        receiver + "/" + suffix);
                 if (!suffix.isEmpty()) {
-                    assertTrue(service.hover(source, ast, ReadOnlyList.empty(), member).isPresent(), receiver);
-                    assertFalse(service.definition(source, ast, ReadOnlyList.empty(), member).isEmpty(), receiver);
-                    assertTrue(service.signatureHelp(source, ast, ReadOnlyList.empty(), member + 5).isPresent(), receiver);
+                    assertTrue(
+                            service.hover(source, ast, ReadOnlyList.empty(), member).isPresent(),
+                            receiver);
+                    assertFalse(
+                            service.definition(source, ast, ReadOnlyList.empty(), member).isEmpty(),
+                            receiver);
+                    assertTrue(
+                            service.signatureHelp(source, ast, ReadOnlyList.empty(), member + 5)
+                                    .isPresent(),
+                            receiver);
                 }
             }
         }
@@ -180,7 +269,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void ambiguousAndUnknownReceiverDoNotInventMembers() {
-        final String source = """
+        final String source =
+                """
                 declare struct A() { fn onlyA() -> int { return 1; } }
                 declare struct B() { fn onlyB() -> int { return 2; } }
                 fn choose(value: int) -> A { return new A(); }
@@ -193,39 +283,62 @@ final class PbsEditorialSupportServiceTest {
             assertTrue(service.hover(source, ast, ReadOnlyList.empty(), offset).isEmpty());
             assertTrue(service.definition(source, ast, ReadOnlyList.empty(), offset).isEmpty());
             assertTrue(service.completion(source, ast, ReadOnlyList.empty(), offset).isEmpty());
-            assertTrue(service.signatureHelp(source, ast, ReadOnlyList.empty(), offset + 6).isEmpty());
+            assertTrue(
+                    service.signatureHelp(source, ast, ReadOnlyList.empty(), offset + 6).isEmpty());
         }
     }
 
     @Test
     void chainedReceiversShareTypeResolutionAcrossEditorialQueries() {
-        final String source = """
+        final String source =
+                """
                 import { Input } from @sdk:input;
                 fn main() -> void {
                   Input.pad().left().down();
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplemental = supplementalTopDecls("""
-                declare host Input { fn pad() -> Pad; }
-                declare builtin type Pad(pub id: int) { fn left() -> Button; }
-                declare builtin type Button(pub id: int) { fn down() -> bool; }
-                """);
+        final var supplemental =
+                supplementalTopDecls(
+                        """
+                        declare host Input { fn pad() -> Pad; }
+                        declare builtin type Pad(pub id: int) { fn left() -> Button; }
+                        declare builtin type Button(pub id: int) { fn down() -> bool; }
+                        """);
         final int offset = source.indexOf("down");
         assertAll(
-                () -> assertEquals("Button", service.hover(source, ast, supplemental, offset)
-                        .orElseThrow().origin()),
-                () -> assertEquals(100, service.definition(source, ast, supplemental, offset)
-                        .getFirst().span().getFileId().getId()),
-                () -> assertTrue(service.completion(source, ast, supplemental, offset).stream()
-                        .anyMatch(candidate -> candidate.label().equals("down"))),
-                () -> assertEquals("down() -> bool", service.signatureHelp(source, ast, supplemental, offset + 5)
-                        .orElseThrow().signatures().getFirst().label()));
+                () ->
+                        assertEquals(
+                                "Button",
+                                service.hover(source, ast, supplemental, offset)
+                                        .orElseThrow()
+                                        .origin()),
+                () ->
+                        assertEquals(
+                                100,
+                                service.definition(source, ast, supplemental, offset)
+                                        .getFirst()
+                                        .span()
+                                        .getFileId()
+                                        .getId()),
+                () ->
+                        assertTrue(
+                                service.completion(source, ast, supplemental, offset).stream()
+                                        .anyMatch(candidate -> candidate.label().equals("down"))),
+                () ->
+                        assertEquals(
+                                "down() -> bool",
+                                service.signatureHelp(source, ast, supplemental, offset + 5)
+                                        .orElseThrow()
+                                        .signatures()
+                                        .getFirst()
+                                        .label()));
     }
 
     @Test
     void shouldResolveGeneralCompletionAndHoverAcrossLocalAndImportedSymbols() {
-        final var source = """
+        final var source =
+                """
                 import { Log } from @sdk:log;
 
                 fn helper(value: int) -> int {
@@ -235,34 +348,55 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplementalTopDecls = supplementalTopDecls("""
-                declare service Log {
-                  fn info(message: str) -> void {
-                    return;
-                  }
-                }
-                """);
+        final var supplementalTopDecls =
+                supplementalTopDecls(
+                        """
+                        declare service Log {
+                          fn info(message: str) -> void {
+                            return;
+                          }
+                        }
+                        """);
 
-        final var completions = service.completion(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("return total"));
+        final var completions =
+                service.completion(
+                        source, ast, supplementalTopDecls, source.indexOf("return total"));
 
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("fn") && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("from") && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("for") && candidate.detail().contains("until")));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("value") && candidate.kind() == PbsEditorialSymbolKind.PARAMETER));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("total") && candidate.kind() == PbsEditorialSymbolKind.LOCAL));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("Log") && candidate.kind() == PbsEditorialSymbolKind.SERVICE));
-        assertTrue(completions.stream().anyMatch(candidate ->
-                candidate.label().equals("helper") && candidate.kind() == PbsEditorialSymbolKind.FUNCTION));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("fn")
+                                        && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("from")
+                                        && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("for")
+                                        && candidate.detail().contains("until")));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("value")
+                                        && candidate.kind() == PbsEditorialSymbolKind.PARAMETER));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("total")
+                                        && candidate.kind() == PbsEditorialSymbolKind.LOCAL));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("Log")
+                                        && candidate.kind() == PbsEditorialSymbolKind.SERVICE));
+        assertTrue(
+                completions.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("helper")
+                                        && candidate.kind() == PbsEditorialSymbolKind.FUNCTION));
 
         final var parameterHover = requireHover(source, ast, supplementalTopDecls, "value;");
         assertEquals(PbsEditorialSymbolKind.PARAMETER, parameterHover.kind());
@@ -275,7 +409,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldResolveMemberCompletionAndHoverForImportedHostAndBuiltinTypes() {
-        final var source = """
+        final var source =
+                """
                 import { Input } from @sdk:input;
 
                 fn main() -> void {
@@ -285,46 +420,54 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplementalTopDecls = supplementalTopDecls("""
-                declare builtin type InputTouch(
-                  pub x: int
-                ) {
-                  fn x_axis() -> int;
-                }
+        final var supplementalTopDecls =
+                supplementalTopDecls(
+                        """
+                        declare builtin type InputTouch(
+                          pub x: int
+                        ) {
+                          fn x_axis() -> int;
+                        }
 
-                declare host Input {
-                  fn touch() -> InputTouch;
-                  fn pad() -> InputPad;
-                }
+                        declare host Input {
+                          fn touch() -> InputTouch;
+                          fn pad() -> InputPad;
+                        }
 
-                declare builtin type InputPad(
-                  pub id: int
-                ) {
-                  fn strength() -> int;
-                }
-                """);
+                        declare builtin type InputPad(
+                          pub id: int
+                        ) {
+                          fn strength() -> int;
+                        }
+                        """);
 
-        final var hostMembers = service.completion(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("touch();"));
+        final var hostMembers =
+                service.completion(source, ast, supplementalTopDecls, source.indexOf("touch();"));
 
-        assertTrue(hostMembers.stream().anyMatch(candidate ->
-                candidate.label().equals("touch") && candidate.kind() == PbsEditorialSymbolKind.METHOD));
-        assertTrue(hostMembers.stream().anyMatch(candidate ->
-                candidate.label().equals("pad") && candidate.kind() == PbsEditorialSymbolKind.METHOD));
+        assertTrue(
+                hostMembers.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("touch")
+                                        && candidate.kind() == PbsEditorialSymbolKind.METHOD));
+        assertTrue(
+                hostMembers.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("pad")
+                                        && candidate.kind() == PbsEditorialSymbolKind.METHOD));
 
-        final var builtinMembers = service.completion(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("x_axis();"));
+        final var builtinMembers =
+                service.completion(source, ast, supplementalTopDecls, source.indexOf("x_axis();"));
 
-        assertTrue(builtinMembers.stream().anyMatch(candidate ->
-                candidate.label().equals("x") && candidate.kind() == PbsEditorialSymbolKind.FIELD));
-        assertTrue(builtinMembers.stream().anyMatch(candidate ->
-                candidate.label().equals("x_axis") && candidate.kind() == PbsEditorialSymbolKind.METHOD));
+        assertTrue(
+                builtinMembers.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("x")
+                                        && candidate.kind() == PbsEditorialSymbolKind.FIELD));
+        assertTrue(
+                builtinMembers.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("x_axis")
+                                        && candidate.kind() == PbsEditorialSymbolKind.METHOD));
 
         final var builtinTypeHover = requireHover(source, ast, supplementalTopDecls, "InputTouch");
         assertEquals(PbsEditorialSymbolKind.BUILTIN_TYPE, builtinTypeHover.kind());
@@ -336,7 +479,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldExposeDocMetadataOnTopLevelSymbolHover() {
-        final var source = """
+        final var source =
+                """
                 [Doc(markdown = \"""
                 Runs the program.
 
@@ -354,7 +498,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldExposeDocMetadataOnMemberHover() {
-        final var source = """
+        final var source =
+                """
                 import { Gfx } from @sdk:gfx;
 
                 fn main() -> void {
@@ -362,14 +507,16 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplementalTopDecls = supplementalTopDecls("""
-                declare host Gfx {
-                  [Doc(markdown = \"""
-                  Draws a single pixel.
-                  \""")]
-                  fn draw_pixel(x: int, y: int, color: int) -> void;
-                }
-                """);
+        final var supplementalTopDecls =
+                supplementalTopDecls(
+                        """
+                        declare host Gfx {
+                          [Doc(markdown = \"""
+                          Draws a single pixel.
+                          \""")]
+                          fn draw_pixel(x: int, y: int, color: int) -> void;
+                        }
+                        """);
 
         final var hover = requireHover(source, ast, supplementalTopDecls, "draw_pixel");
 
@@ -379,7 +526,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldResolveSignatureHelpForFunctionMethodAndConstructorCalls() {
-        final var source = """
+        final var source =
+                """
                 declare struct Vec() {
                   fn blend(dx: int, dy: int) -> int { return dx; }
                 }
@@ -394,29 +542,25 @@ final class PbsEditorialSupportServiceTest {
                 """;
         final var ast = parseOrdinary(source);
 
-        final var functionHelp = service.signatureHelp(
-                source,
-                ast,
-                ReadOnlyList.empty(),
-                source.indexOf("2);"));
+        final var functionHelp =
+                service.signatureHelp(source, ast, ReadOnlyList.empty(), source.indexOf("2);"));
         assertTrue(functionHelp.isPresent());
-        assertEquals("mix(left: int, right: int) -> int", functionHelp.orElseThrow().signatures().getFirst().label());
+        assertEquals(
+                "mix(left: int, right: int) -> int",
+                functionHelp.orElseThrow().signatures().getFirst().label());
         assertEquals(1, functionHelp.orElseThrow().activeParameter());
 
-        final var methodHelp = service.signatureHelp(
-                source,
-                ast,
-                ReadOnlyList.empty(),
-                source.lastIndexOf("2);"));
+        final var methodHelp =
+                service.signatureHelp(source, ast, ReadOnlyList.empty(), source.lastIndexOf("2);"));
         assertTrue(methodHelp.isPresent());
-        assertEquals("blend(dx: int, dy: int) -> int", methodHelp.orElseThrow().signatures().getFirst().label());
+        assertEquals(
+                "blend(dx: int, dy: int) -> int",
+                methodHelp.orElseThrow().signatures().getFirst().label());
         assertEquals(1, methodHelp.orElseThrow().activeParameter());
 
-        final var constructorHelp = service.signatureHelp(
-                source,
-                ast,
-                ReadOnlyList.empty(),
-                source.indexOf("Vec();") + 4);
+        final var constructorHelp =
+                service.signatureHelp(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("Vec();") + 4);
         assertTrue(constructorHelp.isPresent());
         assertEquals("Vec()", constructorHelp.orElseThrow().signatures().getFirst().label());
 
@@ -427,7 +571,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void showsTheDefaultConstructorOnlyWhenEveryFieldHasAnInitialValue() {
-        var source = """
+        var source =
+                """
                 declare struct Ready pub mut (count: int = 0, active: bool = false);
                 declare struct Required(pub id: int, pub mut active: bool = false);
                 declare struct ReadOnly(pub id: int = 1);
@@ -435,20 +580,51 @@ final class PbsEditorialSupportServiceTest {
                 """;
         var ast = parseOrdinary(source);
         var empty = ReadOnlyList.<PbsAst.TopDecl>empty();
-        var ready = service.signatureHelp(source, ast, empty, source.indexOf("new Ready(") + "new Ready(".length())
-                .orElseThrow().signatures().stream().map(PbsEditorialSignature::label).toList();
+        var ready =
+                service
+                        .signatureHelp(
+                                source,
+                                ast,
+                                empty,
+                                source.indexOf("new Ready(") + "new Ready(".length())
+                        .orElseThrow()
+                        .signatures()
+                        .stream()
+                        .map(PbsEditorialSignature::label)
+                        .toList();
         assertEquals(List.of("Ready()", "Ready(count: int, active: bool)"), ready);
-        var required = service.signatureHelp(source, ast, empty, source.indexOf("new Required(") + "new Required(".length())
-                .orElseThrow().signatures().stream().map(PbsEditorialSignature::label).toList();
+        var required =
+                service
+                        .signatureHelp(
+                                source,
+                                ast,
+                                empty,
+                                source.indexOf("new Required(") + "new Required(".length())
+                        .orElseThrow()
+                        .signatures()
+                        .stream()
+                        .map(PbsEditorialSignature::label)
+                        .toList();
         assertEquals(List.of("Required(id: int, active: bool)"), required);
-        var readOnly = service.signatureHelp(source, ast, empty, source.indexOf("new ReadOnly(") + "new ReadOnly(".length())
-                .orElseThrow().signatures().stream().map(PbsEditorialSignature::label).toList();
+        var readOnly =
+                service
+                        .signatureHelp(
+                                source,
+                                ast,
+                                empty,
+                                source.indexOf("new ReadOnly(") + "new ReadOnly(".length())
+                        .orElseThrow()
+                        .signatures()
+                        .stream()
+                        .map(PbsEditorialSignature::label)
+                        .toList();
         assertEquals(List.of("ReadOnly(id: int)"), readOnly);
     }
 
     @Test
     void distinguishesPositionalAndNamedConstructorsWithDefaultedFields() {
-        var source = """
+        var source =
+                """
                 declare struct Private(value: int = 0) { ctor make() {} }
                 declare struct Ready(pub mut value: int = 0) { ctor make(n: int) { this.value = n; } }
                 declare struct Generic<T>(pub mut value: int = 0) { ctor make(n: int) { this.value = n; } }
@@ -459,21 +635,34 @@ final class PbsEditorialSupportServiceTest {
                 """;
         var ast = parseOrdinary(source);
         var empty = ReadOnlyList.<PbsAst.TopDecl>empty();
-        for (var entry : java.util.Map.of(
-                "new Private(", List.of("Private(value: int)"),
-                "new Private.make(", List.of("Private.make()"),
-                "new Ready(", List.of("Ready()", "Ready(value: int)"),
-                "new Ready.make(", List.of("Ready.make(n: int)"),
-                "new Generic<int>.make(", List.of("Generic<int>.make(n: int)")).entrySet()) {
-            var labels = service.signatureHelp(source, ast, empty, source.indexOf(entry.getKey()) + entry.getKey().length())
-                    .orElseThrow().signatures().stream().map(PbsEditorialSignature::label).toList();
+        for (var entry :
+                Map.of(
+                                "new Private(", List.of("Private(value: int)"),
+                                "new Private.make(", List.of("Private.make()"),
+                                "new Ready(", List.of("Ready()", "Ready(value: int)"),
+                                "new Ready.make(", List.of("Ready.make(n: int)"),
+                                "new Generic<int>.make(", List.of("Generic<int>.make(n: int)"))
+                        .entrySet()) {
+            var labels =
+                    service
+                            .signatureHelp(
+                                    source,
+                                    ast,
+                                    empty,
+                                    source.indexOf(entry.getKey()) + entry.getKey().length())
+                            .orElseThrow()
+                            .signatures()
+                            .stream()
+                            .map(PbsEditorialSignature::label)
+                            .toList();
             assertEquals(entry.getValue(), labels, entry.getKey());
         }
     }
 
     @Test
     void shouldPreserveSemanticParameterNamesForHostAndBuiltinCallables() {
-        final var source = """
+        final var source =
+                """
                 import { Gfx, Sprite } from @sdk:gfx;
 
                 fn main(sprite: Sprite) -> void {
@@ -482,49 +671,52 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplementalTopDecls = supplementalTopDecls("""
-                declare host Gfx {
-                  fn draw_pixel(x: int, y: int, color: int) -> void;
-                }
+        final var supplementalTopDecls =
+                supplementalTopDecls(
+                        """
+                        declare host Gfx {
+                          fn draw_pixel(x: int, y: int, color: int) -> void;
+                        }
 
-                declare builtin type Sprite(
-                  pub id: int
-                ) {
-                  fn blit(x: int, y: int) -> void;
-                }
-                """);
+                        declare builtin type Sprite(
+                          pub id: int
+                        ) {
+                          fn blit(x: int, y: int) -> void;
+                        }
+                        """);
 
-        final var hostHelp = service.signatureHelp(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("2, 3"));
+        final var hostHelp =
+                service.signatureHelp(source, ast, supplementalTopDecls, source.indexOf("2, 3"));
         assertTrue(hostHelp.isPresent());
-        assertEquals("draw_pixel(x: int, y: int, color: int) -> void", hostHelp.orElseThrow().signatures().getFirst().label());
+        assertEquals(
+                "draw_pixel(x: int, y: int, color: int) -> void",
+                hostHelp.orElseThrow().signatures().getFirst().label());
         assertFalse(hostHelp.orElseThrow().signatures().getFirst().label().contains("arg"));
 
-        final var builtinHelp = service.signatureHelp(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("5);"));
+        final var builtinHelp =
+                service.signatureHelp(source, ast, supplementalTopDecls, source.indexOf("5);"));
         assertTrue(builtinHelp.isPresent());
-        assertEquals("blit(x: int, y: int) -> void", builtinHelp.orElseThrow().signatures().getFirst().label());
+        assertEquals(
+                "blit(x: int, y: int) -> void",
+                builtinHelp.orElseThrow().signatures().getFirst().label());
         assertFalse(builtinHelp.orElseThrow().signatures().getFirst().label().contains("arg"));
 
-        final var hostCompletion = service.completion(
-                source,
-                ast,
-                supplementalTopDecls,
-                source.indexOf("draw_pixel"));
-        assertTrue(hostCompletion.stream().anyMatch(candidate ->
-                candidate.label().equals("draw_pixel")
-                        && candidate.detail().equals("draw_pixel(x: int, y: int, color: int) -> void")));
+        final var hostCompletion =
+                service.completion(source, ast, supplementalTopDecls, source.indexOf("draw_pixel"));
+        assertTrue(
+                hostCompletion.stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("draw_pixel")
+                                        && candidate
+                                                .detail()
+                                                .equals(
+                                                        "draw_pixel(x: int, y: int, color: int) -> void")));
     }
 
     @Test
     void shouldResolveDefinitionForLocalsParametersMembersAndCanonicalImports() {
-        final var source = """
+        final var source =
+                """
                 import { Log as Logger } from @sdk:log;
 
                 fn helper(value: int) -> int {
@@ -535,13 +727,15 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplementalTopDecls = supplementalTopDecls("""
-                declare service Log {
-                  fn info(message: str) -> void {
-                    return;
-                  }
-                }
-                """);
+        final var supplementalTopDecls =
+                supplementalTopDecls(
+                        """
+                        declare service Log {
+                          fn info(message: str) -> void {
+                            return;
+                          }
+                        }
+                        """);
 
         final var parameter = requireDefinition(source, ast, supplementalTopDecls, "value;");
         assertEquals(1, parameter.size());
@@ -561,20 +755,28 @@ final class PbsEditorialSupportServiceTest {
         final var imported = requireDefinition(source, ast, supplementalTopDecls, "Logger.info");
         assertEquals(1, imported.size());
         assertEquals(100, imported.getFirst().span().getFileId().getId());
-        assertNotEquals(ast.span().getFileId().getId(), imported.getFirst().span().getFileId().getId());
+        assertNotEquals(
+                ast.span().getFileId().getId(), imported.getFirst().span().getFileId().getId());
 
         final var member = requireDefinition(source, ast, supplementalTopDecls, "info(");
         assertEquals(1, member.size());
         assertEquals(100, member.getFirst().span().getFileId().getId());
 
-        assertTrue(service.definition(source, ast, supplementalTopDecls, source.indexOf("fn helper")).isEmpty());
-        assertTrue(service.definition(source, ast, supplementalTopDecls, source.indexOf("int")).isEmpty());
-        assertTrue(service.definition(source, ast, supplementalTopDecls, source.indexOf("missingName")).isEmpty());
+        assertTrue(
+                service.definition(source, ast, supplementalTopDecls, source.indexOf("fn helper"))
+                        .isEmpty());
+        assertTrue(
+                service.definition(source, ast, supplementalTopDecls, source.indexOf("int"))
+                        .isEmpty());
+        assertTrue(
+                service.definition(source, ast, supplementalTopDecls, source.indexOf("missingName"))
+                        .isEmpty());
     }
 
     @Test
     void shouldReturnEveryMatchingDeclarationLocationForOverloadedMembers() {
-        final var source = """
+        final var source =
+                """
                 declare struct Vec() {
                   fn blend(dx: int) -> int { return dx; }
                   fn blend(dx: int, dy: int) -> int { return dx; }
@@ -593,7 +795,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldCollectSameFileReferencesForPhysicalSymbolsAndSkipTrivia() {
-        final var source = """
+        final var source =
+                """
                 fn helper(value: int) -> int {
                   let total = value;
                   return total;
@@ -609,32 +812,65 @@ final class PbsEditorialSupportServiceTest {
                 """;
         final var ast = parseOrdinary(source);
 
-        final var helperRefs = service.references(source, ast, ReadOnlyList.empty(), source.indexOf("helper(1)"));
+        final var helperRefs =
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("helper(1)"));
         assertEquals(3, helperRefs.size(), helperRefs.toString());
-        assertTrue(helperRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("helper(value"))));
-        assertTrue(helperRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("helper(1)"))));
-        assertTrue(helperRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("helper(2)"))));
-        assertTrue(helperRefs.stream().noneMatch(location -> location.span().contains(source.indexOf("// helper"))));
-        assertTrue(helperRefs.stream().noneMatch(location -> location.span().contains(source.indexOf("\"helper\""))));
+        assertTrue(
+                helperRefs.stream()
+                        .anyMatch(location ->
+                                location.span().contains(source.indexOf("helper(value"))));
+        assertTrue(
+                helperRefs.stream()
+                        .anyMatch(
+                                location -> location.span().contains(source.indexOf("helper(1)"))));
+        assertTrue(
+                helperRefs.stream()
+                        .anyMatch(
+                                location -> location.span().contains(source.indexOf("helper(2)"))));
+        assertTrue(
+                helperRefs.stream()
+                        .noneMatch(
+                                location -> location.span().contains(source.indexOf("// helper"))));
+        assertTrue(
+                helperRefs.stream()
+                        .noneMatch(location ->
+                                location.span().contains(source.indexOf("\"helper\""))));
 
-        final var parameterRefs = service.references(source, ast, ReadOnlyList.empty(), source.indexOf("value;"));
+        final var parameterRefs =
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("value;"));
         assertEquals(2, parameterRefs.size());
-        assertTrue(parameterRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("value: int"))));
-        assertTrue(parameterRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("value;"))));
+        assertTrue(
+                parameterRefs.stream()
+                        .anyMatch(location ->
+                                location.span().contains(source.indexOf("value: int"))));
+        assertTrue(
+                parameterRefs.stream()
+                        .anyMatch(location -> location.span().contains(source.indexOf("value;"))));
 
-        final var localRefs = service.references(source, ast, ReadOnlyList.empty(), source.indexOf("total;"));
+        final var localRefs =
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("total;"));
         assertEquals(1, localRefs.size());
         assertTrue(localRefs.getFirst().span().contains(source.indexOf("total;")));
-        assertTrue(service.definition(source, ast, ReadOnlyList.empty(), source.indexOf("total = value")).isEmpty());
+        assertTrue(
+                service.definition(
+                                source, ast, ReadOnlyList.empty(), source.indexOf("total = value"))
+                        .isEmpty());
 
-        assertTrue(service.references(source, ast, ReadOnlyList.empty(), source.indexOf("fn helper")).isEmpty());
-        assertTrue(service.references(source, ast, ReadOnlyList.empty(), source.indexOf("int")).isEmpty());
-        assertTrue(service.references(source, ast, ReadOnlyList.empty(), source.indexOf("missingName")).isEmpty());
+        assertTrue(
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("fn helper"))
+                        .isEmpty());
+        assertTrue(
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("int"))
+                        .isEmpty());
+        assertTrue(
+                service.references(source, ast, ReadOnlyList.empty(), source.indexOf("missingName"))
+                        .isEmpty());
     }
 
     @Test
     void declarationUsageLookupKeepsRecursionAndUsesExactBindingNames() {
-        final var source = """
+        final var source =
+                """
                 declare struct Counter() {
                     fn advance(next: int) -> int {
                         return this.advance(next);
@@ -646,24 +882,34 @@ final class PbsEditorialSupportServiceTest {
                 }
                 fn unused() -> void {}
                 """;
-        final var cursor = new PbsEditorialSupportService.EditorialDocument(
-                source, parseOrdinary(source), ReadOnlyList.empty(), null);
-        assertEquals(List.of((long) source.indexOf("helper(total")),
+        final var cursor =
+                new PbsEditorialSupportService.EditorialDocument(
+                        source, parseOrdinary(source), ReadOnlyList.empty(), null);
+        assertEquals(
+                List.of((long) source.indexOf("helper(total")),
                 usageStarts(cursor, source.indexOf("helper(value")));
-        assertEquals(List.of((long) source.indexOf("advance(next);")),
+        assertEquals(
+                List.of((long) source.indexOf("advance(next);")),
                 usageStarts(cursor, source.indexOf("advance(next:")));
-        assertEquals(List.of((long) source.indexOf("value;")),
+        assertEquals(
+                List.of((long) source.indexOf("value;")),
                 usageStarts(cursor, source.indexOf("value: int")));
-        assertEquals(List.of((long) source.indexOf("total);")),
+        assertEquals(
+                List.of((long) source.indexOf("total);")),
                 usageStarts(cursor, source.indexOf("total =")));
         assertTrue(usageStarts(cursor, source.indexOf("unused")).isEmpty());
-        assertTrue(service.usagesAtDeclaration(cursor, source.indexOf("helper(total"), List::of).isEmpty());
-        assertTrue(service.usagesAtDeclaration(cursor, source.indexOf("advance(next);"), List::of).isEmpty());
+        assertTrue(
+                service.usagesAtDeclaration(cursor, source.indexOf("helper(total"), List::of)
+                        .isEmpty());
+        assertTrue(
+                service.usagesAtDeclaration(cursor, source.indexOf("advance(next);"), List::of)
+                        .isEmpty());
     }
 
     @Test
     void declarationUsageLookupKeepsScopedInitializerAndIteratorReferencesSeparate() {
-        final var source = """
+        final var source =
+                """
                 declare struct Point();
                 declare contract Sample { fn update(item: Point) -> void; }
                 implements Sample for Point using receiver {
@@ -675,27 +921,35 @@ final class PbsEditorialSupportServiceTest {
                     return value;
                 }
                 """;
-        final var cursor = new PbsEditorialSupportService.EditorialDocument(
-                source, parseOrdinary(source), ReadOnlyList.empty(), null);
-        assertEquals(List.of((long) source.indexOf("value;"), (long) source.lastIndexOf("value;")),
+        final var cursor =
+                new PbsEditorialSupportService.EditorialDocument(
+                        source, parseOrdinary(source), ReadOnlyList.empty(), null);
+        assertEquals(
+                List.of((long) source.indexOf("value;"), (long) source.lastIndexOf("value;")),
                 usageStarts(cursor, source.indexOf("value: int")));
-        assertEquals(List.of((long) source.indexOf("return value;") + "return ".length()),
+        assertEquals(
+                List.of((long) source.indexOf("return value;") + "return ".length()),
                 usageStarts(cursor, source.indexOf("value =")));
-        assertEquals(List.of((long) source.indexOf("index;")),
+        assertEquals(
+                List.of((long) source.indexOf("index;")),
                 usageStarts(cursor, source.indexOf("index: int")));
         assertTrue(usageStarts(cursor, source.indexOf("item: Point")).isEmpty());
-        assertEquals(List.of((long) source.indexOf("item;")),
+        assertEquals(
+                List.of((long) source.indexOf("item;")),
                 usageStarts(cursor, source.lastIndexOf("item: Point")));
     }
 
-    private List<Long> usageStarts(PbsEditorialSupportService.EditorialDocument cursor, int offset) {
+    private List<Long> usageStarts(
+            PbsEditorialSupportService.EditorialDocument cursor, int offset) {
         return service.usagesAtDeclaration(cursor, offset, List::of).orElseThrow().stream()
-                .map(usage -> usage.span().getStart()).toList();
+                .map(usage -> usage.span().getStart())
+                .toList();
     }
 
     @Test
     void shouldCollectImportedAndOverloadedReferencesByDefinitionIntersection() {
-        final var importedSource = """
+        final var importedSource =
+                """
                 declare service Log {
                   fn info(message: str) -> void {
                     return;
@@ -703,7 +957,8 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var importedAst = parseInterface(importedSource, new FileId(100));
-        final var source = """
+        final var source =
+                """
                 import { Log as Logger } from @sdk:log;
 
                 declare struct Vec() {
@@ -720,23 +975,37 @@ final class PbsEditorialSupportServiceTest {
         final var ast = parseOrdinary(source);
         final var supplementalTopDecls = importedAst.topDecls();
 
-        final var infoRefs = service.references(
-                new PbsEditorialSupportService.EditorialDocument(source, ast, supplementalTopDecls, null),
-                source.indexOf("info(\"a\")"),
-                List.of(
-                        new PbsEditorialSupportService.EditorialDocument(source, ast, supplementalTopDecls, null),
+        final var infoRefs =
+                service.references(
                         new PbsEditorialSupportService.EditorialDocument(
-                                importedSource,
-                                importedAst,
-                                ReadOnlyList.empty(),
-                                null)));
-        assertEquals(2, infoRefs.stream().filter(location -> location.span().getFileId().getId() == 0).count());
-        assertTrue(infoRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("info(\"a\")"))));
-        assertTrue(infoRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("info(\"b\")"))));
+                                source, ast, supplementalTopDecls, null),
+                        source.indexOf("info(\"a\")"),
+                        List.of(
+                                new PbsEditorialSupportService.EditorialDocument(
+                                        source, ast, supplementalTopDecls, null),
+                                new PbsEditorialSupportService.EditorialDocument(
+                                        importedSource, importedAst, ReadOnlyList.empty(), null)));
+        assertEquals(
+                2,
+                infoRefs.stream()
+                        .filter(location -> location.span().getFileId().getId() == 0)
+                        .count());
+        assertTrue(
+                infoRefs.stream()
+                        .anyMatch(location ->
+                                location.span().contains(source.indexOf("info(\"a\")"))));
+        assertTrue(
+                infoRefs.stream()
+                        .anyMatch(location ->
+                                location.span().contains(source.indexOf("info(\"b\")"))));
 
-        final var blendRefs = service.references(source, ast, supplementalTopDecls, source.indexOf("blend(1"));
-        assertTrue(blendRefs.stream().anyMatch(location -> location.span().contains(source.indexOf("blend(1"))));
-        final var blendIdentity = service.definition(source, ast, supplementalTopDecls, source.indexOf("blend(1"));
+        final var blendRefs =
+                service.references(source, ast, supplementalTopDecls, source.indexOf("blend(1"));
+        assertTrue(
+                blendRefs.stream()
+                        .anyMatch(location -> location.span().contains(source.indexOf("blend(1"))));
+        final var blendIdentity =
+                service.definition(source, ast, supplementalTopDecls, source.indexOf("blend(1"));
         assertEquals(2, blendIdentity.size());
     }
 
@@ -754,7 +1023,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldBuildAstBackedOutlineHierarchyAndKeepOverloadsAsSiblings() {
-        final var source = """
+        final var source =
+                """
                 import { Log } from @sdk:log;
 
                 [Init]
@@ -782,21 +1052,26 @@ final class PbsEditorialSupportServiceTest {
         final var ast = parseOrdinary(source);
         final var symbols = service.documentSymbols(ast);
 
-        assertEquals(List.of(
-                "init",
-                "helper",
-                "helper",
-                "Point",
-                "TickLike",
-                "Physics",
-                "Io",
-                "Mode",
-                "OnClick",
-                "STATE",
-                "LIMIT",
-                "TickLike",
-                "frame"), names(symbols));
-        assertTrue(symbols.stream().noneMatch(symbol -> symbol.name().equals("Log") || symbol.name().equals("local")));
+        assertEquals(
+                List.of(
+                        "init",
+                        "helper",
+                        "helper",
+                        "Point",
+                        "TickLike",
+                        "Physics",
+                        "Io",
+                        "Mode",
+                        "OnClick",
+                        "STATE",
+                        "LIMIT",
+                        "TickLike",
+                        "frame"),
+                names(symbols));
+        assertTrue(
+                symbols.stream()
+                        .noneMatch(symbol ->
+                                symbol.name().equals("Log") || symbol.name().equals("local")));
         assertTrue(symbols.getFirst().name().equals("init"));
         assertFalse(symbols.getFirst().name().contains("Init"));
         assertEquals("(a: int) -> int", symbols.get(1).detail());
@@ -846,7 +1121,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldFlattenOutlineMembersForWorkspaceSearchAndFilterByName() {
-        final var source = """
+        final var source =
+                """
                 import { Log } from @sdk:log;
 
                 declare struct Vec(x: int) {
@@ -864,21 +1140,33 @@ final class PbsEditorialSupportServiceTest {
                 """;
         final var ast = parseOrdinary(source);
         final var all = service.workspaceSymbols(ast, "");
-        assertEquals(List.of(
-                "Vec",
-                "x",
-                "make",
-                "blend",
-                "helper",
-                "helper",
-                "frame"), all.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
+        assertEquals(
+                List.of("Vec", "x", "make", "blend", "helper", "helper", "frame"),
+                all.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
         assertEquals("", all.getFirst().containerName());
-        assertEquals("Vec", all.stream().filter(symbol -> symbol.name().equals("blend")).findFirst().orElseThrow().containerName());
-        assertEquals("Vec", all.stream().filter(symbol -> symbol.name().equals("x")).findFirst().orElseThrow().containerName());
-        assertTrue(all.stream().noneMatch(symbol -> symbol.name().equals("Log") || symbol.name().equals("local")));
+        assertEquals(
+                "Vec",
+                all.stream()
+                        .filter(symbol -> symbol.name().equals("blend"))
+                        .findFirst()
+                        .orElseThrow()
+                        .containerName());
+        assertEquals(
+                "Vec",
+                all.stream()
+                        .filter(symbol -> symbol.name().equals("x"))
+                        .findFirst()
+                        .orElseThrow()
+                        .containerName());
+        assertTrue(
+                all.stream()
+                        .noneMatch(symbol ->
+                                symbol.name().equals("Log") || symbol.name().equals("local")));
 
         final var blendHits = service.workspaceSymbols(ast, "BLEND");
-        assertEquals(List.of("blend"), blendHits.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
+        assertEquals(
+                List.of("blend"),
+                blendHits.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
         assertEquals("Vec", blendHits.getFirst().containerName());
 
         final var helperHits = service.workspaceSymbols(ast, "helper");
@@ -891,7 +1179,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void shouldOmitInvalidDeclarationsAndKeepNamedDeclsFromRecoveredAst() {
-        final var source = """
+        final var source =
+                """
                 declare ;
                 fn ok() -> int { return 1; }
                 """;
@@ -900,12 +1189,15 @@ final class PbsEditorialSupportServiceTest {
         assertEquals(List.of("ok"), names(symbols));
         assertEquals(PbsEditorialSymbolKind.FUNCTION, symbols.getFirst().kind());
         final var workspaceSymbols = service.workspaceSymbols(ast, "");
-        assertEquals(List.of("ok"), workspaceSymbols.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
+        assertEquals(
+                List.of("ok"),
+                workspaceSymbols.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
     }
 
     @Test
     void shouldOutlineHostAndBuiltinTypeDeclarationsFromInterfaceModules() {
-        final var source = """
+        final var source =
+                """
                 declare host Gfx {
                   fn clear(color: int) -> void;
                 }
@@ -926,7 +1218,8 @@ final class PbsEditorialSupportServiceTest {
 
     @Test
     void renameRejectsNominalNameCollisionAndReferenceScopeCapture() {
-        final String source = """
+        final String source =
+                """
                 declare struct Alpha();
                 declare struct Beta();
                 declare const value: int = 2;
@@ -936,17 +1229,21 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var nominal = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("Alpha"), "Beta");
+        final var nominal =
+                service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("Alpha"), "Beta");
         assertFalse(nominal.allowed());
         assertEquals("name collision", nominal.refusal());
-        final var binding = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("value"), "replacement");
+        final var binding =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("value"), "replacement");
         assertFalse(binding.allowed());
         assertEquals("name collision", binding.refusal());
     }
 
     @Test
     void renameRewritesPhysicalFunctionSitesAndSkipsCommentsStringsAndCollisions() {
-        final var source = """
+        final var source =
+                """
                 fn helper() -> int { return 1; }
 
                 fn helper(value: int) -> int { return value; }
@@ -959,23 +1256,33 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var renamed = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "aid");
+        final var renamed =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "aid");
         assertTrue(renamed.allowed(), renamed.refusal());
         assertEquals(4, renamed.sites().size(), renamed.sites().toString());
-        assertTrue(service.prepareRename(source, ast, ReadOnlyList.empty(), source.indexOf("helper();")).isPresent());
+        assertTrue(
+                service.prepareRename(
+                                source, ast, ReadOnlyList.empty(), source.indexOf("helper();"))
+                        .isPresent());
 
-        final var keyword = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "fn");
+        final var keyword =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "fn");
         assertFalse(keyword.allowed());
         assertEquals("invalid identifier", keyword.refusal());
 
-        final var collision = service.rename(source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "frame");
+        final var collision =
+                service.rename(
+                        source, ast, ReadOnlyList.empty(), source.indexOf("helper();"), "frame");
         assertFalse(collision.allowed());
         assertEquals("name collision", collision.refusal());
     }
 
     @Test
     void renameAllowsLocalNameSpanAndRefusesAliasBuiltinAndErrorLabel() {
-        final var source = """
+        final var source =
+                """
                 import { Log as Logger } from @sdk:log;
 
                 declare error Boom {
@@ -990,51 +1297,42 @@ final class PbsEditorialSupportServiceTest {
                 }
                 """;
         final var ast = parseOrdinary(source);
-        final var supplemental = supplementalTopDecls("""
-                declare service Log {
-                  fn info(message: str) -> void {
-                    return;
-                  }
-                }
-                """);
+        final var supplemental =
+                supplementalTopDecls(
+                        """
+                        declare service Log {
+                          fn info(message: str) -> void {
+                            return;
+                          }
+                        }
+                        """);
 
-        final var local = service.rename(
-                source,
-                ast,
-                supplemental,
-                source.indexOf("total ="),
-                "sum");
+        final var local =
+                service.rename(source, ast, supplemental, source.indexOf("total ="), "sum");
         assertTrue(local.allowed(), local.refusal());
         assertEquals(2, local.sites().size(), local.sites().toString());
 
-        final var alias = service.prepareRename(
-                source,
-                ast,
-                supplemental,
-                source.indexOf("Logger.info"));
+        final var alias =
+                service.prepareRename(source, ast, supplemental, source.indexOf("Logger.info"));
         assertTrue(alias.isEmpty());
 
-        final var builtin = service.prepareRename(
-                source,
-                ast,
-                supplemental,
-                source.indexOf("int = total"));
+        final var builtin =
+                service.prepareRename(source, ast, supplemental, source.indexOf("int = total"));
         assertTrue(builtin.isEmpty());
 
-        final var errorLabel = service.prepareRename(
-                source,
-                ast,
-                supplemental,
-                source.indexOf("Missing"));
+        final var errorLabel =
+                service.prepareRename(source, ast, supplemental, source.indexOf("Missing"));
         assertTrue(errorLabel.isEmpty());
     }
 
     @Test
     void renameOfExportDoesNotRewriteDifferingAlias() {
-        final var exporter = """
+        final var exporter =
+                """
                 fn helper() -> int { return 1; }
                 """;
-        final var importer = """
+        final var importer =
+                """
                 import { helper as aid } from @sdk:log;
 
                 fn frame() -> void {
@@ -1043,31 +1341,34 @@ final class PbsEditorialSupportServiceTest {
                 """;
         final var exporterAst = parse(exporter, new FileId(1), PbsParser.ParseMode.ORDINARY);
         final var importerAst = parseOrdinary(importer);
-        final var exporterDoc = new PbsEditorialSupportService.EditorialDocument(
-                exporter,
-                exporterAst,
-                ReadOnlyList.empty(),
-                p.studio.compiler.messages.FESurfaceContext.empty());
-        final var importerDoc = new PbsEditorialSupportService.EditorialDocument(
-                importer,
-                importerAst,
-                exporterAst.topDecls(),
-                p.studio.compiler.messages.FESurfaceContext.empty());
-        final var renamed = service.rename(
-                exporterDoc,
-                exporter.indexOf("helper"),
-                "renamed",
-                List.of(exporterDoc, importerDoc));
+        final var exporterDoc =
+                new PbsEditorialSupportService.EditorialDocument(
+                        exporter, exporterAst, ReadOnlyList.empty(), FESurfaceContext.empty());
+        final var importerDoc =
+                new PbsEditorialSupportService.EditorialDocument(
+                        importer, importerAst, exporterAst.topDecls(), FESurfaceContext.empty());
+        final var renamed =
+                service.rename(
+                        exporterDoc,
+                        exporter.indexOf("helper"),
+                        "renamed",
+                        List.of(exporterDoc, importerDoc));
         assertTrue(renamed.allowed(), renamed.refusal());
         assertEquals(2, renamed.sites().size(), renamed.sites().toString());
-        assertTrue(renamed.sites().stream().anyMatch(site ->
-                site.span().getFileId().equals(exporterAst.span().getFileId())));
-        assertTrue(renamed.sites().stream().anyMatch(site ->
-                site.span().getFileId().equals(importerAst.span().getFileId())));
+        assertTrue(
+                renamed.sites().stream()
+                        .anyMatch(site ->
+                                site.span().getFileId().equals(exporterAst.span().getFileId())));
+        assertTrue(
+                renamed.sites().stream()
+                        .anyMatch(site ->
+                                site.span().getFileId().equals(importerAst.span().getFileId())));
         final int aliasUse = importer.indexOf("aid();");
-        assertTrue(renamed.sites().stream().noneMatch(site ->
-                site.span().getFileId().equals(importerAst.span().getFileId())
-                        && site.span().getStart() == aliasUse));
+        assertTrue(
+                renamed.sites().stream()
+                        .noneMatch(site ->
+                                site.span().getFileId().equals(importerAst.span().getFileId())
+                                        && site.span().getStart() == aliasUse));
     }
 
     private PbsEditorialResolvedSymbol requireHover(
@@ -1077,11 +1378,11 @@ final class PbsEditorialSupportServiceTest {
             final String needle) {
         final int offset = source.indexOf(needle);
         assertTrue(offset >= 0, "Expected to find needle: " + needle);
-        return service.hover(source, ast, supplementalTopDecls, offset)
-                .orElseThrow();
+        return service.hover(source, ast, supplementalTopDecls, offset).orElseThrow();
     }
 
-    private ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls(final String... interfaceModuleSources) {
+    private ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls(
+            final String... interfaceModuleSources) {
         final ArrayList<PbsAst.TopDecl> topDecls = new ArrayList<>();
         int fileNumber = 100;
         for (final var source : interfaceModuleSources) {
@@ -1096,12 +1397,12 @@ final class PbsEditorialSupportServiceTest {
     }
 
     private PbsEditorialDocumentSymbol requireNamed(
-            final List<PbsEditorialDocumentSymbol> symbols,
-            final String name) {
+            final List<PbsEditorialDocumentSymbol> symbols, final String name) {
         return symbols.stream()
                 .filter(symbol -> symbol.name().equals(name))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("missing symbol: " + name + " in " + names(symbols)));
+                .orElseThrow(() ->
+                        new AssertionError("missing symbol: " + name + " in " + names(symbols)));
     }
 
     private PbsAst.File parseAllowingErrors(final String source) {
@@ -1115,20 +1416,18 @@ final class PbsEditorialSupportServiceTest {
         return parse(source, new FileId(0), PbsParser.ParseMode.ORDINARY);
     }
 
-    private PbsAst.File parseInterface(
-            final String source,
-            final FileId fileId) {
+    private PbsAst.File parseInterface(final String source, final FileId fileId) {
         return parse(source, fileId, PbsParser.ParseMode.INTERFACE_MODULE);
     }
 
     private PbsAst.File parse(
-            final String source,
-            final FileId fileId,
-            final PbsParser.ParseMode parseMode) {
+            final String source, final FileId fileId, final PbsParser.ParseMode parseMode) {
         final var diagnostics = DiagnosticSink.empty();
         final var tokens = PbsLexer.lex(source, fileId, diagnostics);
         final var ast = PbsParser.parse(tokens, fileId, diagnostics, parseMode);
-        assertFalse(diagnostics.hasErrors(), () -> "Unexpected parse errors: " + diagnostics.stream().toList());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () -> "Unexpected parse errors: " + diagnostics.stream().toList());
         return ast;
     }
 }

@@ -7,7 +7,10 @@ import java.util.Optional;
 public interface ProjectCatalog {
     Path projectsRoot();
 
-    /** Returns the configured projects root only if it currently exists as a directory, without creating it. */
+    /**
+     * Returns the configured projects root only if it currently exists as a directory, without
+     * creating it.
+     */
     Optional<Path> existingProjectsRoot();
 
     List<ProjectReference> listProjects();

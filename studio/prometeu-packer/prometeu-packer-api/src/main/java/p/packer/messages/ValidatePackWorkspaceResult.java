@@ -1,14 +1,11 @@
 package p.packer.messages;
 
-import p.packer.dtos.PackerPackValidationAssetDTO;
-
 import java.util.List;
 import java.util.Objects;
+import p.packer.dtos.PackerPackValidationAssetDTO;
 
 public record ValidatePackWorkspaceResult(
-        PackerOperationStatus status,
-        String summary,
-        List<PackerPackValidationAssetDTO> assets) {
+        PackerOperationStatus status, String summary, List<PackerPackValidationAssetDTO> assets) {
 
     public ValidatePackWorkspaceResult {
         Objects.requireNonNull(status, "status");

@@ -4,8 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record PackerWalkResult(
-        List<PackerProbeResult> probeResults,
-        List<PackerDiagnostic> diagnostics) {
+        List<PackerProbeResult> probeResults, List<PackerDiagnostic> diagnostics) {
 
     public static final PackerWalkResult EMPTY = new PackerWalkResult(List.of(), List.of());
 

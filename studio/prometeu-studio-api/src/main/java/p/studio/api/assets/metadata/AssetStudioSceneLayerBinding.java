@@ -17,11 +17,31 @@ public record AssetStudioSceneLayerBinding(
         int defaultPaletteId,
         List<AssetStudioSceneTile> tiles,
         String glyphBankUuid) {
-    public AssetStudioSceneLayerBinding(boolean enabled, int index, String layerName, int width, int height,
-                                       String tilemap, String tilesetAssetRoot, float parallaxFactorX,
-                                       float parallaxFactorY, int defaultPaletteId, List<AssetStudioSceneTile> tiles) {
-        this(enabled, index, layerName, width, height, tilemap, tilesetAssetRoot, parallaxFactorX,
-                parallaxFactorY, defaultPaletteId, tiles, null);
+    public AssetStudioSceneLayerBinding(
+            boolean enabled,
+            int index,
+            String layerName,
+            int width,
+            int height,
+            String tilemap,
+            String tilesetAssetRoot,
+            float parallaxFactorX,
+            float parallaxFactorY,
+            int defaultPaletteId,
+            List<AssetStudioSceneTile> tiles) {
+        this(
+                enabled,
+                index,
+                layerName,
+                width,
+                height,
+                tilemap,
+                tilesetAssetRoot,
+                parallaxFactorX,
+                parallaxFactorY,
+                defaultPaletteId,
+                tiles,
+                null);
     }
 
     public AssetStudioSceneLayerBinding {
@@ -80,7 +100,8 @@ public record AssetStudioSceneLayerBinding(
                 blankTiles(width, height, defaultPaletteId));
     }
 
-    private static List<AssetStudioSceneTile> blankTiles(int width, int height, int defaultPaletteId) {
+    private static List<AssetStudioSceneTile> blankTiles(
+            int width, int height, int defaultPaletteId) {
         final List<AssetStudioSceneTile> tiles = new ArrayList<>(width * height);
         for (int index = 0; index < width * height; index += 1) {
             tiles.add(AssetStudioSceneTile.inactive(defaultPaletteId));

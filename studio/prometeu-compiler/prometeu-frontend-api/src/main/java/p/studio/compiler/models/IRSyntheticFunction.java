@@ -1,8 +1,7 @@
 package p.studio.compiler.models;
 
-import p.studio.compiler.source.identifiers.ModuleId;
-
 import java.util.Objects;
+import p.studio.compiler.source.identifiers.ModuleId;
 
 public record IRSyntheticFunction(
         ModuleId moduleId,
@@ -16,4 +15,3 @@ public record IRSyntheticFunction(
         origin = Objects.requireNonNull(origin, "origin");
     }
 }
-

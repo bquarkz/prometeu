@@ -1,10 +1,9 @@
 package p.studio.api.assets.tiled;
 
-import p.studio.api.assets.metadata.AssetStudioSceneLayerBinding;
-
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import p.studio.api.assets.metadata.AssetStudioSceneLayerBinding;
 
 public record TiledAssetGenerationResult(
         boolean success,

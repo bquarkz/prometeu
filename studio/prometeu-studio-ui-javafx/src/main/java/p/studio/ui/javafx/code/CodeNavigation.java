@@ -4,7 +4,9 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
@@ -14,6 +16,7 @@ import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.event.EventHandler;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
@@ -35,23 +38,41 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeNavigation {
     private static final int HISTORY_LIMIT = 32;
-    private static final boolean MAC = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac");
+    private static final boolean MAC =
+            System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac");
 
     interface Document {
         String id();
+
         ProjectSourceReader.Request request();
+
         CodeArea area();
+
         ProjectDocuments.Document navigationRevision();
+
         CompletionStage<ReadOnlyView> navigationContext();
     }
 
-    record Location(String id, ProjectSourceReader.Request request, String text, String sourceText,
-                    int anchor, int caret, Point2D scroll) {
+    record Location(
+            String id,
+            ProjectSourceReader.Request request,
+            String text,
+            String sourceText,
+            int anchor,
+            int caret,
+            Point2D scroll) {
         static Location capture(Document document) {
             if (document == null || document.request() == null) return null;
             final var area = document.area();
-            return new Location(document.id(), document.request(), area.getText(), null, area.getAnchor(),
-                    area.getCaretPosition(), new Point2D(area.estimatedScrollXProperty().getValue(),
+            return new Location(
+                    document.id(),
+                    document.request(),
+                    area.getText(),
+                    null,
+                    area.getAnchor(),
+                    area.getCaretPosition(),
+                    new Point2D(
+                            area.estimatedScrollXProperty().getValue(),
                             area.estimatedScrollYProperty().getValue()));
         }
     }
@@ -100,8 +121,12 @@ final class CodeNavigation {
     private long generation;
     private boolean visible;
 
-    CodeNavigation(AppearanceContext appearance, Supplier<Document> active, Function<String, Document> lookup,
-                   Consumer<String> notice, Consumer<Location> show) {
+    CodeNavigation(
+            AppearanceContext appearance,
+            Supplier<Document> active,
+            Function<String, Document> lookup,
+            Consumer<String> notice,
+            Consumer<Location> show) {
         this.appearance = appearance;
         this.active = active;
         this.lookup = lookup;
@@ -144,71 +169,96 @@ final class CodeNavigation {
 
     void observe(Document document, Supplier<DefinitionQuery> query) {
         final var area = document.area();
-        area.addEventFilter(MouseEvent.ANY, new javafx.event.EventHandler<MouseEvent>() {
-            private MouseButton gesture;
-            private boolean suppressMenu;
+        area.addEventFilter(
+                MouseEvent.ANY,
+                new EventHandler<MouseEvent>() {
+                    private MouseButton gesture;
+                    private boolean suppressMenu;
 
-            @Override public void handle(MouseEvent event) {
-                if (event.getEventType() == MouseEvent.MOUSE_PRESSED) {
-                    gesture = null;
-                    suppressMenu = false;
-                    final var button = event.getButton();
-                    if (!event.isControlDown() || button != MouseButton.PRIMARY && !(MAC && button == MouseButton.SECONDARY)) {
-                        if (event.getButton() != MouseButton.NONE) cancel();
-                        return;
+                    @Override
+                    public void handle(MouseEvent event) {
+                        if (event.getEventType() == MouseEvent.MOUSE_PRESSED) {
+                            gesture = null;
+                            suppressMenu = false;
+                            final var button = event.getButton();
+                            if (!event.isControlDown()
+                                    || button != MouseButton.PRIMARY
+                                            && !(MAC && button == MouseButton.SECONDARY)) {
+                                if (event.getButton() != MouseButton.NONE) cancel();
+                                return;
+                            }
+                            gesture = button;
+                            suppressMenu = true;
+                            event.consume();
+                            cancel();
+                            if (!visible || active.get() != document || executor == null) return;
+                            final var local =
+                                    area.sceneToLocal(event.getSceneX(), event.getSceneY());
+                            final var hit =
+                                    area.hit(local.getX(), local.getY()).getCharacterIndex();
+                            if (hit.isEmpty() || hit.getAsInt() >= area.getLength()) return;
+                            // TextFlow can round an out-of-text or gutter hit onto a neighboring
+                            // glyph.
+                            final int index = hit.getAsInt();
+                            final String text = area.getText();
+                            final int start =
+                                    index > 0
+                                                    && Character.isSurrogatePair(
+                                                            text.charAt(index - 1),
+                                                            text.charAt(index))
+                                            ? index - 1
+                                            : index;
+                            final int end = start + Character.charCount(text.codePointAt(start));
+                            if (Character.isWhitespace(text.codePointAt(start))
+                                    || area.getCharacterBoundsOnScreen(start, end)
+                                            .filter(bounds ->
+                                                    bounds.contains(
+                                                            event.getScreenX(), event.getScreenY()))
+                                            .isEmpty()) return;
+                            final var offset = area.offsetToPosition(start, Bias.Forward);
+                            final var position = new Position(offset.getMajor(), offset.getMinor());
+                            final var operation = query.get();
+                            if (operation == null) {
+                                report(DefinitionStatus.UNSUPPORTED);
+                                return;
+                            }
+                            resolve(
+                                    document,
+                                    operation,
+                                    position,
+                                    new Point2D(event.getScreenX(), event.getScreenY()));
+                        } else if (gesture != null) {
+                            if (event.getEventType() == MouseEvent.MOUSE_DRAGGED
+                                    || event.getEventType() == MouseEvent.DRAG_DETECTED
+                                    || event.getEventType() == MouseEvent.MOUSE_RELEASED
+                                            && event.getButton() == gesture
+                                    || event.getEventType() == MouseEvent.MOUSE_CLICKED
+                                            && event.getButton() == gesture) {
+                                event.consume();
+                            }
+                        }
                     }
-                    gesture = button;
-                    suppressMenu = true;
-                    event.consume();
-                    cancel();
-                    if (!visible || active.get() != document || executor == null) return;
-                    final var local = area.sceneToLocal(event.getSceneX(), event.getSceneY());
-                    final var hit = area.hit(local.getX(), local.getY()).getCharacterIndex();
-                    if (hit.isEmpty() || hit.getAsInt() >= area.getLength()) return;
-                    // TextFlow can round an out-of-text or gutter hit onto a neighboring glyph.
-                    final int index = hit.getAsInt();
-                    final String text = area.getText();
-                    final int start = index > 0 && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))
-                            ? index - 1 : index;
-                    final int end = start + Character.charCount(text.codePointAt(start));
-                    if (Character.isWhitespace(text.codePointAt(start))
-                            || area.getCharacterBoundsOnScreen(start, end)
-                                    .filter(bounds -> bounds.contains(event.getScreenX(), event.getScreenY())).isEmpty()) return;
-                    final var offset = area.offsetToPosition(start, Bias.Forward);
-                    final var position = new Position(offset.getMajor(), offset.getMinor());
-                    final var operation = query.get();
-                    if (operation == null) {
-                        report(DefinitionStatus.UNSUPPORTED);
-                        return;
-                    }
-                    resolve(document, operation, position, new Point2D(event.getScreenX(), event.getScreenY()));
-                } else if (gesture != null) {
-                    if (event.getEventType() == MouseEvent.MOUSE_DRAGGED
-                            || event.getEventType() == MouseEvent.DRAG_DETECTED
-                            || event.getEventType() == MouseEvent.MOUSE_RELEASED && event.getButton() == gesture
-                            || event.getEventType() == MouseEvent.MOUSE_CLICKED && event.getButton() == gesture) {
-                        event.consume();
-                    }
-                }
-            }
 
-            private void menu(ContextMenuEvent event) {
-                if (suppressMenu && !event.isKeyboardTrigger()) event.consume();
-            }
+                    private void menu(ContextMenuEvent event) {
+                        if (suppressMenu && !event.isKeyboardTrigger()) event.consume();
+                    }
 
-            {
-                area.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, this::menu);
-            }
-        });
-        area.caretPositionProperty().addListener((observable, before, after) -> invalidateOrigin(document));
-        area.anchorProperty().addListener((observable, before, after) -> invalidateOrigin(document));
+                    {
+                        area.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, this::menu);
+                    }
+                });
+        area.caretPositionProperty()
+                .addListener((observable, before, after) -> invalidateOrigin(document));
+        area.anchorProperty()
+                .addListener((observable, before, after) -> invalidateOrigin(document));
     }
 
     void invalidateOrigin(Document document) {
         if (pending != null && pending.origin == document) cancel();
     }
 
-    private void resolve(Document source, DefinitionQuery operation, Position position, Point2D screen) {
+    private void resolve(
+            Document source, DefinitionQuery operation, Position position, Point2D screen) {
         final var next = new Pending(source, source.area(), screen);
         if (next.location == null) {
             report(DefinitionStatus.UNSUPPORTED);
@@ -229,38 +279,47 @@ final class CodeNavigation {
         resolve(next, query);
     }
 
-    private void resolve(Pending next, Function<BooleanSupplier, CompletionStage<DefinitionResult>> query) {
+    private void resolve(
+            Pending next, Function<BooleanSupplier, CompletionStage<DefinitionResult>> query) {
         pending = next;
         notice.accept(null);
         try {
-            CompletableFuture.supplyAsync(() -> {
-                if (next.cancelled) throw new java.util.concurrent.CancellationException();
-                return query.apply(() -> next.cancelled);
-            }, executor).thenCompose(stage -> {
-                next.response = stage.toCompletableFuture();
-                if (next.cancelled) next.response.cancel(true);
-                return next.response;
-            }).whenComplete((result, failure) -> Platform.runLater(() -> {
-                if (!current(next)) {
-                    if (pending == next) finish(next);
-                    return;
-                }
-                if (failure != null || result == null) {
-                    finish(next);
-                    report(unwrap(failure) instanceof java.util.concurrent.CancellationException
-                            ? DefinitionStatus.STALE : DefinitionStatus.UNAVAILABLE);
-                } else if (result.intent() == NavigationIntent.USAGES
-                        && (result.status() == DefinitionStatus.FOUND || result.status() == DefinitionStatus.NO_RESULT)) {
-                    choose(next, result.targets(), true);
-                } else if (result.status() != DefinitionStatus.FOUND) {
-                    finish(next);
-                    report(result.status());
-                } else if (result.targets().size() == 1) {
-                    visit(next, result.targets().getFirst());
-                } else {
-                    choose(next, result.targets(), false);
-                }
-            }));
+            CompletableFuture.supplyAsync(
+                            () -> {
+                                if (next.cancelled) throw new CancellationException();
+                                return query.apply(() -> next.cancelled);
+                            },
+                            executor)
+                    .thenCompose(stage -> {
+                        next.response = stage.toCompletableFuture();
+                        if (next.cancelled) next.response.cancel(true);
+                        return next.response;
+                    })
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                if (!current(next)) {
+                                    if (pending == next) finish(next);
+                                    return;
+                                }
+                                if (failure != null || result == null) {
+                                    finish(next);
+                                    report(
+                                            unwrap(failure) instanceof CancellationException
+                                                    ? DefinitionStatus.STALE
+                                                    : DefinitionStatus.UNAVAILABLE);
+                                } else if (result.intent() == NavigationIntent.USAGES
+                                        && (result.status() == DefinitionStatus.FOUND
+                                                || result.status() == DefinitionStatus.NO_RESULT)) {
+                                    choose(next, result.targets(), true);
+                                } else if (result.status() != DefinitionStatus.FOUND) {
+                                    finish(next);
+                                    report(result.status());
+                                } else if (result.targets().size() == 1) {
+                                    visit(next, result.targets().getFirst());
+                                } else {
+                                    choose(next, result.targets(), false);
+                                }
+                            }));
         } catch (RuntimeException unavailable) {
             finish(next);
             report(DefinitionStatus.UNAVAILABLE);
@@ -268,7 +327,7 @@ final class CodeNavigation {
     }
 
     private static Throwable unwrap(Throwable failure) {
-        return failure instanceof java.util.concurrent.CompletionException ? failure.getCause() : failure;
+        return failure instanceof CompletionException ? failure.getCause() : failure;
     }
 
     private void choose(Pending next, List<DefinitionTarget> targets, boolean usages) {
@@ -284,10 +343,20 @@ final class CodeNavigation {
             if (targets.isEmpty()) chooser.getItems().add(usageLabel("code.navigation.no-usages"));
         }
         for (final var target : targets) {
-            final var location = appearance.text("code.navigation.target", target.path(),
-                    target.start().line() + 1, target.start().character() + 1);
-            final var item = new MenuItem(usages
-                    ? appearance.text("code.navigation.usage-target", location, sourceLine(target)) : location);
+            final var location =
+                    appearance.text(
+                            "code.navigation.target",
+                            target.path(),
+                            target.start().line() + 1,
+                            target.start().character() + 1);
+            final var item =
+                    new MenuItem(
+                            usages
+                                    ? appearance.text(
+                                            "code.navigation.usage-target",
+                                            location,
+                                            sourceLine(target))
+                                    : location);
             item.setMnemonicParsing(false);
             item.getStyleClass().add("code-document-menu-item");
             item.setOnAction(event -> {
@@ -316,8 +385,10 @@ final class CodeNavigation {
         final var start = offset(text, new Position(target.start().line(), 0));
         if (start < 0) return "";
         final var newline = text.indexOf('\n', start);
-        final var line = text.substring(start, newline < 0 ? text.length() : newline)
-                .replace("\ufeff", "").strip();
+        final var line =
+                text.substring(start, newline < 0 ? text.length() : newline)
+                        .replace("\ufeff", "")
+                        .strip();
         final int length = line.codePointCount(0, line.length());
         return length <= 120 ? line : line.substring(0, line.offsetByCodePoints(0, 119)) + "…";
     }
@@ -326,16 +397,29 @@ final class CodeNavigation {
         cancel();
         if (!visible) return;
         var next = new Pending(active.get(), null, null);
-        if (next.location == null || line < 0 || line >= next.origin.area().getParagraphs().size()) return;
+        if (next.location == null || line < 0 || line >= next.origin.area().getParagraphs().size())
+            return;
         pending = next;
         int start = next.origin.area().getAbsolutePosition(line, 0);
-        var destination = new Location(next.location.id(), next.location.request(), next.location.text(), null,
-                start, start, null);
+        var destination =
+                new Location(
+                        next.location.id(),
+                        next.location.request(),
+                        next.location.text(),
+                        null,
+                        start,
+                        start,
+                        null);
         notice.accept(null);
-        open(next, destination, () -> {
-            if (next.location.anchor() != start || next.location.caret() != start) remember(back, next.location);
-            forward.clear();
-        }, this::report);
+        open(
+                next,
+                destination,
+                () -> {
+                    if (next.location.anchor() != start || next.location.caret() != start)
+                        remember(back, next.location);
+                    forward.clear();
+                },
+                this::report);
     }
 
     void visitSymbol(DefinitionTarget target) {
@@ -350,7 +434,8 @@ final class CodeNavigation {
 
     private void visit(Pending next, DefinitionTarget target) {
         final String sourceText = target.text();
-        final String text = normalized(sourceText.startsWith("\ufeff") ? sourceText.substring(1) : sourceText);
+        final String text =
+                normalized(sourceText.startsWith("\ufeff") ? sourceText.substring(1) : sourceText);
         final int start = offset(text, target.start());
         final int end = offset(text, target.end());
         if (start < 0 || end < start) {
@@ -358,12 +443,20 @@ final class CodeNavigation {
             report(DefinitionStatus.INVALID_POSITION);
             return;
         }
-        final var location = new Location(target.id(), target.request(), text, sourceText, start, start, null);
-        open(next, location, () -> {
-            if (next.location != null && (!next.location.id().equals(location.id()) || next.location.anchor() != start
-                    || next.location.caret() != start)) remember(back, next.location);
-            forward.clear();
-        }, this::report);
+        final var location =
+                new Location(target.id(), target.request(), text, sourceText, start, start, null);
+        open(
+                next,
+                location,
+                () -> {
+                    if (next.location != null
+                            && (!next.location.id().equals(location.id())
+                                    || next.location.anchor() != start
+                                    || next.location.caret() != start))
+                        remember(back, next.location);
+                    forward.clear();
+                },
+                this::report);
     }
 
     void relocate(String previous, String next, ProjectSourceReader.Request request) {
@@ -373,10 +466,25 @@ final class CodeNavigation {
         refreshButtons();
     }
 
-    private static void relocate(ArrayDeque<Location> history, String previous, String next,
-                                 ProjectSourceReader.Request request) {
-        var updated = history.stream().map(location -> !location.id().equals(previous) ? location
-                : new Location(next, request, location.text(), null, location.anchor(), location.caret(), location.scroll())).toList();
+    private static void relocate(
+            ArrayDeque<Location> history,
+            String previous,
+            String next,
+            ProjectSourceReader.Request request) {
+        var updated =
+                history.stream()
+                        .map(location ->
+                                !location.id().equals(previous)
+                                        ? location
+                                        : new Location(
+                                                next,
+                                                request,
+                                                location.text(),
+                                                null,
+                                                location.anchor(),
+                                                location.caret(),
+                                                location.scroll()))
+                        .toList();
         history.clear();
         history.addAll(updated);
     }
@@ -396,29 +504,42 @@ final class CodeNavigation {
         final var next = new Pending(active.get(), null, null);
         pending = next;
         notice.accept(null);
-        open(next, location, () -> {
-            from.removeLast();
-            remember(to, next.location);
-        }, status -> {
-            if (status == DefinitionStatus.STALE) {
-                from.removeLast();
-                refreshButtons();
-            }
-            report(status);
-        });
+        open(
+                next,
+                location,
+                () -> {
+                    from.removeLast();
+                    remember(to, next.location);
+                },
+                status -> {
+                    if (status == DefinitionStatus.STALE) {
+                        from.removeLast();
+                        refreshButtons();
+                    }
+                    report(status);
+                });
     }
 
-    private void open(Pending next, Location destination, Runnable completed, Consumer<DefinitionStatus> failed) {
+    private void open(
+            Pending next,
+            Location destination,
+            Runnable completed,
+            Consumer<DefinitionStatus> failed) {
         if (!current(next)) return;
         final var existing = lookup.apply(destination.id());
-        if (existing != null && (!next.verifyConsultation || existing.navigationRevision() != null)) {
+        if (existing != null
+                && (!next.verifyConsultation || existing.navigationRevision() != null)) {
             arrived(next, destination, completed, failed);
         } else if (opener == null) {
             finish(next);
             failed.accept(DefinitionStatus.UNAVAILABLE);
         } else {
-            // The request is accepted only with the exact source identity and text used for resolution.
-            opener.open(destination.request(), () -> current(next), () -> next.cancelled,
+            // The request is accepted only with the exact source identity and text used for
+            // resolution.
+            opener.open(
+                    destination.request(),
+                    () -> current(next),
+                    () -> next.cancelled,
                     snapshot -> accepts(destination, snapshot),
                     status -> {
                         if (pending != next || next.cancelled) return;
@@ -437,12 +558,18 @@ final class CodeNavigation {
         }
     }
 
-    private void arrived(Pending next, Location location, Runnable completed, Consumer<DefinitionStatus> failed) {
+    private void arrived(
+            Pending next,
+            Location location,
+            Runnable completed,
+            Consumer<DefinitionStatus> failed) {
         final var destination = lookup.apply(location.id());
         finish(next);
         final var revision = destination == null ? null : destination.navigationRevision();
-        if (destination == null || !destination.area().getText().equals(location.text())
-                || revision != null && (!revision.available() || !revision.text().equals(location.text()))) {
+        if (destination == null
+                || !destination.area().getText().equals(location.text())
+                || revision != null
+                        && (!revision.available() || !revision.text().equals(location.text()))) {
             failed.accept(DefinitionStatus.STALE);
             return;
         }
@@ -453,8 +580,10 @@ final class CodeNavigation {
 
     private static boolean accepts(Location location, ProjectSourceReader.Snapshot snapshot) {
         if (!snapshot.id().equals(location.id())) return false;
-        if (location.sourceText() == null) return normalized(snapshot.text()).equals(location.text());
-        final String exact = snapshot.format().utf8Bom() ? "\ufeff" + snapshot.text() : snapshot.text();
+        if (location.sourceText() == null)
+            return normalized(snapshot.text()).equals(location.text());
+        final String exact =
+                snapshot.format().utf8Bom() ? "\ufeff" + snapshot.text() : snapshot.text();
         return exact.equals(location.sourceText());
     }
 
@@ -472,8 +601,11 @@ final class CodeNavigation {
         final int end = newline < 0 ? text.length() : newline;
         if (position.character() > end - start) return -1;
         final int index = start + position.character();
-        return index > start && index < end && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))
-                ? -1 : index;
+        return index > start
+                        && index < end
+                        && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))
+                ? -1
+                : index;
     }
 
     private void report(DefinitionStatus status) {
@@ -487,9 +619,13 @@ final class CodeNavigation {
     }
 
     private boolean current(Pending request) {
-        return pending == request && !request.cancelled && visible && active.get() == request.origin
-                && (request.origin == null || Objects.equals(request.revision, request.origin.navigationRevision())
-                        && request.context == request.origin.navigationContext());
+        return pending == request
+                && !request.cancelled
+                && visible
+                && active.get() == request.origin
+                && (request.origin == null
+                        || Objects.equals(request.revision, request.origin.navigationRevision())
+                                && request.context == request.origin.navigationContext());
     }
 
     long generation() {

@@ -19,13 +19,15 @@ public final class PongAssetFixture {
         copyResource("fixtures/pong", root);
     }
 
-    public static void withGlyphs(Path root, boolean preloaded) throws IOException, URISyntaxException {
+    public static void withGlyphs(Path root, boolean preloaded)
+            throws IOException, URISyntaxException {
         copyTo(root);
         copyResource("fixtures/glyph-input", root);
         copyResource("probes/glyph-on-demand/board", root.resolve("src/board"));
         Path scenePath = root.resolve("scenes/Pong.json");
         var scene = (ObjectNode) JSON.readTree(scenePath.toFile());
-        scene.putArray("banks").addObject()
+        scene.putArray("banks")
+                .addObject()
                 .put("tilemap_uuid", "1593b109-3cc1-4f20-9b02-d5eedb131186")
                 .put("slot", preloaded ? 0 : 1);
         ObjectNode background = null;
@@ -50,7 +52,10 @@ public final class PongAssetFixture {
     }
 
     public static void copyResource(String name, Path root) throws IOException, URISyntaxException {
-        var source = Path.of(Objects.requireNonNull(PongAssetFixture.class.getResource("/" + name), name).toURI());
+        var source =
+                Path.of(
+                        Objects.requireNonNull(PongAssetFixture.class.getResource("/" + name), name)
+                                .toURI());
         try (var files = Files.walk(source)) {
             for (var file : files.filter(Files::isRegularFile).toList()) {
                 var target = root.resolve(source.relativize(file));

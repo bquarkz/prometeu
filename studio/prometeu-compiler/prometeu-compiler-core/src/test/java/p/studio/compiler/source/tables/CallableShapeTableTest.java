@@ -1,9 +1,9 @@
 package p.studio.compiler.source.tables;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import org.junit.jupiter.api.Test;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CallableShapeTableTest {
 

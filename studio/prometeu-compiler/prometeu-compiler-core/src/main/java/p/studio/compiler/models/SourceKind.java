@@ -4,4 +4,3 @@ public enum SourceKind {
     PROJECT,
     SDK_INTERFACE
 }
-

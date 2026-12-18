@@ -1,16 +1,21 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Set;
+import p.studio.compiler.pbs.PbsMixins;
 import p.studio.compiler.pbs.PbsSemanticKind;
+import p.studio.compiler.pbs.PbsSourceNames;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.source.Span;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.diagnostics.RelatedSpan;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 
 final class PbsDeclarationParser {
     private static final boolean REQUIRE_SEMICOLON = true;
@@ -65,12 +70,17 @@ final class PbsDeclarationParser {
                     final var itemName = cursor.previous();
                     String alias = null;
                     if (cursor.match(PbsTokenKind.AS)) {
-                        alias = consume(PbsTokenKind.IDENTIFIER, "Expected alias identifier after 'as'").lexeme();
+                        alias =
+                                consume(
+                                                PbsTokenKind.IDENTIFIER,
+                                                "Expected alias identifier after 'as'")
+                                        .lexeme();
                     }
-                    items.add(new PbsAst.ImportItem(
-                            itemName.lexeme(),
-                            alias,
-                            span(itemName.start(), cursor.previous().end())));
+                    items.add(
+                            new PbsAst.ImportItem(
+                                    itemName.lexeme(),
+                                    alias,
+                                    span(itemName.start(), cursor.previous().end())));
                     cursor.match(PbsTokenKind.COMMA);
                     continue;
                 }
@@ -84,25 +94,35 @@ final class PbsDeclarationParser {
         final var moduleRef = parseModuleRef();
         final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after import");
         return new PbsAst.ImportDecl(
-                ReadOnlyList.wrap(items),
-                moduleRef,
-                span(importToken.start(), semicolon.end()));
+                ReadOnlyList.wrap(items), moduleRef, span(importToken.start(), semicolon.end()));
     }
 
     PbsAst.ModuleRef parseModuleRef() {
         final var at = consume(PbsTokenKind.AT, "Expected '@' in module reference");
-        final var project = cursor.match(PbsTokenKind.STRING_LITERAL) ? cursor.previous()
-                : consume(PbsTokenKind.IDENTIFIER, "Expected project identifier or quoted name in module reference");
-        final var projectName = project.kind() == PbsTokenKind.STRING_LITERAL
-                ? p.studio.compiler.pbs.PbsSourceNames.decodeString(project.lexeme()) : project.lexeme();
+        final var project =
+                cursor.match(PbsTokenKind.STRING_LITERAL)
+                        ? cursor.previous()
+                        : consume(
+                                PbsTokenKind.IDENTIFIER,
+                                "Expected project identifier or quoted name in module reference");
+        final var projectName =
+                project.kind() == PbsTokenKind.STRING_LITERAL
+                        ? PbsSourceNames.decodeString(project.lexeme())
+                        : project.lexeme();
         if (projectName.isBlank()) {
             report(project, ParseErrors.E_PARSE_EXPECTED_TOKEN, "Project name must not be blank");
         }
-        final var colon = consume(PbsTokenKind.COLON, "Expected ':' in module reference; quote non-identifier project names, e.g. @\"game-name\":module");
+        final var colon =
+                consume(
+                        PbsTokenKind.COLON,
+                        "Expected ':' in module reference; quote non-identifier project names, e.g. @\"game-name\":module");
         final var segments = new ArrayList<String>();
         final var firstSegment = consume(PbsTokenKind.IDENTIFIER, "Expected module identifier");
-        final boolean hasModule = at.kind() == PbsTokenKind.AT && colon.kind() == PbsTokenKind.COLON
-                && !projectName.isBlank() && firstSegment.kind() == PbsTokenKind.IDENTIFIER;
+        final boolean hasModule =
+                at.kind() == PbsTokenKind.AT
+                        && colon.kind() == PbsTokenKind.COLON
+                        && !projectName.isBlank()
+                        && firstSegment.kind() == PbsTokenKind.IDENTIFIER;
         if (hasModule) {
             context.presentName(project, PbsSemanticKind.MODULE);
             context.presentName(firstSegment, PbsSemanticKind.MODULE);
@@ -110,17 +130,18 @@ final class PbsDeclarationParser {
         segments.add(firstSegment.lexeme());
         var end = firstSegment.end();
         while (cursor.match(PbsTokenKind.SLASH)) {
-            final var segment = consume(PbsTokenKind.IDENTIFIER, "Expected module path segment after '/'");
+            final var segment =
+                    consume(PbsTokenKind.IDENTIFIER, "Expected module path segment after '/'");
             if (hasModule) context.presentName(segment, PbsSemanticKind.MODULE);
             segments.add(segment.lexeme());
             end = segment.end();
         }
-        return new PbsAst.ModuleRef(projectName, ReadOnlyList.wrap(segments), span(at.start(), end));
+        return new PbsAst.ModuleRef(
+                projectName, ReadOnlyList.wrap(segments), span(at.start(), end));
     }
 
     PbsAst.TopDecl parseDeclareTopDecl(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
         if (cursor.matchWord("mixin")) {
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "mixin declarations");
             return parseStructDeclaration(declareToken, pendingAttributes, true);
@@ -157,9 +178,12 @@ final class PbsDeclarationParser {
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "host declarations");
             if (isNotInterfaceMode()) {
                 final var end = declarationTerminatorDelegate.consume();
-                report(cursor.previous(), ParseErrors.E_PARSE_RESERVED_DECLARATION,
+                report(
+                        cursor.previous(),
+                        ParseErrors.E_PARSE_RESERVED_DECLARATION,
                         "'declare host' is reserved and not supported in ordinary source modules");
-                return new PbsAst.InvalidDecl("reserved declare host", span(declareToken.start(), end));
+                return new PbsAst.InvalidDecl(
+                        "reserved declare host", span(declareToken.start(), end));
             }
             return parseHostDeclaration(declareToken, pendingAttributes);
         }
@@ -167,37 +191,54 @@ final class PbsDeclarationParser {
             consume(PbsTokenKind.TYPE, "Expected 'type' in 'declare builtin type' declaration");
             if (isNotInterfaceMode()) {
                 final var end = declarationTerminatorDelegate.consume();
-                report(cursor.previous(), ParseErrors.E_PARSE_RESERVED_DECLARATION,
+                report(
+                        cursor.previous(),
+                        ParseErrors.E_PARSE_RESERVED_DECLARATION,
                         "'declare builtin type' is reserved and not supported in ordinary source modules");
-                return new PbsAst.InvalidDecl("reserved declare builtin type", span(declareToken.start(), end));
+                return new PbsAst.InvalidDecl(
+                        "reserved declare builtin type", span(declareToken.start(), end));
             }
             return parseBuiltinTypeDeclaration(declareToken, pendingAttributes);
         }
 
         if (!pendingAttributes.isEmpty()) {
-            reportAttributesNotAllowed(pendingAttributes, "Attributes are not valid for this declaration form");
+            reportAttributesNotAllowed(
+                    pendingAttributes, "Attributes are not valid for this declaration form");
         }
 
-        report(cursor.peek(), ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+        report(
+                cursor.peek(),
+                ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
                 "Expected declaration kind after 'declare'");
         topLevelSynchronizer.synchronize();
         final var token = cursor.previous();
-        return new PbsAst.InvalidDecl("invalid declare form", span(declareToken.start(), token.end()));
+        return new PbsAst.InvalidDecl(
+                "invalid declare form", span(declareToken.start(), token.end()));
     }
 
     PbsAst.FunctionDecl parseFunction(
-            final PbsToken fnToken,
-            final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
+            final PbsToken fnToken, final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
         return parseFunctionLike(fnToken, pendingAttributes, true);
     }
 
     PbsAst.RomDecl parseRom(PbsToken start, ReadOnlyList<PbsAst.Attribute> attributes) {
         boolean data = attributes.size() == 1 && attributes.getFirst().name().equals("Data");
         if (data && !attributes.getFirst().arguments().isEmpty())
-            report(start, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "Expected [Data] without arguments");
-        if (attributes.size() > 1 || (!data && attributes.stream().anyMatch(attr -> !attr.name().equals("Behaviour") && !attr.name().equals("BehaviourUI"))))
-            report(start, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "A ROM declaration accepts one Data, Behaviour or BehaviourUI attribute");
-        var metadata = new java.util.LinkedHashMap<String, ReadOnlyList<PbsAst.Attribute>>();
+            report(
+                    start,
+                    ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                    "Expected [Data] without arguments");
+        if (attributes.size() > 1
+                || (!data
+                        && attributes.stream()
+                                .anyMatch(attr ->
+                                        !attr.name().equals("Behaviour")
+                                                && !attr.name().equals("BehaviourUI"))))
+            report(
+                    start,
+                    ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                    "A ROM declaration accepts one Data, Behaviour or BehaviourUI attribute");
+        var metadata = new LinkedHashMap<String, ReadOnlyList<PbsAst.Attribute>>();
         var defaults = new HashMap<String, Integer>();
         var name = consume(PbsTokenKind.IDENTIFIER, "Expected ROM model name");
         var opening = consume(PbsTokenKind.LEFT_BRACE, "Expected '{' before ROM fields");
@@ -206,47 +247,75 @@ final class PbsDeclarationParser {
             context.presentName(name, PbsSemanticKind.STRUCT);
         }
         var fields = new ArrayList<PbsAst.Parameter>();
-        var names = new java.util.HashSet<String>();
+        var names = new HashSet<String>();
         while (!cursor.check(PbsTokenKind.RIGHT_BRACE) && !cursor.isAtEnd()) {
             var annotations = attributeParser.parseAttributeList();
             var field = consume(PbsTokenKind.IDENTIFIER, "Expected ROM field name");
             if (!annotations.isEmpty()) {
                 if (attributes.isEmpty() || data)
-                    report(field, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "Inspector attributes require a behaviour ROM");
+                    report(
+                            field,
+                            ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                            "Inspector attributes require a behaviour ROM");
                 metadata.put(field.lexeme(), annotations);
             }
             var colon = consume(PbsTokenKind.COLON, "Expected ':' after ROM field name");
-            if (colon.kind() == PbsTokenKind.COLON) context.presentName(field, PbsSemanticKind.FIELD);
+            if (colon.kind() == PbsTokenKind.COLON)
+                context.presentName(field, PbsSemanticKind.FIELD);
             var type = typeParser.parseTypeRef();
             if (data && !type.surface().equals("int") && !type.surface().equals("str"))
-                report(field, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "Data fields currently support int and str");
+                report(
+                        field,
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                        "Data fields currently support int and str");
             if (!names.add(field.lexeme())) {
-                report(field, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "Duplicate ROM field " + field.lexeme());
+                report(
+                        field,
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                        "Duplicate ROM field " + field.lexeme());
             }
-            fields.add(new PbsAst.Parameter(field.lexeme(), type, span(field.start(), cursor.previous().end())));
+            fields.add(
+                    new PbsAst.Parameter(
+                            field.lexeme(), type, span(field.start(), cursor.previous().end())));
             if (cursor.match(PbsTokenKind.EQUAL)) {
                 boolean negative = cursor.match(PbsTokenKind.MINUS);
-                var literal = consume(PbsTokenKind.INT_LITERAL, "Expected integer literal as ROM field default");
+                var literal =
+                        consume(
+                                PbsTokenKind.INT_LITERAL,
+                                "Expected integer literal as ROM field default");
                 try {
                     if (!type.surface().equals("int")) throw new NumberFormatException();
-                    defaults.put(field.lexeme(), Integer.valueOf((negative ? "-" : "") + literal.lexeme()));
+                    defaults.put(
+                            field.lexeme(),
+                            Integer.valueOf((negative ? "-" : "") + literal.lexeme()));
                 } catch (NumberFormatException invalid) {
-                    report(literal, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "A ROM field default requires an int field and an i32 literal");
+                    report(
+                            literal,
+                            ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                            "A ROM field default requires an int field and an i32 literal");
                 }
             }
             cursor.match(PbsTokenKind.SEMICOLON);
         }
         var end = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' after ROM fields");
-        return new PbsAst.RomDecl(name.lexeme(), ReadOnlyList.wrap(fields), attributes, metadata, defaults, span(start.start(), end.end()));
+        return new PbsAst.RomDecl(
+                name.lexeme(),
+                ReadOnlyList.wrap(fields),
+                attributes,
+                metadata,
+                defaults,
+                span(start.start(), end.end()));
     }
 
-    PbsAst.ImplementsDecl parseImplementsDeclaration(final PbsToken implementsToken, boolean override, boolean sealed) {
+    PbsAst.ImplementsDecl parseImplementsDeclaration(
+            final PbsToken implementsToken, boolean override, boolean sealed) {
         final var typeParameters = typeParser.parseTypeParameters();
         final var contractType = typeParser.parseTypeRef();
         consume(PbsTokenKind.FOR, "Expected 'for' in 'implements' declaration");
         final var ownerType = typeParser.parseTypeRef();
         consume(PbsTokenKind.USING, "Expected 'using' in 'implements' declaration");
-        final var binderName = consume(PbsTokenKind.IDENTIFIER, "Expected binder name after 'using'");
+        final var binderName =
+                consume(PbsTokenKind.IDENTIFIER, "Expected binder name after 'using'");
         context.presentName(binderName, PbsSemanticKind.LOCAL);
 
         final var methods = new ArrayList<PbsAst.FunctionDecl>();
@@ -255,7 +324,9 @@ final class PbsDeclarationParser {
             cursor.advance();
             while (!cursor.check(PbsTokenKind.RIGHT_BRACE) && !cursor.isAtEnd()) {
                 if (!cursor.match(PbsTokenKind.FN)) {
-                    report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                    report(
+                            cursor.peek(),
+                            ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                             "Implements body accepts only function declarations");
                     cursor.advance();
                     continue;
@@ -264,7 +335,9 @@ final class PbsDeclarationParser {
             }
             end = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end implements body").end();
         } else {
-            report(cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN,
+            report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_EXPECTED_TOKEN,
                     "Expected '{' to start 'implements' body");
             end = declarationTerminatorDelegate.consume();
         }
@@ -275,12 +348,13 @@ final class PbsDeclarationParser {
                 ownerType,
                 binderName.lexeme(),
                 ReadOnlyList.wrap(methods),
-                override, sealed, span(implementsToken.start(), end));
+                override,
+                sealed,
+                span(implementsToken.start(), end));
     }
 
     private PbsAst.HostDecl parseHostDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected host declaration name");
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start host declaration body");
         final var signatures = new ArrayList<PbsAst.FunctionSignature>();
@@ -290,14 +364,17 @@ final class PbsDeclarationParser {
                 signatureAttributes = attributeParser.parseAttributeList();
             }
             if (!cursor.match(PbsTokenKind.FN)) {
-                report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "Host declaration body accepts only function signatures");
                 cursor.advance();
                 continue;
             }
             signatures.add(parseFunctionSignature(cursor.previous(), signatureAttributes));
         }
-        final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end host declaration body");
+        final var rightBrace =
+                consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end host declaration body");
         return new PbsAst.HostDecl(
                 name.lexeme(),
                 ReadOnlyList.wrap(signatures),
@@ -321,14 +398,17 @@ final class PbsDeclarationParser {
                 attributes = attributeParser.parseAttributeList();
             }
             if (!cursor.match(PbsTokenKind.FN)) {
-                report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "Builtin type body accepts only function signatures");
                 cursor.advance();
                 continue;
             }
             signatures.add(parseFunctionSignature(cursor.previous(), attributes));
         }
-        final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end builtin type body");
+        final var rightBrace =
+                consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end builtin type body");
         return new PbsAst.BuiltinTypeDecl(
                 name.lexeme(),
                 ReadOnlyList.wrap(fields),
@@ -355,36 +435,47 @@ final class PbsDeclarationParser {
                 isPublic = true;
                 if (cursor.match(PbsTokenKind.MUT)) {
                     final var mutToken = cursor.previous();
-                    report(mutToken, ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                    report(
+                            mutToken,
+                            ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                             "'mut' is not allowed in builtin type fields");
                 }
             } else if (cursor.match(PbsTokenKind.MUT)) {
                 final var mutToken = cursor.previous();
-                report(mutToken, ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        mutToken,
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "'mut' is not allowed in builtin type fields");
             }
 
             final var fieldName = consume(PbsTokenKind.IDENTIFIER, "Expected builtin field name");
             final var colon = consume(PbsTokenKind.COLON, "Expected ':' after builtin field name");
-            if (colon.kind() == PbsTokenKind.COLON) context.presentName(fieldName, PbsSemanticKind.FIELD);
+            if (colon.kind() == PbsTokenKind.COLON)
+                context.presentName(fieldName, PbsSemanticKind.FIELD);
             final var typeRef = typeParser.parseTypeRef();
-            fields.add(new PbsAst.BuiltinFieldDecl(
-                    fieldName.lexeme(),
-                    typeRef,
-                    isPublic,
-                    attributes,
-                    span(start.start(), typeRef.span().getEnd())));
+            fields.add(
+                    new PbsAst.BuiltinFieldDecl(
+                            fieldName.lexeme(),
+                            typeRef,
+                            isPublic,
+                            attributes,
+                            span(start.start(), typeRef.span().getEnd())));
         } while (cursor.match(PbsTokenKind.COMMA) && !cursor.check(PbsTokenKind.RIGHT_PAREN));
 
         return fields;
     }
 
     private PbsAst.StructDecl parseStructDeclaration(
-            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes, boolean mixin) {
+            final PbsToken declareToken,
+            final ReadOnlyList<PbsAst.Attribute> attributes,
+            boolean mixin) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected declaration name");
         final var typeParameters = typeParser.parseTypeParameters();
         if (mixin && !typeParameters.isEmpty())
-            report(name, ParseErrors.E_PARSE_INVALID_DECL_SHAPE, "Mixin declarations take no type parameters");
+            report(
+                    name,
+                    ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                    "Mixin declarations take no type parameters");
         PbsAst.TypeRef base = null;
         if (cursor.matchWord(mixin ? "extends" : "with")) {
             final var parent = consume(PbsTokenKind.IDENTIFIER, "Expected a mixin name");
@@ -394,10 +485,15 @@ final class PbsDeclarationParser {
         if (cursor.match(PbsTokenKind.PUB)) {
             var modifier = cursor.previous();
             if (cursor.match(PbsTokenKind.MUT)) collectivePublicMutable = true;
-            else report(modifier, ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
-                    "Collective field access must be 'pub mut'");
+            else
+                report(
+                        modifier,
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                        "Collective field access must be 'pub mut'");
             if (!cursor.check(PbsTokenKind.LEFT_PAREN))
-                report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "Expected '(' after collective field access");
         }
         final var fields = new ArrayList<PbsAst.StructField>();
@@ -421,7 +517,9 @@ final class PbsDeclarationParser {
             ctors.addAll(bodyParse.ctors().asList());
             end = bodyParse.end();
         } else {
-            report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+            report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                     "Struct declaration must end with ';' or contain a '{...}' body");
             hasBody = false;
             end = declarationTerminatorDelegate.consume();
@@ -434,7 +532,11 @@ final class PbsDeclarationParser {
                 ReadOnlyList.wrap(methods),
                 ReadOnlyList.wrap(ctors),
                 hasBody,
-                attributes, null, mixin || base != null || methods.stream().anyMatch(p.studio.compiler.pbs.PbsMixins::privateMethod) ? new PbsAst.Composition(mixin, base) : null,
+                attributes,
+                null,
+                mixin || base != null || methods.stream().anyMatch(PbsMixins::privateMethod)
+                        ? new PbsAst.Composition(mixin, base)
+                        : null,
                 span(declareToken.start(), end));
     }
 
@@ -449,32 +551,44 @@ final class PbsDeclarationParser {
             var isPublic = collectivePublicMutable;
             var isMutable = collectivePublicMutable;
             if (cursor.match(PbsTokenKind.PUB)) {
-                if (collectivePublicMutable) report(cursor.previous(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
-                        "Field access is already declared for the entire field list");
+                if (collectivePublicMutable)
+                    report(
+                            cursor.previous(),
+                            ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                            "Field access is already declared for the entire field list");
                 isPublic = true;
                 if (cursor.match(PbsTokenKind.MUT)) {
                     isMutable = true;
                 }
             } else if (cursor.match(PbsTokenKind.MUT)) {
                 final var mutToken = cursor.previous();
-                report(mutToken, ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
-                        collectivePublicMutable ? "Field access is already declared for the entire field list"
+                report(
+                        mutToken,
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                        collectivePublicMutable
+                                ? "Field access is already declared for the entire field list"
                                 : "'mut' is only valid immediately after 'pub' in struct fields");
             }
 
             final var fieldName = consume(PbsTokenKind.IDENTIFIER, "Expected struct field name");
             final var colon = consume(PbsTokenKind.COLON, "Expected ':' after struct field name");
-            if (colon.kind() == PbsTokenKind.COLON) context.presentName(fieldName, PbsSemanticKind.FIELD);
+            if (colon.kind() == PbsTokenKind.COLON)
+                context.presentName(fieldName, PbsSemanticKind.FIELD);
             final var typeRef = typeParser.parseTypeRef();
             PbsAst.Expression defaultValue = null;
             if (cursor.match(PbsTokenKind.EQUAL)) defaultValue = exprParser.parseExpression();
-            fields.add(new PbsAst.StructField(
-                    fieldName.lexeme(),
-                    typeRef,
-                    isPublic,
-                    isMutable,
-                    defaultValue,
-                    span(start.start(), defaultValue == null ? typeRef.span().getEnd() : defaultValue.span().getEnd())));
+            fields.add(
+                    new PbsAst.StructField(
+                            fieldName.lexeme(),
+                            typeRef,
+                            isPublic,
+                            isMutable,
+                            defaultValue,
+                            span(
+                                    start.start(),
+                                    defaultValue == null
+                                            ? typeRef.span().getEnd()
+                                            : defaultValue.span().getEnd())));
         } while (cursor.match(PbsTokenKind.COMMA) && !cursor.check(PbsTokenKind.RIGHT_PAREN));
 
         return fields;
@@ -493,27 +607,47 @@ final class PbsDeclarationParser {
                 var method = parseFunctionLike(cursor.previous(), attributes);
                 if (privateMethod) {
                     var annotations = new ArrayList<>(method.attributes().asList());
-                    annotations.add(new PbsAst.Attribute("PrivateMethod", ReadOnlyList.empty(), method.span()));
-                    method = new PbsAst.FunctionDecl(method.name(), method.typeParameters(), method.parameters(), method.returnKind(),
-                            method.returnType(), method.resultErrorType(), ReadOnlyList.wrap(annotations), method.lifecycleMarker(), method.body(), method.span());
+                    annotations.add(
+                            new PbsAst.Attribute(
+                                    "PrivateMethod", ReadOnlyList.empty(), method.span()));
+                    method =
+                            new PbsAst.FunctionDecl(
+                                    method.name(),
+                                    method.typeParameters(),
+                                    method.parameters(),
+                                    method.returnKind(),
+                                    method.returnType(),
+                                    method.resultErrorType(),
+                                    ReadOnlyList.wrap(annotations),
+                                    method.lifecycleMarker(),
+                                    method.body(),
+                                    method.span());
                 }
                 methods.add(method);
                 continue;
             }
             if (!attributes.isEmpty()) {
-                reportAttributesNotAllowed(attributes, "Attributes are valid only on struct methods in struct bodies");
+                reportAttributesNotAllowed(
+                        attributes, "Attributes are valid only on struct methods in struct bodies");
             }
-            if (privateMethod) report(cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected fn after private");
+            if (privateMethod)
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                        "Expected fn after private");
             if (cursor.match(PbsTokenKind.CTOR)) {
                 ctors.add(parseCtorDeclarationInBody(cursor.previous()));
                 continue;
             }
-            report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+            report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                     "Struct body accepts only 'fn' methods and 'ctor' declarations");
             cursor.advance();
         }
         final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end struct body");
-        return new StructBodyParse(ReadOnlyList.wrap(methods), ReadOnlyList.wrap(ctors), rightBrace.end());
+        return new StructBodyParse(
+                ReadOnlyList.wrap(methods), ReadOnlyList.wrap(ctors), rightBrace.end());
     }
 
     private PbsAst.CtorDecl parseCtorDeclarationInBody(final PbsToken ctorToken) {
@@ -530,8 +664,7 @@ final class PbsDeclarationParser {
     }
 
     private PbsAst.ContractDecl parseContractDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected contract name");
         final var typeParameters = typeParser.parseTypeParameters();
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start contract body");
@@ -541,25 +674,34 @@ final class PbsDeclarationParser {
             if (cursor.check(PbsTokenKind.LEFT_BRACKET)) {
                 signatureAttributes = attributeParser.parseAttributeList();
                 if (isOrdinaryMode()) {
-                    reportAttributesNotAllowed(signatureAttributes, "Attributes are not allowed in ordinary .pbs source modules");
+                    reportAttributesNotAllowed(
+                            signatureAttributes,
+                            "Attributes are not allowed in ordinary .pbs source modules");
                     signatureAttributes = ReadOnlyList.empty();
                 }
             }
             if (!cursor.match(PbsTokenKind.FN)) {
-                report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "Contract body accepts only function signatures");
                 cursor.advance();
                 continue;
             }
             signatures.add(parseFunctionSignature(cursor.previous(), signatureAttributes));
         }
-        final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end contract body");
-        return new PbsAst.ContractDecl(name.lexeme(), typeParameters, ReadOnlyList.wrap(signatures), attributes, span(declareToken.start(), rightBrace.end()));
+        final var rightBrace =
+                consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end contract body");
+        return new PbsAst.ContractDecl(
+                name.lexeme(),
+                typeParameters,
+                ReadOnlyList.wrap(signatures),
+                attributes,
+                span(declareToken.start(), rightBrace.end()));
     }
 
     private PbsAst.ServiceDecl parseServiceDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected service name");
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start service body");
         final var methods = new ArrayList<PbsAst.FunctionDecl>();
@@ -577,27 +719,44 @@ final class PbsDeclarationParser {
             }
             if (!cursor.match(PbsTokenKind.FN)) {
                 if (!methodAttributes.isEmpty()) {
-                    reportAttributesNotAllowed(methodAttributes, "Attributes are valid only on service methods in service bodies");
+                    reportAttributesNotAllowed(
+                            methodAttributes,
+                            "Attributes are valid only on service methods in service bodies");
                 }
-                report(cursor.peek(), ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
+                report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_DECL_SHAPE,
                         "Service body accepts methods and declare const declarations");
                 cursor.advance();
                 continue;
             }
             if (methodAttributes.stream().anyMatch(a -> "IntrinsicCall".equals(a.name()))) {
                 var signature = parseFunctionSignature(cursor.previous(), methodAttributes);
-                methods.add(new PbsAst.FunctionDecl(signature.name(), signature.parameters(), signature.returnKind(),
-                        signature.returnType(), signature.resultErrorType(), signature.attributes(), PbsAst.LifecycleMarker.NONE,
-                        new PbsAst.Block(ReadOnlyList.empty(), null, signature.span()), signature.span()));
+                methods.add(
+                        new PbsAst.FunctionDecl(
+                                signature.name(),
+                                signature.parameters(),
+                                signature.returnKind(),
+                                signature.returnType(),
+                                signature.resultErrorType(),
+                                signature.attributes(),
+                                PbsAst.LifecycleMarker.NONE,
+                                new PbsAst.Block(ReadOnlyList.empty(), null, signature.span()),
+                                signature.span()));
             } else methods.add(parseFunctionLike(cursor.previous(), methodAttributes));
         }
-        final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end service body");
-        return new PbsAst.ServiceDecl(name.lexeme(), ReadOnlyList.wrap(methods), ReadOnlyList.wrap(constants), attributes, span(declareToken.start(), rightBrace.end()));
+        final var rightBrace =
+                consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end service body");
+        return new PbsAst.ServiceDecl(
+                name.lexeme(),
+                ReadOnlyList.wrap(methods),
+                ReadOnlyList.wrap(constants),
+                attributes,
+                span(declareToken.start(), rightBrace.end()));
     }
 
     private PbsAst.ErrorDecl parseErrorDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected error name");
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start error body");
         final var cases = new ArrayList<String>();
@@ -607,12 +766,15 @@ final class PbsDeclarationParser {
             consume(PbsTokenKind.SEMICOLON, "Expected ';' after error case label");
         }
         final var rightBrace = consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to end error body");
-        return new PbsAst.ErrorDecl(name.lexeme(), ReadOnlyList.wrap(cases), attributes, span(declareToken.start(), rightBrace.end()));
+        return new PbsAst.ErrorDecl(
+                name.lexeme(),
+                ReadOnlyList.wrap(cases),
+                attributes,
+                span(declareToken.start(), rightBrace.end()));
     }
 
     private PbsAst.EnumDecl parseEnumDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected enum name");
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after enum name");
 
@@ -627,21 +789,32 @@ final class PbsDeclarationParser {
                 final var caseNameSpan = span(caseName.start(), caseName.end());
                 Long explicitValue = null;
                 if (cursor.match(PbsTokenKind.EQUAL)) {
-                    final var intToken = consume(PbsTokenKind.INT_LITERAL, "Expected integer literal after '=' in enum case");
+                    final var intToken =
+                            consume(
+                                    PbsTokenKind.INT_LITERAL,
+                                    "Expected integer literal after '=' in enum case");
                     final var intTokenSpan = span(intToken.start(), intToken.end());
                     explicitValue = parseLongOrNull(intToken.lexeme());
                     hasExplicitCases = true;
                     if (explicitValue == null) {
-                        report(intToken, ParseErrors.E_PARSE_INVALID_ENUM_FORM,
+                        report(
+                                intToken,
+                                ParseErrors.E_PARSE_INVALID_ENUM_FORM,
                                 "Invalid explicit enum identifier");
                     } else {
-                        final var firstIdSpan = explicitCaseIds.putIfAbsent(explicitValue, intTokenSpan);
+                        final var firstIdSpan =
+                                explicitCaseIds.putIfAbsent(explicitValue, intTokenSpan);
                         if (firstIdSpan != null) {
-                            p.studio.compiler.source.diagnostics.Diagnostics.error(context.diagnostics(),
+                            Diagnostics.error(
+                                    context.diagnostics(),
                                     ParseErrors.E_PARSE_DUPLICATE_ENUM_CASE_ID.name(),
-                                    "Duplicate explicit enum identifier '%s'".formatted(explicitValue),
+                                    "Duplicate explicit enum identifier '%s'"
+                                            .formatted(explicitValue),
                                     intTokenSpan,
-                                    List.of(new RelatedSpan("First explicit enum identifier is here", firstIdSpan)));
+                                    List.of(
+                                            new RelatedSpan(
+                                                    "First explicit enum identifier is here",
+                                                    firstIdSpan)));
                         }
                     }
                 } else {
@@ -650,30 +823,43 @@ final class PbsDeclarationParser {
 
                 final var firstLabelSpan = caseLabels.putIfAbsent(caseName.lexeme(), caseNameSpan);
                 if (firstLabelSpan != null) {
-                    p.studio.compiler.source.diagnostics.Diagnostics.error(context.diagnostics(),
+                    Diagnostics.error(
+                            context.diagnostics(),
                             ParseErrors.E_PARSE_DUPLICATE_ENUM_CASE_LABEL.name(),
                             "Duplicate enum case label '%s'".formatted(caseName.lexeme()),
                             caseNameSpan,
-                            List.of(new RelatedSpan("First enum case label is here", firstLabelSpan)));
+                            List.of(
+                                    new RelatedSpan(
+                                            "First enum case label is here", firstLabelSpan)));
                 }
 
-                cases.add(new PbsAst.EnumCase(caseName.lexeme(), explicitValue, span(caseName.start(), cursor.previous().end())));
+                cases.add(
+                        new PbsAst.EnumCase(
+                                caseName.lexeme(),
+                                explicitValue,
+                                span(caseName.start(), cursor.previous().end())));
             } while (cursor.match(PbsTokenKind.COMMA) && !cursor.check(PbsTokenKind.RIGHT_PAREN));
         }
 
         if (hasExplicitCases && hasImplicitCases) {
-            report(name, ParseErrors.E_PARSE_INVALID_ENUM_FORM,
+            report(
+                    name,
+                    ParseErrors.E_PARSE_INVALID_ENUM_FORM,
                     "Enum declarations cannot mix implicit and explicit case identifiers");
         }
 
         final var rightParen = consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after enum cases");
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after enum declaration");
-        return new PbsAst.EnumDecl(name.lexeme(), ReadOnlyList.wrap(cases), attributes, span(declareToken.start(), Math.max(rightParen.end(), semicolon.end())));
+        final var semicolon =
+                consume(PbsTokenKind.SEMICOLON, "Expected ';' after enum declaration");
+        return new PbsAst.EnumDecl(
+                name.lexeme(),
+                ReadOnlyList.wrap(cases),
+                attributes,
+                span(declareToken.start(), Math.max(rightParen.end(), semicolon.end())));
     }
 
     private PbsAst.FunctionDecl parseFunctionLike(
-            final PbsToken fnToken,
-            final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
+            final PbsToken fnToken, final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
         return parseFunctionLike(fnToken, pendingAttributes, false);
     }
 
@@ -683,14 +869,17 @@ final class PbsDeclarationParser {
             final boolean topLevel) {
         var lifecycleMarker = validateAndResolveLifecycleMarker(pendingAttributes);
         if (!topLevel && lifecycleMarker != PbsAst.LifecycleMarker.NONE) {
-            reportAttributesNotAllowed(pendingAttributes, "Lifecycle markers are valid only on top-level userland functions");
+            reportAttributesNotAllowed(
+                    pendingAttributes,
+                    "Lifecycle markers are valid only on top-level userland functions");
             lifecycleMarker = PbsAst.LifecycleMarker.NONE;
         }
         final var name = consumeCallableName();
         final var typeParameters = typeParser.parseTypeParameters();
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after function name");
         final var parameters = typeParser.parseParametersUntilRightParen();
-        final var rightParen = consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after parameter list");
+        final var rightParen =
+                consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after parameter list");
 
         final var returnSpec = typeParser.parseCallableReturnSpec(rightParen);
 
@@ -709,12 +898,12 @@ final class PbsDeclarationParser {
     }
 
     private PbsAst.FunctionSignature parseFunctionSignature(
-            final PbsToken fnToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken fnToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consumeCallableName();
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after function name");
         final var parameters = typeParser.parseParametersUntilRightParen();
-        final var rightParen = consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after parameter list");
+        final var rightParen =
+                consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after parameter list");
 
         final var returnSpec = typeParser.parseCallableReturnSpec(rightParen);
 
@@ -738,18 +927,18 @@ final class PbsDeclarationParser {
             return cursor.advance();
         }
         final var token = cursor.peek();
-        report(token, ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected a function name, but found " + token.kind());
+        report(
+                token,
+                ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                "Expected a function name, but found " + token.kind());
         if (!cursor.isAtEnd()) {
             return cursor.advance();
         }
         return token;
     }
 
-
-
     private PbsAst.ConstDecl parseConstDeclaration(
-            final PbsToken declareToken,
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+            final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected constant name");
         consume(PbsTokenKind.COLON, "Expected ':' after constant name");
         final var typeRef = typeParser.parseTypeRef();
@@ -759,7 +948,8 @@ final class PbsDeclarationParser {
             initializer = exprParser.parseExpression();
         }
 
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after constant declaration");
+        final var semicolon =
+                consume(PbsTokenKind.SEMICOLON, "Expected ';' after constant declaration");
         return new PbsAst.ConstDecl(
                 name.lexeme(),
                 typeRef,
@@ -774,7 +964,8 @@ final class PbsDeclarationParser {
         final var explicitType = typeParser.parseTypeRef();
         consume(PbsTokenKind.EQUAL, "Expected '=' after global type annotation");
         final var initializer = exprParser.parseExpression();
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after global declaration");
+        final var semicolon =
+                consume(PbsTokenKind.SEMICOLON, "Expected ';' after global declaration");
         return new PbsAst.GlobalDecl(
                 name.lexeme(),
                 explicitType,
@@ -787,23 +978,39 @@ final class PbsDeclarationParser {
     }
 
     private void rejectAttributesBeforeUnsupportedTopDecl(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String targetSurface) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String targetSurface) {
         if (attributes.isEmpty()) {
             return;
         }
-        reportAttributesNotAllowed(attributes, "Attributes are not allowed before " + targetSurface);
+        reportAttributesNotAllowed(
+                attributes, "Attributes are not allowed before " + targetSurface);
     }
 
     private void rejectUnsupportedDeclarationAttributes(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String targetSurface) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String targetSurface) {
         for (final var attribute : attributes) {
-            if ("Doc".equals(attribute.name()) || attribute.trustedSdkOrigin() &&
-                    java.util.Set.of("SdkList", "SdkLinked", "SdkSet", "SdkMap", "SdkStack", "SdkQueue", "SdkMemcardBuffer", "SdkSceneRef", "SdkNativeTransform", "SdkNativeArena", "SdkNativeLiveScene", "SdkNativeLiveBehaviour", "StdlibFactoryOnly").contains(attribute.name()) && "struct declarations".equals(targetSurface)) {
+            if ("Doc".equals(attribute.name())
+                    || attribute.trustedSdkOrigin()
+                            && Set.of(
+                                            "SdkList",
+                                            "SdkLinked",
+                                            "SdkSet",
+                                            "SdkMap",
+                                            "SdkStack",
+                                            "SdkQueue",
+                                            "SdkMemcardBuffer",
+                                            "SdkSceneRef",
+                                            "SdkNativeTransform",
+                                            "SdkNativeArena",
+                                            "SdkNativeLiveScene",
+                                            "SdkNativeLiveBehaviour",
+                                            "StdlibFactoryOnly")
+                                    .contains(attribute.name())
+                            && "struct declarations".equals(targetSurface)) {
                 continue;
             }
-            p.studio.compiler.source.diagnostics.Diagnostics.error(context.diagnostics(),
+            Diagnostics.error(
+                    context.diagnostics(),
                     ParseErrors.E_PARSE_ATTRIBUTES_NOT_ALLOWED.name(),
                     "Only [Doc] is allowed before " + targetSurface,
                     attribute.span());
@@ -811,10 +1018,10 @@ final class PbsDeclarationParser {
     }
 
     private void reportAttributesNotAllowed(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String message) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String message) {
         for (final var attribute : attributes) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(context.diagnostics(),
+            Diagnostics.error(
+                    context.diagnostics(),
                     ParseErrors.E_PARSE_ATTRIBUTES_NOT_ALLOWED.name(),
                     message,
                     attribute.span());
@@ -840,21 +1047,31 @@ final class PbsDeclarationParser {
             final PbsAst.LifecycleMarker nextMarker;
             if (attribute.trustedSdkOrigin() && attribute.name().equals("DiscardableResult")) {
                 if (!attribute.arguments().isEmpty()) {
-                    reportAttributesNotAllowed(attributes, "[DiscardableResult] takes no arguments");
+                    reportAttributesNotAllowed(
+                            attributes, "[DiscardableResult] takes no arguments");
                 }
                 continue;
             }
-            if ("Doc".equals(attribute.name()) || attribute.trustedSdkOrigin() &&
-                    java.util.Set.of("StoragePrimitive","IdentityPrimitive","SdkPrivate","HostForward").contains(attribute.name())) {
+            if ("Doc".equals(attribute.name())
+                    || attribute.trustedSdkOrigin()
+                            && Set.of(
+                                            "StoragePrimitive",
+                                            "IdentityPrimitive",
+                                            "SdkPrivate",
+                                            "HostForward")
+                                    .contains(attribute.name())) {
                 continue;
             }
             if (!isOrdinaryMode()) {
-                reportAttributesNotAllowed(attributes, "Only [Doc] is allowed before interface executable methods");
+                reportAttributesNotAllowed(
+                        attributes, "Only [Doc] is allowed before interface executable methods");
                 return PbsAst.LifecycleMarker.NONE;
             }
             nextMarker = PbsAst.LifecycleMarker.forAttribute(attribute.name());
             if (nextMarker == PbsAst.LifecycleMarker.NONE) {
-                reportAttributesNotAllowed(attributes, "Only [Doc] and lifecycle markers [Init], [Frame], [BeforePause], [BeforeResume], [MemcardBoot] are allowed before top-level functions");
+                reportAttributesNotAllowed(
+                        attributes,
+                        "Only [Doc] and lifecycle markers [Init], [Frame], [BeforePause], [BeforeResume], [MemcardBoot] are allowed before top-level functions");
                 return PbsAst.LifecycleMarker.NONE;
             }
 
@@ -864,7 +1081,8 @@ final class PbsDeclarationParser {
             }
 
             if (marker != PbsAst.LifecycleMarker.NONE && marker != nextMarker) {
-                reportAttributesNotAllowed(attributes, "Top-level functions cannot combine lifecycle markers");
+                reportAttributesNotAllowed(
+                        attributes, "Top-level functions cannot combine lifecycle markers");
                 return PbsAst.LifecycleMarker.NONE;
             }
             marker = nextMarker;
@@ -903,6 +1121,5 @@ final class PbsDeclarationParser {
     private record StructBodyParse(
             ReadOnlyList<PbsAst.FunctionDecl> methods,
             ReadOnlyList<PbsAst.CtorDecl> ctors,
-            long end) {
-    }
+            long end) {}
 }

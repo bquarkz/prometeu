@@ -1,22 +1,22 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import p.packer.exceptions.PackerRegistryException;
 import p.packer.messages.InitWorkspaceRequest;
 import p.packer.messages.PackerProjectContext;
 import p.packer.models.PackerRegistryEntry;
 import p.packer.models.PackerRegistryState;
 import p.packer.repositories.FileSystemPackerRegistryRepository;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 final class PackerWorkspaceFoundationTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void initWorkspaceCreatesAssetsControlStructureAndRegistry() throws Exception {
@@ -26,11 +26,14 @@ final class PackerWorkspaceFoundationTest {
 
         final var result = foundation.initWorkspace(new InitWorkspaceRequest(project));
 
-        assertEquals(Path.of("assets/.prometeu/index.json"), project.rootPath().relativize(result.registryPath()));
+        assertEquals(
+                Path.of("assets/.prometeu/index.json"),
+                project.rootPath().relativize(result.registryPath()));
         assertTrue(Files.isDirectory(project.rootPath().resolve("assets")));
         assertTrue(Files.isDirectory(project.rootPath().resolve("assets/.prometeu")));
         assertTrue(Files.isRegularFile(project.rootPath().resolve("assets/.prometeu/index.json")));
-        final String registryJson = Files.readString(project.rootPath().resolve("assets/.prometeu/index.json"));
+        final String registryJson =
+                Files.readString(project.rootPath().resolve("assets/.prometeu/index.json"));
         assertTrue(registryJson.contains("\"schema_version\""));
         assertTrue(registryJson.contains("\"next_asset_id\""));
     }
@@ -43,12 +46,13 @@ final class PackerWorkspaceFoundationTest {
         final PackerProjectContext project = project(projectRoot);
         foundation.initWorkspace(new InitWorkspaceRequest(project));
 
-        final PackerRegistryState state = new PackerRegistryState(
-                1,
-                3,
-                java.util.List.of(
-                        new PackerRegistryEntry(1, "uuid-1", "ui/atlas"),
-                        new PackerRegistryEntry(2, "uuid-2", "audio/ui_sounds")));
+        final PackerRegistryState state =
+                new PackerRegistryState(
+                        1,
+                        3,
+                        List.of(
+                                new PackerRegistryEntry(1, "uuid-1", "ui/atlas"),
+                                new PackerRegistryEntry(2, "uuid-2", "audio/ui_sounds")));
         foundation.saveRegistry(project, state);
 
         final PackerRegistryState reloaded = foundation.loadRegistry(project);
@@ -68,8 +72,13 @@ final class PackerWorkspaceFoundationTest {
         foundation.initWorkspace(new InitWorkspaceRequest(project));
         Files.createDirectories(projectRoot.resolve("assets/ui/atlas"));
 
-        final PackerRegistryEntry entry = foundation.allocateIdentity(project, foundation.loadRegistry(project), projectRoot.resolve("assets/ui/atlas"));
-        final PackerRegistryState updated = foundation.appendAllocatedEntry(foundation.loadRegistry(project), entry);
+        final PackerRegistryEntry entry =
+                foundation.allocateIdentity(
+                        project,
+                        foundation.loadRegistry(project),
+                        projectRoot.resolve("assets/ui/atlas"));
+        final PackerRegistryState updated =
+                foundation.appendAllocatedEntry(foundation.loadRegistry(project), entry);
         foundation.saveRegistry(project, updated);
 
         final PackerRegistryState reloaded = foundation.loadRegistry(project);
@@ -84,7 +93,9 @@ final class PackerWorkspaceFoundationTest {
     void duplicateRootsFailClearly() throws Exception {
         final Path projectRoot = tempDir.resolve("main");
         Files.createDirectories(projectRoot.resolve("assets/.prometeu"));
-        Files.writeString(projectRoot.resolve("assets/.prometeu/index.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/.prometeu/index.json"),
+                """
                 {
                   "schema_version": 1,
                   "next_asset_id": 3,
@@ -95,9 +106,12 @@ final class PackerWorkspaceFoundationTest {
                 }
                 """);
         final var mapper = new ObjectMapper();
-        final FileSystemPackerRegistryRepository repository = new FileSystemPackerRegistryRepository(mapper);
+        final FileSystemPackerRegistryRepository repository =
+                new FileSystemPackerRegistryRepository(mapper);
 
-        final p.packer.exceptions.PackerRegistryException exception = assertThrows(p.packer.exceptions.PackerRegistryException.class, () -> repository.load(project(projectRoot)));
+        final PackerRegistryException exception =
+                assertThrows(
+                        PackerRegistryException.class, () -> repository.load(project(projectRoot)));
 
         assertTrue(exception.getMessage().contains("Duplicate asset root"));
     }
@@ -108,9 +122,12 @@ final class PackerWorkspaceFoundationTest {
         Files.createDirectories(projectRoot.resolve("assets/.prometeu"));
         Files.writeString(projectRoot.resolve("assets/.prometeu/index.json"), "{ nope ");
         final var mapper = new ObjectMapper();
-        final FileSystemPackerRegistryRepository repository = new FileSystemPackerRegistryRepository(mapper);
+        final FileSystemPackerRegistryRepository repository =
+                new FileSystemPackerRegistryRepository(mapper);
 
-        final p.packer.exceptions.PackerRegistryException exception = assertThrows(p.packer.exceptions.PackerRegistryException.class, () -> repository.load(project(projectRoot)));
+        final PackerRegistryException exception =
+                assertThrows(
+                        PackerRegistryException.class, () -> repository.load(project(projectRoot)));
 
         assertTrue(exception.getMessage().contains("Unable to load registry"));
     }
@@ -119,7 +136,9 @@ final class PackerWorkspaceFoundationTest {
     void unsupportedRegistrySchemaFailsClearly() throws Exception {
         final Path projectRoot = tempDir.resolve("main");
         Files.createDirectories(projectRoot.resolve("assets/.prometeu"));
-        Files.writeString(projectRoot.resolve("assets/.prometeu/index.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/.prometeu/index.json"),
+                """
                 {
                   "schema_version": 99,
                   "next_asset_id": 1,
@@ -127,9 +146,12 @@ final class PackerWorkspaceFoundationTest {
                 }
                 """);
         final var mapper = new ObjectMapper();
-        final FileSystemPackerRegistryRepository repository = new FileSystemPackerRegistryRepository(mapper);
+        final FileSystemPackerRegistryRepository repository =
+                new FileSystemPackerRegistryRepository(mapper);
 
-        final p.packer.exceptions.PackerRegistryException exception = assertThrows(p.packer.exceptions.PackerRegistryException.class, () -> repository.load(project(projectRoot)));
+        final PackerRegistryException exception =
+                assertThrows(
+                        PackerRegistryException.class, () -> repository.load(project(projectRoot)));
 
         assertTrue(exception.getMessage().contains("Unsupported registry schema_version"));
     }
@@ -138,7 +160,9 @@ final class PackerWorkspaceFoundationTest {
     void untrustedRegistryRootFailsClearly() throws Exception {
         final Path projectRoot = tempDir.resolve("main");
         Files.createDirectories(projectRoot.resolve("assets/.prometeu"));
-        Files.writeString(projectRoot.resolve("assets/.prometeu/index.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/.prometeu/index.json"),
+                """
                 {
                   "schema_version": 1,
                   "next_asset_id": 2,
@@ -148,9 +172,12 @@ final class PackerWorkspaceFoundationTest {
                 }
                 """);
         final var mapper = new ObjectMapper();
-        final FileSystemPackerRegistryRepository repository = new FileSystemPackerRegistryRepository(mapper);
+        final FileSystemPackerRegistryRepository repository =
+                new FileSystemPackerRegistryRepository(mapper);
 
-        final p.packer.exceptions.PackerRegistryException exception = assertThrows(p.packer.exceptions.PackerRegistryException.class, () -> repository.load(project(projectRoot)));
+        final PackerRegistryException exception =
+                assertThrows(
+                        PackerRegistryException.class, () -> repository.load(project(projectRoot)));
 
         assertTrue(exception.getMessage().contains("trusted assets boundary"));
     }
@@ -163,20 +190,26 @@ final class PackerWorkspaceFoundationTest {
         final PackerProjectContext project = project(projectRoot);
         foundation.initWorkspace(new InitWorkspaceRequest(project));
         Files.createDirectories(projectRoot.resolve("assets/ui/atlas"));
-        final PackerRegistryState state = new PackerRegistryState(
-                1,
-                2,
-                java.util.List.of(new PackerRegistryEntry(1, "uuid-1", "ui/atlas")));
+        final PackerRegistryState state =
+                new PackerRegistryState(
+                        1, 2, List.of(new PackerRegistryEntry(1, "uuid-1", "ui/atlas")));
 
         final PackerRegistryLookup lookup = foundation.lookup();
 
         assertTrue(lookup.findByAssetId(state, 1).isPresent());
         assertTrue(lookup.findByAssetUuid(state, "uuid-1").isPresent());
-        assertTrue(lookup.findByRoot(project, state, projectRoot.resolve("assets/ui/atlas")).isPresent());
-        assertEquals(projectRoot.resolve("assets/ui/atlas").toAbsolutePath().normalize(), lookup.resolveExistingRoot(project, state.assets().getFirst()));
+        assertTrue(
+                lookup.findByRoot(project, state, projectRoot.resolve("assets/ui/atlas"))
+                        .isPresent());
+        assertEquals(
+                projectRoot.resolve("assets/ui/atlas").toAbsolutePath().normalize(),
+                lookup.resolveExistingRoot(project, state.assets().getFirst()));
 
         Files.delete(projectRoot.resolve("assets/ui/atlas"));
-        final p.packer.exceptions.PackerRegistryException exception = assertThrows(p.packer.exceptions.PackerRegistryException.class, () -> lookup.resolveExistingRoot(project, state.assets().getFirst()));
+        final PackerRegistryException exception =
+                assertThrows(
+                        PackerRegistryException.class,
+                        () -> lookup.resolveExistingRoot(project, state.assets().getFirst()));
         assertTrue(exception.getMessage().contains("does not exist"));
     }
 

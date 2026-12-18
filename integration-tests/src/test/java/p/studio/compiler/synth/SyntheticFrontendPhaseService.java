@@ -1,5 +1,6 @@
 package p.studio.compiler.synth;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FrontendPhaseContext;
 import p.studio.compiler.models.IRBackend;
@@ -19,15 +20,17 @@ import p.studio.compiler.source.tables.ModuleReference;
 import p.studio.utilities.logs.LogAggregator;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-
 public final class SyntheticFrontendPhaseService implements FrontendPhaseService {
     private final AtomicBoolean invoked = new AtomicBoolean();
     private final boolean invalidRet;
 
-    public SyntheticFrontendPhaseService() { this(false); }
+    public SyntheticFrontendPhaseService() {
+        this(false);
+    }
 
-    public SyntheticFrontendPhaseService(boolean invalidRet) { this.invalidRet = invalidRet; }
+    public SyntheticFrontendPhaseService(boolean invalidRet) {
+        this.invalidRet = invalidRet;
+    }
 
     public boolean invoked() {
         return invoked.get();
@@ -46,41 +49,57 @@ public final class SyntheticFrontendPhaseService implements FrontendPhaseService
         final var callableId = new CallableId(0);
         final var span = new Span(fileId, 0, 1);
         var instructions = new java.util.ArrayList<IRBackendExecutableFunction.Instruction>();
-        if (invalidRet) instructions.add(new IRBackendExecutableFunction.Instruction(
-                IRBackendExecutableFunction.InstructionKind.PUSH_I32, ModuleId.none(), "", null, null, null, "1", null, null, null, span));
-        instructions.add(new IRBackendExecutableFunction.Instruction(IRBackendExecutableFunction.InstructionKind.RET,
-                "", null, null, span));
-        final var frame = new IRBackendExecutableFunction(
-                fileId,
-                moduleId,
-                "frame",
-                callableId,
-                0,
-                1,
-                0,
-                0,
-                0,
-                1,
-                ReadOnlyList.wrap(instructions),
-                span);
-        final var frameRoot = new IRLifecycleCallableReference(
-                moduleId,
-                fileId,
-                callableId,
-                IRLifecycleCallableRole.FRAME_ROOT,
-                span);
+        if (invalidRet)
+            instructions.add(
+                    new IRBackendExecutableFunction.Instruction(
+                            IRBackendExecutableFunction.InstructionKind.PUSH_I32,
+                            ModuleId.none(),
+                            "",
+                            null,
+                            null,
+                            null,
+                            "1",
+                            null,
+                            null,
+                            null,
+                            span));
+        instructions.add(
+                new IRBackendExecutableFunction.Instruction(
+                        IRBackendExecutableFunction.InstructionKind.RET, "", null, null, span));
+        final var frame =
+                new IRBackendExecutableFunction(
+                        fileId,
+                        moduleId,
+                        "frame",
+                        callableId,
+                        0,
+                        1,
+                        0,
+                        0,
+                        0,
+                        1,
+                        ReadOnlyList.wrap(instructions),
+                        span);
+        final var frameRoot =
+                new IRLifecycleCallableReference(
+                        moduleId, fileId, callableId, IRLifecycleCallableRole.FRAME_ROOT, span);
 
         return IRBackend.builder()
                 .entryPointCallableName("frame")
                 .entryPointModuleId(moduleId)
-                .modulePool(ReadOnlyList.from(new ModuleReference("synth", ReadOnlyList.from("main"))))
-                .callableSignatures(ReadOnlyList.from(
-                        new CallableSignatureRef(moduleId, "frame", 0, "() -> unit")))
+                .modulePool(
+                        ReadOnlyList.from(new ModuleReference("synth", ReadOnlyList.from("main"))))
+                .callableSignatures(
+                        ReadOnlyList.from(
+                                new CallableSignatureRef(moduleId, "frame", 0, "() -> unit")))
                 .executableFunctions(ReadOnlyList.from(frame))
-                .lifecycleDeclaration(new IRLifecycleDeclaration(
-                        ReadOnlyList.from(new IRLifecycleModuleDeclaration(moduleId, ReadOnlyList.empty())),
-                        null,
-                        frameRoot))
+                .lifecycleDeclaration(
+                        new IRLifecycleDeclaration(
+                                ReadOnlyList.from(
+                                        new IRLifecycleModuleDeclaration(
+                                                moduleId, ReadOnlyList.empty())),
+                                null,
+                                frameRoot))
                 .build();
     }
 }

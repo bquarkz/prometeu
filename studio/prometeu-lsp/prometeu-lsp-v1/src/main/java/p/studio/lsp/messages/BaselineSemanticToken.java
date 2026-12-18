@@ -2,11 +2,7 @@ package p.studio.lsp.messages;
 
 import java.util.Objects;
 
-public record BaselineSemanticToken(
-        int line,
-        int startCharacter,
-        int length,
-        String semanticKey) {
+public record BaselineSemanticToken(int line, int startCharacter, int length, String semanticKey) {
 
     public BaselineSemanticToken {
         if (line < 0) {
@@ -21,9 +17,7 @@ public record BaselineSemanticToken(
         semanticKey = requireText(semanticKey, "semanticKey");
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

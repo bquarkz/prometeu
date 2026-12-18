@@ -1,11 +1,10 @@
 package p.studio.compiler.pbs;
 
+import java.util.HashMap;
+import java.util.Map;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /** ROM type names in asset documents are canonical. Import aliases belong to their source file. */
 public final class PbsRomModels {
@@ -14,9 +13,11 @@ public final class PbsRomModels {
 
     public PbsRomModels(PbsAst.File ast, ReadOnlyList<PbsAst.TopDecl> supplemental) {
         for (var declaration : supplemental) {
-            if (declaration instanceof PbsAst.TypeBindingDecl binding && binding.declaration() instanceof PbsAst.RomDecl rom) {
+            if (declaration instanceof PbsAst.TypeBindingDecl binding
+                    && binding.declaration() instanceof PbsAst.RomDecl rom) {
                 declarations.put(rom.name(), rom);
-                bindings.computeIfAbsent(binding.span().getFileId(), ignored -> new HashMap<>()).put(binding.name(), rom);
+                bindings.computeIfAbsent(binding.span().getFileId(), ignored -> new HashMap<>())
+                        .put(binding.name(), rom);
             } else if (declaration instanceof PbsAst.RomDecl rom) {
                 declarations.put(rom.name(), rom);
             }
@@ -38,8 +39,11 @@ public final class PbsRomModels {
     }
 
     public PbsAst.RomDecl resolve(PbsAst.TypeRef type) {
-        if (type == null || type.kind() != PbsAst.TypeRefKind.SIMPLE || !type.arguments().isEmpty()) return null;
+        if (type == null || type.kind() != PbsAst.TypeRefKind.SIMPLE || !type.arguments().isEmpty())
+            return null;
         var local = bindings.get(type.span().getFileId());
-        return local == null ? declared(type.name()) : local.getOrDefault(type.name(), declared(type.name()));
+        return local == null
+                ? declared(type.name())
+                : local.getOrDefault(type.name(), declared(type.name()));
     }
 }

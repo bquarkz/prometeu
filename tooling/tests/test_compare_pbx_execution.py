@@ -17,6 +17,7 @@ class ComparisonTest(unittest.TestCase):
 
     def test_section_bounds_and_payload_comparison(self):
         import struct
+
         header = b"PBX\0" + bytes(4) + struct.pack("<I", 1) + bytes(20)
         left = header + struct.pack("<III", 2, 44, 1) + b"x"
         right = header + struct.pack("<III", 2, 44, 1) + b"y"
@@ -25,9 +26,12 @@ class ComparisonTest(unittest.TestCase):
             compare.sections(left[:-1])
 
     def test_runtime_comparison_retains_resource_details(self):
-        result = {"observedRuntime": "fault", "workerTerminated": True,
-                  "state": {"pc": 2, "logicalFrameIndex": 1},
-                  "fault": {"kind": "vm_trap", "pc": 2, "trap": {"code": 3, "resource": {"limit": 4}}}}
+        result = {
+            "observedRuntime": "fault",
+            "workerTerminated": True,
+            "state": {"pc": 2, "logicalFrameIndex": 1},
+            "fault": {"kind": "vm_trap", "pc": 2, "trap": {"code": 3, "resource": {"limit": 4}}},
+        }
         actual = compare.comparable(result)
         self.assertNotIn("pc", actual["state"])
         self.assertEqual(actual["fault"]["trap"]["resource"]["limit"], 4)

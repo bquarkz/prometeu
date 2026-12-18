@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare Rust lowering with the corpus's Java unoptimized IRVM projections."""
+
 import argparse
 import hashlib
 import json
@@ -50,7 +51,9 @@ def main():
         name = str(payload.relative_to(corpus))
         try:
             java = json.loads(projection.read_text())
-            run = subprocess.run([str(binary), str(payload)], capture_output=True, text=True, timeout=30)
+            run = subprocess.run(
+                [str(binary), str(payload)], capture_output=True, text=True, timeout=30
+            )
             if run.returncode:
                 results.append({"case": name, "passed": False, "error": run.stderr[-4000:]})
                 continue
@@ -59,13 +62,19 @@ def main():
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             results.append({"case": name, "passed": False, "error": str(error)})
     failures = [r for r in results if not r["passed"]]
-    report = {"passed": not failures and len(results) == len(payloads), "comparisons": len(results),
-              "failures": failures, "rustExampleSha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-              "corpusSummarySha256": hashlib.sha256((corpus / "summary.json").read_bytes()).hexdigest(),
-              "results": results}
+    report = {
+        "passed": not failures and len(results) == len(payloads),
+        "comparisons": len(results),
+        "failures": failures,
+        "rustExampleSha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "corpusSummarySha256": hashlib.sha256((corpus / "summary.json").read_bytes()).hexdigest(),
+        "results": results,
+    }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    print(f"Compared {len(results)} Java/Rust unoptimized IRVM projections; failures={len(failures)}")
+    print(
+        f"Compared {len(results)} Java/Rust unoptimized IRVM projections; failures={len(failures)}"
+    )
     return 0 if report["passed"] else 1
 
 

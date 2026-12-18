@@ -3,6 +3,7 @@ import java.security.MessageDigest
 plugins {
     base
     jacoco
+    id("com.diffplug.spotless") version "8.12.0"
 }
 
 repositories {
@@ -10,6 +11,22 @@ repositories {
 }
 
 dependencies {
+}
+
+spotless {
+    java {
+        target(fileTree(rootDir) {
+            include("**/src/*/java/**/*.java")
+            exclude("**/build/**", "**/.gradle/**")
+        })
+
+        shortenFullyQualifiedTypes()
+        importOrder()
+        removeUnusedImports()
+        googleJavaFormat().aosp()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
 }
 
 // Keep packaged catalog digests derived from the exact shared bytes.

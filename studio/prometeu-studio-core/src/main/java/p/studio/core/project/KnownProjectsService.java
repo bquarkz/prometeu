@@ -1,9 +1,5 @@
 package p.studio.core.project;
 
-import p.studio.api.project.KnownProjects;
-import p.studio.api.project.ProjectCatalog;
-import p.studio.api.project.ProjectReference;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,13 +11,17 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import p.studio.api.project.KnownProjects;
+import p.studio.api.project.ProjectCatalog;
+import p.studio.api.project.ProjectReference;
 
 public final class KnownProjectsService implements KnownProjects {
     private final Path storageFile;
     private final ProjectCatalog catalog;
 
     public KnownProjectsService(Path storageFile, ProjectCatalog catalog) {
-        this.storageFile = Objects.requireNonNull(storageFile, "storageFile").toAbsolutePath().normalize();
+        this.storageFile =
+                Objects.requireNonNull(storageFile, "storageFile").toAbsolutePath().normalize();
         this.catalog = Objects.requireNonNull(catalog, "catalog");
     }
 

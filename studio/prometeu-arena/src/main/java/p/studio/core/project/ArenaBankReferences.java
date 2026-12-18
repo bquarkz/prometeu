@@ -1,7 +1,6 @@
 package p.studio.core.project;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -21,11 +20,15 @@ public final class ArenaBankReferences {
         for (String folder : List.of("scenes", "prefabs")) {
             try (var files = Files.newDirectoryStream(project.resolve(folder), "*.json")) {
                 for (var file : files) {
-                    if (file.getFileName().toString().startsWith(".") || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
+                    if (file.getFileName().toString().startsWith(".")
+                            || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
                     var document = ProjectSceneFiles.readDocument(file);
                     var location = folder + "/" + file.getFileName();
                     for (var bank : document.path("banks")) {
-                        if (addresses.contains(bank.path("asset").asText("")) || uuid != null && uuid.equalsIgnoreCase(bank.path("bank_uuid").textValue()))
+                        if (addresses.contains(bank.path("asset").asText(""))
+                                || uuid != null
+                                        && uuid.equalsIgnoreCase(
+                                                bank.path("bank_uuid").textValue()))
                             uses.add(location + " / slot " + bank.path("slot").asText());
                     }
                     if (uuid != null) objects(document.path("gameObjects"), location, uuid, uses);
@@ -46,7 +49,11 @@ public final class ArenaBankReferences {
             for (var node : object.path("fieldOverrides").properties())
                 fields(node.getValue(), path + " / " + node.getKey(), uuid, uses);
             for (var node : object.path("addedBehaviours").properties())
-                fields(node.getValue().path("behaviourProperties"), path + " / " + node.getKey(), uuid, uses);
+                fields(
+                        node.getValue().path("behaviourProperties"),
+                        path + " / " + node.getKey(),
+                        uuid,
+                        uses);
             objects(object.path("children"), path, uuid, uses);
         }
     }

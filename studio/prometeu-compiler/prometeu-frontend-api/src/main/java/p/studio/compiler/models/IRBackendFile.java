@@ -1,13 +1,12 @@
 package p.studio.compiler.models;
 
+import java.util.Objects;
+import p.studio.compiler.models.registry.IRRegistry;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.tables.CallableSignatureRef;
 import p.studio.compiler.source.tables.IntrinsicReference;
 import p.studio.compiler.source.tables.ModuleReference;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.Objects;
-import p.studio.compiler.models.registry.IRRegistry;
 
 public record IRBackendFile(
         FileId fileId,
@@ -24,43 +23,67 @@ public record IRBackendFile(
         ReadOnlyList<IRRomAsset> romAssets) {
 
     public IRBackendFile(
-        FileId fileId,
-        ReadOnlyList<IRFunction> functions,
-        ReadOnlyList<IRSyntheticFunction> syntheticFunctions,
-        ReadOnlyList<IRGlobal> globals,
-        ReadOnlyList<IRBackendExecutableFunction> executableFunctions,
-        IRReservedMetadata reservedMetadata,
-        ReadOnlyList<ModuleReference> modulePool,
-        ReadOnlyList<CallableSignatureRef> callableSignatures,
-        ReadOnlyList<IntrinsicReference> intrinsicPool,
-        IRLifecycleFileDeclaration lifecycleDeclaration,
-        IRRegistry registry) {
-        this(fileId, functions, syntheticFunctions, globals, executableFunctions, reservedMetadata,
-                modulePool, callableSignatures, intrinsicPool, lifecycleDeclaration, registry, ReadOnlyList.empty());
+            FileId fileId,
+            ReadOnlyList<IRFunction> functions,
+            ReadOnlyList<IRSyntheticFunction> syntheticFunctions,
+            ReadOnlyList<IRGlobal> globals,
+            ReadOnlyList<IRBackendExecutableFunction> executableFunctions,
+            IRReservedMetadata reservedMetadata,
+            ReadOnlyList<ModuleReference> modulePool,
+            ReadOnlyList<CallableSignatureRef> callableSignatures,
+            ReadOnlyList<IntrinsicReference> intrinsicPool,
+            IRLifecycleFileDeclaration lifecycleDeclaration,
+            IRRegistry registry) {
+        this(
+                fileId,
+                functions,
+                syntheticFunctions,
+                globals,
+                executableFunctions,
+                reservedMetadata,
+                modulePool,
+                callableSignatures,
+                intrinsicPool,
+                lifecycleDeclaration,
+                registry,
+                ReadOnlyList.empty());
     }
 
     public IRBackendFile(
-        FileId fileId,
-        ReadOnlyList<IRFunction> functions,
-        ReadOnlyList<IRSyntheticFunction> syntheticFunctions,
-        ReadOnlyList<IRGlobal> globals,
-        ReadOnlyList<IRBackendExecutableFunction> executableFunctions,
-        IRReservedMetadata reservedMetadata,
-        ReadOnlyList<ModuleReference> modulePool,
-        ReadOnlyList<CallableSignatureRef> callableSignatures,
-        ReadOnlyList<IntrinsicReference> intrinsicPool,
-        IRLifecycleFileDeclaration lifecycleDeclaration) {
-        this(fileId, functions, syntheticFunctions, globals, executableFunctions, reservedMetadata, modulePool, callableSignatures, intrinsicPool, lifecycleDeclaration, IRRegistry.empty());
+            FileId fileId,
+            ReadOnlyList<IRFunction> functions,
+            ReadOnlyList<IRSyntheticFunction> syntheticFunctions,
+            ReadOnlyList<IRGlobal> globals,
+            ReadOnlyList<IRBackendExecutableFunction> executableFunctions,
+            IRReservedMetadata reservedMetadata,
+            ReadOnlyList<ModuleReference> modulePool,
+            ReadOnlyList<CallableSignatureRef> callableSignatures,
+            ReadOnlyList<IntrinsicReference> intrinsicPool,
+            IRLifecycleFileDeclaration lifecycleDeclaration) {
+        this(
+                fileId,
+                functions,
+                syntheticFunctions,
+                globals,
+                executableFunctions,
+                reservedMetadata,
+                modulePool,
+                callableSignatures,
+                intrinsicPool,
+                lifecycleDeclaration,
+                IRRegistry.empty());
     }
 
     public IRBackendFile {
-        romAssets = romAssets == null ? ReadOnlyList.empty() : ReadOnlyList.wrap(romAssets.asList());
+        romAssets =
+                romAssets == null ? ReadOnlyList.empty() : ReadOnlyList.wrap(romAssets.asList());
         registry = registry == null ? IRRegistry.empty() : registry;
         fileId = Objects.requireNonNull(fileId, "fileId");
         functions = functions == null ? ReadOnlyList.empty() : functions;
         syntheticFunctions = syntheticFunctions == null ? ReadOnlyList.empty() : syntheticFunctions;
         globals = globals == null ? ReadOnlyList.empty() : globals;
-        executableFunctions = executableFunctions == null ? ReadOnlyList.empty() : executableFunctions;
+        executableFunctions =
+                executableFunctions == null ? ReadOnlyList.empty() : executableFunctions;
         reservedMetadata = reservedMetadata == null ? IRReservedMetadata.empty() : reservedMetadata;
         modulePool = modulePool == null ? ReadOnlyList.empty() : modulePool;
         callableSignatures = callableSignatures == null ? ReadOnlyList.empty() : callableSignatures;
@@ -90,9 +113,7 @@ public record IRBackendFile(
                 null);
     }
 
-    public IRBackendFile(
-            final FileId fileId,
-            final ReadOnlyList<IRFunction> functions) {
+    public IRBackendFile(final FileId fileId, final ReadOnlyList<IRFunction> functions) {
         this(
                 fileId,
                 functions,

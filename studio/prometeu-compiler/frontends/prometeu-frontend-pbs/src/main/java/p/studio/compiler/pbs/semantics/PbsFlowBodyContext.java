@@ -54,11 +54,6 @@ final class PbsFlowBodyContext {
 
     PbsFlowBodyContext withScope(final Scope nextScope) {
         return new PbsFlowBodyContext(
-                nextScope,
-                returnType,
-                resultErrorName,
-                receiverType,
-                model,
-                diagnostics);
+                nextScope, returnType, resultErrorName, receiverType, model, diagnostics);
     }
 }

@@ -1,5 +1,6 @@
 package p.studio.compiler.messages;
 
+import java.nio.file.Path;
 import p.studio.AppMode;
 import p.studio.compiler.models.BuildStack;
 import p.studio.compiler.models.SourceKind;
@@ -18,14 +19,21 @@ public class FrontendPhaseContext {
     private final HostAdmissionContext hostAdmissionContext;
     private final FESurfaceContext feSurfaceContext;
     private final String buildTargetId;
-    private final java.nio.file.Path entrypoint;
+    private final Path entrypoint;
 
     public FrontendPhaseContext(
             final ProjectTableReader projectTable,
             final FileTableReader fileTable,
             final BuildStack stack,
             final AppMode target) {
-        this(projectTable, fileTable, stack, 1, target, HostAdmissionContext.permissiveDefault(), FESurfaceContext.empty());
+        this(
+                projectTable,
+                fileTable,
+                stack,
+                1,
+                target,
+                HostAdmissionContext.permissiveDefault(),
+                FESurfaceContext.empty());
     }
 
     public FrontendPhaseContext(
@@ -34,7 +42,14 @@ public class FrontendPhaseContext {
             final BuildStack stack,
             final int stdlibVersion,
             final AppMode target) {
-        this(projectTable, fileTable, stack, stdlibVersion, target, HostAdmissionContext.permissiveDefault(), FESurfaceContext.empty());
+        this(
+                projectTable,
+                fileTable,
+                stack,
+                stdlibVersion,
+                target,
+                HostAdmissionContext.permissiveDefault(),
+                FESurfaceContext.empty());
     }
 
     public FrontendPhaseContext(
@@ -44,7 +59,14 @@ public class FrontendPhaseContext {
             final int stdlibVersion,
             final AppMode target,
             final HostAdmissionContext hostAdmissionContext) {
-        this(projectTable, fileTable, stack, stdlibVersion, target, hostAdmissionContext, FESurfaceContext.empty());
+        this(
+                projectTable,
+                fileTable,
+                stack,
+                stdlibVersion,
+                target,
+                hostAdmissionContext,
+                FESurfaceContext.empty());
     }
 
     public FrontendPhaseContext(
@@ -55,13 +77,28 @@ public class FrontendPhaseContext {
             final AppMode target,
             final HostAdmissionContext hostAdmissionContext,
             final FESurfaceContext feSurfaceContext) {
-        this(projectTable, fileTable, stack, stdlibVersion, target, hostAdmissionContext, feSurfaceContext, "production", null);
+        this(
+                projectTable,
+                fileTable,
+                stack,
+                stdlibVersion,
+                target,
+                hostAdmissionContext,
+                feSurfaceContext,
+                "production",
+                null);
     }
 
     public FrontendPhaseContext(
-            final ProjectTableReader projectTable, final FileTableReader fileTable, final BuildStack stack,
-            final int stdlibVersion, final AppMode target, final HostAdmissionContext hostAdmissionContext,
-            final FESurfaceContext feSurfaceContext, final String buildTargetId, final java.nio.file.Path entrypoint) {
+            final ProjectTableReader projectTable,
+            final FileTableReader fileTable,
+            final BuildStack stack,
+            final int stdlibVersion,
+            final AppMode target,
+            final HostAdmissionContext hostAdmissionContext,
+            final FESurfaceContext feSurfaceContext,
+            final String buildTargetId,
+            final Path entrypoint) {
         this.projectTable = projectTable;
         this.fileTable = fileTable;
         this.stack = stack;
@@ -70,19 +107,25 @@ public class FrontendPhaseContext {
         this.target = target;
         this.buildTargetId = buildTargetId == null ? "production" : buildTargetId;
         this.entrypoint = entrypoint;
-        this.hostAdmissionContext = hostAdmissionContext == null
-                ? HostAdmissionContext.permissiveDefault()
-                : hostAdmissionContext;
-        this.feSurfaceContext = feSurfaceContext == null
-                ? FESurfaceContext.empty()
-                : feSurfaceContext;
+        this.hostAdmissionContext =
+                hostAdmissionContext == null
+                        ? HostAdmissionContext.permissiveDefault()
+                        : hostAdmissionContext;
+        this.feSurfaceContext =
+                feSurfaceContext == null ? FESurfaceContext.empty() : feSurfaceContext;
     }
 
     public SourceKind sourceKind(final ProjectId projectId) {
         return projectTable.sourceKind(projectId);
     }
-    public String buildTargetId() { return buildTargetId; }
-    public java.nio.file.Path entrypoint() { return entrypoint; }
+
+    public String buildTargetId() {
+        return buildTargetId;
+    }
+
+    public Path entrypoint() {
+        return entrypoint;
+    }
 
     public int stdlibVersion() {
         return stdlibVersion;

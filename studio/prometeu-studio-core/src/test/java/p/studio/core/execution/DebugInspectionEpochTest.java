@@ -1,11 +1,12 @@
 package p.studio.core.execution;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
 
+import org.junit.jupiter.api.Test;
+
 final class DebugInspectionEpochTest {
-    @Test void rejectsRepliesAfterFrameSelectionResumeAndNewSession() {
+    @Test
+    void rejectsRepliesAfterFrameSelectionResumeAndNewSession() {
         var epoch = new DebugInspectionEpoch();
         epoch.begin("run-1", "image-1");
         assertThrows(IllegalStateException.class, epoch::token);

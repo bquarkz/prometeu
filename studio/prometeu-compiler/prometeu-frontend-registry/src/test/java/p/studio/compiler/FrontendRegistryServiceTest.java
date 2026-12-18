@@ -1,5 +1,10 @@
 package p.studio.compiler;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FrontendPhaseContext;
@@ -10,11 +15,6 @@ import p.studio.compiler.services.FrontendProvider;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.utilities.logs.LogAggregator;
 import p.studio.utilities.structures.ReadOnlySet;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrontendRegistryServiceTest {
 
@@ -29,9 +29,10 @@ class FrontendRegistryServiceTest {
 
     @Test
     void requireShouldFailClearlyForUnknownLanguageId() {
-        final var thrown = assertThrows(
-                IllegalArgumentException.class,
-                () -> FrontendRegistryService.require("unknown-language"));
+        final var thrown =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> FrontendRegistryService.require("unknown-language"));
 
         assertTrue(thrown.getMessage().contains("unknown-language"));
     }
@@ -49,7 +50,9 @@ class FrontendRegistryServiceTest {
         final var providers = FrontendRegistryService.listProviders();
 
         assertEquals(1, providers.size());
-        assertEquals(PBSDefinitions.PBS.getLanguageId(), providers.getFirst().specification().getLanguageId());
+        assertEquals(
+                PBSDefinitions.PBS.getLanguageId(),
+                providers.getFirst().specification().getLanguageId());
     }
 
     @Test
@@ -65,7 +68,8 @@ class FrontendRegistryServiceTest {
         }
 
         assertEquals(1, FrontendRegistryService.listProviders().size());
-        assertEquals(PBSDefinitions.PBS.getLanguageId(),
+        assertEquals(
+                PBSDefinitions.PBS.getLanguageId(),
                 FrontendRegistryService.listProviders().getFirst().specification().getLanguageId());
     }
 
@@ -74,9 +78,12 @@ class FrontendRegistryServiceTest {
         final var provider = new TemporaryFrontendProvider("registry-dup");
         FrontendRegistryService.register(provider);
         try {
-            final var thrown = assertThrows(
-                    IllegalArgumentException.class,
-                    () -> FrontendRegistryService.register(new TemporaryFrontendProvider("registry-dup")));
+            final var thrown =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    FrontendRegistryService.register(
+                                            new TemporaryFrontendProvider("registry-dup")));
             assertTrue(thrown.getMessage().contains("registry-dup"));
         } finally {
             FrontendRegistryService.unregister("registry-dup");
@@ -85,15 +92,19 @@ class FrontendRegistryServiceTest {
 
     @Test
     void unregisterMustRefuseToRemoveDefaultPbs() {
-        final var thrown = assertThrows(
-                IllegalArgumentException.class,
-                () -> FrontendRegistryService.unregister(PBSDefinitions.PBS.getLanguageId()));
+        final var thrown =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                FrontendRegistryService.unregister(
+                                        PBSDefinitions.PBS.getLanguageId()));
 
         assertTrue(thrown.getMessage().contains(PBSDefinitions.PBS.getLanguageId()));
         assertEquals(1, FrontendRegistryService.listProviders().size());
         assertSame(
                 PBSDefinitions.PBS,
-                FrontendRegistryService.require(PBSDefinitions.PBS.getLanguageId()).specification());
+                FrontendRegistryService.require(PBSDefinitions.PBS.getLanguageId())
+                        .specification());
     }
 
     @Test
@@ -103,7 +114,8 @@ class FrontendRegistryServiceTest {
         FrontendRegistryService.unregister("unknown-language");
 
         assertEquals(1, FrontendRegistryService.listProviders().size());
-        assertEquals(PBSDefinitions.PBS.getLanguageId(),
+        assertEquals(
+                PBSDefinitions.PBS.getLanguageId(),
                 FrontendRegistryService.listProviders().getFirst().specification().getLanguageId());
     }
 
@@ -111,11 +123,12 @@ class FrontendRegistryServiceTest {
         private final FrontendSpec specification;
 
         private TemporaryFrontendProvider(final String languageId) {
-            this.specification = FrontendSpec.builder()
-                    .languageId(languageId)
-                    .allowedExtensions(ReadOnlySet.from("tmp"))
-                    .sourceRoots(ReadOnlySet.from("src"))
-                    .build();
+            this.specification =
+                    FrontendSpec.builder()
+                            .languageId(languageId)
+                            .allowedExtensions(ReadOnlySet.from("tmp"))
+                            .sourceRoots(ReadOnlySet.from("src"))
+                            .build();
         }
 
         @Override

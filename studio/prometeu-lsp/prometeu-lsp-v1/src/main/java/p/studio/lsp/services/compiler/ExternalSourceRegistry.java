@@ -1,42 +1,65 @@
 package p.studio.lsp.services.compiler;
 
-import p.studio.compiler.services.FrontendSourceDocument;
-
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Function;
+import p.studio.compiler.services.FrontendSourceDocument;
 
 /** Owned by one project host, never by the shared compiler bridge. */
 public final class ExternalSourceRegistry implements AutoCloseable {
     /** Wire metadata must contain URI/text values, never filesystem implementation objects. */
-    public record Origin(int startOffset, int endOffset, String definitionPath, String jsonPointer, String assetUuid) {
+    public record Origin(
+            int startOffset,
+            int endOffset,
+            String definitionPath,
+            String jsonPointer,
+            String assetUuid) {
         private static Origin from(FrontendSourceDocument.OriginSpan span) {
-            return new Origin(span.startOffset(), span.endOffset(), span.definitionPath().toUri().toString(),
-                    span.jsonPointer(), span.assetUuid());
+            return new Origin(
+                    span.startOffset(),
+                    span.endOffset(),
+                    span.definitionPath().toUri().toString(),
+                    span.jsonPointer(),
+                    span.assetUuid());
         }
     }
-    public record Descriptor(String uri, String revision, String origin, String name,
-                             String languageId, boolean readOnly, List<Origin> origins) {}
+
+    public record Descriptor(
+            String uri,
+            String revision,
+            String origin,
+            String name,
+            String languageId,
+            boolean readOnly,
+            List<Origin> origins) {}
+
     public record Content(Descriptor descriptor, String text) {}
+
     private static final class Entry {
         final Descriptor descriptor;
         final Path path;
         FrontendSourceDocument source;
         final Set<String> readers = new HashSet<>();
+
         Entry(Descriptor descriptor, FrontendSourceDocument source) {
             this.descriptor = descriptor;
             this.path = source.path();
             this.source = source;
         }
     }
+
     private static final class Consumer {
         final boolean persistent;
         final Set<String> grants = new HashSet<>();
         final Set<String> retained = new HashSet<>();
         final Set<String> validated = new HashSet<>();
         boolean connected = true;
-        Consumer(boolean persistent) { this.persistent = persistent; }
+
+        Consumer(boolean persistent) {
+            this.persistent = persistent;
+        }
     }
+
     private final String session = UUID.randomUUID().toString();
     private final Map<String, Consumer> consumers = new HashMap<>();
     private final Map<String, Entry> entries = new HashMap<>();
@@ -55,13 +78,35 @@ public final class ExternalSourceRegistry implements AutoCloseable {
 
     public synchronized String register(String consumerId, FrontendSourceDocument source) {
         final var consumer = activeConsumer(consumerId);
-        if (!source.readOnly()) throw new IllegalArgumentException("external source must be read-only");
-        Entry entry = entries.values().stream().filter(e -> sameSnapshot(e.source, source)).findFirst().orElse(null);
+        if (!source.readOnly())
+            throw new IllegalArgumentException("external source must be read-only");
+        Entry entry =
+                entries.values().stream()
+                        .filter(e -> sameSnapshot(e.source, source))
+                        .findFirst()
+                        .orElse(null);
         if (entry == null) {
             // Keep the opaque identity stable when URI serializers normalize escaped characters.
-            final String uri = "prometeu-source://" + session + "/" + UUID.randomUUID() + "/"
-                    + source.revision() + "/" + source.name().replaceAll("[^A-Za-z0-9._-]", "-");
-            entry = new Entry(new Descriptor(uri, source.revision(), source.origin(), source.name(), source.languageId(), true, source.origins().stream().map(Origin::from).toList()), source);
+            final String uri =
+                    "prometeu-source://"
+                            + session
+                            + "/"
+                            + UUID.randomUUID()
+                            + "/"
+                            + source.revision()
+                            + "/"
+                            + source.name().replaceAll("[^A-Za-z0-9._-]", "-");
+            entry =
+                    new Entry(
+                            new Descriptor(
+                                    uri,
+                                    source.revision(),
+                                    source.origin(),
+                                    source.name(),
+                                    source.languageId(),
+                                    true,
+                                    source.origins().stream().map(Origin::from).toList()),
+                            source);
             entries.put(uri, entry);
         }
         consumer.grants.add(entry.descriptor.uri());
@@ -71,15 +116,19 @@ public final class ExternalSourceRegistry implements AutoCloseable {
     }
 
     private static boolean sameSnapshot(FrontendSourceDocument left, FrontendSourceDocument right) {
-        return left == right || left != null && left.path().equals(right.path())
-                && left.context().projectSurface() != null
-                && left.context().projectSurface() == right.context().projectSurface()
-                && left.text().equals(right.text()) && left.revision().equals(right.revision());
+        return left == right
+                || left != null
+                        && left.path().equals(right.path())
+                        && left.context().projectSurface() != null
+                        && left.context().projectSurface() == right.context().projectSurface()
+                        && left.text().equals(right.text())
+                        && left.revision().equals(right.revision());
     }
 
     public synchronized FrontendSourceDocument source(String consumerId, String uri) {
         final Entry entry = admitted(consumerId, uri);
-        if (entry.source == null || !entry.readers.contains(consumerId)
+        if (entry.source == null
+                || !entry.readers.contains(consumerId)
                 || !activeConsumer(consumerId).validated.contains(uri)) throw unavailable();
         return entry.source;
     }
@@ -108,7 +157,8 @@ public final class ExternalSourceRegistry implements AutoCloseable {
         if (entry != null) {
             entry.readers.remove(consumerId);
             if (entry.readers.isEmpty()) entry.source = null;
-            if (consumers.values().stream().noneMatch(c -> c.grants.contains(uri))) entries.remove(uri);
+            if (consumers.values().stream().noneMatch(c -> c.grants.contains(uri)))
+                entries.remove(uri);
         }
     }
 
@@ -124,17 +174,22 @@ public final class ExternalSourceRegistry implements AutoCloseable {
             if (entry != null) {
                 entry.readers.remove(consumerId);
                 if (entry.readers.isEmpty()) entry.source = null;
-                if (consumers.values().stream().noneMatch(c -> c.grants.contains(uri))) entries.remove(uri);
+                if (consumers.values().stream().noneMatch(c -> c.grants.contains(uri)))
+                    entries.remove(uri);
             }
         }
     }
 
-    public synchronized Content revalidate(String consumerId, String uri,
-                                           Function<Path, Optional<FrontendSourceDocument>> resolve) {
+    public synchronized Content revalidate(
+            String consumerId,
+            String uri,
+            Function<Path, Optional<FrontendSourceDocument>> resolve) {
         final Entry entry = admitted(consumerId, uri);
         activeConsumer(consumerId).validated.remove(uri);
-        final var current = resolve.apply(entry.path).orElseThrow(ExternalSourceRegistry::unavailable);
-        if (!current.readOnly() || !current.revision().equals(entry.descriptor.revision())
+        final var current =
+                resolve.apply(entry.path).orElseThrow(ExternalSourceRegistry::unavailable);
+        if (!current.readOnly()
+                || !current.revision().equals(entry.descriptor.revision())
                 || !current.origin().equals(entry.descriptor.origin())) throw unavailable();
         // Existing readers keep their original semantic snapshot. Otherwise bind a
         // newly validated snapshot of identical content, never replacement text.
@@ -150,20 +205,26 @@ public final class ExternalSourceRegistry implements AutoCloseable {
         if (entry == null) throw unavailable();
         return entry;
     }
+
     private Consumer consumer(String id) {
         final Consumer result = consumers.get(id);
         if (closed || result == null) throw unavailable();
         return result;
     }
+
     private Consumer activeConsumer(String id) {
         final Consumer result = consumer(id);
         if (!result.connected) throw unavailable();
         return result;
     }
+
     public static IllegalStateException unavailable() {
-        return new IllegalStateException("External source unavailable; navigate again after reconnecting.");
+        return new IllegalStateException(
+                "External source unavailable; navigate again after reconnecting.");
     }
-    @Override public synchronized void close() {
+
+    @Override
+    public synchronized void close() {
         closed = true;
         entries.clear();
         consumers.clear();

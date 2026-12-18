@@ -1,5 +1,7 @@
 package p.studio.ui.javafx.shell;
 
+import java.util.HashMap;
+import java.util.Map;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableStringValue;
 import javafx.beans.value.ObservableValue;
@@ -10,9 +12,6 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.Tooltip;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /** Displays the active tab's information without retaining a previous tab's content. */
 public final class TabStatusFooter extends Label implements AutoCloseable {
     public record Content(String text, String detail, Node graphic) {}
@@ -21,14 +20,16 @@ public final class TabStatusFooter extends Label implements AutoCloseable {
     private final Tooltip detailHint = new Tooltip();
     private final Map<Tab, ObservableValue<Content>> information = new HashMap<>();
     private ObservableValue<Content> active;
-    private final ChangeListener<Content> contentChanged = (observable, before, after) -> show(after);
+    private final ChangeListener<Content> contentChanged =
+            (observable, before, after) -> show(after);
     private final ChangeListener<Tab> selected = (observable, before, after) -> refresh();
-    private final ListChangeListener<Tab> removed = change -> {
-        while (change.next()) {
-            change.getRemoved().forEach(information::remove);
-        }
-        refresh();
-    };
+    private final ListChangeListener<Tab> removed =
+            change -> {
+                while (change.next()) {
+                    change.getRemoved().forEach(information::remove);
+                }
+                refresh();
+            };
 
     public TabStatusFooter(TabPane tabs) {
         this.tabs = tabs;

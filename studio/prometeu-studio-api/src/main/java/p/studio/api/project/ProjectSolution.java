@@ -12,13 +12,34 @@ import java.util.function.BooleanSupplier;
 public interface ProjectSolution {
     Snapshot scan(BooleanSupplier cancelled);
 
-    enum State { COMPLETE, PARTIAL, UNAVAILABLE }
-    enum GroupKind { UNIT, CONTAINER }
-    enum GroupPresentation { GROUP_NODE, ROOT_CONTENTS }
-    enum RootRole { SOURCE, SUPPORT }
-    enum SourceRole { SOURCE, MODULE_SURFACE }
+    enum State {
+        COMPLETE,
+        PARTIAL,
+        UNAVAILABLE
+    }
 
-    record Diagnostic(boolean error, Optional<String> code, String message, Optional<String> detail) {}
+    enum GroupKind {
+        UNIT,
+        CONTAINER
+    }
+
+    enum GroupPresentation {
+        GROUP_NODE,
+        ROOT_CONTENTS
+    }
+
+    enum RootRole {
+        SOURCE,
+        SUPPORT
+    }
+
+    enum SourceRole {
+        SOURCE,
+        MODULE_SURFACE
+    }
+
+    record Diagnostic(
+            boolean error, Optional<String> code, String message, Optional<String> detail) {}
 
     record Target(String id, State state, List<Diagnostic> diagnostics) {
         public Target {
@@ -26,7 +47,12 @@ public interface ProjectSolution {
         }
     }
 
-    record Group(String id, Optional<String> parentId, String name, GroupKind kind, GroupPresentation presentation) {
+    record Group(
+            String id,
+            Optional<String> parentId,
+            String name,
+            GroupKind kind,
+            GroupPresentation presentation) {
         public Group {
             Objects.requireNonNull(presentation, "presentation");
         }
@@ -39,7 +65,11 @@ public interface ProjectSolution {
     /** The ID is opaque. The path is for display and grants no document access. */
     record Source(String id, String name, String relativePath) {}
 
-    record Participation(String targetId, Set<RootRole> rootRoles, boolean entrypoint, Optional<SourceRole> role) {
+    record Participation(
+            String targetId,
+            Set<RootRole> rootRoles,
+            boolean entrypoint,
+            Optional<SourceRole> role) {
         public Participation {
             rootRoles = Set.copyOf(rootRoles);
         }
@@ -53,9 +83,15 @@ public interface ProjectSolution {
     }
 
     /** State describes local admission. Organization failure is reported separately. */
-    record Snapshot(Optional<UUID> observationId, String projectName, State state, List<Target> targets,
-                    List<Group> groups, List<Occurrence> occurrences, List<Diagnostic> diagnostics,
-                    Optional<Diagnostic> organizationFailure) {
+    record Snapshot(
+            Optional<UUID> observationId,
+            String projectName,
+            State state,
+            List<Target> targets,
+            List<Group> groups,
+            List<Occurrence> occurrences,
+            List<Diagnostic> diagnostics,
+            Optional<Diagnostic> organizationFailure) {
         public Snapshot {
             targets = List.copyOf(targets);
             groups = List.copyOf(groups);

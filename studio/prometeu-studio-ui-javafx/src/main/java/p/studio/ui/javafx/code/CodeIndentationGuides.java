@@ -32,8 +32,12 @@ final class CodeIndentationGuides extends Canvas {
     void paint(CodeArea area, Paint color) {
         var graphics = getGraphicsContext2D();
         graphics.clearRect(0, 0, getWidth(), getHeight());
-        if (getWidth() <= 0 || getHeight() <= 0 || area.isWrapText() || color == null
-                || Color.TRANSPARENT.equals(color) || area.getVisibleParagraphs().isEmpty()) {
+        if (getWidth() <= 0
+                || getHeight() <= 0
+                || area.isWrapText()
+                || color == null
+                || Color.TRANSPARENT.equals(color)
+                || area.getVisibleParagraphs().isEmpty()) {
             return;
         }
         graphics.setFill(color);

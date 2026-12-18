@@ -1,24 +1,22 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.HashMap;
+import java.util.List;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.diagnostics.RelatedSpan;
 import p.studio.compiler.source.diagnostics.Severity;
 import p.studio.compiler.source.identifiers.NameId;
 import p.studio.compiler.source.tables.NameTable;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.HashMap;
-import java.util.List;
-
 final class PbsDeclarationRuleValidator {
     private final NameTable nameTable;
     private final DiagnosticSink diagnostics;
 
-    PbsDeclarationRuleValidator(
-            final NameTable nameTable,
-            final DiagnosticSink diagnostics) {
+    PbsDeclarationRuleValidator(final NameTable nameTable, final DiagnosticSink diagnostics) {
         this.nameTable = nameTable;
         this.diagnostics = diagnostics;
     }
@@ -47,17 +45,18 @@ final class PbsDeclarationRuleValidator {
     }
 
     void validateParameters(
-            final ReadOnlyList<PbsAst.Parameter> parameters,
-            final String ownerDescription) {
+            final ReadOnlyList<PbsAst.Parameter> parameters, final String ownerDescription) {
         final var seen = new HashMap<NameId, Span>();
         for (final var parameter : parameters) {
             final var parameterNameId = nameTable.register(parameter.name());
             final var first = seen.putIfAbsent(parameterNameId, parameter.span());
             if (first != null) {
-                p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+                Diagnostics.report(
+                        diagnostics,
                         Severity.Error,
                         PbsSemanticsErrors.E_SEM_DUPLICATE_PARAMETER_NAME.name(),
-                        "Duplicate parameter name '%s' in %s".formatted(parameter.name(), ownerDescription),
+                        "Duplicate parameter name '%s' in %s"
+                                .formatted(parameter.name(), ownerDescription),
                         parameter.span(),
                         List.of(new RelatedSpan("First parameter is here", first)));
             }
@@ -68,7 +67,8 @@ final class PbsDeclarationRuleValidator {
             final List<PbsAst.TypeRef> typeRoots,
             final String ownerDescription,
             final boolean allowSelf) {
-        PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(typeRoots, ownerDescription, allowSelf, diagnostics);
+        PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(
+                typeRoots, ownerDescription, allowSelf, diagnostics);
     }
 
     void validateErrorDeclaration(final PbsAst.ErrorDecl errorDecl) {
@@ -77,10 +77,12 @@ final class PbsDeclarationRuleValidator {
             final var caseNameId = nameTable.register(caseName);
             final var first = seenCases.putIfAbsent(caseNameId, errorDecl.span());
             if (first != null) {
-                p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+                Diagnostics.report(
+                        diagnostics,
                         Severity.Error,
                         PbsSemanticsErrors.E_SEM_DUPLICATE_ERROR_CASE_LABEL.name(),
-                        "Duplicate error case label '%s' in '%s'".formatted(caseName, errorDecl.name()),
+                        "Duplicate error case label '%s' in '%s'"
+                                .formatted(caseName, errorDecl.name()),
                         errorDecl.span(),
                         List.of(new RelatedSpan("First case is here", first)));
             }
@@ -94,10 +96,12 @@ final class PbsDeclarationRuleValidator {
             final var labelId = nameTable.register(enumCase.name());
             final var firstLabel = seenLabels.putIfAbsent(labelId, enumCase.span());
             if (firstLabel != null) {
-                p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+                Diagnostics.report(
+                        diagnostics,
                         Severity.Error,
                         PbsSemanticsErrors.E_SEM_DUPLICATE_ENUM_CASE_LABEL.name(),
-                        "Duplicate enum case label '%s' in '%s'".formatted(enumCase.name(), enumDecl.name()),
+                        "Duplicate enum case label '%s' in '%s'"
+                                .formatted(enumCase.name(), enumDecl.name()),
                         enumCase.span(),
                         List.of(new RelatedSpan("First case is here", firstLabel)));
             }
@@ -105,10 +109,12 @@ final class PbsDeclarationRuleValidator {
             if (enumCase.explicitValue() != null) {
                 final var firstId = seenIds.putIfAbsent(enumCase.explicitValue(), enumCase.span());
                 if (firstId != null) {
-                    p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+                    Diagnostics.report(
+                            diagnostics,
                             Severity.Error,
                             PbsSemanticsErrors.E_SEM_DUPLICATE_ENUM_CASE_ID.name(),
-                            "Duplicate enum case id '%s' in '%s'".formatted(enumCase.explicitValue(), enumDecl.name()),
+                            "Duplicate enum case id '%s' in '%s'"
+                                    .formatted(enumCase.explicitValue(), enumDecl.name()),
                             enumCase.span(),
                             List.of(new RelatedSpan("First id is here", firstId)));
                 }
@@ -116,19 +122,18 @@ final class PbsDeclarationRuleValidator {
         }
     }
 
-
-
     void validateConstDeclaration(final PbsAst.ConstDecl constDecl) {
         validateConstDeclaration(constDecl, true);
     }
 
     void validateConstDeclaration(
-            final PbsAst.ConstDecl constDecl,
-            final boolean requireInitializer) {
+            final PbsAst.ConstDecl constDecl, final boolean requireInitializer) {
         if (constDecl.explicitType() == null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, 
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_CONST_TYPE_ANNOTATION.name(),
-                    "Const declaration '%s' must include an explicit type annotation".formatted(constDecl.name()),
+                    "Const declaration '%s' must include an explicit type annotation"
+                            .formatted(constDecl.name()),
                     constDecl.span());
         } else {
             PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(
@@ -139,18 +144,22 @@ final class PbsDeclarationRuleValidator {
         }
 
         if (requireInitializer && constDecl.initializer() == null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, 
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_CONST_INITIALIZER.name(),
-                    "Non-builtin const declaration '%s' must include an initializer".formatted(constDecl.name()),
+                    "Non-builtin const declaration '%s' must include an initializer"
+                            .formatted(constDecl.name()),
                     constDecl.span());
         }
     }
 
     void validateGlobalDeclaration(final PbsAst.GlobalDecl globalDecl) {
         if (globalDecl.explicitType() == null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_GLOBAL_TYPE_ANNOTATION.name(),
-                    "Global declaration '%s' must include an explicit type annotation".formatted(globalDecl.name()),
+                    "Global declaration '%s' must include an explicit type annotation"
+                            .formatted(globalDecl.name()),
                     globalDecl.span());
         } else {
             PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(
@@ -161,18 +170,22 @@ final class PbsDeclarationRuleValidator {
         }
 
         if (globalDecl.initializer() == null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_GLOBAL_INITIALIZER.name(),
-                    "Global declaration '%s' must include an initializer".formatted(globalDecl.name()),
+                    "Global declaration '%s' must include an initializer"
+                            .formatted(globalDecl.name()),
                     globalDecl.span());
             return;
         }
 
         final var invalidSpan = firstUnsupportedGlobalInitializerSpan(globalDecl.initializer());
         if (invalidSpan != null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_GLOBAL_UNSUPPORTED_INITIALIZER.name(),
-                    "Global initializer for '%s' uses an unsupported form".formatted(globalDecl.name()),
+                    "Global initializer for '%s' uses an unsupported form"
+                            .formatted(globalDecl.name()),
                     invalidSpan);
         }
     }
@@ -233,10 +246,13 @@ final class PbsDeclarationRuleValidator {
             final String ownerDescription,
             final Span span,
             final boolean allowSelf) {
-        if (returnKind == PbsAst.ReturnKind.RESULT && PbsTypeSurfaceSemanticsValidator.isOptionalType(returnType)) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, 
+        if (returnKind == PbsAst.ReturnKind.RESULT
+                && PbsTypeSurfaceSemanticsValidator.isOptionalType(returnType)) {
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_INVALID_MIXED_OPTIONAL_RESULT_RETURN.name(),
-                    "Return surface for %s cannot combine 'result' with top-level 'optional' payload".formatted(ownerDescription),
+                    "Return surface for %s cannot combine 'result' with top-level 'optional' payload"
+                            .formatted(ownerDescription),
                     span);
         }
 
@@ -245,25 +261,28 @@ final class PbsDeclarationRuleValidator {
         }
 
         if (returnType != null) {
-            PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(List.of(returnType), ownerDescription, allowSelf, diagnostics);
+            PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(
+                    List.of(returnType), ownerDescription, allowSelf, diagnostics);
         }
         if (resultErrorType != null) {
-            PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(List.of(resultErrorType), ownerDescription, allowSelf, diagnostics);
+            PbsTypeSurfaceSemanticsValidator.validateTypeSurfaceRecursive(
+                    List.of(resultErrorType), ownerDescription, allowSelf, diagnostics);
         }
     }
 
     private void validateDuplicateOutputLabels(
-            final PbsAst.TypeRef namedTupleReturnType,
-            final String ownerDescription) {
+            final PbsAst.TypeRef namedTupleReturnType, final String ownerDescription) {
         final var seen = new HashMap<NameId, Span>();
         for (final var field : namedTupleReturnType.fields()) {
             final var labelId = nameTable.register(field.label());
             final var first = seen.putIfAbsent(labelId, field.span());
             if (first != null) {
-                p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+                Diagnostics.report(
+                        diagnostics,
                         Severity.Error,
                         PbsSemanticsErrors.E_SEM_DUPLICATE_RETURN_LABEL.name(),
-                        "Duplicate return label '%s' in %s".formatted(field.label(), ownerDescription),
+                        "Duplicate return label '%s' in %s"
+                                .formatted(field.label(), ownerDescription),
                         field.span(),
                         List.of(new RelatedSpan("First label is here", first)));
             }

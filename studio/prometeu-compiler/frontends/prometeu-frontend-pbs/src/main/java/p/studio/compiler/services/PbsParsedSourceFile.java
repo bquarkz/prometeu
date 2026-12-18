@@ -6,8 +6,4 @@ import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
 
 record PbsParsedSourceFile(
-        FileId fileId,
-        PbsAst.File ast,
-        ModuleId moduleId,
-        SourceKind sourceKind) {
-}
+        FileId fileId, PbsAst.File ast, ModuleId moduleId, SourceKind sourceKind) {}

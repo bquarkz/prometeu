@@ -1,6 +1,15 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Comparator;
+import java.util.List;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.packer.PackerWorkspacePaths;
@@ -12,22 +21,13 @@ import p.packer.repositories.PackerRuntimeLoader;
 import p.packer.repositories.PackerRuntimeRegistry;
 import p.packer.testing.PackerFixtureLocator;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 final class PackerRuntimeRegistryTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void bootstrapsOneRuntimePerProjectAndReusesItUntilRefresh() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("managed"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("managed"));
         final PackerRuntimeRegistry registry = runtimeRegistry();
         final PackerProjectContext project = project(projectRoot);
 
@@ -42,13 +42,16 @@ final class PackerRuntimeRegistryTest {
 
     @Test
     void refreshRebuildsSnapshotWithoutReplacingRuntimeInstance() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("refresh"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("refresh"));
         final PackerRuntimeRegistry registry = runtimeRegistry();
         final PackerProjectContext project = project(projectRoot);
         final PackerProjectRuntime runtime = registry.getOrLoad(project);
 
         Files.createDirectories(projectRoot.resolve("assets/audio/ui_sounds"));
-        Files.writeString(projectRoot.resolve("assets/audio/ui_sounds/asset.json"), """
+        Files.writeString(
+                projectRoot.resolve("assets/audio/ui_sounds/asset.json"),
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "runtime-refresh-uuid",
@@ -72,7 +75,8 @@ final class PackerRuntimeRegistryTest {
     }
 
     @Test
-    void runtimeSnapshotRetainsWalkProjectionAndPersistsCacheForRegisteredAssets() throws Exception {
+    void runtimeSnapshotRetainsWalkProjectionAndPersistsCacheForRegisteredAssets()
+            throws Exception {
         final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("cache"));
         writeTilePng(projectRoot.resolve("assets/ui/atlas/tile.png"));
         final PackerRuntimeRegistry registry = runtimeRegistry();
@@ -85,21 +89,25 @@ final class PackerRuntimeRegistryTest {
         final var runtimeAsset = runtime.snapshot().assets().getFirst();
         assertEquals(List.of("tile.png"), runtimeAsset.walkProjection().availableFiles());
         assertEquals(1, runtimeAsset.walkProjection().buildCandidateFiles().size());
-        assertEquals("tile.png", runtimeAsset.walkProjection().buildCandidateFiles().getFirst().relativePath());
+        assertEquals(
+                "tile.png",
+                runtimeAsset.walkProjection().buildCandidateFiles().getFirst().relativePath());
         assertTrue(runtimeAsset.walkProjection().measuredBankSizeBytes() > 0L);
     }
 
     @Test
     void unchangedCacheIsNotRewrittenButChangesAndCorruptionAreRecovered() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("stable-cache"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("stable-cache"));
         final Path tile = projectRoot.resolve("assets/ui/atlas/tile.png");
         writeTilePng(tile);
         final PackerRuntimeRegistry registry = runtimeRegistry();
         final PackerProjectContext project = project(projectRoot);
         registry.getOrLoad(project);
-        registry.refresh(project); // normalize freshly generated metadata through its persisted representation
+        registry.refresh(project); // normalize freshly generated metadata through its persisted
+        // representation
         final Path cache = PackerWorkspacePaths.cachePath(project);
-        final var sentinel = java.nio.file.attribute.FileTime.fromMillis(946684800000L);
+        final var sentinel = FileTime.fromMillis(946684800000L);
         Files.setLastModifiedTime(cache, sentinel);
         registry.refresh(project);
         assertEquals(sentinel, Files.getLastModifiedTime(cache));
@@ -112,7 +120,11 @@ final class PackerRuntimeRegistryTest {
 
         Files.writeString(cache, "{ corrupt");
         registry.refresh(project);
-        assertFalse(new FileSystemPackerCacheRepository(new ObjectMapper()).load(project).assets().isEmpty());
+        assertFalse(
+                new FileSystemPackerCacheRepository(new ObjectMapper())
+                        .load(project)
+                        .assets()
+                        .isEmpty());
         Files.delete(cache);
         registry.refresh(project);
         assertTrue(Files.isRegularFile(cache));
@@ -120,7 +132,8 @@ final class PackerRuntimeRegistryTest {
 
     @Test
     void disposeMarksRuntimeInactiveAndRemovesItFromRegistry() throws Exception {
-        final Path projectRoot = copyFixture("workspaces/managed-basic", tempDir.resolve("dispose"));
+        final Path projectRoot =
+                copyFixture("workspaces/managed-basic", tempDir.resolve("dispose"));
         final PackerRuntimeRegistry registry = runtimeRegistry();
         final PackerProjectContext project = project(projectRoot);
         final PackerProjectRuntime runtime = registry.getOrLoad(project);
@@ -139,11 +152,8 @@ final class PackerRuntimeRegistryTest {
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        return new PackerRuntimeRegistry(new PackerRuntimeLoader(
-                foundation,
-                parser,
-                cacheRepository,
-                assetMaterializer));
+        return new PackerRuntimeRegistry(
+                new PackerRuntimeLoader(foundation, parser, cacheRepository, assetMaterializer));
     }
 
     private PackerProjectContext project(Path root) {

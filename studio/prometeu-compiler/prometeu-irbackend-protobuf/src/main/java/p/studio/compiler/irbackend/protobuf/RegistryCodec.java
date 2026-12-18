@@ -1,5 +1,6 @@
 package p.studio.compiler.irbackend.protobuf;
 
+import java.util.ArrayList;
 import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
 import p.studio.compiler.models.registry.IRRegistry;
 import p.studio.compiler.source.identifiers.CallableId;
@@ -23,11 +24,10 @@ final class RegistryCodec {
     static IRRegistry.Signature decodeSignature(IRBackendWire.Signature signature) {
         var parameters =
                 signature.getParametersList().stream()
-                        .map(
-                                p ->
-                                        new IRRegistry.NamedType(
-                                                new IRRegistry.TypeRef(p.getType()),
-                                                p.hasName() ? p.getName() : null))
+                        .map(p ->
+                                new IRRegistry.NamedType(
+                                        new IRRegistry.TypeRef(p.getType()),
+                                        p.hasName() ? p.getName() : null))
                         .toList();
         return new IRRegistry.Signature(
                 ReadOnlyList.wrap(parameters),
@@ -108,7 +108,7 @@ final class RegistryCodec {
     }
 
     static IRRegistry decode(IRBackendWire.Registry registry) {
-        var types = new java.util.ArrayList<IRRegistry.TypeDeclaration>();
+        var types = new ArrayList<IRRegistry.TypeDeclaration>();
         for (var d : registry.getTypesList()) {
             IRRegistry.TypeBody body =
                     switch (d.getBodyCase()) {
@@ -117,17 +117,13 @@ final class RegistryCodec {
                                 new IRRegistry.Struct(
                                         ReadOnlyList.wrap(
                                                 d.getStruct().getFieldsList().stream()
-                                                        .map(
-                                                                f ->
-                                                                        new IRRegistry.NamedType(
-                                                                                new IRRegistry
-                                                                                        .TypeRef(
-                                                                                        f
-                                                                                                .getType()),
-                                                                                f.hasName()
-                                                                                        ? f
-                                                                                                .getName()
-                                                                                        : null))
+                                                        .map(f ->
+                                                                new IRRegistry.NamedType(
+                                                                        new IRRegistry.TypeRef(
+                                                                                f.getType()),
+                                                                        f.hasName()
+                                                                                ? f.getName()
+                                                                                : null))
                                                         .toList()));
                         case ARRAY ->
                                 new IRRegistry.Array(
@@ -136,21 +132,19 @@ final class RegistryCodec {
                                 new IRRegistry.Trait(
                                         ReadOnlyList.wrap(
                                                 d.getTrait().getMethodsList().stream()
-                                                        .map(
-                                                                m -> {
-                                                                    if (!m.hasSignature())
-                                                                        throw new IllegalArgumentException(
-                                                                                "missing trait"
-                                                                                    + " method"
-                                                                                    + " signature");
-                                                                    return new IRRegistry.Method(
-                                                                            m.hasName()
-                                                                                    ? m.getName()
-                                                                                    : null,
-                                                                            decodeSignature(
-                                                                                    m
-                                                                                            .getSignature()));
-                                                                })
+                                                        .map(m -> {
+                                                            if (!m.hasSignature())
+                                                                throw new IllegalArgumentException(
+                                                                        "missing trait"
+                                                                                + " method"
+                                                                                + " signature");
+                                                            return new IRRegistry.Method(
+                                                                    m.hasName()
+                                                                            ? m.getName()
+                                                                            : null,
+                                                                    decodeSignature(
+                                                                            m.getSignature()));
+                                                        })
                                                         .toList()));
                         case FUNCTION -> new IRRegistry.Fn(decodeSignature(d.getFunction()));
                         case BODY_NOT_SET ->
@@ -164,16 +158,15 @@ final class RegistryCodec {
         }
         var implementations =
                 registry.getImplementationsList().stream()
-                        .map(
-                                i ->
-                                        new IRRegistry.Implementation(
-                                                i.getIdentity(),
-                                                new IRRegistry.TypeRef(i.getOwner()),
-                                                new IRRegistry.TypeRef(i.getTrait()),
-                                                ReadOnlyList.wrap(
-                                                        i.getMethodsList().stream()
-                                                                .map(CallableId::new)
-                                                                .toList())))
+                        .map(i ->
+                                new IRRegistry.Implementation(
+                                        i.getIdentity(),
+                                        new IRRegistry.TypeRef(i.getOwner()),
+                                        new IRRegistry.TypeRef(i.getTrait()),
+                                        ReadOnlyList.wrap(
+                                                i.getMethodsList().stream()
+                                                        .map(CallableId::new)
+                                                        .toList())))
                         .toList();
         return new IRRegistry(ReadOnlyList.wrap(types), ReadOnlyList.wrap(implementations));
     }

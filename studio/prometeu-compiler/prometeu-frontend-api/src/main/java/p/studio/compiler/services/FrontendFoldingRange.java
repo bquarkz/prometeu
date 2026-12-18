@@ -1,8 +1,6 @@
 package p.studio.compiler.services;
 
-public record FrontendFoldingRange(
-        int startOffset,
-        int endOffset) {
+public record FrontendFoldingRange(int startOffset, int endOffset) {
 
     public FrontendFoldingRange {
         if (startOffset < 0) {

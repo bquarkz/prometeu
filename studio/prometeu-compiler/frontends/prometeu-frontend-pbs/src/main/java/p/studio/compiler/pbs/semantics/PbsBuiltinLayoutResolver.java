@@ -1,14 +1,16 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.*;
+import java.util.stream.Collectors;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.*;
-
 public final class PbsBuiltinLayoutResolver {
-    private static final Set<String> BUILTIN_SCALAR_TYPES = Set.of("int", "long", "float", "bool", "str");
+    private static final Set<String> BUILTIN_SCALAR_TYPES =
+            Set.of("int", "long", "float", "bool", "str");
 
     private enum ResolveState {
         UNVISITED,
@@ -29,9 +31,7 @@ public final class PbsBuiltinLayoutResolver {
     private final Set<String> reportedCycles = new HashSet<>();
     private final DiagnosticSink diagnostics;
 
-    private PbsBuiltinLayoutResolver(
-            final PbsAst.File ast,
-            final DiagnosticSink diagnostics) {
+    private PbsBuiltinLayoutResolver(final PbsAst.File ast, final DiagnosticSink diagnostics) {
         this.diagnostics = diagnostics;
         for (final var topDecl : ast.topDecls()) {
             if (!(topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl)) {
@@ -49,8 +49,7 @@ public final class PbsBuiltinLayoutResolver {
     }
 
     public static ResolvedBuiltinLayoutTable resolve(
-            final PbsAst.File ast,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.File ast, final DiagnosticSink diagnostics) {
         return new PbsBuiltinLayoutResolver(ast, diagnostics).resolveAll();
     }
 
@@ -58,7 +57,8 @@ public final class PbsBuiltinLayoutResolver {
         for (final var builtinTypeName : builtinDeclByName.keySet()) {
             resolveBuiltinLayout(builtinTypeName);
         }
-        return new ResolvedBuiltinLayoutTable(ReadOnlyList.wrap(new ArrayList<>(resolvedLayouts.values())));
+        return new ResolvedBuiltinLayoutTable(
+                ReadOnlyList.wrap(new ArrayList<>(resolvedLayouts.values())));
     }
 
     private WidthResult resolveBuiltinLayout(final String builtinTypeName) {
@@ -82,18 +82,17 @@ public final class PbsBuiltinLayoutResolver {
 
         long slotCursor = 0L;
         var failed = false;
-        final var fieldLayouts = new ArrayList<ResolvedBuiltinFieldLayout>(declaration.fields().size());
+        final var fieldLayouts =
+                new ArrayList<ResolvedBuiltinFieldLayout>(declaration.fields().size());
         for (final var field : declaration.fields()) {
             final var width = resolveFieldWidth(builtinTypeName, field);
             if (width.status() != WidthStatus.OK) {
                 failed = true;
                 continue;
             }
-            fieldLayouts.add(new ResolvedBuiltinFieldLayout(
-                    field.name(),
-                    slotCursor,
-                    width.width(),
-                    field.span()));
+            fieldLayouts.add(
+                    new ResolvedBuiltinFieldLayout(
+                            field.name(), slotCursor, width.width(), field.span()));
             slotCursor += width.width();
         }
 
@@ -102,18 +101,16 @@ public final class PbsBuiltinLayoutResolver {
             return WidthResult.failed();
         }
 
-        final var layout = new ResolvedBuiltinLayout(
-                declaration.name(),
-                slotCursor,
-                ReadOnlyList.wrap(fieldLayouts));
+        final var layout =
+                new ResolvedBuiltinLayout(
+                        declaration.name(), slotCursor, ReadOnlyList.wrap(fieldLayouts));
         resolvedLayouts.put(builtinTypeName, layout);
         stateByBuiltinName.put(builtinTypeName, ResolveState.RESOLVED);
         return WidthResult.ok(slotCursor);
     }
 
     private WidthResult resolveFieldWidth(
-            final String ownerBuiltinName,
-            final PbsAst.BuiltinFieldDecl field) {
+            final String ownerBuiltinName, final PbsAst.BuiltinFieldDecl field) {
         final var typeRef = normalizeFieldType(field.typeRef());
         if (typeRef == null || typeRef.kind() != PbsAst.TypeRefKind.SIMPLE) {
             reportTypeNotAdmissible(ownerBuiltinName, field, field.typeRef());
@@ -158,7 +155,7 @@ public final class PbsBuiltinLayoutResolver {
         if (diagnostics == null) {
             return;
         }
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_BUILTIN_LAYOUT_FIELD_TYPE_NOT_ADMISSIBLE.name(),
                 "Builtin field '%s.%s' uses non-admissible layout type '%s'"
@@ -174,24 +171,31 @@ public final class PbsBuiltinLayoutResolver {
         if (diagnostics == null) {
             return;
         }
-        final String cycleKey = ownerBuiltinName == null
-                ? "cycle:" + targetBuiltinName
-                : "cycle:" + ownerBuiltinName + "." + ownerFieldName + "->" + targetBuiltinName;
+        final String cycleKey =
+                ownerBuiltinName == null
+                        ? "cycle:" + targetBuiltinName
+                        : "cycle:"
+                                + ownerBuiltinName
+                                + "."
+                                + ownerFieldName
+                                + "->"
+                                + targetBuiltinName;
         if (!reportedCycles.add(cycleKey)) {
             return;
         }
-        final var primarySpan = span != null
-                ? span
-                : Optional.ofNullable(builtinDeclByName.get(targetBuiltinName))
-                .map(PbsAst.BuiltinTypeDecl::span)
-                .orElse(Span.none());
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+        final var primarySpan =
+                span != null
+                        ? span
+                        : Optional.ofNullable(builtinDeclByName.get(targetBuiltinName))
+                                .map(PbsAst.BuiltinTypeDecl::span)
+                                .orElse(Span.none());
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_BUILTIN_LAYOUT_CYCLIC_COMPOSITION.name(),
                 ownerBuiltinName == null
                         ? "Builtin layout cycle detected for '%s'".formatted(targetBuiltinName)
                         : "Builtin field '%s.%s' introduces cyclic builtin layout dependency on '%s'"
-                        .formatted(ownerBuiltinName, ownerFieldName, targetBuiltinName),
+                                .formatted(ownerBuiltinName, ownerFieldName, targetBuiltinName),
                 primarySpan);
     }
 
@@ -202,7 +206,7 @@ public final class PbsBuiltinLayoutResolver {
         if (diagnostics == null) {
             return;
         }
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_BUILTIN_LAYOUT_UNRESOLVABLE_WIDTH.name(),
                 "Builtin field '%s.%s' cannot resolve flattened layout width for '%s'"
@@ -217,7 +221,13 @@ public final class PbsBuiltinLayoutResolver {
         return switch (typeRef.kind()) {
             case SIMPLE -> typeRef.name();
             case SELF -> "Self";
-            case FN -> "Fn(" + typeRef.fields().stream().map(f -> renderTypeSurface(f.typeRef())).collect(java.util.stream.Collectors.joining(",")) + ") -> " + renderTypeSurface(typeRef.inner());
+            case FN ->
+                    "Fn("
+                            + typeRef.fields().stream()
+                                    .map(f -> renderTypeSurface(f.typeRef()))
+                                    .collect(Collectors.joining(","))
+                            + ") -> "
+                            + renderTypeSurface(typeRef.inner());
             case ARRAY -> "array<%s>".formatted(renderTypeSurface(typeRef.inner()));
             case ROM_ARRAY -> "rom_array<%s>".formatted(renderTypeSurface(typeRef.inner()));
             case ROM_TABLE -> "rom_table";
@@ -225,17 +235,23 @@ public final class PbsBuiltinLayoutResolver {
             case OPTIONAL -> "optional %s".formatted(renderTypeSurface(typeRef.inner()));
             case UNIT -> "void";
             case GROUP -> "(%s)".formatted(renderTypeSurface(typeRef.inner()));
-            case NAMED_TUPLE -> "(%s)".formatted(typeRef.fields().stream()
-                    .map(field -> "%s: %s".formatted(field.label(), renderTypeSurface(field.typeRef())))
-                    .reduce((left, right) -> left + ", " + right)
-                    .orElse(""));
+            case NAMED_TUPLE ->
+                    "(%s)"
+                            .formatted(
+                                    typeRef.fields().stream()
+                                            .map(field ->
+                                                    "%s: %s"
+                                                            .formatted(
+                                                                    field.label(),
+                                                                    renderTypeSurface(
+                                                                            field.typeRef())))
+                                            .reduce((left, right) -> left + ", " + right)
+                                            .orElse(""));
             case ERROR -> "<error>";
         };
     }
 
-    private record WidthResult(
-            WidthStatus status,
-            long width) {
+    private record WidthResult(WidthStatus status, long width) {
         static WidthResult ok(final long width) {
             return new WidthResult(WidthStatus.OK, width);
         }
@@ -249,8 +265,7 @@ public final class PbsBuiltinLayoutResolver {
         }
     }
 
-    public record ResolvedBuiltinLayoutTable(
-            ReadOnlyList<ResolvedBuiltinLayout> layouts) {
+    public record ResolvedBuiltinLayoutTable(ReadOnlyList<ResolvedBuiltinLayout> layouts) {
         public Optional<ResolvedBuiltinLayout> findByName(final String builtinTypeName) {
             for (final var layout : layouts) {
                 if (layout.sourceTypeName().equals(builtinTypeName)) {
@@ -264,13 +279,8 @@ public final class PbsBuiltinLayoutResolver {
     public record ResolvedBuiltinLayout(
             String sourceTypeName,
             long totalWidth,
-            ReadOnlyList<ResolvedBuiltinFieldLayout> fields) {
-    }
+            ReadOnlyList<ResolvedBuiltinFieldLayout> fields) {}
 
     public record ResolvedBuiltinFieldLayout(
-            String fieldName,
-            long slotStart,
-            long slotWidth,
-            Span span) {
-    }
+            String fieldName, long slotStart, long slotWidth, Span span) {}
 }

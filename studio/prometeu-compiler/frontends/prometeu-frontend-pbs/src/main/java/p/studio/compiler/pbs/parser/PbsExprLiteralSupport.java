@@ -1,5 +1,6 @@
 package p.studio.compiler.pbs.parser;
 
+import p.studio.compiler.pbs.PbsSourceNames;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 
@@ -23,20 +24,25 @@ final class PbsExprLiteralSupport {
         }
         if (cursor.match(PbsTokenKind.INT_LITERAL)) {
             final var token = cursor.previous();
-            return new PbsAst.IntLiteralExpr(parseLongOrDefault(token.lexeme()), context.span(token.start(), token.end()));
+            return new PbsAst.IntLiteralExpr(
+                    parseLongOrDefault(token.lexeme()), context.span(token.start(), token.end()));
         }
         if (cursor.match(PbsTokenKind.FLOAT_LITERAL)) {
             final var token = cursor.previous();
-            return new PbsAst.FloatLiteralExpr(parseDoubleOrDefault(token.lexeme()), context.span(token.start(), token.end()));
+            return new PbsAst.FloatLiteralExpr(
+                    parseDoubleOrDefault(token.lexeme()), context.span(token.start(), token.end()));
         }
         if (cursor.match(PbsTokenKind.BOUNDED_LITERAL)) {
             final var token = cursor.previous();
             final var raw = token.lexeme().substring(0, Math.max(token.lexeme().length() - 1, 0));
-            return new PbsAst.BoundedLiteralExpr(parseIntOrDefault(raw), context.span(token.start(), token.end()));
+            return new PbsAst.BoundedLiteralExpr(
+                    parseIntOrDefault(raw), context.span(token.start(), token.end()));
         }
         if (cursor.match(PbsTokenKind.STRING_LITERAL)) {
             final var token = cursor.previous();
-            return new PbsAst.StringLiteralExpr(p.studio.compiler.pbs.PbsSourceNames.decodeString(token.lexeme()), context.span(token.start(), token.end()));
+            return new PbsAst.StringLiteralExpr(
+                    PbsSourceNames.decodeString(token.lexeme()),
+                    context.span(token.start(), token.end()));
         }
         return null;
     }
@@ -45,7 +51,10 @@ final class PbsExprLiteralSupport {
         try {
             return Long.parseLong(text);
         } catch (NumberFormatException ignored) {
-            context.report(cursor.previous(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Integer literal is outside the Int64 range");
+            context.report(
+                    cursor.previous(),
+                    ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                    "Integer literal is outside the Int64 range");
             return 0L;
         }
     }
@@ -65,5 +74,4 @@ final class PbsExprLiteralSupport {
             return 0.0;
         }
     }
-
 }

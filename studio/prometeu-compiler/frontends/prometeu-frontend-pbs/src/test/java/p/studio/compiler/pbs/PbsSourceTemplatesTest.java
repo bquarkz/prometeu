@@ -1,5 +1,7 @@
 package p.studio.compiler.pbs;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.PBSDefinitions;
@@ -9,13 +11,12 @@ import p.studio.compiler.pbs.parser.PbsBarrelParser;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 class PbsSourceTemplatesTest {
     @Test
     void compilesSourceStructAndServiceAndParsesTheFixedModuleSurface() {
         var templates = PBSDefinitions.PBS.getSourceTemplates();
-        assertEquals(List.of("source", "module", "struct", "service"),
+        assertEquals(
+                List.of("source", "module", "struct", "service"),
                 templates.stream().map(FrontendSourceTemplate::id).toList());
         var compiler = new PbsFrontendCompiler();
         var id = new FileId(0);

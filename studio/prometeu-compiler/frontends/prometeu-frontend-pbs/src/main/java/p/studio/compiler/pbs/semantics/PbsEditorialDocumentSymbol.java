@@ -1,9 +1,8 @@
 package p.studio.compiler.pbs.semantics;
 
-import p.studio.compiler.source.Span;
-
 import java.util.List;
 import java.util.Objects;
+import p.studio.compiler.source.Span;
 
 public record PbsEditorialDocumentSymbol(
         String name,

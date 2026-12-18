@@ -1,10 +1,9 @@
 package p.packer.dtos;
 
-import p.packer.messages.assets.AssetFamilyCatalog;
-import p.packer.messages.assets.OutputFormatCatalog;
-
 import java.util.Map;
 import java.util.Objects;
+import p.packer.messages.assets.AssetFamilyCatalog;
+import p.packer.messages.assets.OutputFormatCatalog;
 
 public record PackerPackSummaryAssetDTO(
         int assetId,

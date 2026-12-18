@@ -3,10 +3,7 @@ package p.packer.models;
 import java.util.Objects;
 
 public record PackerAssetArtifactSelection(
-        String artifactId,
-        String file,
-        int index,
-        String fingerprint) {
+        String artifactId, String file, int index, String fingerprint) {
 
     public PackerAssetArtifactSelection {
         artifactId = artifactId == null || artifactId.isBlank() ? null : artifactId.trim();

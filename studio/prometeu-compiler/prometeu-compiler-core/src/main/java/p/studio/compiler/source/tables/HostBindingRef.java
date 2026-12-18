@@ -2,10 +2,7 @@ package p.studio.compiler.source.tables;
 
 import java.util.Objects;
 
-public record HostBindingRef(
-        String module,
-        String name,
-        long version) {
+public record HostBindingRef(String module, String name, long version) {
     public HostBindingRef {
         module = Objects.requireNonNull(module, "module");
         name = Objects.requireNonNull(name, "name");

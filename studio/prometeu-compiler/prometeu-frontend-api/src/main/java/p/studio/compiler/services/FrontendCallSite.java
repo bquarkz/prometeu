@@ -2,10 +2,7 @@ package p.studio.compiler.services;
 
 import java.util.Objects;
 
-public record FrontendCallSite(
-        FrontendCallHierarchyItem item,
-        int startOffset,
-        int endOffset) {
+public record FrontendCallSite(FrontendCallHierarchyItem item, int startOffset, int endOffset) {
 
     public FrontendCallSite {
         item = Objects.requireNonNull(item, "item");

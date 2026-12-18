@@ -6,4 +6,3 @@ public enum IRSyntheticCallableKind {
     PROJECT_INIT,
     PUBLISHED_FRAME_WRAPPER
 }
-

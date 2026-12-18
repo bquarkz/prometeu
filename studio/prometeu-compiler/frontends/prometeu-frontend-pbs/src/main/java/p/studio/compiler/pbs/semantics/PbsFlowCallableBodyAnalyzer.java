@@ -31,7 +31,8 @@ final class PbsFlowCallableBodyAnalyzer {
         for (final var parameter : parameters) {
             scope.bind(
                     parameter.name(),
-                    typeOps.typeFromTypeRef(parameter.typeRef(), context.model(), context.receiverType()));
+                    typeOps.typeFromTypeRef(
+                            parameter.typeRef(), context.model(), context.receiverType()));
         }
         final var callableContext = context.withScope(scope);
         blockAnalysisDelegate.analyze(body, callableContext, true);

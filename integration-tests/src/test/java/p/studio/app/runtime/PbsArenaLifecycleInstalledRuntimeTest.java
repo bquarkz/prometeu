@@ -1,42 +1,63 @@
 package p.studio.app.runtime;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import p.animation.AnimationRevision;
 import p.packer.Packer;
 import p.studio.api.automation.AutomationOutcome;
 import p.studio.api.automation.TaskTools;
+import p.studio.api.project.EditorScene;
+import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.BehaviourUI;
+import p.studio.api.project.EditorScene.GameObjectUI;
+import p.studio.api.project.EditorScene.GlyphUI;
 import p.studio.api.project.ProjectLocalStudioSetup;
+import p.studio.app.GameProjectFixture;
 import p.studio.app.assets.AssetBudgetInspection;
+import p.studio.app.assets.AssetCapacityProfiles;
 import p.studio.app.assets.PackerGlyphBankLayouts;
-import p.studio.app.compiler.CompilerBuildGatewayAdapter;
+import p.studio.app.compiler.InstalledCompilerGateway;
 import p.studio.app.operation.ExecutorOperationExecutor;
+import p.studio.app.packer.InstalledNativePacker;
 import p.studio.core.project.ProjectCatalogService;
 import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.project.ProjectSceneFiles;
 import p.studio.core.runtime.HeadlessGateway;
 import p.studio.core.shipper.StudioShipperService;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 @Tag("integration")
 class PbsArenaLifecycleInstalledRuntimeTest {
     @TempDir Path root;
 
-    @Test void preparedUpdatablesRespectOrderActivationRetirementAndCleanup() throws Exception {
+    @Test
+    void preparedUpdatablesRespectOrderActivationRetirementAndCleanup() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { Updatable } from @core:scene;
                 [Behaviour(name="UpdateProbe")] rom UpdateProbeDef { [Field(initial=1)] role: int; }
@@ -57,13 +78,21 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         scene.attach("second", "UpdateProbe");
         var mapper = new ObjectMapper();
         var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
         var objects = doc.withArray("gameObjects");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) objects.get(0)).withObjectProperty("behaviourProperties").withObjectProperty("UpdateProbe").put("role", 1);
-        ((com.fasterxml.jackson.databind.node.ObjectNode) objects.get(2)).withObjectProperty("behaviourProperties").withObjectProperty("UpdateProbe").put("role", 2);
+        ((ObjectNode) objects.get(0))
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("UpdateProbe")
+                .put("role", 1);
+        ((ObjectNode) objects.get(2))
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("UpdateProbe")
+                .put("role", 2);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { Arena } from @core:scene/arena;
@@ -148,14 +177,23 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> {
             var outcome = session.advance(60, ignored -> {});
             assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-            assertEquals(1, ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255);
+            assertEquals(
+                    1,
+                    ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16)
+                                    >> 16
+                            & 255);
         });
     }
 
-    @Test void preparedPaintersRespectOrderActivationRetirementAndCleanup() throws Exception {
+    @Test
+    void preparedPaintersRespectOrderActivationRetirementAndCleanup() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct Trace; pub global trace; pub struct Sibling; pub rom SiblingDef;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct Trace; pub global trace; pub struct Sibling; pub rom SiblingDef;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject, Arena } from @core:scene/arena;
                 import { Blitable } from @core:scene;
                 [Behaviour(name="UpdateProbe")] rom UpdateProbeDef { [Field(initial=1)] role: int; }
@@ -186,13 +224,21 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         scene.attach("second", "UpdateProbe");
         var mapper = new ObjectMapper();
         var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
         var objects = doc.withArray("gameObjects");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) objects.get(0)).withObjectProperty("behaviourProperties").withObjectProperty("UpdateProbe").put("role", 1);
-        ((com.fasterxml.jackson.databind.node.ObjectNode) objects.get(2)).withObjectProperty("behaviourProperties").withObjectProperty("UpdateProbe").put("role", 2);
+        ((ObjectNode) objects.get(0))
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("UpdateProbe")
+                .put("role", 1);
+        ((ObjectNode) objects.get(2))
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("UpdateProbe")
+                .put("role", 2);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { Arena } from @core:scene/arena;
@@ -254,17 +300,32 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> {
             var outcome = session.advance(60, ignored -> {});
             assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-            assertEquals(1, ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255);
+            assertEquals(
+                    1,
+                    ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16)
+                                    >> 16
+                            & 255);
         });
     }
 
-    @Test void dynamicPaintReentryKeepsTicketIndicesAfterPruning() throws Exception { dynamicPaintOrder(false); }
-    @Test void dynamicPaintUsesRequestOrderWhenPreparationFinishesOutOfOrder() throws Exception { dynamicPaintOrder(true); }
+    @Test
+    void dynamicPaintReentryKeepsTicketIndicesAfterPruning() throws Exception {
+        dynamicPaintOrder(false);
+    }
+
+    @Test
+    void dynamicPaintUsesRequestOrderWhenPreparationFinishesOutOfOrder() throws Exception {
+        dynamicPaintOrder(true);
+    }
 
     private void dynamicPaintOrder(boolean reversePreparation) throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace; pub fn factory(role: int) -> DynamicFactory;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace; pub fn factory(role: int) -> DynamicFactory;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, BehaviourRef, GameObject, GameObjectDef, DynamicFactory, BindingIssue, ObjectBehaviours, LiveBehaviour, ArenaAssembly } from @core:scene/arena;
                 import { Blitable, Preparable, LiveScene, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -301,13 +362,23 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 }
                 """);
         var scene = ProjectSceneFiles.create(root, "Lab");
-        for (int i = 1; i <= 3; i++) { scene.add(null, "object" + i, "Object" + i); scene.attach("object" + i, "Probe"); }
-        var mapper = new ObjectMapper(); var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
-        for (int i = 0; i < 3; i++) ((com.fasterxml.jackson.databind.node.ObjectNode) doc.withArray("gameObjects").get(i)).withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", i + 1);
+        for (int i = 1; i <= 3; i++) {
+            scene.add(null, "object" + i, "Object" + i);
+            scene.attach("object" + i, "Probe");
+        }
+        var mapper = new ObjectMapper();
+        var path = root.resolve("scenes/Lab.json");
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
+        for (int i = 0; i < 3; i++)
+            ((ObjectNode) doc.withArray("gameObjects").get(i))
+                    .withObjectProperty("behaviourProperties")
+                    .withObjectProperty("Probe")
+                    .put("role", i + 1);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { DynamicTicket, DYNAMIC_ACTIVE } from @core:scene/arena;
                 import { scene_binder } from @core:scene/bindings;
@@ -341,24 +412,37 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     let status = 0; let issue = 0; if let a = state.a { status = a.state(); if let problem = a.failure() { if problem.field == "entity" { issue = 1; } else if problem.field == "factory or arena" { issue = 2; } else if problem.field == "construct" { issue = 3; } else if problem.field == "prepare" { issue = 4; } else if problem.field == "update registration" { issue = 5; } else if problem.field == "parent" { issue = 6; } else if problem.field == "initialize" { issue = 7; } else { issue = 8; } } }
                     Gfx.fill_rect(100, 16, 8, 8, Color.rgb(state.phase as long, status as long, issue as long));
                 }
-                """.replace("SCENARIO", reversePreparation
-                ? "state.phase = 3; trace.pending = false; scene.advance(); trace.calls = 0; scene.arena.blit(); if trace.calls == 312 { state.phase = 4; } else { state.phase = 200; }"
-                : "state.phase = 3; trace.calls = 0; trace.trigger = true; scene.arena.blit(); if trace.calls == 11212 { state.phase = 4; } else { state.phase = 200; }"));
+                """
+                        .replace(
+                                "SCENARIO",
+                                reversePreparation
+                                        ? "state.phase = 3; trace.pending = false; scene.advance(); trace.calls = 0; scene.arena.blit(); if trace.calls == 312 { state.phase = 4; } else { state.phase = 200; }"
+                                        : "state.phase = 3; trace.calls = 0; trace.trigger = true; scene.arena.blit(); if trace.calls == 11212 { state.phase = 4; } else { state.phase = 200; }"));
         play(session -> {
             int phase = 0, status = 0, issue = 0;
             for (int i = 0; i < 120 && phase < 4; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                int pixel = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16); phase = pixel >> 16 & 255; status = pixel >> 8 & 255; issue = pixel & 255;
+                int pixel =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                .getRGB(100, 16);
+                phase = pixel >> 16 & 255;
+                status = pixel >> 8 & 255;
+                issue = pixel & 255;
             }
             assertEquals(4, phase, "ticket status " + status + " issue " + issue);
         });
     }
 
-    @Test void dynamicGameObjectCreationDestructionAndUnload() throws Exception {
+    @Test
+    void dynamicGameObjectCreationDestructionAndUnload() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject, DynamicTicket, DYNAMIC_ACTIVE, DYNAMIC_DESTROYED } from @core:scene/arena;
                 import { Updatable, Blitable, Cleanable, STAGE_COMPLETE, LiveScene } from @core:scene;
                 import { dynamic_factory } from @core:scene/bindings;
@@ -404,35 +488,58 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 } }
                 """);
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "controller", "Controller"); scene.attach("controller", "Probe");
-        scene.add(null, "template", "Template"); scene.attach("template", "SpriteRenderer"); scene.attach("template", "Probe");
+        scene.add(null, "controller", "Controller");
+        scene.attach("controller", "Probe");
+        scene.add(null, "template", "Template");
+        scene.attach("template", "SpriteRenderer");
+        scene.attach("template", "Probe");
         var mapper = new ObjectMapper();
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files =
+                Files.list(
+                        Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
-        var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
+        var metadata = (ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
         metadata.withObjectProperty("preload").put("enabled", false);
         mapper.writeValue(bank.resolve("asset.json").toFile(), metadata);
         var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", 2);
-        index.putArray("assets").addObject().put("asset_id", 1).put("asset_uuid", metadata.path("asset_uuid").asText()).put("root", "room").put("included_in_build", true);
+        index.putArray("assets")
+                .addObject()
+                .put("asset_id", 1)
+                .put("asset_uuid", metadata.path("asset_uuid").asText())
+                .put("root", "room")
+                .put("included_in_build", true);
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
         var objects = doc.withArray("gameObjects");
-        var controller = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(0);
-        controller.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 0);
-        var template = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(1);
-        template.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 1);
+        var controller = (ObjectNode) objects.get(0);
+        controller
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 0);
+        var template = (ObjectNode) objects.get(1);
+        template.withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 1);
         template.putObject("transform").put("x", 100).put("y", 100);
-        var sprite = template.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
-        sprite.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
-        sprite.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
+        var sprite =
+                template.withObjectProperty("behaviourProperties")
+                        .withObjectProperty("SpriteRenderer");
+        sprite.putObject("tile")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "equipment_rack");
+        sprite.putObject("palette")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "original:workshop");
         sprite.put("priority", 2);
         doc.putArray("banks").addObject().put("asset", "assets.room").put("slot", 0);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
@@ -462,26 +569,45 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 180 && phase != 5; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
                 var frame = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
                 phase = (frame.getRGB(620, 16) >> 16) & 255;
                 int diagnostic = frame.getRGB(630, 16);
-                ticketState = (diagnostic >> 16) & 255; hits = (diagnostic >> 8) & 255; cleanups = diagnostic & 255;
+                ticketState = (diagnostic >> 16) & 255;
+                hits = (diagnostic >> 8) & 255;
+                cleanups = diagnostic & 255;
                 assertTrue(phase < 200, "Dynamic lifecycle failure at phase " + phase);
                 if (phase == 1 || phase == 3) {
-                    for (int y = 95; y < 130; y++) for (int x = 95; x < 130; x++)
-                        if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
+                    for (int y = 95; y < 130; y++)
+                        for (int x = 95; x < 130; x++)
+                            if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
                 }
             }
-            assertEquals(5, phase, "dynamic object should be cleaned during unload; ticket=" + ticketState + ", hits=" + hits + ", cleanups=" + cleanups);
+            assertEquals(
+                    5,
+                    phase,
+                    "dynamic object should be cleaned during unload; ticket="
+                            + ticketState
+                            + ", hits="
+                            + hits
+                            + ", cleanups="
+                            + cleanups);
             assertTrue(sawSprite, "a dynamic native sprite should be rendered");
         });
     }
 
-    @Test void dynamicInitializationFailureCleansUpWithoutPublishing() throws Exception {
+    @Test
+    void dynamicInitializationFailureCleansUpWithoutPublishing() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject, DynamicTicket, DYNAMIC_FAILED } from @core:scene/arena;
                 import { Updatable, Initializable, Cleanable, STAGE_COMPLETE, LiveScene } from @core:scene;
                 import { dynamic_factory } from @core:scene/bindings;
@@ -517,35 +643,58 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 } }
                 """);
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "controller", "Controller"); scene.attach("controller", "Probe");
-        scene.add(null, "template", "Template"); scene.attach("template", "SpriteRenderer"); scene.attach("template", "Probe");
+        scene.add(null, "controller", "Controller");
+        scene.attach("controller", "Probe");
+        scene.add(null, "template", "Template");
+        scene.attach("template", "SpriteRenderer");
+        scene.attach("template", "Probe");
         var mapper = new ObjectMapper();
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files =
+                Files.list(
+                        Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
-        var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
+        var metadata = (ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
         metadata.withObjectProperty("preload").put("enabled", false);
         mapper.writeValue(bank.resolve("asset.json").toFile(), metadata);
         var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", 2);
-        index.putArray("assets").addObject().put("asset_id", 1).put("asset_uuid", metadata.path("asset_uuid").asText()).put("root", "room").put("included_in_build", true);
+        index.putArray("assets")
+                .addObject()
+                .put("asset_id", 1)
+                .put("asset_uuid", metadata.path("asset_uuid").asText())
+                .put("root", "room")
+                .put("included_in_build", true);
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
         var objects = doc.withArray("gameObjects");
-        var controller = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(0);
-        controller.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 0);
-        var template = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(1);
-        template.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 1);
+        var controller = (ObjectNode) objects.get(0);
+        controller
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 0);
+        var template = (ObjectNode) objects.get(1);
+        template.withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 1);
         template.putObject("transform").put("x", 100).put("y", 100);
-        var sprite = template.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
-        sprite.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
-        sprite.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
+        var sprite =
+                template.withObjectProperty("behaviourProperties")
+                        .withObjectProperty("SpriteRenderer");
+        sprite.putObject("tile")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "equipment_rack");
+        sprite.putObject("palette")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "original:workshop");
         sprite.put("priority", 2);
         doc.putArray("banks").addObject().put("asset", "assets.room").put("slot", 0);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
@@ -575,26 +724,45 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 180 && phase != 5; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
                 var frame = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
                 phase = (frame.getRGB(620, 16) >> 16) & 255;
                 int diagnostic = frame.getRGB(630, 16);
-                ticketState = (diagnostic >> 16) & 255; hits = (diagnostic >> 8) & 255; cleanups = diagnostic & 255;
+                ticketState = (diagnostic >> 16) & 255;
+                hits = (diagnostic >> 8) & 255;
+                cleanups = diagnostic & 255;
                 assertTrue(phase < 200, "Dynamic lifecycle failure at phase " + phase);
                 if (phase == 1 || phase == 3) {
-                    for (int y = 95; y < 130; y++) for (int x = 95; x < 130; x++)
-                        if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
+                    for (int y = 95; y < 130; y++)
+                        for (int x = 95; x < 130; x++)
+                            if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
                 }
             }
-            assertEquals(5, phase, "dynamic object should be cleaned during unload; ticket=" + ticketState + ", hits=" + hits + ", cleanups=" + cleanups);
+            assertEquals(
+                    5,
+                    phase,
+                    "dynamic object should be cleaned during unload; ticket="
+                            + ticketState
+                            + ", hits="
+                            + hits
+                            + ", cleanups="
+                            + cleanups);
             assertFalse(sawSprite, "failed dynamic initialization must not publish the sprite");
         });
     }
 
-    @Test void dynamicCleanupWaitsForPendingHooks() throws Exception {
+    @Test
+    void dynamicCleanupWaitsForPendingHooks() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject, DynamicTicket, DYNAMIC_ACTIVE, DYNAMIC_DESTROYED } from @core:scene/arena;
                 import { Updatable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, LiveScene } from @core:scene;
                 import { dynamic_factory } from @core:scene/bindings;
@@ -637,35 +805,58 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 } }
                 """);
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "controller", "Controller"); scene.attach("controller", "Probe");
-        scene.add(null, "template", "Template"); scene.attach("template", "SpriteRenderer"); scene.attach("template", "Probe");
+        scene.add(null, "controller", "Controller");
+        scene.attach("controller", "Probe");
+        scene.add(null, "template", "Template");
+        scene.attach("template", "SpriteRenderer");
+        scene.attach("template", "Probe");
         var mapper = new ObjectMapper();
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files =
+                Files.list(
+                        Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
-        var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
+        var metadata = (ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
         metadata.withObjectProperty("preload").put("enabled", false);
         mapper.writeValue(bank.resolve("asset.json").toFile(), metadata);
         var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", 2);
-        index.putArray("assets").addObject().put("asset_id", 1).put("asset_uuid", metadata.path("asset_uuid").asText()).put("root", "room").put("included_in_build", true);
+        index.putArray("assets")
+                .addObject()
+                .put("asset_id", 1)
+                .put("asset_uuid", metadata.path("asset_uuid").asText())
+                .put("root", "room")
+                .put("included_in_build", true);
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         var path = root.resolve("scenes/Lab.json");
-        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
+        var doc = (ObjectNode) mapper.readTree(path.toFile());
         var objects = doc.withArray("gameObjects");
-        var controller = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(0);
-        controller.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 0);
-        var template = (com.fasterxml.jackson.databind.node.ObjectNode) objects.get(1);
-        template.withObjectProperty("behaviourProperties").withObjectProperty("Probe").put("role", 1);
+        var controller = (ObjectNode) objects.get(0);
+        controller
+                .withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 0);
+        var template = (ObjectNode) objects.get(1);
+        template.withObjectProperty("behaviourProperties")
+                .withObjectProperty("Probe")
+                .put("role", 1);
         template.putObject("transform").put("x", 100).put("y", 100);
-        var sprite = template.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
-        sprite.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
-        sprite.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
+        var sprite =
+                template.withObjectProperty("behaviourProperties")
+                        .withObjectProperty("SpriteRenderer");
+        sprite.putObject("tile")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "equipment_rack");
+        sprite.putObject("palette")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "original:workshop");
         sprite.put("priority", 2);
         doc.putArray("banks").addObject().put("asset", "assets.room").put("slot", 0);
         mapper.writeValue(path.toFile(), doc);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
@@ -695,30 +886,49 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 180 && phase != 5; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
                 var frame = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
                 phase = (frame.getRGB(620, 16) >> 16) & 255;
                 int diagnostic = frame.getRGB(630, 16);
-                ticketState = (diagnostic >> 16) & 255; hits = (diagnostic >> 8) & 255; cleanups = diagnostic & 255;
+                ticketState = (diagnostic >> 16) & 255;
+                hits = (diagnostic >> 8) & 255;
+                cleanups = diagnostic & 255;
                 assertTrue(phase < 200, "Dynamic lifecycle failure at phase " + phase);
                 if (phase == 1 || phase == 3) {
-                    for (int y = 95; y < 130; y++) for (int x = 95; x < 130; x++)
-                        if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
+                    for (int y = 95; y < 130; y++)
+                        for (int x = 95; x < 130; x++)
+                            if ((frame.getRGB(x, y) & 0x00ffffff) != 0) sawSprite = true;
                 }
             }
-            assertEquals(5, phase, "dynamic object should be cleaned during unload; ticket=" + ticketState + ", hits=" + hits + ", cleanups=" + cleanups);
+            assertEquals(
+                    5,
+                    phase,
+                    "dynamic object should be cleaned during unload; ticket="
+                            + ticketState
+                            + ", hits="
+                            + hits
+                            + ", cleanups="
+                            + cleanups);
             assertTrue(sawSprite, "a dynamic native sprite should be rendered");
         });
     }
 
-    @Test void constructionLookupKeepsPublicArenasIsolatedDuringReentry() throws Exception {
+    @Test
+    void constructionLookupKeepsPublicArenasIsolatedDuringReentry() throws Exception {
         project("{\"scenes\":[{\"name\":\"A\",\"loaded\":true},{\"name\":\"B\",\"loaded\":true}]}");
         var firstScene = ProjectSceneFiles.create(root, "A");
         firstScene.add(null, "a", "A");
         ProjectSceneFiles.create(root, "B").add(null, "b", "B");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct State; pub global state;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct State; pub global state;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { LiveScene, Initializable, STAGE_COMPLETE } from @core:scene;
                 import { ArenaLow, Behaviour, GameObject } from @core:scene/arena;
                 declare struct State(pub mut first: optional LiveScene, pub mut second: optional LiveScene,
@@ -739,7 +949,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     }
                 }
                 """);
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { LiveScene, SceneBinder, ScenePhase, Initializable, STAGE_COMPLETE } from @core:scene;
                 import { ArenaAssembly, ArenaLow, Behaviour, BindingIssue, GameObject, GameObjectDef, ObjectBehaviours } from @core:scene/arena;
                 import { UIAssembly } from @core:scene/ui;
@@ -793,23 +1005,29 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrameEventually(session, 9));
     }
 
-    @Test void nativeLiveSceneKeepsCloseRequestDuringReentrantValidation() throws Exception {
+    @Test
+    void nativeLiveSceneKeepsCloseRequestDuringReentrantValidation() throws Exception {
         exerciseNativeSceneReentry(false, false);
     }
 
-    @Test void nativeLiveSceneKeepsFailureDuringReentrantValidation() throws Exception {
+    @Test
+    void nativeLiveSceneKeepsFailureDuringReentrantValidation() throws Exception {
         exerciseNativeSceneReentry(true, false);
     }
 
-    @Test void nativeLiveSceneDefersWhileDirectArenaAssemblyIsBusy() throws Exception {
+    @Test
+    void nativeLiveSceneDefersWhileDirectArenaAssemblyIsBusy() throws Exception {
         exerciseNativeSceneReentry(false, true);
     }
 
     private void exerciseNativeSceneReentry(boolean fail, boolean directArena) throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
-        var scene = ProjectSceneFiles.create(root, "Lab"); scene.add(null, "object", "Object");
+        var scene = ProjectSceneFiles.create(root, "Lab");
+        scene.add(null, "object", "Object");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, SceneBinder, ScenePhase, LifecycleStage } from @core:scene;
                 import { ArenaAssembly, BindingIssue, GameObject, GameObjectDef, ObjectBehaviours } from @core:scene/arena;
@@ -856,31 +1074,46 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     if live.state() == ScenePhase.Unloaded { marker = 2; }
                     Gfx.fill_rect(16, 16, 8, 8, Color.rgb(marker as long, 0, 0));
                 }
-                """.replace("wrapper.scene.unload();", fail
-                        ? "wrapper.scene.fail(LifecycleStage.Prepare, 17, \"object\", \"probe\", \"field\");"
-                        : "wrapper.scene.unload();")
-                    .replace("wrapper.scene.boundary();", directArena
-                        ? "wrapper.scene.boundary(); wrapper.scene.publish_state(); if wrapper.scene.state() != ScenePhase.Idle { premature = true; }"
-                        : "wrapper.scene.boundary();")
-                    .replace("for i: long from (0 as long) until (4 as long) { live.advance(); }", directArena
-                        ? "let direct = binderContract.assemblies(1 as long, 0 as long, 0 as long); live.arena.assemble(direct.arena); for i: long from (0 as long) until (4 as long) { live.advance(); }"
-                        : fail ? "live.advance(); let early = (live.state() == ScenePhase.Closing || live.state() == ScenePhase.PrepareFailed) && live.failure_code() == 17; for i: long from (0 as long) until (3 as long) { live.advance(); }"
-                        : "for i: long from (0 as long) until (4 as long) { live.advance(); }")
-                    .replace("if live.state() == ScenePhase.Unloaded { marker = 2; }", fail
-                        ? "if early { marker = 1; } if live.state() == ScenePhase.PrepareFailed && live.failure_code() == 17 { marker += 2; }"
-                        : "if live.state() == ScenePhase.Unloaded && !premature { marker = 2; }"));
+                """
+                        .replace(
+                                "wrapper.scene.unload();",
+                                fail
+                                        ? "wrapper.scene.fail(LifecycleStage.Prepare, 17, \"object\", \"probe\", \"field\");"
+                                        : "wrapper.scene.unload();")
+                        .replace(
+                                "wrapper.scene.boundary();",
+                                directArena
+                                        ? "wrapper.scene.boundary(); wrapper.scene.publish_state(); if wrapper.scene.state() != ScenePhase.Idle { premature = true; }"
+                                        : "wrapper.scene.boundary();")
+                        .replace(
+                                "for i: long from (0 as long) until (4 as long) { live.advance(); }",
+                                directArena
+                                        ? "let direct = binderContract.assemblies(1 as long, 0 as long, 0 as long); live.arena.assemble(direct.arena); for i: long from (0 as long) until (4 as long) { live.advance(); }"
+                                        : fail
+                                                ? "live.advance(); let early = (live.state() == ScenePhase.Closing || live.state() == ScenePhase.PrepareFailed) && live.failure_code() == 17; for i: long from (0 as long) until (3 as long) { live.advance(); }"
+                                                : "for i: long from (0 as long) until (4 as long) { live.advance(); }")
+                        .replace(
+                                "if live.state() == ScenePhase.Unloaded { marker = 2; }",
+                                fail
+                                        ? "if early { marker = 1; } if live.state() == ScenePhase.PrepareFailed && live.failure_code() == 17 { marker += 2; }"
+                                        : "if live.state() == ScenePhase.Unloaded && !premature { marker = 2; }"));
         play(session -> {
             for (int i = 0; i < 10; i++) session.advance(1, ignored -> {});
             assertFrame(session, fail ? 3 : 2);
         });
     }
 
-    @Test void nativeLiveSceneDoesNotPrepareAfterInitializeFailure() throws Exception {
+    @Test
+    void nativeLiveSceneDoesNotPrepareAfterInitializeFailure() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
-        write("src/probe/mod.barrel", "pub struct FailInit; pub rom FailInitDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct FailInit; pub rom FailInitDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { LiveScene, LifecycleStage, Initializable, Preparable, STAGE_COMPLETE } from @core:scene;
                 [Behaviour(name="FailInit")] rom FailInitDef {}
@@ -903,7 +1136,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 """);
         scene.attach("object", "FailInit");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -924,11 +1159,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrameEventually(session, 4));
     }
 
-    @Test void rawStepContinuationFixture() throws Exception {
+    @Test
+    void rawStepContinuationFixture() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         ProjectSceneFiles.create(root, "Lab");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Gfx } from @sdk:gfx; import { Color } from @core:color;
                 declare struct Counter(pub mut entries:int, pub mut effects:int);
                 declare global counter:Counter=new Counter(0,0);
@@ -937,19 +1175,25 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 [Frame] fn frame()->void {counter.entries+=1;helper();Gfx.fill_rect(620,48,1,1,Color.rgb(counter.entries as long,counter.effects as long,0));}
                 """);
         play(session -> {
-            var outcome=session.advance(2, ignored -> {});
-            assertEquals(AutomationOutcome.Kind.SUCCEEDED,outcome.kind());
-            var image=ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
-            assertEquals(0x020200,image.getRGB(620,48)&0x00ffffff);
+            var outcome = session.advance(2, ignored -> {});
+            assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind());
+            var image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
+            assertEquals(0x020200, image.getRGB(620, 48) & 0x00ffffff);
         });
     }
 
-    @Test void nativeLoadingStopsAndCleansConstructedGroupWhenAttachRequestsUnload() throws Exception {
+    @Test
+    void nativeLoadingStopsAndCleansConstructedGroupWhenAttachRequestsUnload() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "first", "First"); scene.add(null, "last", "Last");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        scene.add(null, "first", "First");
+        scene.add(null, "last", "Last");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { Cleanable, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 declare struct Trace(pub mut constructors: int, pub mut attaches: int, pub mut links: int, pub mut cleanup: int, pub mut unlinkOrder: int);
@@ -958,9 +1202,12 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 declare struct Probe with Behaviour(pub mut attempts: int) { ctor attach(owner:GameObject, config:ProbeDef) { trace.constructors+=1; this.attempts=0; } }
                 implements Cleanable for Probe using p { fn cleanup(reached:int)->int { trace.cleanup+=1; p.attempts+=1; if p.attempts==1 {return STAGE_PENDING;} return STAGE_COMPLETE; } }
                 """);
-        scene.attach("first", "Probe"); scene.attach("last", "Probe");
+        scene.attach("first", "Probe");
+        scene.attach("last", "Probe");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase, SceneBinder } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -990,12 +1237,18 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void stagedAttachmentAfterReentrantSnapshotPublishesActivation() throws Exception {
+    @Test
+    void stagedAttachmentAfterReentrantSnapshotPublishesActivation() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "first", "First"); scene.add(null, "last", "Last");
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        scene.add(null, "first", "First");
+        scene.add(null, "last", "Last");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { Cleanable, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 declare struct Trace(pub mut constructors: int, pub mut attaches: int, pub mut links: int, pub mut cleanup: int, pub mut unlinkOrder: int);
@@ -1004,9 +1257,12 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 declare struct Probe with Behaviour(pub mut attempts: int) { ctor attach(owner:GameObject, config:ProbeDef) { trace.constructors+=1; this.attempts=0; } }
                 implements Cleanable for Probe using p { fn cleanup(reached:int)->int { trace.cleanup+=1; p.attempts+=1; if p.attempts==1 {return STAGE_PENDING;} return STAGE_COMPLETE; } }
                 """);
-        scene.attach("first", "Probe"); scene.attach("last", "Probe");
+        scene.attach("first", "Probe");
+        scene.attach("last", "Probe");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase, SceneBinder } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -1036,23 +1292,61 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void nativeRendererVisualFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 2); }
-    @Test void residentStandardRendererFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 2, false, false, true); }
-    @Test void legacyRendererVisualFixture() throws Exception { rendererFixtures().rendererVisualFixture(false, false, 2); }
-    @Test void nativeRendererVisualReversedFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, true, 2); }
-    @Test void legacyRendererVisualReversedFixture() throws Exception { rendererFixtures().rendererVisualFixture(false, true, 2); }
-    @Test void nativeRendererLoadingWithActiveScene512() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 512, false, true); }
-    @Test void nativeRendererParentVisualFixture() throws Exception { rendererFixtures().rendererVisualFixture(true, false, 2, true); }
-    @Test void nativeRendererMutationFixture() throws Exception { rendererFixtures().rendererMutationFixture(true, false, 2, false); }
+    @Test
+    void nativeRendererVisualFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(true, false, 2);
+    }
 
-    private PbsArenaRendererFixtures rendererFixtures() { return new PbsArenaRendererFixtures(this, root); }
+    @Test
+    void residentStandardRendererFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(true, false, 2, false, false, true);
+    }
 
-    @Test void nativeRendererRejectsDuplicateRawSlotDefinitions() throws Exception {
+    @Test
+    void legacyRendererVisualFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(false, false, 2);
+    }
+
+    @Test
+    void nativeRendererVisualReversedFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(true, true, 2);
+    }
+
+    @Test
+    void legacyRendererVisualReversedFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(false, true, 2);
+    }
+
+    @Test
+    void nativeRendererLoadingWithActiveScene512() throws Exception {
+        rendererFixtures().rendererVisualFixture(true, false, 512, false, true);
+    }
+
+    @Test
+    void nativeRendererParentVisualFixture() throws Exception {
+        rendererFixtures().rendererVisualFixture(true, false, 2, true);
+    }
+
+    @Test
+    void nativeRendererMutationFixture() throws Exception {
+        rendererFixtures().rendererMutationFixture(true, false, 2, false);
+    }
+
+    private PbsArenaRendererFixtures rendererFixtures() {
+        return new PbsArenaRendererFixtures(this, root);
+    }
+
+    @Test
+    void nativeRendererRejectsDuplicateRawSlotDefinitions() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
-        write("src/probe/mod.barrel", "pub struct Alpha; pub rom AlphaDef; pub struct Zulu; pub rom ZuluDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Alpha; pub rom AlphaDef; pub struct Zulu; pub rom ZuluDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 declare struct Trace(pub mut constructors: int);
                 declare global trace: Trace = new Trace(0);
@@ -1061,32 +1355,76 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 declare struct Alpha with Behaviour { ctor attach(owner: GameObject, config: AlphaDef) { trace.constructors += 1; } }
                 declare struct Zulu with Behaviour { ctor attach(owner: GameObject, config: ZuluDef) { trace.constructors += 1; } }
                 """);
-        scene.attach("object", "Alpha"); scene.attach("object", "SpriteRenderer"); scene.attach("object", "Zulu");
+        scene.attach("object", "Alpha");
+        scene.attach("object", "SpriteRenderer");
+        scene.attach("object", "Zulu");
         var mapper = new ObjectMapper();
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files =
+                Files.list(
+                        Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
-        var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
+        var metadata = (ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
         metadata.withObjectProperty("preload").put("enabled", false);
         mapper.writeValue(bank.resolve("asset.json").toFile(), metadata);
-        var names = java.util.List.of("vector", "tile", "palette", "sprite", "alpha", "zulu", "overwritten", "survivor");
-        var ids = new java.util.ArrayList<String>();
-        var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", names.size() + 2);
+        var names =
+                List.of(
+                        "vector",
+                        "tile",
+                        "palette",
+                        "sprite",
+                        "alpha",
+                        "zulu",
+                        "overwritten",
+                        "survivor");
+        var ids = new ArrayList<String>();
+        var index =
+                mapper.createObjectNode()
+                        .put("schema_version", 1)
+                        .put("next_asset_id", names.size() + 2);
         var indexed = index.putArray("assets");
-        indexed.addObject().put("asset_id", 1).put("asset_uuid", metadata.path("asset_uuid").asText()).put("root", "room").put("included_in_build", true);
+        indexed.addObject()
+                .put("asset_id", 1)
+                .put("asset_uuid", metadata.path("asset_uuid").asText())
+                .put("root", "room")
+                .put("included_in_build", true);
         for (int i = 0; i < names.size(); i++) {
-            var id = java.util.UUID.randomUUID().toString(); ids.add(id);
-            indexed.addObject().put("asset_id", i + 2).put("asset_uuid", id).put("root", names.get(i)).put("included_in_build", true);
+            var id = UUID.randomUUID().toString();
+            ids.add(id);
+            indexed.addObject()
+                    .put("asset_id", i + 2)
+                    .put("asset_uuid", id)
+                    .put("root", names.get(i))
+                    .put("included_in_build", true);
         }
         for (int i = 0; i < names.size(); i++) {
-            String model = switch (i) { case 0 -> "Vec2Def"; case 1 -> "TileRef"; case 2 -> "PaletteRef";
-                case 3 -> "SpriteRendererDef"; case 4 -> "AlphaDef"; case 5 -> "ZuluDef"; default -> "GameObjectDef"; };
-            var doc = mapper.createObjectNode().put("schema_version", 1).put("asset_uuid", ids.get(i))
-                    .put("name", names.get(i)).put("type", "rom").put("model", model);
+            String model =
+                    switch (i) {
+                        case 0 -> "Vec2Def";
+                        case 1 -> "TileRef";
+                        case 2 -> "PaletteRef";
+                        case 3 -> "SpriteRendererDef";
+                        case 4 -> "AlphaDef";
+                        case 5 -> "ZuluDef";
+                        default -> "GameObjectDef";
+                    };
+            var doc =
+                    mapper.createObjectNode()
+                            .put("schema_version", 1)
+                            .put("asset_uuid", ids.get(i))
+                            .put("name", names.get(i))
+                            .put("type", "rom")
+                            .put("model", model);
             var values = doc.putObject("values");
-            if (i == 0) { values.put("x", 0); values.put("y", 0); }
-            if (i == 1 || i == 2) { values.put("slot", 0); values.put("index", 0); }
+            if (i == 0) {
+                values.put("x", 0);
+                values.put("y", 0);
+            }
+            if (i == 1 || i == 2) {
+                values.put("slot", 0);
+                values.put("index", 0);
+            }
             if (i == 3) {
                 values.putObject("tile").put("asset_uuid", ids.get(1));
                 values.putObject("palette").put("asset_uuid", ids.get(2));
@@ -1095,7 +1433,10 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             }
             if (i >= 6) {
                 String other = i == 6 ? "Zulu" : "Alpha";
-                values.put("id", names.get(i)).put("name", names.get(i)).put("parent", -1).put("behaviourCount", 1);
+                values.put("id", names.get(i))
+                        .put("name", names.get(i))
+                        .put("parent", -1)
+                        .put("behaviourCount", 1);
                 values.putObject("behaviours").put("SpriteRenderer", 0).put(other, 0);
                 var configs = values.putObject("configs");
                 configs.putObject("SpriteRendererDef").put("asset_uuid", ids.get(3));
@@ -1106,15 +1447,23 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         }
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         var path = root.resolve("scenes/Lab.json");
-        var definition = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
-        var object = (com.fasterxml.jackson.databind.node.ObjectNode) definition.withArray("gameObjects").get(0);
-        var renderer = object.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
-        renderer.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
-        renderer.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
+        var definition = (ObjectNode) mapper.readTree(path.toFile());
+        var object = (ObjectNode) definition.withArray("gameObjects").get(0);
+        var renderer =
+                object.withObjectProperty("behaviourProperties")
+                        .withObjectProperty("SpriteRenderer");
+        renderer.putObject("tile")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "equipment_rack");
+        renderer.putObject("palette")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "original:workshop");
         definition.putArray("banks").addObject().put("asset", "assets.room").put("slot", 0);
         mapper.writeValue(path.toFile(), definition);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, BankLoader, bankPool } from @core:scene;
                 import { GameObject, SpriteRendererDef, ArenaLow } from @core:scene/arena;
@@ -1159,15 +1508,24 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     }
                 }
                 """);
-        play(session -> { assertFrame(session, 1); assertFrame(session, 2); assertFrame(session, 3); });
+        play(session -> {
+            assertFrame(session, 1);
+            assertFrame(session, 2);
+            assertFrame(session, 3);
+        });
     }
 
-    @Test void nativeLiveSceneReentrantBankReleaseDoesNotRemountOrRepeat() throws Exception {
+    @Test
+    void nativeLiveSceneReentrantBankReleaseDoesNotRemountOrRepeat() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
-        write("src/probe/mod.barrel", "pub struct PendingClose; pub rom PendingCloseDef; pub struct ProbeRef; pub rom ProbeRefDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct PendingClose; pub rom PendingCloseDef; pub struct ProbeRef; pub rom ProbeRefDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject, SpriteRenderer } from @core:scene/arena;
                 import { Cleanable, Initializable, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 [Behaviour(name="PendingClose")] rom PendingCloseDef {}
@@ -1196,29 +1554,45 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         scene.attach("object", "SpriteRenderer");
         var mapper = new ObjectMapper();
         var bank = Files.createDirectories(root.resolve("assets/room"));
-        try (var files = Files.list(Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
+        try (var files =
+                Files.list(
+                        Path.of(System.getProperty("studio.test.workshop"), "assets/workshop"))) {
             for (var file : files.toList()) Files.copy(file, bank.resolve(file.getFileName()));
         }
-        var metadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
+        var metadata = (ObjectNode) mapper.readTree(bank.resolve("asset.json").toFile());
         metadata.withObjectProperty("preload").put("enabled", false);
         mapper.writeValue(bank.resolve("asset.json").toFile(), metadata);
         var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", 2);
-        index.putArray("assets").addObject().put("asset_id", 1).put("asset_uuid", metadata.path("asset_uuid").asText())
-                .put("root", "room").put("included_in_build", true);
+        index.putArray("assets")
+                .addObject()
+                .put("asset_id", 1)
+                .put("asset_uuid", metadata.path("asset_uuid").asText())
+                .put("root", "room")
+                .put("included_in_build", true);
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         var path = root.resolve("scenes/Lab.json");
-        var definition = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(path.toFile());
-        var object = (com.fasterxml.jackson.databind.node.ObjectNode) definition.withArray("gameObjects").get(0);
-        var renderer = object.withObjectProperty("behaviourProperties").withObjectProperty("SpriteRenderer");
-        renderer.putObject("tile").put("bank", metadata.path("asset_uuid").asText()).put("member", "equipment_rack");
-        renderer.putObject("palette").put("bank", metadata.path("asset_uuid").asText()).put("member", "original:workshop");
-        object.withObjectProperty("behaviourProperties").withObjectProperty("ProbeRef").put("renderer", "object");
+        var definition = (ObjectNode) mapper.readTree(path.toFile());
+        var object = (ObjectNode) definition.withArray("gameObjects").get(0);
+        var renderer =
+                object.withObjectProperty("behaviourProperties")
+                        .withObjectProperty("SpriteRenderer");
+        renderer.putObject("tile")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "equipment_rack");
+        renderer.putObject("palette")
+                .put("bank", metadata.path("asset_uuid").asText())
+                .put("member", "original:workshop");
+        object.withObjectProperty("behaviourProperties")
+                .withObjectProperty("ProbeRef")
+                .put("renderer", "object");
         var banks = definition.putArray("banks");
         banks.addObject().put("asset", "assets.room").put("slot", 0);
         banks.addObject().put("asset", "assets.room").put("slot", 1);
         mapper.writeValue(path.toFile(), definition);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { LiveScene, ScenePhase, LifecycleStage, BankLoader, bankPool } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -1285,13 +1659,17 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrameEventually(session, 5));
     }
 
-    @Test void nativeManagedCleanupRetainsPositionCopyAcrossPending() throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"Lab\",\"loaded\":false}]}");
+    @Test
+    void nativeManagedCleanupRetainsPositionCopyAcrossPending() throws Exception {
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"Lab\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
         write("src/probe/mod.barrel", "pub struct PendingNative; pub rom PendingNativeDef;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { Cleanable, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 import { Vec2 } from @core:math;
@@ -1310,7 +1688,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 """);
         scene.attach("object", "PendingNative");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { Transform2D } from @core:scene/arena;
                 import { scene_binder } from @core:scene/bindings;
@@ -1363,15 +1743,18 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"read", "write", "world"})
+    @ParameterizedTest
+    @ValueSource(strings = {"read", "write", "world"})
     void expiredTransformTrapsOnReadAndWrite(String access) throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"Lab\",\"loaded\":false}]}");
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"Lab\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
         scene.add(null, "object", "Object");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { Transform2D } from @core:scene/arena;
                 import { scene_binder } from @core:scene/bindings;
@@ -1398,16 +1781,23 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                         }
                     }
                 }
-                """.replace("EXPIRED_ACCESS", switch (access) {
-                    case "write" -> "alias.position_write(new Vec2(9.0, 10.0));";
-                    case "world" -> "let value = alias.world_position();";
-                    default -> "let value = alias.position_read();";
-                }));
+                """
+                        .replace(
+                                "EXPIRED_ACCESS",
+                                switch (access) {
+                                    case "write" -> "alias.position_write(new Vec2(9.0, 10.0));";
+                                    case "world" -> "let value = alias.world_position();";
+                                    default -> "let value = alias.position_read();";
+                                }));
         play(session -> {
             for (int i = 0; i < 80; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 if (outcome.kind() != AutomationOutcome.Kind.SUCCEEDED) {
-                    var fault = (Map<?, ?>) session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault");
+                    var fault =
+                            (Map<?, ?>)
+                                    session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                            .values()
+                                            .get("fault");
                     assertNotNull(fault);
                     var trap = (Map<?, ?>) fault.get("trap");
                     assertNotNull(trap);
@@ -1419,15 +1809,19 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void nativeManagedScenePublishesTransformWritesAcrossAliases() throws Exception {
+    @Test
+    void nativeManagedScenePublishesTransformWritesAcrossAliases() throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "parent", "Parent"); scene.add("parent", "child", "Child");
+        scene.add(null, "parent", "Parent");
+        scene.add("parent", "child", "Child");
         scene.add(null, "root_big", "RootBig");
         scene.add("root_big", "parent_big", "ParentBig");
         scene.add("parent_big", "child_big", "ChildBig");
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { NativeScene } from @core:scene/native;
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
@@ -1474,20 +1868,28 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void generatedBinderPreservesDirectAttachAndAuthoredOrder() throws Exception {
+    @Test
+    void generatedBinderPreservesDirectAttachAndAuthoredOrder() throws Exception {
         generatedBinderPreservesDirectAttachAndAuthoredOrder(false);
     }
 
-    @Test void nativeGeneratedBinderValidatesBeforeConstructors() throws Exception {
+    @Test
+    void nativeGeneratedBinderValidatesBeforeConstructors() throws Exception {
         generatedBinderPreservesDirectAttachAndAuthoredOrder(true);
     }
 
-    private void generatedBinderPreservesDirectAttachAndAuthoredOrder(boolean nativeManaged) throws Exception {
+    private void generatedBinderPreservesDirectAttachAndAuthoredOrder(boolean nativeManaged)
+            throws Exception {
         project("{\"scenes\":[{\"name\":\"Lab\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "Lab");
-        scene.add(null, "first", "First"); scene.add(null, "second", "Second");
-        write("src/probe/mod.barrel", "pub struct Alpha; pub rom AlphaDef; pub struct Beta; pub rom BetaDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        scene.add(null, "first", "First");
+        scene.add(null, "second", "Second");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Alpha; pub rom AlphaDef; pub struct Beta; pub rom BetaDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { Behaviour, GameObject } from @core:scene/arena;
                 declare struct Trace(pub mut constructors: int);
                 declare global trace: Trace = new Trace(0);
@@ -1496,26 +1898,51 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 [Behaviour(name="Beta")] rom BetaDef {}
                 declare struct Beta with Behaviour { ctor attach(owner: GameObject, config: BetaDef) { trace.constructors = trace.constructors * 10 + 2; } }
                 """);
-        scene.attach("first", "Beta"); scene.attach("first", "Alpha");
-        scene.attach("second", "Alpha"); scene.attach("second", "Beta");
+        scene.attach("first", "Beta");
+        scene.attach("first", "Alpha");
+        scene.attach("second", "Alpha");
+        scene.attach("second", "Beta");
         var mapper = new ObjectMapper();
-        var names = java.util.List.of("vector", "alpha", "beta", "duplicate", "missing", "valid", "batch");
-        var ids = new java.util.ArrayList<String>();
+        var names = List.of("vector", "alpha", "beta", "duplicate", "missing", "valid", "batch");
+        var ids = new ArrayList<String>();
         var index = mapper.createObjectNode().put("schema_version", 1).put("next_asset_id", 8);
         var indexed = index.putArray("assets");
         for (int i = 0; i < names.size(); i++) {
-            var id = java.util.UUID.randomUUID().toString(); ids.add(id);
-            indexed.addObject().put("asset_id", i + 1).put("asset_uuid", id).put("root", names.get(i)).put("included_in_build", true);
+            var id = UUID.randomUUID().toString();
+            ids.add(id);
+            indexed.addObject()
+                    .put("asset_id", i + 1)
+                    .put("asset_uuid", id)
+                    .put("root", names.get(i))
+                    .put("included_in_build", true);
         }
         for (int i = 0; i < names.size(); i++) {
-            String model = switch (i) { case 0 -> "Vec2Def"; case 1 -> "AlphaDef"; case 2 -> "BetaDef"; case 6 -> "TestRecords"; default -> "GameObjectDef"; };
-            var doc = mapper.createObjectNode().put("schema_version", 1).put("asset_uuid", ids.get(i))
-                    .put("name", names.get(i)).put("type", "rom").put("model", model);
+            String model =
+                    switch (i) {
+                        case 0 -> "Vec2Def";
+                        case 1 -> "AlphaDef";
+                        case 2 -> "BetaDef";
+                        case 6 -> "TestRecords";
+                        default -> "GameObjectDef";
+                    };
+            var doc =
+                    mapper.createObjectNode()
+                            .put("schema_version", 1)
+                            .put("asset_uuid", ids.get(i))
+                            .put("name", names.get(i))
+                            .put("type", "rom")
+                            .put("model", model);
             var values = doc.putObject("values");
-            if (i == 0) { values.put("x", 0); values.put("y", 0); }
+            if (i == 0) {
+                values.put("x", 0);
+                values.put("y", 0);
+            }
             if (i == 1) values.put("strength", 7);
             if (i >= 3 && i <= 5) {
-                values.put("id", names.get(i)).put("name", names.get(i)).put("parent", -1).put("behaviourCount", 2);
+                values.put("id", names.get(i))
+                        .put("name", names.get(i))
+                        .put("parent", -1)
+                        .put("behaviourCount", 2);
                 values.putObject("behaviours").put("Alpha", 0).put("Beta", i == 3 ? 0 : 1);
                 var configs = values.putObject("configs");
                 configs.putObject("AlphaDef").put("asset_uuid", ids.get(1));
@@ -1533,118 +1960,131 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         }
         write("assets/.prometeu/index.json", mapper.writeValueAsString(index));
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        String program = (nativeManaged ? "import { NativeScene } from @core:scene/native;\n" : "") + """
-                import { scene_binder } from @core:scene/bindings;
-                import { GameObject, GameObjectDef as ObjectAlias, Arena, ObjectBehaviours, BindingIssue, ArenaAssembly } from @core:scene/arena;
-                import { STAGE_PENDING, STAGE_COMPLETE } from @core:scene;
-                import { Vec2Def } from @core:math;
-                import { trace, AlphaDef, BetaDef } from @lifecycle:probe;
-                import { Gfx } from @sdk:gfx;
-                import { Color } from @core:color;
-                rom TestRecords { records: rom_array<ObjectAlias>; slots: rom_map<str, int>; lookup: rom_map<str, ObjectAlias> }
-                declare struct Reentry(pub target: Arena, pub inner: ArenaAssembly, pub mut calls: int, pub mut cleanupStatus: int);
-                implements ArenaAssembly for Reentry using binder {
-                    fn validate(record: ObjectAlias) -> optional BindingIssue {
-                        if binder.calls == 0 {
-                            binder.calls = 1;
-                            binder.target.assemble(binder.inner);
-                            binder.cleanupStatus = binder.target.cleanup();
+        String program =
+                (nativeManaged ? "import { NativeScene } from @core:scene/native;\n" : "")
+                        + """
+                        import { scene_binder } from @core:scene/bindings;
+                        import { GameObject, GameObjectDef as ObjectAlias, Arena, ObjectBehaviours, BindingIssue, ArenaAssembly } from @core:scene/arena;
+                        import { STAGE_PENDING, STAGE_COMPLETE } from @core:scene;
+                        import { Vec2Def } from @core:math;
+                        import { trace, AlphaDef, BetaDef } from @lifecycle:probe;
+                        import { Gfx } from @sdk:gfx;
+                        import { Color } from @core:color;
+                        rom TestRecords { records: rom_array<ObjectAlias>; slots: rom_map<str, int>; lookup: rom_map<str, ObjectAlias> }
+                        declare struct Reentry(pub target: Arena, pub inner: ArenaAssembly, pub mut calls: int, pub mut cleanupStatus: int);
+                        implements ArenaAssembly for Reentry using binder {
+                            fn validate(record: ObjectAlias) -> optional BindingIssue {
+                                if binder.calls == 0 {
+                                    binder.calls = 1;
+                                    binder.target.assemble(binder.inner);
+                                    binder.cleanupStatus = binder.target.cleanup();
+                                }
+                                return binder.inner.validate(record);
+                            }
+                            fn attach_to(owner: GameObject, index: long) -> optional ObjectBehaviours { return binder.inner.attach_to(owner, index); }
+                            fn link(record: ObjectAlias, index: long) -> optional BindingIssue { return binder.inner.link(record, index); }
+                            fn unlink(index: long) { binder.inner.unlink(index); }
                         }
-                        return binder.inner.validate(record);
-                    }
-                    fn attach_to(owner: GameObject, index: long) -> optional ObjectBehaviours { return binder.inner.attach_to(owner, index); }
-                    fn link(record: ObjectAlias, index: long) -> optional BindingIssue { return binder.inner.link(record, index); }
-                    fn unlink(index: long) { binder.inner.unlink(index); }
-                }
-                fn marked_object(value: ObjectAlias) -> ObjectAlias { trace.constructors = trace.constructors * 10 + 1; return value; }
-                fn marked_key() -> str { trace.constructors = trace.constructors * 10 + 2; return "Beta"; }
-                fn check_continue(value: ObjectAlias) -> int {
-                    for i: long from (0 as long) until (2 as long) {
-                        if let found = value.behaviours["Beta"] { if i == (0 as long) { continue; } return found; }
-                        else { return -1; }
-                    }
-                    return -2;
-                }
+                        fn marked_object(value: ObjectAlias) -> ObjectAlias { trace.constructors = trace.constructors * 10 + 1; return value; }
+                        fn marked_key() -> str { trace.constructors = trace.constructors * 10 + 2; return "Beta"; }
+                        fn check_continue(value: ObjectAlias) -> int {
+                            for i: long from (0 as long) until (2 as long) {
+                                if let found = value.behaviours["Beta"] { if i == (0 as long) { continue; } return found; }
+                                else { return -1; }
+                            }
+                            return -2;
+                        }
 
-                [Init] fn init() -> void {}
-                [Frame] fn frame() -> void {
-                    let definition = assets.generated.scenePlay.initial[0];
-                    let world = new Arena.make("binding", definition.objects, definition.slots, 9);
-                    let initial = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
-                    world.assemble(initial.arena);
-                    let assemblies = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
-                    let passed = true;
-                    if let first = world.find_object("first") { if let second = world.find_object("second") {
-                        trace.constructors = 0;
-                        let shadow = 77;
-                        if let shadow = marked_object(first.definition).behaviours[marked_key()] { passed = passed && shadow == 0; }
-                        else { passed = false; }
-                        passed = passed && shadow == 77 && trace.constructors == 12 && check_continue(first.definition) == 0;
-                        if let absent = first.definition.behaviours["Unknown"] { passed = false; }
-                        else { passed = passed && true; }
-                        if let config = first.definition.configs[AlphaDef] { passed = passed && config.strength == 7; }
-                        else { passed = false; }
+                        [Init] fn init() -> void {}
+                        [Frame] fn frame() -> void {
+                            let definition = assets.generated.scenePlay.initial[0];
+                            let world = new Arena.make("binding", definition.objects, definition.slots, 9);
+                            let initial = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
+                            world.assemble(initial.arena);
+                            let assemblies = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
+                            let passed = true;
+                            if let first = world.find_object("first") { if let second = world.find_object("second") {
+                                trace.constructors = 0;
+                                let shadow = 77;
+                                if let shadow = marked_object(first.definition).behaviours[marked_key()] { passed = passed && shadow == 0; }
+                                else { passed = false; }
+                                passed = passed && shadow == 77 && trace.constructors == 12 && check_continue(first.definition) == 0;
+                                if let absent = first.definition.behaviours["Unknown"] { passed = false; }
+                                else { passed = passed && true; }
+                                if let config = first.definition.configs[AlphaDef] { passed = passed && config.strength == 7; }
+                                else { passed = false; }
 
-                        trace.constructors = 0;
-                        let direct = assemblies.arena.attach_to(first, 0 as long);
-                        passed = passed && direct.hasSome() && trace.constructors == 21;
-                        passed = passed && !assemblies.arena.validate(first.definition).hasSome();
-                        trace.constructors = 0;
-                        let validated = assemblies.arena.attach_to(first, 0 as long);
-                        passed = passed && validated.hasSome() && trace.constructors == 21;
-                        trace.constructors = 0;
-                        let mismatch = assemblies.arena.attach_to(second, 0 as long);
-                        passed = passed && mismatch.hasSome() && trace.constructors == 12;
-                        passed = passed && !assemblies.arena.validate(second.definition).hasSome();
-                        trace.constructors = 0;
-                        let next = assemblies.arena.attach_to(second, 1 as long);
-                        passed = passed && next.hasSome() && trace.constructors == 12;
-                        passed = passed && assemblies.arena.validate(assets.duplicate).hasSome();
-                        let saved = first.definition.behaviours["Beta"];
-                        if let value = saved { passed = passed && value == 0; } else { passed = false; }
-                        if let value = assets.missing.configs[BetaDef] { passed = false; } else { passed = passed && true; }
-                        passed = passed && assemblies.arena.validate(assets.missing).hasSome();
-                        trace.constructors = 0;
-                        let batch = assets.batch;
-                        let positional = new Arena.make("positional", batch.records, batch.slots, 2);
-                        passed = passed && positional.cleanup() == 0;
-                        let dynamicKey = "good";
-                        if let record = batch.lookup[dynamicKey] { passed = passed && record.id == "valid"; } else { passed = false; }
-                        if let record = batch.lookup["missing"] { passed = false; } else { passed = passed && true; }
-                        let arena = new Arena.make("invalid", batch.records, batch.slots, 1);
-                        let checkAssembly = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
-                        arena.assemble(checkAssembly.arena);
-                        passed = passed && arena.failure.hasSome() && trace.constructors == 0;
-                        // NATIVE_REENTRY_CHECK
-                    } else { passed = false; } } else { passed = false; }
-                    passed = passed && world.cleanup() == STAGE_COMPLETE;
-                    let marker = 0; if passed { marker = 1; }
-                    Gfx.fill_rect(100, 16, 8, 8, Color.rgb(marker as long, 0 as long, 0 as long));
-                }
-                """;
-        if (nativeManaged) program = program.replace("// NATIVE_REENTRY_CHECK", """
-                let target = new Arena.make("reentry", batch.records, batch.slots, 3);
-                let delegate = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
-                let reentry = new Reentry(target, delegate.arena, 0, -1);
-                let wrapped: ArenaAssembly = reentry;
-                trace.constructors = 0;
-                target.assemble(wrapped);
-                passed = passed && reentry.calls == 1 && reentry.cleanupStatus == STAGE_PENDING &&
-                    target.failure.hasSome() && trace.constructors == 0 && target.cleanup() == STAGE_COMPLETE;
-                """);
+                                trace.constructors = 0;
+                                let direct = assemblies.arena.attach_to(first, 0 as long);
+                                passed = passed && direct.hasSome() && trace.constructors == 21;
+                                passed = passed && !assemblies.arena.validate(first.definition).hasSome();
+                                trace.constructors = 0;
+                                let validated = assemblies.arena.attach_to(first, 0 as long);
+                                passed = passed && validated.hasSome() && trace.constructors == 21;
+                                trace.constructors = 0;
+                                let mismatch = assemblies.arena.attach_to(second, 0 as long);
+                                passed = passed && mismatch.hasSome() && trace.constructors == 12;
+                                passed = passed && !assemblies.arena.validate(second.definition).hasSome();
+                                trace.constructors = 0;
+                                let next = assemblies.arena.attach_to(second, 1 as long);
+                                passed = passed && next.hasSome() && trace.constructors == 12;
+                                passed = passed && assemblies.arena.validate(assets.duplicate).hasSome();
+                                let saved = first.definition.behaviours["Beta"];
+                                if let value = saved { passed = passed && value == 0; } else { passed = false; }
+                                if let value = assets.missing.configs[BetaDef] { passed = false; } else { passed = passed && true; }
+                                passed = passed && assemblies.arena.validate(assets.missing).hasSome();
+                                trace.constructors = 0;
+                                let batch = assets.batch;
+                                let positional = new Arena.make("positional", batch.records, batch.slots, 2);
+                                passed = passed && positional.cleanup() == 0;
+                                let dynamicKey = "good";
+                                if let record = batch.lookup[dynamicKey] { passed = passed && record.id == "valid"; } else { passed = false; }
+                                if let record = batch.lookup["missing"] { passed = false; } else { passed = passed && true; }
+                                let arena = new Arena.make("invalid", batch.records, batch.slots, 1);
+                                let checkAssembly = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
+                                arena.assemble(checkAssembly.arena);
+                                passed = passed && arena.failure.hasSome() && trace.constructors == 0;
+                                // NATIVE_REENTRY_CHECK
+                            } else { passed = false; } } else { passed = false; }
+                            passed = passed && world.cleanup() == STAGE_COMPLETE;
+                            let marker = 0; if passed { marker = 1; }
+                            Gfx.fill_rect(100, 16, 8, 8, Color.rgb(marker as long, 0 as long, 0 as long));
+                        }
+                        """;
+        if (nativeManaged)
+            program =
+                    program.replace(
+                            "// NATIVE_REENTRY_CHECK",
+                            """
+                            let target = new Arena.make("reentry", batch.records, batch.slots, 3);
+                            let delegate = scene_binder().assemblies(2 as long, 0 as long, 0 as long);
+                            let reentry = new Reentry(target, delegate.arena, 0, -1);
+                            let wrapped: ArenaAssembly = reentry;
+                            trace.constructors = 0;
+                            target.assemble(wrapped);
+                            passed = passed && reentry.calls == 1 && reentry.cleanupStatus == STAGE_PENDING &&
+                                target.failure.hasSome() && trace.constructors == 0 && target.cleanup() == STAGE_COMPLETE;
+                            """);
         write("src/main.pbs", program);
         play(session -> {
             var outcome = session.advance(1, ignored -> {});
             assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-            assertEquals(1, ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255);
+            assertEquals(
+                    1,
+                    ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16)
+                                    >> 16
+                            & 255);
         });
     }
 
-    @Test void arrayIfLetPreservesValuesAndEvaluationOrder() throws Exception {
+    @Test
+    void arrayIfLetPreservesValuesAndEvaluationOrder() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Gfx } from @sdk:gfx;
                 import { Color } from @core:color;
                 declare global calls: int = 0;
@@ -1681,33 +2121,50 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 1));
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 2})
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 2})
     void arrayIfLetOutOfBoundsTraps(int index) throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", "[Frame] fn frame() -> void { let xs = new array<int>(2); if let item = xs[" + index + "] {} }");
+        write(
+                "src/main.pbs",
+                "[Frame] fn frame() -> void { let xs = new array<int>(2); if let item = xs["
+                        + index
+                        + "] {} }");
         play(session -> {
             var result = session.advance(1, ignored -> {});
             assertNotEquals(AutomationOutcome.Kind.SUCCEEDED, result.kind());
-            var fault = (Map<?, ?>) session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault");
-            assertNotNull(fault); var trap = (Map<?, ?>) fault.get("trap"); assertNotNull(trap);
+            var fault =
+                    (Map<?, ?>)
+                            session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                    .values()
+                                    .get("fault");
+            assertNotNull(fault);
+            var trap = (Map<?, ?>) fault.get("trap");
+            assertNotNull(trap);
             assertEquals(3, ((Number) trap.get("code")).intValue());
             assertEquals(0xA5, ((Number) trap.get("opcode")).intValue());
         });
     }
 
-    @Test void unrelatedGameplayContractsDoNotBecomeSceneHooks() throws Exception {
+    @Test
+    void unrelatedGameplayContractsDoNotBecomeSceneHooks() throws Exception {
         project("{\"scenes\":[{\"name\":\"HUD\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
-        var point = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var probe = new p.studio.api.project.EditorScene.BehaviourUI("probe", "ProbeUI", null, Map.of(), Map.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("ui", "UI", 0, 0, 8, 8,
-                point, point, java.util.List.of(probe), java.util.List.of())));
+        var point = EditorScene.UIPoint.TOP_LEFT;
+        var probe = new BehaviourUI("probe", "ProbeUI", null, Map.of(), Map.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "ui", "UI", 0, 0, 8, 8, point, point, List.of(probe), List.of())));
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/probe/mod.barrel", "pub struct ProbeUI; pub rom ProbeUIDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct ProbeUI; pub rom ProbeUIDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { BehaviourUI, GameObjectUI } from @core:scene/ui;
                 import { Initializable, STAGE_COMPLETE } from @core:scene;
                 [BehaviourUI(name="ProbeUI")] rom ProbeUIDef {}
@@ -1720,7 +2177,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 implements Blitable for ProbeUI using probe { fn blit() { trace.calls += 1; } }
                 implements Initializable for ProbeUI using probe { fn initialize() -> int { trace.initialized += 1; return STAGE_COMPLETE; } }
                 """);
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
                 import { start_play, advance_play } from @core:scene;
@@ -1735,24 +2194,61 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 20; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-                value = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255;
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
+                value =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                                .getRGB(100, 16)
+                                        >> 16
+                                & 255;
                 assertTrue(value == 0 || value == 10, "Unrelated gameplay hook ran: " + value);
             }
             assertEquals(10, value, "The genuine initialization hook must run");
         });
     }
 
-    @Test void inactiveUIObjectsAndAncestorsSuspendBehaviourUpdates() throws Exception {
+    @Test
+    void inactiveUIObjectsAndAncestorsSuspendBehaviourUpdates() throws Exception {
         project("{\"scenes\":[{\"name\":\"HUD\",\"loaded\":true}]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
-        var point = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var parentBehaviour = new p.studio.api.project.EditorScene.BehaviourUI("parent-probe", "UpdateProbe", null, Map.of("role", 1), Map.of());
-        var childBehaviour = new p.studio.api.project.EditorScene.BehaviourUI("child-probe", "UpdateProbe", null, Map.of("role", 2), Map.of());
-        var child = new p.studio.api.project.EditorScene.GameObjectUI("child", "Child", 0, 0, 8, 8, point, point, java.util.List.of(childBehaviour), java.util.List.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("parent", "Parent", 0, 0, 8, 8, point, point, java.util.List.of(parentBehaviour), java.util.List.of(child))));
-        write("src/probe/mod.barrel", "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct State; pub global state;");
-        write("src/probe/main.pbs", """
+        var point = EditorScene.UIPoint.TOP_LEFT;
+        var parentBehaviour =
+                new BehaviourUI("parent-probe", "UpdateProbe", null, Map.of("role", 1), Map.of());
+        var childBehaviour =
+                new BehaviourUI("child-probe", "UpdateProbe", null, Map.of("role", 2), Map.of());
+        var child =
+                new GameObjectUI(
+                        "child",
+                        "Child",
+                        0,
+                        0,
+                        8,
+                        8,
+                        point,
+                        point,
+                        List.of(childBehaviour),
+                        List.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "parent",
+                                "Parent",
+                                0,
+                                0,
+                                8,
+                                8,
+                                point,
+                                point,
+                                List.of(parentBehaviour),
+                                List.of(child))));
+        write(
+                "src/probe/mod.barrel",
+                "pub struct UpdateProbe; pub rom UpdateProbeDef; pub struct State; pub global state;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { BehaviourUI, GameObjectUI } from @core:scene/ui;
                 import { Updatable } from @core:scene;
                 [BehaviourUI(name="UpdateProbe")] rom UpdateProbeDef { [Field(initial=1)] role: int; }
@@ -1774,7 +2270,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 }
                 """);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
                 import { start_play, advance_play } from @core:scene;
@@ -1807,26 +2305,50 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 120 && phase != 4; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-                phase = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255;
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
+                phase =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                                .getRGB(100, 16)
+                                        >> 16
+                                & 255;
                 assertTrue(phase < 200, "Inactive UI update check failed at " + phase);
             }
             assertEquals(4, phase);
         });
     }
 
-    @Test void uiCleanupFailureSurvivesAnotherAttachmentsPendingRetry() throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
+    @Test
+    void uiCleanupFailureSurvivesAnotherAttachmentsPendingRetry() throws Exception {
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
-        var point = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var pending = new p.studio.api.project.EditorScene.BehaviourUI("pending", "CleanupUI", null, Map.of("role", 1), Map.of());
-        var failing = new p.studio.api.project.EditorScene.BehaviourUI("failing", "CleanupUI", null, Map.of("role", 2), Map.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("root", "Root", 0, 0, 8, 8,
-                point, point, java.util.List.of(pending, failing), java.util.List.of())));
+        var point = EditorScene.UIPoint.TOP_LEFT;
+        var pending = new BehaviourUI("pending", "CleanupUI", null, Map.of("role", 1), Map.of());
+        var failing = new BehaviourUI("failing", "CleanupUI", null, Map.of("role", 2), Map.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "root",
+                                "Root",
+                                0,
+                                0,
+                                8,
+                                8,
+                                point,
+                                point,
+                                List.of(pending, failing),
+                                List.of())));
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/probe/mod.barrel", "pub struct CleanupUI; pub rom CleanupUIDef; pub struct Stats; pub global stats;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct CleanupUI; pub rom CleanupUIDef; pub struct Stats; pub global stats;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { BehaviourUI, GameObjectUI } from @core:scene/ui;
                 import { Cleanable, STAGE_COMPLETE, STAGE_PENDING } from @core:scene;
                 [BehaviourUI(name="CleanupUI")] rom CleanupUIDef { [Field(initial=0)] role: int; }
@@ -1845,7 +2367,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     }
                 }
                 """);
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
                 import { SceneInstance, ScenePhase, LifecycleStage, start_play, advance_play, scenes } from @core:scene;
@@ -1880,28 +2404,61 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 120 && phase != 2; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-                phase = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255;
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
+                phase =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                                .getRGB(100, 16)
+                                        >> 16
+                                & 255;
                 assertTrue(phase < 200, "Cleanup failure was lost at " + phase);
             }
             assertEquals(2, phase, "Cleanup failure must survive a pending retry");
         });
     }
 
-    @Test void customUIReferencesLinkPerSceneAndUnlinkOnUnload() throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
+    @Test
+    void customUIReferencesLinkPerSceneAndUnlinkOnUnload() throws Exception {
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
         scene.add(null, "actor", "Actor");
-        var point = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var ref = new p.studio.api.project.EditorScene.BehaviourReferenceTarget("child");
-        var reader = new p.studio.api.project.EditorScene.BehaviourUI("reader", "ReaderUI", null, Map.of(), Map.of("peer", ref, "terminal", new p.studio.api.project.EditorScene.BehaviourReferenceTarget("actor")));
-        var target = new p.studio.api.project.EditorScene.BehaviourUI("target", "TargetUI", null, Map.of(), Map.of());
-        var child = new p.studio.api.project.EditorScene.GameObjectUI("child", "Child", 0, 0, 4, 4, point, point, java.util.List.of(target), java.util.List.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("root", "Root", 0, 0, 8, 8, point, point, java.util.List.of(reader), java.util.List.of(child))));
+        var point = EditorScene.UIPoint.TOP_LEFT;
+        var ref = new BehaviourReferenceTarget("child");
+        var reader =
+                new BehaviourUI(
+                        "reader",
+                        "ReaderUI",
+                        null,
+                        Map.of(),
+                        Map.of("peer", ref, "terminal", new BehaviourReferenceTarget("actor")));
+        var target = new BehaviourUI("target", "TargetUI", null, Map.of(), Map.of());
+        var child =
+                new GameObjectUI(
+                        "child", "Child", 0, 0, 4, 4, point, point, List.of(target), List.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "root",
+                                "Root",
+                                0,
+                                0,
+                                8,
+                                8,
+                                point,
+                                point,
+                                List.of(reader),
+                                List.of(child))));
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/probe/mod.barrel", "pub struct Terminal; pub rom TerminalDef; pub struct ReaderUI; pub rom ReaderUIDef; pub struct TargetUI; pub rom TargetUIDef; pub struct State; pub global state;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Terminal; pub rom TerminalDef; pub struct ReaderUI; pub rom ReaderUIDef; pub struct TargetUI; pub rom TargetUIDef; pub struct State; pub global state;");
+        write(
+                "src/probe/main.pbs",
+                """
                 import { BehaviourUI, GameObjectUI } from @core:scene/ui;
                 import { Behaviour, GameObject } from @core:scene/arena;
                 import { Initializable, Cleanable, STAGE_COMPLETE } from @core:scene;
@@ -1948,7 +2505,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 }
                 """);
         scene.attach("actor", "Terminal");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
                 import { SceneInstance, ScenePhase, start_play, advance_play, scenes } from @core:scene;
@@ -1989,25 +2548,47 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 120 && phase != 3; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-                phase = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255;
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
+                phase =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                                .getRGB(100, 16)
+                                        >> 16
+                                & 255;
                 assertTrue(phase < 200, "BehaviourUI reference check failed at " + phase);
             }
-            assertEquals(3, phase, "BehaviourUI references should link, unlink and relink per scene");
+            assertEquals(
+                    3, phase, "BehaviourUI references should link, unlink and relink per scene");
         });
     }
 
-    @Test void customBehaviourUIsRunLifecyclePerAttachmentAndSceneInstance() throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
+    @Test
+    void customBehaviourUIsRunLifecyclePerAttachmentAndSceneInstance() throws Exception {
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
-        var point = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var one = new p.studio.api.project.EditorScene.BehaviourUI("one", "ProbeUI", null, Map.of("role", 1), Map.of());
-        var two = new p.studio.api.project.EditorScene.BehaviourUI("two", "ProbeUI", null, Map.of("role", 2), Map.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("hud", "HUD", 0, 0, 8, 8,
-                point, point, java.util.List.of(one, two), java.util.List.of())));
+        var point = EditorScene.UIPoint.TOP_LEFT;
+        var one = new BehaviourUI("one", "ProbeUI", null, Map.of("role", 1), Map.of());
+        var two = new BehaviourUI("two", "ProbeUI", null, Map.of("role", 2), Map.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "hud",
+                                "HUD",
+                                0,
+                                0,
+                                8,
+                                8,
+                                point,
+                                point,
+                                List.of(one, two),
+                                List.of())));
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        String program = """
+        String program =
+                """
                 import { BehaviourUI, GameObjectUI } from @core:scene/ui;
                 import { Updatable, Blitable, Initializable, Preparable, Cleanable, STAGE_COMPLETE, REACHED_PREPARATION, SceneInstance, ScenePhase, start_play, advance_play, scenes } from @core:scene;
                 import { scene_binder } from @core:scene/bindings;
@@ -2073,67 +2654,161 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 """;
         int split = program.indexOf("declare struct Check");
         String imports = program.substring(0, program.indexOf("[BehaviourUI"));
-        write("src/probe/mod.barrel", "pub struct ProbeUI; pub rom ProbeUIDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct ProbeUI; pub rom ProbeUIDef; pub struct Trace; pub global trace;");
         write("src/probe/main.pbs", program.substring(0, split));
-        write("src/main.pbs", imports + "import { trace } from @lifecycle:probe;\n" + program.substring(split));
+        write(
+                "src/main.pbs",
+                imports + "import { trace } from @lifecycle:probe;\n" + program.substring(split));
         play(session -> {
             int phase = 0;
             for (int i = 0; i < 120 && phase != 4; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
-                phase = ImageIO.read(new ByteArrayInputStream(outcome.capture().png())).getRGB(100, 16) >> 16 & 255;
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
+                phase =
+                        ImageIO.read(new ByteArrayInputStream(outcome.capture().png()))
+                                                .getRGB(100, 16)
+                                        >> 16
+                                & 255;
                 assertTrue(phase < 200, "BehaviourUI lifecycle failed at " + phase);
             }
             assertEquals(4, phase, "BehaviourUI instances must complete lifecycle independently");
         });
     }
 
-    @Test void uiInstancesMutateIndependentlyAndRetireOnUnload() throws Exception {
-        project("{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
+    @Test
+    void uiInstancesMutateIndependentlyAndRetireOnUnload() throws Exception {
+        project(
+                "{\"scenes\":[{\"name\":\"Harness\",\"loaded\":true},{\"name\":\"HUD\",\"loaded\":false}]}");
         write("scenes/Harness.json", "{\"gameObjects\":[]}");
         var mapper = new ObjectMapper();
-        var bankId = java.util.UUID.fromString("12345678-1234-1234-1234-123456789abc");
+        var bankId = UUID.fromString("12345678-1234-1234-1234-123456789abc");
         var bank = Files.createDirectories(root.resolve("assets/hero"));
         var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) image.setRGB(x, y, 0xffff0000);
-        var tile = bank.resolve("heart.png"); ImageIO.write(image, "png", tile.toFile());
-        var secondTile = bank.resolve("heart2.png"); ImageIO.write(image, "png", secondTile.toFile());
-        var manifest = mapper.createObjectNode().put("schema_version", 1).put("asset_uuid", bankId.toString()).put("name", "hero").put("type", "glyph_bank");
+        var tile = bank.resolve("heart.png");
+        ImageIO.write(image, "png", tile.toFile());
+        var secondTile = bank.resolve("heart2.png");
+        ImageIO.write(image, "png", secondTile.toFile());
+        var manifest =
+                mapper.createObjectNode()
+                        .put("schema_version", 1)
+                        .put("asset_uuid", bankId.toString())
+                        .put("name", "hero")
+                        .put("type", "glyph_bank");
         manifest.putObject("preload").put("enabled", false);
-        var output = manifest.putObject("output").put("format", "GLYPH/indexed_v1").put("codec", "NONE");
+        var output =
+                manifest.putObject("output").put("format", "GLYPH/indexed_v1").put("codec", "NONE");
         output.putObject("metadata").put("tile_size", "8x8").put("specialization", "ui");
-        output.putObject("pipeline").putArray("palettes").addObject().put("index", 0).put("palette_id", "red")
-                .putObject("palette").putArray("rgba8888").add(0xff0000ff);
-        var fingerprint = p.animation.AnimationRevision.of(Files.readAllBytes(tile));
+        output.putObject("pipeline")
+                .putArray("palettes")
+                .addObject()
+                .put("index", 0)
+                .put("palette_id", "red")
+                .putObject("palette")
+                .putArray("rgba8888")
+                .add(0xff0000ff);
+        var fingerprint = AnimationRevision.of(Files.readAllBytes(tile));
         var artifacts = manifest.putArray("artifacts");
-        artifacts.addObject().put("artifact_id", "heart").put("file", "heart.png").put("index", 0).put("fingerprint", fingerprint);
-        artifacts.addObject().put("artifact_id", "heart2").put("file", "heart2.png").put("index", 1).put("fingerprint", fingerprint);
+        artifacts
+                .addObject()
+                .put("artifact_id", "heart")
+                .put("file", "heart.png")
+                .put("index", 0)
+                .put("fingerprint", fingerprint);
+        artifacts
+                .addObject()
+                .put("artifact_id", "heart2")
+                .put("file", "heart2.png")
+                .put("index", 1)
+                .put("fingerprint", fingerprint);
         mapper.writeValue(bank.resolve("asset.json").toFile(), manifest);
-        var material = mapper.createObjectNode().put("schema_version", 1); material.putArray("palettes");
-        var group = material.putArray("schemas").addObject().put("schema_id", "base").put("status", "ok").put("version", 1);
+        var material = mapper.createObjectNode().put("schema_version", 1);
+        material.putArray("palettes");
+        var group =
+                material.putArray("schemas")
+                        .addObject()
+                        .put("schema_id", "base")
+                        .put("status", "ok")
+                        .put("version", 1);
         group.putObject("material_indices").put("0", "#FF0000FF");
         var bindings = group.putArray("artifact_bindings");
         bindings.addObject().put("artifact_id", "heart").put("fingerprint", fingerprint);
         bindings.addObject().put("artifact_id", "heart2").put("fingerprint", fingerprint);
         mapper.writeValue(bank.resolve("glyph-material.json").toFile(), material);
-        write("assets/.prometeu/index.json", "{\"schema_version\":1,\"next_asset_id\":2,\"assets\":[{\"asset_id\":1,\"asset_uuid\":\"" + bankId + "\",\"root\":\"hero\",\"included_in_build\":true}]}");
+        write(
+                "assets/.prometeu/index.json",
+                "{\"schema_version\":1,\"next_asset_id\":2,\"assets\":[{\"asset_id\":1,\"asset_uuid\":\""
+                        + bankId
+                        + "\",\"root\":\"hero\",\"included_in_build\":true}]}");
         var scene = ProjectSceneFiles.create(root, "HUD");
-        var glyph = new p.studio.api.project.EditorScene.GlyphUI(bankId, "heart", "red");
-        var link = new p.studio.api.project.EditorScene.BehaviourUI("link", "GlyphLink", null, Map.of(),
-                Map.of("target", new p.studio.api.project.EditorScene.BehaviourReferenceTarget("refGlyph")));
-        var child = new p.studio.api.project.EditorScene.GameObjectUI("child", "Child", 4, 0, 8, 8,
-                p.studio.api.project.EditorScene.UIPoint.TOP_LEFT, p.studio.api.project.EditorScene.UIPoint.TOP_LEFT,
-                java.util.List.of(new p.studio.api.project.EditorScene.BehaviourUI(java.util.UUID.randomUUID().toString(), "GlyphUI", glyph, java.util.Map.of(), java.util.Map.of()),
-                        new p.studio.api.project.EditorScene.BehaviourUI(java.util.UUID.randomUUID().toString(), "GlyphUI", glyph, java.util.Map.of(), java.util.Map.of())), java.util.List.of());
-        scene.setUI(java.util.List.of(new p.studio.api.project.EditorScene.GameObjectUI("parent", "Parent", 10, 0, 16, 16,
-                p.studio.api.project.EditorScene.UIPoint.TOP_LEFT, p.studio.api.project.EditorScene.UIPoint.TOP_LEFT,
-                java.util.List.of(link), java.util.List.of(child)),
-                new p.studio.api.project.EditorScene.GameObjectUI("refGlyph", "Referenced glyph", 300, 100, 8, 8,
-                        p.studio.api.project.EditorScene.UIPoint.TOP_LEFT, p.studio.api.project.EditorScene.UIPoint.TOP_LEFT,
-                        java.util.List.of(new p.studio.api.project.EditorScene.BehaviourUI("ref-art", "GlyphUI", glyph, Map.of(), Map.of())), java.util.List.of())));
+        var glyph = new GlyphUI(bankId, "heart", "red");
+        var link =
+                new BehaviourUI(
+                        "link",
+                        "GlyphLink",
+                        null,
+                        Map.of(),
+                        Map.of("target", new BehaviourReferenceTarget("refGlyph")));
+        var child =
+                new GameObjectUI(
+                        "child",
+                        "Child",
+                        4,
+                        0,
+                        8,
+                        8,
+                        EditorScene.UIPoint.TOP_LEFT,
+                        EditorScene.UIPoint.TOP_LEFT,
+                        List.of(
+                                new BehaviourUI(
+                                        UUID.randomUUID().toString(),
+                                        "GlyphUI",
+                                        glyph,
+                                        Map.of(),
+                                        Map.of()),
+                                new BehaviourUI(
+                                        UUID.randomUUID().toString(),
+                                        "GlyphUI",
+                                        glyph,
+                                        Map.of(),
+                                        Map.of())),
+                        List.of());
+        scene.setUI(
+                List.of(
+                        new GameObjectUI(
+                                "parent",
+                                "Parent",
+                                10,
+                                0,
+                                16,
+                                16,
+                                EditorScene.UIPoint.TOP_LEFT,
+                                EditorScene.UIPoint.TOP_LEFT,
+                                List.of(link),
+                                List.of(child)),
+                        new GameObjectUI(
+                                "refGlyph",
+                                "Referenced glyph",
+                                300,
+                                100,
+                                8,
+                                8,
+                                EditorScene.UIPoint.TOP_LEFT,
+                                EditorScene.UIPoint.TOP_LEFT,
+                                List.of(
+                                        new BehaviourUI(
+                                                "ref-art", "GlyphUI", glyph, Map.of(), Map.of())),
+                                List.of())));
         write("src/probe/mod.barrel", "pub struct GlyphLink; pub rom GlyphLinkDef;");
-        write("src/probe/main.pbs", """
+        write(
+                "src/probe/main.pbs",
+                """
                 import { BehaviourUI, GameObjectUI, GlyphUI } from @core:scene/ui;
                 import { Initializable } from @core:scene;
                 [BehaviourUI(name="GlyphLink")] rom GlyphLinkDef { [BehaviourRef(target="GlyphUI")] target: int; }
@@ -2148,7 +2823,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 }
                 """);
         write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { scene_binder } from @core:scene/bindings;
                 import { install_scene_bank_loader } from @core:scene/bank_loader;
                 import { SceneInstance, ScenePhase, start_play, advance_play, scenes } from @core:scene;
@@ -2208,52 +2885,97 @@ class PbsArenaLifecycleInstalledRuntimeTest {
             for (int i = 0; i < 120 && phase != 5; i++) {
                 var outcome = session.advance(1, ignored -> {});
                 assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-                assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+                assertNull(
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault"));
                 var frame = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
                 phase = frame.getRGB(100, 16) >> 16 & 255;
                 assertTrue(phase < 200, "UI lifecycle check failed at " + phase);
                 if (phase == 1) {
-                    assertEquals(0xffff0000, frame.getRGB(14, 0), "Both instances begin at the authored position");
+                    assertEquals(
+                            0xffff0000,
+                            frame.getRGB(14, 0),
+                            "Both instances begin at the authored position");
                     assertNotEquals(0xffff0000, frame.getRGB(42, 0));
                 }
                 if (phase == 2) {
-                    assertEquals(0xffff0000, frame.getRGB(14, 0), "Second instance must remain independent");
-                    assertEquals(0xffff0000, frame.getRGB(42, 0), "First extension must follow the changed component alignment");
+                    assertEquals(
+                            0xffff0000,
+                            frame.getRGB(14, 0),
+                            "Second instance must remain independent");
+                    assertEquals(
+                            0xffff0000,
+                            frame.getRGB(42, 0),
+                            "First extension must follow the changed component alignment");
                 }
-                if (phase == 3) assertEquals(0xffff0000, frame.getRGB(42, 0), "Second extension must follow the same alignment");
+                if (phase == 3)
+                    assertEquals(
+                            0xffff0000,
+                            frame.getRGB(42, 0),
+                            "Second extension must follow the same alignment");
             }
             assertEquals(5, phase, "UI instances should be retired and recreated");
         });
     }
 
-    @Test void compilesMaintainedSceneProjects() throws Exception {
+    @Test
+    void compilesMaintainedSceneProjects() throws Exception {
         var mapper = new ObjectMapper();
-        for (String property : java.util.List.of("studio.test.pong", "studio.test.workshop")) {
+        for (String property : List.of("studio.test.pong", "studio.test.workshop")) {
             var source = Path.of(System.getProperty(property));
             var name = source.getFileName().toString();
             var copy = root.resolve(name);
-            p.studio.app.GameProjectFixture.copy(source, copy);
+            GameProjectFixture.copy(source, copy);
             var setup = new ProjectLocalStudioSetupStore(mapper);
             var project = new ProjectCatalogService(root, mapper, setup).openProject(copy);
-            setup.save(project, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
-            try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
+            setup.save(
+                    project,
+                    new ProjectLocalStudioSetup(
+                            System.getProperty("studio.test.runtimeInstall"), null));
+            try (var workers = Executors.newSingleThreadExecutor();
+                    var packer = Packer.bootstrap(mapper, ignored -> {})) {
                 var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-                var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(),
-                        mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                        .withAssetPreflight(new AssetBudgetInspection(mapper, packer.workspaceService(), setup::load))
-                        .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
-                        .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(90, TimeUnit.SECONDS);
-                assertTrue(build.success(), () -> name + ": " + build.issues().stream().map(issue -> issue.toMap().toString()).toList());
+                var build =
+                        new StudioShipperService(
+                                        InstalledCompilerGateway.create(layouts),
+                                        packer.workspaceService(),
+                                        mapper,
+                                        new ExecutorOperationExecutor(workers))
+                                .withPackExecution(
+                                        InstalledNativePacker.create(
+                                                packer.workspaceService(), mapper))
+                                .withManifestExecution(InstalledNativePacker.manifest())
+                                .withAssetPreflight(
+                                        new AssetBudgetInspection(
+                                                mapper, packer.workspaceService(), setup::load))
+                                .withNativeSceneTarget(
+                                        new AssetCapacityProfiles(mapper)::nativeSceneTarget)
+                                .preparePlay(project, setup.load(project), ignored -> {})
+                                .completion()
+                                .toCompletableFuture()
+                                .get(90, TimeUnit.SECONDS);
+                assertTrue(
+                        build.success(),
+                        () ->
+                                name
+                                        + ": "
+                                        + build.issues().stream()
+                                                .map(issue -> issue.toMap().toString())
+                                                .toList());
                 System.out.println("Scene migration compilation passed: " + name);
             }
         }
     }
 
-    @Test void iterateEvaluatesTheSourceOnceAndSupportsNestedControlFlow() throws Exception {
+    @Test
+    void iterateEvaluatesTheSourceOnceAndSupportsNestedControlFlow() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 declare struct Source(pub mut calls: int, values: array<int>) {
@@ -2275,23 +2997,27 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 12));
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {
-            "values.add(2);", "values.insert(0, 2);", "values.clearAt(0);",
-            "let discarded = values.removeAt(0);", "values.clear();", "values.resize(2);",
-            "values.reserve(100);", "values.trim();", "values[0] = 2;"
-    })
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "values.add(2);", "values.insert(0, 2);", "values.clearAt(0);",
+                "let discarded = values.removeAt(0);", "values.clear();", "values.resize(2);",
+                "values.reserve(100);", "values.trim();", "values[0] = 2;"
+            })
     void iterateListDetectsEachMutation(String mutation) throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { list } from @sdk:collections;
                 [Frame] fn frame() -> void {
                     let values = new list<int>(); values.add(1);
                     iterate values using value { MUTATION }
                 }
-                """.replace("MUTATION", mutation));
+                """
+                        .replace("MUTATION", mutation));
         play(session -> {
             var result = session.advance(1, ignored -> {});
             assertNotEquals(AutomationOutcome.Kind.SUCCEEDED, result.kind(), mutation);
@@ -2299,11 +3025,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void iterateListAllowsMutatingTheStoredObjects() throws Exception {
+    @Test
+    void iterateListAllowsMutatingTheStoredObjects() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { list } from @sdk:collections;
@@ -2319,11 +3048,13 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 7));
     }
 
-    @Test void iterateMapVisitsPairsAndDetectsReplacement() throws Exception {
+    @Test
+    void iterateMapVisitsPairsAndDetectsReplacement() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        String program = """
+        String program =
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { map } from @sdk:collections;
@@ -2345,11 +3076,13 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void iterateSetVisitsEntriesAndDetectsMutation() throws Exception {
+    @Test
+    void iterateSetVisitsEntriesAndDetectsMutation() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        String program = """
+        String program =
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { set } from @sdk:collections;
@@ -2371,15 +3104,18 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void iterateStackUsesStackOrderAndDetectsMutation() throws Exception {
+    @Test
+    void iterateStackUsesStackOrderAndDetectsMutation() throws Exception {
         checkQueueOrStack("stack", "push", 321);
     }
 
-    @Test void iterateQueueUsesQueueOrderAndDetectsMutation() throws Exception {
+    @Test
+    void iterateQueueUsesQueueOrderAndDetectsMutation() throws Exception {
         checkQueueOrStack("queue", "enqueue", 123);
     }
 
-    @Test void iterateLinkedUsesListOrderAndDetectsMutation() throws Exception {
+    @Test
+    void iterateLinkedUsesListOrderAndDetectsMutation() throws Exception {
         checkQueueOrStack("linked", "add", 123);
     }
 
@@ -2387,7 +3123,8 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        String program = """
+        String program =
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { TYPE } from @sdk:collections;
@@ -2398,9 +3135,13 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                     iterate values using value { sum = sum * 10 + value; MUTATION }
                     Gfx.clear(Color.rgb(sum as long, 0, 0));
                 }
-                """.replace("TYPE", type).replace("ADD", add);
+                """
+                        .replace("TYPE", type)
+                        .replace("ADD", add);
         // Encode the first two digits to stay within the color channel.
-        write("src/main.pbs", program.replace("MUTATION", "").replace("sum as long", "(sum / 10) as long"));
+        write(
+                "src/main.pbs",
+                program.replace("MUTATION", "").replace("sum as long", "(sum / 10) as long"));
         play(session -> assertFrame(session, expected / 10));
         write("src/main.pbs", program.replace("MUTATION", "values.clear();"));
         play(session -> {
@@ -2410,11 +3151,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void iterateListReadsEveryPresentValue() throws Exception {
+    @Test
+    void iterateListReadsEveryPresentValue() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { list } from @sdk:collections;
@@ -2429,11 +3173,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 6));
     }
 
-    @Test void iterateListDetectsChangesThroughAnAlias() throws Exception {
+    @Test
+    void iterateListDetectsChangesThroughAnAlias() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { list } from @sdk:collections;
                 [Frame] fn frame() -> void {
                     let values = new list<int>();
@@ -2449,11 +3196,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void iterateSnapshotSurvivesMutationAndContinue() throws Exception {
+    @Test
+    void iterateSnapshotSurvivesMutationAndContinue() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 import { list, Cursor } from @sdk:collections;
@@ -2478,11 +3228,14 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 11));
     }
 
-    @Test void iterateArrayReadsPresentElementsAndSeesLaterWrites() throws Exception {
+    @Test
+    void iterateArrayReadsPresentElementsAndSeesLaterWrites() throws Exception {
         project("{\"scenes\":[{\"name\":\"Empty\",\"loaded\":true}]}");
         write("scenes/Empty.json", "{\"gameObjects\":[]}");
         write("src/mod.barrel", "pub fn frame() -> void;");
-        write("src/main.pbs", """
+        write(
+                "src/main.pbs",
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
                 [Frame] fn frame() -> void {
@@ -2500,16 +3253,21 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         play(session -> assertFrame(session, 8));
     }
 
-    @Test void resumesStagesOncePerFrameAndKeepsPeersAliveThroughReverseCleanup() throws Exception {
-        project("""
+    @Test
+    void resumesStagesOncePerFrameAndKeepsPeersAliveThroughReverseCleanup() throws Exception {
+        project(
+                """
                 {"scenes":[{"name":"Ordered","loaded":true}]}
                 """);
         writeMutualReferenceArena();
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
         fixture("src/probe/main.pbs", "stages-probe.pbs");
         fixture("src/main.pbs", "stages-driver.pbs");
         play(session -> {
-            assertFrameEventually(session, 12, 1, 0, 0, 0, 0, 1); // only second initialization pending
+            assertFrameEventually(
+                    session, 12, 1, 0, 0, 0, 0, 1); // only second initialization pending
             assertFrame(session, 12, 2, 0, 0, 0, 0, 1);
             assertFrame(session, 12, 3, 12, 0, 0, 0, 2); // Ready
             assertFrame(session, 12, 3, 12, 1, 1, 0, 3); // Active
@@ -2522,14 +3280,16 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         });
     }
 
-    @Test void bindsTwoCopiesOfTheSameDefinitionToTheirOwnLaterPeers() throws Exception {
-        project("""
+    @Test
+    void bindsTwoCopiesOfTheSameDefinitionToTheirOwnLaterPeers() throws Exception {
+        project(
+                """
                 {"scenes":[{"name":"Ordered","loaded":true}]}
                 """);
         writeMutualReferenceArena();
         var scenePath = root.resolve("scenes/Ordered.json");
         var sceneMapper = new ObjectMapper();
-        var definition = (com.fasterxml.jackson.databind.node.ObjectNode) sceneMapper.readTree(scenePath.toFile());
+        var definition = (ObjectNode) sceneMapper.readTree(scenePath.toFile());
         definition.put("autoEnter", false);
         sceneMapper.writeValue(scenePath.toFile(), definition);
         write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef;");
@@ -2543,7 +3303,9 @@ class PbsArenaLifecycleInstalledRuntimeTest {
     }
 
     private void writeMutualReferenceArena() throws Exception {
-        write("scenes/Ordered.json", """
+        write(
+                "scenes/Ordered.json",
+                """
                 {"gameObjects":[{"id":"parent","name":"Parent","children":[
                   {"id":"first","name":"First","behaviours":["Probe"],
                    "behaviourProperties":{"Probe":{"role":1,"peer":"second"}}},
@@ -2553,77 +3315,105 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 """);
     }
 
-    @Test void activationRequestsFromOneSceneWaitForTheNextSharedBoundary() throws Exception {
-        for (boolean reverse : new boolean[]{false, true}) {
-        project("{\"scenes\":[{\"name\":\"Lead\",\"loaded\":true},{\"name\":\"Sender\",\"loaded\":false},{\"name\":\"Target\",\"loaded\":false}]}");
-        write("scenes/Lead.json", "{\"gameObjects\":[]}");
-        write("scenes/Sender.json", "{\"autoEnter\":true,\"gameObjects\":[{\"id\":\"sender\",\"name\":\"Sender\",\"behaviours\":[\"Sender\"]}]}");
-        write("scenes/Target.json", "{\"autoEnter\":true,\"gameObjects\":[{\"id\":\"target\",\"name\":\"Target\",\"behaviours\":[\"Target\"]}]}");
-        write("src/probe/mod.barrel", "pub struct Sender; pub rom SenderDef; pub struct Target; pub rom TargetDef; pub struct Trace; pub global trace;");
-        write("src/probe/main.pbs", """
-                import { Behaviour, GameObject } from @core:scene/arena;
-                import { Updatable, SceneInstance, ScenePhase } from @core:scene;
-                [Behaviour(name="Sender")] rom SenderDef {}
-                [Behaviour(name="Target")] rom TargetDef {}
-                declare struct Trace(pub mut targetScene: optional SceneInstance, pub mut sent: bool, pub mut before: int, pub mut ticks: int) {
-                    ctor make() { this.targetScene = none; this.sent = false; this.before = 0; this.ticks = 0; }
-                }
-                declare global trace: Trace = new Trace.make();
-                declare struct Sender with Behaviour { ctor attach(owner: GameObject, config: SenderDef) {} }
-                declare struct Target with Behaviour { ctor attach(owner: GameObject, config: TargetDef) {} }
-                implements Updatable for Sender using sender { fn update() {
-                    if !trace.sent { if let scene = trace.targetScene { if scene.state() == ScenePhase.Active {
-                        if let owner = scene.arena.find_object("target") { trace.before = trace.ticks; owner.set_active(false); trace.sent = true; }
-                    } } }
-                } }
-                implements Updatable for Target using target { fn update() { trace.ticks += 1; } }
-                """);
-        write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
-        write("src/main.pbs", """
-                import { start_play, advance_play, scenes } from @core:scene;
-                import { scene_binder } from @core:scene/bindings;
-                import { trace } from @lifecycle:probe;
-                import { Color } from @core:color;
-                import { Gfx } from @sdk:gfx;
-                declare global stage: int = 0;
-                [Init] fn init() -> void {
-                    let _started = start_play(assets.generated.scenePlay, scene_binder());
-                    if REVERSE_ORDER {
-                        trace.targetScene = some(scenes.load(assets.scenes.scene_target));
-                        let sender = scenes.load(assets.scenes.scene_sender);
-                    } else {
-                        let sender = scenes.load(assets.scenes.scene_sender);
-                        trace.targetScene = some(scenes.load(assets.scenes.scene_target));
+    @Test
+    void activationRequestsFromOneSceneWaitForTheNextSharedBoundary() throws Exception {
+        for (boolean reverse : new boolean[] {false, true}) {
+            project(
+                    "{\"scenes\":[{\"name\":\"Lead\",\"loaded\":true},{\"name\":\"Sender\",\"loaded\":false},{\"name\":\"Target\",\"loaded\":false}]}");
+            write("scenes/Lead.json", "{\"gameObjects\":[]}");
+            write(
+                    "scenes/Sender.json",
+                    "{\"autoEnter\":true,\"gameObjects\":[{\"id\":\"sender\",\"name\":\"Sender\",\"behaviours\":[\"Sender\"]}]}");
+            write(
+                    "scenes/Target.json",
+                    "{\"autoEnter\":true,\"gameObjects\":[{\"id\":\"target\",\"name\":\"Target\",\"behaviours\":[\"Target\"]}]}");
+            write(
+                    "src/probe/mod.barrel",
+                    "pub struct Sender; pub rom SenderDef; pub struct Target; pub rom TargetDef; pub struct Trace; pub global trace;");
+            write(
+                    "src/probe/main.pbs",
+                    """
+                    import { Behaviour, GameObject } from @core:scene/arena;
+                    import { Updatable, SceneInstance, ScenePhase } from @core:scene;
+                    [Behaviour(name="Sender")] rom SenderDef {}
+                    [Behaviour(name="Target")] rom TargetDef {}
+                    declare struct Trace(pub mut targetScene: optional SceneInstance, pub mut sent: bool, pub mut before: int, pub mut ticks: int) {
+                        ctor make() { this.targetScene = none; this.sent = false; this.before = 0; this.ticks = 0; }
                     }
-                }
-                [Frame] fn frame() -> void {
-                    advance_play();
-                    if trace.sent {
-                        if stage == 0 { if trace.ticks == trace.before + EXPECTED_DELTA { stage = 1; } else { stage = 9; } }
-                        else { if stage == 1 { if trace.ticks == trace.before + EXPECTED_DELTA { stage = 2; } else { stage = 9; } } }
+                    declare global trace: Trace = new Trace.make();
+                    declare struct Sender with Behaviour { ctor attach(owner: GameObject, config: SenderDef) {} }
+                    declare struct Target with Behaviour { ctor attach(owner: GameObject, config: TargetDef) {} }
+                    implements Updatable for Sender using sender { fn update() {
+                        if !trace.sent { if let scene = trace.targetScene { if scene.state() == ScenePhase.Active {
+                            if let owner = scene.arena.find_object("target") { trace.before = trace.ticks; owner.set_active(false); trace.sent = true; }
+                        } } }
+                    } }
+                    implements Updatable for Target using target { fn update() { trace.ticks += 1; } }
+                    """);
+            write("src/mod.barrel", "pub fn init() -> void; pub fn frame() -> void;");
+            write(
+                    "src/main.pbs",
+                    """
+                    import { start_play, advance_play, scenes } from @core:scene;
+                    import { scene_binder } from @core:scene/bindings;
+                    import { trace } from @lifecycle:probe;
+                    import { Color } from @core:color;
+                    import { Gfx } from @sdk:gfx;
+                    declare global stage: int = 0;
+                    [Init] fn init() -> void {
+                        let _started = start_play(assets.generated.scenePlay, scene_binder());
+                        if REVERSE_ORDER {
+                            trace.targetScene = some(scenes.load(assets.scenes.scene_target));
+                            let sender = scenes.load(assets.scenes.scene_sender);
+                        } else {
+                            let sender = scenes.load(assets.scenes.scene_sender);
+                            trace.targetScene = some(scenes.load(assets.scenes.scene_target));
+                        }
                     }
-                    let ink = Color.rgb(stage as long, 0, 0); Gfx.clear(ink);
-                }
-                """.replace("REVERSE_ORDER", Boolean.toString(reverse)).replace("EXPECTED_DELTA", reverse ? "0" : "1"));
-        play(session -> { assertFrameEventually(session, 1); assertFrame(session, 2); });
+                    [Frame] fn frame() -> void {
+                        advance_play();
+                        if trace.sent {
+                            if stage == 0 { if trace.ticks == trace.before + EXPECTED_DELTA { stage = 1; } else { stage = 9; } }
+                            else { if stage == 1 { if trace.ticks == trace.before + EXPECTED_DELTA { stage = 2; } else { stage = 9; } } }
+                        }
+                        let ink = Color.rgb(stage as long, 0, 0); Gfx.clear(ink);
+                    }
+                    """
+                            .replace("REVERSE_ORDER", Boolean.toString(reverse))
+                            .replace("EXPECTED_DELTA", reverse ? "0" : "1"));
+            play(session -> {
+                assertFrameEventually(session, 1);
+                assertFrame(session, 2);
+            });
         }
     }
 
-    @Test void capturesHookCommandsBeforeTransitioningEitherArena() throws Exception {
-        for (boolean reverse : new boolean[]{false, true}) {
-            project("""
+    @Test
+    void capturesHookCommandsBeforeTransitioningEitherArena() throws Exception {
+        for (boolean reverse : new boolean[] {false, true}) {
+            project(
+                    """
                     {"scenes":[{"name":"Lead","loaded":true},{"name":"Sender","loaded":false},{"name":"Target","loaded":false}]}
                     """);
             write("scenes/Lead.json", "{\"gameObjects\":[]}");
-            write("scenes/Sender.json", """
+            write(
+                    "scenes/Sender.json",
+                    """
                     {"autoEnter":false,"gameObjects":[{"id":"sender","name":"Sender","behaviours":["Sender"]}]}
                     """);
-            write("scenes/Target.json", """
+            write(
+                    "scenes/Target.json",
+                    """
                     {"autoEnter":false,"gameObjects":[{"id":"target","name":"Target"}]}
                     """);
-            write("src/probe/mod.barrel", "pub struct Sender; pub rom SenderDef; pub struct Target; pub global target;");
+            write(
+                    "src/probe/mod.barrel",
+                    "pub struct Sender; pub rom SenderDef; pub struct Target; pub global target;");
             fixture("src/probe/main.pbs", "commands-probe.pbs");
-            write("src/main.pbs", resource("commands-driver.pbs").replace("REVERSE_ORDER", Boolean.toString(reverse)));
+            write(
+                    "src/main.pbs",
+                    resource("commands-driver.pbs")
+                            .replace("REVERSE_ORDER", Boolean.toString(reverse)));
             play(session -> {
                 assertFrameEventually(session, 2); // premature enter was discarded
                 assertFrame(session, 2); // initialize asks to enter Target
@@ -2633,11 +3423,16 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         }
     }
 
-    @Test void retriesFailedBootstrapWithoutReplacingItsDiagnosticOrStoppingAnIndependentArena() throws Exception {
-        project("""
+    @Test
+    void retriesFailedBootstrapWithoutReplacingItsDiagnosticOrStoppingAnIndependentArena()
+            throws Exception {
+        project(
+                """
                 {"scenes":[{"name":"Bad","loaded":true},{"name":"Next","loaded":true},{"name":"Ally","loaded":false}]}
                 """);
-        write("scenes/Bad.json", """
+        write(
+                "scenes/Bad.json",
+                """
                 {"gameObjects":[
                   {"id":"first","name":"First","behaviours":["Probe"],"behaviourProperties":{"Probe":{"role":1}}},
                   {"id":"middle","name":"Middle","behaviours":["Probe"],"behaviourProperties":{"Probe":{"role":2}}},
@@ -2645,73 +3440,94 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 ]}
                 """);
         write("scenes/Next.json", "{\"gameObjects\":[]}");
-        write("scenes/Ally.json", """
+        write(
+                "scenes/Ally.json",
+                """
                 {"autoEnter":true,"gameObjects":[{"id":"ally","name":"Ally","behaviours":["Probe"]}]}
                 """);
-        write("src/probe/mod.barrel", "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
+        write(
+                "src/probe/mod.barrel",
+                "pub struct Probe; pub rom ProbeDef; pub struct Trace; pub global trace;");
         fixture("src/probe/main.pbs", "retry-probe.pbs");
         fixture("src/main.pbs", "retry-driver.pbs");
         play(PbsArenaLifecycleInstalledRuntimeTest::assertRetrySequence);
     }
 
     void project(String composition) throws Exception {
-        write("prometeu.json", """
+        write(
+                "prometeu.json",
+                """
                 {"name":"lifecycle","version":"1.0.0","language":"pbs","stdlib":"1","target":"Game","manifest_version":2,"app_id":"12345678-1234-4234-8234-1234deadbeef","identity_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dependencies":[]}
                 """);
         write("scenes/.play.json", composition);
         write("src/mod.barrel", "");
     }
 
-    private void fixture(String path, String fixture) throws Exception { write(path, resource(fixture)); }
+    private void fixture(String path, String fixture) throws Exception {
+        write(path, resource(fixture));
+    }
 
     private String resource(String fixture) throws Exception {
         try (var source = getClass().getResourceAsStream("/arena-lifecycle/" + fixture)) {
             assertNotNull(source, fixture);
-            return new String(source.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return new String(source.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
     void write(String path, String value) throws Exception {
         Path file = root.resolve(path);
-        Files.writeString(Files.createDirectories(file.getParent()).resolve(file.getFileName()), value);
+        Files.writeString(
+                Files.createDirectories(file.getParent()).resolve(file.getFileName()), value);
     }
 
     private static void assertCollectionCause(HeadlessGateway.Session session) throws Exception {
-        var fault=(Map<?,?>)session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault");
+        var fault =
+                (Map<?, ?>)
+                        session.call(TaskTools.HeadlessAction.FAULT, Map.of())
+                                .values()
+                                .get("fault");
         assertNotNull(fault);
-        var trap=(Map<?,?>)fault.get("trap");
+        var trap = (Map<?, ?>) fault.get("trap");
         assertNotNull(trap);
-        assertEquals(2,((Number)trap.get("code")).intValue());
-        assertEquals(6,((Number)trap.get("opcode")).intValue());
-        assertEquals(1,((Number)trap.get("causeCode")).intValue());
-        assertEquals(fault.get("pc"),trap.get("pc"));
+        assertEquals(2, ((Number) trap.get("code")).intValue());
+        assertEquals(6, ((Number) trap.get("opcode")).intValue());
+        assertEquals(1, ((Number) trap.get("causeCode")).intValue());
+        assertEquals(fault.get("pc"), trap.get("pc"));
     }
 
-    private static void assertFrame(HeadlessGateway.Session session, int... expected) throws Exception {
+    private static void assertFrame(HeadlessGateway.Session session, int... expected)
+            throws Exception {
         var outcome = session.advance(1, ignored -> {});
         assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
         assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
         int[] actual = new int[expected.length];
-        for (int i = 0; i < actual.length; i++) actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
-        assertArrayEquals(expected, actual, () -> "frame=" + java.util.Arrays.toString(actual));
+        for (int i = 0; i < actual.length; i++)
+            actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
+        assertArrayEquals(expected, actual, () -> "frame=" + Arrays.toString(actual));
     }
 
-    private static void assertFrameEventually(HeadlessGateway.Session session, int... expected) throws Exception {
+    private static void assertFrameEventually(HeadlessGateway.Session session, int... expected)
+            throws Exception {
         for (int attempt = 0; attempt < 120; attempt++) {
             var outcome = session.advance(1, ignored -> {});
             assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-            assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+            assertNull(
+                    session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
             var image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
             int[] actual = new int[expected.length];
-            for (int i = 0; i < actual.length; i++) actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
-            if (java.util.Arrays.equals(expected, actual)) return;
-            assertTrue(java.util.Arrays.stream(actual).allMatch(value -> value == 0)
-                            || (expected.length == 7 && (java.util.Arrays.equals(actual, new int[] {12, 0, 0, 0, 0, 0, 0})
-                            || java.util.Arrays.equals(actual, new int[] {12, 0, 0, 0, 0, 0, 1}))),
-                    () -> "Unexpected lifecycle state " + java.util.Arrays.toString(actual));
+            for (int i = 0; i < actual.length; i++)
+                actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
+            if (Arrays.equals(expected, actual)) return;
+            assertTrue(
+                    Arrays.stream(actual).allMatch(value -> value == 0)
+                            || (expected.length == 7
+                                    && (Arrays.equals(actual, new int[] {12, 0, 0, 0, 0, 0, 0})
+                                            || Arrays.equals(
+                                                    actual, new int[] {12, 0, 0, 0, 0, 0, 1}))),
+                    () -> "Unexpected lifecycle state " + Arrays.toString(actual));
         }
-        fail("Expected lifecycle state was not reached: " + java.util.Arrays.toString(expected));
+        fail("Expected lifecycle state was not reached: " + Arrays.toString(expected));
     }
 
     private static void assertRetrySequence(HeadlessGateway.Session session) throws Exception {
@@ -2721,14 +3537,17 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         for (int attempt = 0; attempt < 120; attempt++) {
             var outcome = session.advance(1, ignored -> {});
             assertEquals(AutomationOutcome.Kind.SUCCEEDED, outcome.kind(), outcome.toString());
-            assertNull(session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
+            assertNull(
+                    session.call(TaskTools.HeadlessAction.FAULT, Map.of()).values().get("fault"));
             var image = ImageIO.read(new ByteArrayInputStream(outcome.capture().png()));
             int[] actual = new int[6];
-            for (int i = 0; i < actual.length; i++) actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
+            for (int i = 0; i < actual.length; i++)
+                actual[i] = (image.getRGB(16 + i * 12, 16) >> 16) & 255;
             if (stage == 0 && actual[0] != 6) continue;
             assertEquals(1, actual[5], "original failure diagnostic remains valid");
             assertEquals(213, actual[2], "failed instance cleans up in reverse order exactly once");
-            if (previousAllyTicks >= 0) assertEquals(previousAllyTicks + 1, actual[3], "independent arena keeps updating");
+            if (previousAllyTicks >= 0)
+                assertEquals(previousAllyTicks + 1, actual[3], "independent arena keeps updating");
             else assertEquals(0, actual[3]);
             previousAllyTicks = actual[3];
             if (actual[0] == phases[stage]) {
@@ -2737,33 +3556,61 @@ class PbsArenaLifecycleInstalledRuntimeTest {
                 stage++;
                 if (stage == phases.length) return;
             } else {
-                assertTrue(stage > 0 && (actual[0] == phases[stage - 1] || actual[0] == 0),
-                        () -> "Unexpected retry phase " + java.util.Arrays.toString(actual));
+                assertTrue(
+                        stage > 0 && (actual[0] == phases[stage - 1] || actual[0] == 0),
+                        () -> "Unexpected retry phase " + Arrays.toString(actual));
             }
         }
         fail("Retry did not complete all lifecycle phases");
     }
 
     @FunctionalInterface
-    interface PlayCheck { void run(HeadlessGateway.Session session) throws Exception; }
+    interface PlayCheck {
+        void run(HeadlessGateway.Session session) throws Exception;
+    }
 
     void assertStructuralMutationRejected() throws Exception {
         var mapper = new ObjectMapper();
         var setup = new ProjectLocalStudioSetupStore(mapper);
         var project = new ProjectCatalogService(root.getParent(), mapper, setup).openProject(root);
-        setup.save(project, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
-        try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
+        setup.save(
+                project,
+                new ProjectLocalStudioSetup(
+                        System.getProperty("studio.test.runtimeInstall"), null));
+        try (var workers = Executors.newSingleThreadExecutor();
+                var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(),
-                    mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                    .withAssetPreflight(new AssetBudgetInspection(mapper, packer.workspaceService(), setup::load))
-                    .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
-                    .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
+            var build =
+                    new StudioShipperService(
+                                    InstalledCompilerGateway.create(layouts),
+                                    packer.workspaceService(),
+                                    mapper,
+                                    new ExecutorOperationExecutor(workers))
+                            .withPackExecution(
+                                    InstalledNativePacker.create(packer.workspaceService(), mapper))
+                            .withManifestExecution(InstalledNativePacker.manifest())
+                            .withAssetPreflight(
+                                    new AssetBudgetInspection(
+                                            mapper, packer.workspaceService(), setup::load))
+                            .withNativeSceneTarget(
+                                    new AssetCapacityProfiles(mapper)::nativeSceneTarget)
+                            .preparePlay(project, setup.load(project), ignored -> {})
+                            .completion()
+                            .toCompletableFuture()
+                            .get(60, TimeUnit.SECONDS);
             assertFalse(build.success(), "structural aliases must not be writable");
-            assertTrue(build.issues().stream().anyMatch(issue -> issue.code().equals("E_SEM_FIELD_READ_ACCESS_DENIED")
-                    && issue.message().contains("attached")), () -> build.issues().toString());
-            assertTrue(build.issues().stream().anyMatch(issue -> issue.code().equals("E_SEM_FIELD_READ_ACCESS_DENIED")
-                    && issue.message().contains("slots")), () -> build.issues().toString());
+            assertTrue(
+                    build.issues().stream()
+                            .anyMatch(issue ->
+                                    issue.code().equals("E_SEM_FIELD_READ_ACCESS_DENIED")
+                                            && issue.message().contains("attached")),
+                    () -> build.issues().toString());
+            assertTrue(
+                    build.issues().stream()
+                            .anyMatch(issue ->
+                                    issue.code().equals("E_SEM_FIELD_READ_ACCESS_DENIED")
+                                            && issue.message().contains("slots")),
+                    () -> build.issues().toString());
         }
     }
 
@@ -2771,16 +3618,41 @@ class PbsArenaLifecycleInstalledRuntimeTest {
         var mapper = new ObjectMapper();
         var setup = new ProjectLocalStudioSetupStore(mapper);
         var project = new ProjectCatalogService(root.getParent(), mapper, setup).openProject(root);
-        setup.save(project, new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null));
-        try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(mapper, ignored -> {})) {
+        setup.save(
+                project,
+                new ProjectLocalStudioSetup(
+                        System.getProperty("studio.test.runtimeInstall"), null));
+        try (var workers = Executors.newSingleThreadExecutor();
+                var packer = Packer.bootstrap(mapper, ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), mapper);
-            var build = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(layouts), packer.workspaceService(),
-                    mapper, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(packer.workspaceService(), mapper)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                    .withAssetPreflight(new AssetBudgetInspection(mapper, packer.workspaceService(), setup::load))
-                        .withNativeSceneTarget(new p.studio.app.assets.AssetCapacityProfiles(mapper)::nativeSceneTarget)
-                    .preparePlay(project, setup.load(project), ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
-            assertTrue(build.success(), () -> build.issues().stream().map(issue -> issue.toMap().toString()).toList().toString());
-            var session = new HeadlessProcessGateway(mapper, setup::load).boot(project, "arena-lifecycle", build);
+            var build =
+                    new StudioShipperService(
+                                    InstalledCompilerGateway.create(layouts),
+                                    packer.workspaceService(),
+                                    mapper,
+                                    new ExecutorOperationExecutor(workers))
+                            .withPackExecution(
+                                    InstalledNativePacker.create(packer.workspaceService(), mapper))
+                            .withManifestExecution(InstalledNativePacker.manifest())
+                            .withAssetPreflight(
+                                    new AssetBudgetInspection(
+                                            mapper, packer.workspaceService(), setup::load))
+                            .withNativeSceneTarget(
+                                    new AssetCapacityProfiles(mapper)::nativeSceneTarget)
+                            .preparePlay(project, setup.load(project), ignored -> {})
+                            .completion()
+                            .toCompletableFuture()
+                            .get(60, TimeUnit.SECONDS);
+            assertTrue(
+                    build.success(),
+                    () ->
+                            build.issues().stream()
+                                    .map(issue -> issue.toMap().toString())
+                                    .toList()
+                                    .toString());
+            var session =
+                    new HeadlessProcessGateway(mapper, setup::load)
+                            .boot(project, "arena-lifecycle", build);
             try {
                 check.run(session);
             } finally {

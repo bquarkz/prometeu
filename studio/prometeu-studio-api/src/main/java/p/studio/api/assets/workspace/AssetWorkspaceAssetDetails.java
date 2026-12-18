@@ -1,13 +1,12 @@
 package p.studio.api.assets.workspace;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import p.studio.api.assets.AssetConfigurationField;
 import p.studio.api.assets.AssetDiagnostic;
 import p.studio.api.assets.metadata.AssetStudioGlyphMaterialMetadata;
 import p.studio.api.assets.metadata.AssetStudioSceneBankMetadata;
-
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 
 public record AssetWorkspaceAssetDetails(
         AssetWorkspaceAssetSummary summary,
@@ -30,17 +29,26 @@ public record AssetWorkspaceAssetDetails(
         actions = List.copyOf(Objects.requireNonNull(actions, "actions"));
         outputFormat = Objects.requireNonNullElse(outputFormat, "UNKNOWN");
         outputCodec = Objects.requireNonNullElse(outputCodec, "UNKNOWN");
-        availableOutputCodecs = List.copyOf(Objects.requireNonNull(availableOutputCodecs, "availableOutputCodecs"));
-        codecConfigurationFieldsByCodec = Map.copyOf(Objects.requireNonNull(codecConfigurationFieldsByCodec, "codecConfigurationFieldsByCodec"));
+        availableOutputCodecs =
+                List.copyOf(Objects.requireNonNull(availableOutputCodecs, "availableOutputCodecs"));
+        codecConfigurationFieldsByCodec =
+                Map.copyOf(
+                        Objects.requireNonNull(
+                                codecConfigurationFieldsByCodec,
+                                "codecConfigurationFieldsByCodec"));
         metadataFields = List.copyOf(Objects.requireNonNull(metadataFields, "metadataFields"));
         outputPipeline = Map.copyOf(Objects.requireNonNull(outputPipeline, "outputPipeline"));
         bankComposition = Objects.requireNonNull(bankComposition, "bankComposition");
-        pipelinePalettes = List.copyOf(Objects.requireNonNull(pipelinePalettes, "pipelinePalettes"));
-        sceneBankValidation = Objects.requireNonNullElse(sceneBankValidation, AssetWorkspaceSceneBankValidation.NOT_APPLICABLE);
+        pipelinePalettes =
+                List.copyOf(Objects.requireNonNull(pipelinePalettes, "pipelinePalettes"));
+        sceneBankValidation =
+                Objects.requireNonNullElse(
+                        sceneBankValidation, AssetWorkspaceSceneBankValidation.NOT_APPLICABLE);
         diagnostics = List.copyOf(Objects.requireNonNull(diagnostics, "diagnostics"));
     }
 
-    public AssetWorkspaceAssetDetails withBankComposition(AssetWorkspaceBankCompositionDetails bankComposition) {
+    public AssetWorkspaceAssetDetails withBankComposition(
+            AssetWorkspaceBankCompositionDetails bankComposition) {
         return new AssetWorkspaceAssetDetails(
                 summary,
                 actions,
@@ -58,7 +66,8 @@ public record AssetWorkspaceAssetDetails(
                 diagnostics);
     }
 
-    public AssetWorkspaceAssetDetails withGlyphMaterialMetadata(AssetStudioGlyphMaterialMetadata glyphMaterialMetadata) {
+    public AssetWorkspaceAssetDetails withGlyphMaterialMetadata(
+            AssetStudioGlyphMaterialMetadata glyphMaterialMetadata) {
         return new AssetWorkspaceAssetDetails(
                 summary,
                 actions,
@@ -76,7 +85,8 @@ public record AssetWorkspaceAssetDetails(
                 diagnostics);
     }
 
-    public AssetWorkspaceAssetDetails withSceneBankMetadata(AssetStudioSceneBankMetadata sceneBankMetadata) {
+    public AssetWorkspaceAssetDetails withSceneBankMetadata(
+            AssetStudioSceneBankMetadata sceneBankMetadata) {
         return new AssetWorkspaceAssetDetails(
                 summary,
                 actions,

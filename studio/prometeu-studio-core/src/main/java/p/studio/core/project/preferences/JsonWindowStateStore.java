@@ -1,13 +1,7 @@
 package p.studio.core.project.preferences;
 
-import p.studio.core.project.AtomicProjectJson;
-
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import p.studio.api.preferences.WindowGeometry;
-import p.studio.api.preferences.WindowStateStore;
-import p.studio.api.project.ProjectReference;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -16,13 +10,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import p.studio.api.preferences.WindowGeometry;
+import p.studio.api.preferences.WindowStateStore;
+import p.studio.api.project.ProjectReference;
+import p.studio.core.project.AtomicProjectJson;
 
 public final class JsonWindowStateStore implements WindowStateStore {
     private final Path storageFile;
     private final ObjectMapper mapper;
 
     public JsonWindowStateStore(Path storageFile, ObjectMapper mapper) {
-        this.storageFile = Objects.requireNonNull(storageFile, "storageFile").toAbsolutePath().normalize();
+        this.storageFile =
+                Objects.requireNonNull(storageFile, "storageFile").toAbsolutePath().normalize();
         this.mapper = Objects.requireNonNull(mapper, "mapper").copy();
     }
 
@@ -34,14 +33,21 @@ public final class JsonWindowStateStore implements WindowStateStore {
     @Override
     public synchronized void save(ProjectReference projectReference, WindowGeometry geometry) {
         final WindowStateFile current = loadFile();
-        current.projects().put(projectKey(projectReference), Objects.requireNonNull(geometry, "geometry"));
+        current.projects()
+                .put(projectKey(projectReference), Objects.requireNonNull(geometry, "geometry"));
         AtomicProjectJson.write(storageFile, mapper, current.normalize());
     }
 
-    @Override public synchronized Optional<WindowGeometry> loadLauncher() { return Optional.ofNullable(loadFile().launcher()); }
-    @Override public synchronized void saveLauncher(WindowGeometry geometry) {
+    @Override
+    public synchronized Optional<WindowGeometry> loadLauncher() {
+        return Optional.ofNullable(loadFile().launcher());
+    }
+
+    @Override
+    public synchronized void saveLauncher(WindowGeometry geometry) {
         var current = loadFile();
-        AtomicProjectJson.write(storageFile, mapper, new WindowStateFile(geometry, current.projects()));
+        AtomicProjectJson.write(
+                storageFile, mapper, new WindowStateFile(geometry, current.projects()));
     }
 
     private WindowStateFile loadFile() {
@@ -49,7 +55,8 @@ public final class JsonWindowStateStore implements WindowStateStore {
             return WindowStateFile.empty();
         }
         try {
-            final WindowStateFile loaded = mapper.readValue(storageFile.toFile(), WindowStateFile.class);
+            final WindowStateFile loaded =
+                    mapper.readValue(storageFile.toFile(), WindowStateFile.class);
             return loaded == null ? WindowStateFile.empty() : loaded.normalize();
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
@@ -57,7 +64,11 @@ public final class JsonWindowStateStore implements WindowStateStore {
     }
 
     private String projectKey(ProjectReference projectReference) {
-        return Objects.requireNonNull(projectReference, "projectReference").rootPath().toAbsolutePath().normalize().toString();
+        return Objects.requireNonNull(projectReference, "projectReference")
+                .rootPath()
+                .toAbsolutePath()
+                .normalize()
+                .toString();
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -67,7 +78,9 @@ public final class JsonWindowStateStore implements WindowStateStore {
         }
 
         private WindowStateFile normalize() {
-            return new WindowStateFile(launcher, projects == null ? new LinkedHashMap<>() : new LinkedHashMap<>(projects));
+            return new WindowStateFile(
+                    launcher,
+                    projects == null ? new LinkedHashMap<>() : new LinkedHashMap<>(projects));
         }
     }
 }

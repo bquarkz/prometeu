@@ -1,17 +1,15 @@
 package p.studio.compiler.messages;
 
-import p.studio.utilities.structures.ReadOnlyCollection;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.function.Consumer;
+import p.studio.utilities.structures.ReadOnlyCollection;
 
 public class BuildingIssueSink implements ReadOnlyCollection<BuildingIssue> {
     private final ArrayList<BuildingIssue> issues = new ArrayList<>();
     private boolean hasErrors = false;
 
-    protected BuildingIssueSink() {
-    }
+    protected BuildingIssueSink() {}
 
     public static BuildingIssueSink empty() {
         return new BuildingIssueSink();

@@ -21,7 +21,11 @@ public record AssetStudioGlyphMaterialSchema(
         if (version <= 0) {
             throw new IllegalArgumentException("version must be positive");
         }
-        materialIndices = Map.copyOf(new LinkedHashMap<>(Objects.requireNonNull(materialIndices, "materialIndices")));
-        artifactBindings = List.copyOf(Objects.requireNonNull(artifactBindings, "artifactBindings"));
+        materialIndices =
+                Map.copyOf(
+                        new LinkedHashMap<>(
+                                Objects.requireNonNull(materialIndices, "materialIndices")));
+        artifactBindings =
+                List.copyOf(Objects.requireNonNull(artifactBindings, "artifactBindings"));
     }
 }

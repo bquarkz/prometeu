@@ -3,12 +3,10 @@ package p.studio.compiler.pbs;
 import p.studio.compiler.pbs.ast.PbsAst;
 
 public final class PbsCallableSlotCounter {
-    private PbsCallableSlotCounter() {
-    }
+    private PbsCallableSlotCounter() {}
 
     public static int returnSlots(
-            final PbsAst.ReturnKind returnKind,
-            final PbsAst.TypeRef returnType) {
+            final PbsAst.ReturnKind returnKind, final PbsAst.TypeRef returnType) {
         return switch (returnKind) {
             case INFERRED_UNIT, EXPLICIT_UNIT -> 0;
             case RESULT -> 1 + Math.max(0, typeSlots(returnType));
@@ -23,9 +21,10 @@ public final class PbsCallableSlotCounter {
         }
         return switch (unwrapped.kind()) {
             case UNIT, ERROR -> 0;
-            case NAMED_TUPLE -> unwrapped.fields().stream()
-                    .mapToInt(field -> Math.max(1, typeSlots(field.typeRef())))
-                    .sum();
+            case NAMED_TUPLE ->
+                    unwrapped.fields().stream()
+                            .mapToInt(field -> Math.max(1, typeSlots(field.typeRef())))
+                            .sum();
             default -> 1;
         };
     }

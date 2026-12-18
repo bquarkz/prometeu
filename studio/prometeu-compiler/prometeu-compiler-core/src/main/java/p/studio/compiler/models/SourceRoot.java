@@ -10,7 +10,10 @@ public record SourceRoot(Optional<Path> declaredPath, Path canonicalPath, Set<Ro
         roles = Set.copyOf(roles);
     }
 
-    public enum Role { SOURCE, SUPPORT }
+    public enum Role {
+        SOURCE,
+        SUPPORT
+    }
 
     public static SourceRoot unclassified(Path canonicalPath) {
         return new SourceRoot(Optional.empty(), canonicalPath, Set.of());

@@ -1,9 +1,8 @@
 package p.studio.lsp.services.compiler;
 
-import p.studio.lsp.messages.DocumentPosition;
-
 import java.util.Arrays;
 import java.util.Objects;
+import p.studio.lsp.messages.DocumentPosition;
 
 final class DocumentPositionMapper {
     private final String text;
@@ -86,9 +85,7 @@ final class DocumentPositionMapper {
         return new DocumentPosition(line, index - start);
     }
 
-    int byteOffsetOf(
-            final int line,
-            final int character) {
+    int byteOffsetOf(final int line, final int character) {
         if (line < 0 || line >= characterStarts.length) {
             return byteLength;
         }
@@ -108,11 +105,15 @@ final class DocumentPositionMapper {
     }
 
     boolean contains(int line, int character) {
-        if (line < 0 || line >= characterStarts.length || character < 0 || character > lineLength(line)) {
+        if (line < 0
+                || line >= characterStarts.length
+                || character < 0
+                || character > lineLength(line)) {
             return false;
         }
         final int index = characterStarts[line] + character;
-        return character == 0 || character == lineLength(line)
+        return character == 0
+                || character == lineLength(line)
                 || !Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index));
     }
 
@@ -126,7 +127,9 @@ final class DocumentPositionMapper {
     }
 
     private boolean crlfAt(int index) {
-        return text.charAt(index) == '\r' && index + 1 < text.length() && text.charAt(index + 1) == '\n';
+        return text.charAt(index) == '\r'
+                && index + 1 < text.length()
+                && text.charAt(index + 1) == '\n';
     }
 
     private static int utf8Length(final int codePoint) {

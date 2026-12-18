@@ -21,8 +21,12 @@ public record FrontendCompletionCandidate(
         }
     }
 
-    public FrontendCompletionCandidate(String label, FrontendSymbolKind kind, String detail,
-            String documentation, String origin) {
+    public FrontendCompletionCandidate(
+            String label,
+            FrontendSymbolKind kind,
+            String detail,
+            String documentation,
+            String origin) {
         this(label, kind, detail, documentation, origin, Optional.empty());
     }
 
@@ -39,9 +43,7 @@ public record FrontendCompletionCandidate(
         return value == null ? "" : value.trim();
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

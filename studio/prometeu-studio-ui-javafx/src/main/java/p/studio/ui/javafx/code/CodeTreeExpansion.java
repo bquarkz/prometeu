@@ -22,15 +22,21 @@ final class CodeTreeExpansion<T> {
     private final Consumer<List<String>> changed;
     private final Button expand;
     private final Button collapse;
-    private final EventHandler<TreeItem.TreeModificationEvent<T>> expansionChanged = this::branchChanged;
+    private final EventHandler<TreeItem.TreeModificationEvent<T>> expansionChanged =
+            this::branchChanged;
     private TreeItem<T> mountedRoot;
     private List<TreeItem<T>> branches = List.of();
     private LinkedHashSet<String> preferred;
     private boolean filtering;
     private boolean applying;
 
-    CodeTreeExpansion(AppearanceContext appearance, TreeView<T> tree, String controlPrefix, Function<T, String> id,
-                      List<String> initial, Consumer<List<String>> changed) {
+    CodeTreeExpansion(
+            AppearanceContext appearance,
+            TreeView<T> tree,
+            String controlPrefix,
+            Function<T, String> id,
+            List<String> initial,
+            Consumer<List<String>> changed) {
         this.tree = tree;
         this.id = id;
         this.changed = changed;
@@ -74,7 +80,12 @@ final class CodeTreeExpansion<T> {
         updateAvailability();
     }
 
-    private Button button(AppearanceContext appearance, String prefix, String action, CodeIcon icon, boolean opened) {
+    private Button button(
+            AppearanceContext appearance,
+            String prefix,
+            String action,
+            CodeIcon icon,
+            boolean opened) {
         final var button = new Button();
         button.setId("code-" + prefix + "-" + action + "-all");
         button.getStyleClass().addAll("code-icon-button", "code-tree-expansion");
@@ -113,11 +124,15 @@ final class CodeTreeExpansion<T> {
     }
 
     private void branchChanged(TreeItem.TreeModificationEvent<T> event) {
-        if (applying || filtering || event.getTreeItem() == tree.getRoot() || event.getTreeItem().isLeaf()) {
+        if (applying
+                || filtering
+                || event.getTreeItem() == tree.getRoot()
+                || event.getTreeItem().isLeaf()) {
             return;
         }
         final var previous = preferred;
-        final var next = previous == null ? new LinkedHashSet<String>() : new LinkedHashSet<>(previous);
+        final var next =
+                previous == null ? new LinkedHashSet<String>() : new LinkedHashSet<>(previous);
         if (previous == null) {
             for (final var branch : branches) {
                 if (branch.isExpanded()) {

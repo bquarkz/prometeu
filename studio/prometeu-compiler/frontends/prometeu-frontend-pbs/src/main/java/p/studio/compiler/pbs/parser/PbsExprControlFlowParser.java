@@ -1,11 +1,10 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 final class PbsExprControlFlowParser {
     @FunctionalInterface
@@ -55,29 +54,33 @@ final class PbsExprControlFlowParser {
                 armEnd = remapTarget.span().getEnd();
             }
 
-            arms.add(new PbsAst.HandleArm(
-                    pattern,
-                    remapTarget,
-                    block,
-                    context.span(pattern.span().getStart(), armEnd)));
+            arms.add(
+                    new PbsAst.HandleArm(
+                            pattern,
+                            remapTarget,
+                            block,
+                            context.span(pattern.span().getStart(), armEnd)));
 
             if (!cursor.match(PbsTokenKind.COMMA)) {
                 break;
             }
         }
 
-        final var close = context.consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to close handle map");
-        return new PbsAst.HandleExpr(value, ReadOnlyList.wrap(arms), context.span(handleToken.start(), close.end()));
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to close handle map");
+        return new PbsAst.HandleExpr(
+                value, ReadOnlyList.wrap(arms), context.span(handleToken.start(), close.end()));
     }
 
     PbsAst.Expression parseElse() {
         var expression = parseIfExpression();
         if (cursor.match(PbsTokenKind.ELSE)) {
             final var fallback = parseElse();
-            expression = new PbsAst.ElseExpr(
-                    expression,
-                    fallback,
-                    context.span(expression.span().getStart(), fallback.span().getEnd()));
+            expression =
+                    new PbsAst.ElseExpr(
+                            expression,
+                            fallback,
+                            context.span(expression.span().getStart(), fallback.span().getEnd()));
         }
         return expression;
     }
@@ -94,10 +97,18 @@ final class PbsExprControlFlowParser {
         final var thenBlock = context.parseSurfaceBlock("Expected '{' after if condition");
 
         if (!cursor.match(PbsTokenKind.ELSE)) {
-            context.report(cursor.peek(), ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+            context.report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
                     "If expression requires an else branch");
-            final var unit = new PbsAst.UnitExpr(context.span(thenBlock.span().getEnd(), thenBlock.span().getEnd()));
-            return new PbsAst.IfExpr(condition, thenBlock, unit, context.span(ifToken.start(), unit.span().getEnd()));
+            final var unit =
+                    new PbsAst.UnitExpr(
+                            context.span(thenBlock.span().getEnd(), thenBlock.span().getEnd()));
+            return new PbsAst.IfExpr(
+                    condition,
+                    thenBlock,
+                    unit,
+                    context.span(ifToken.start(), unit.span().getEnd()));
         }
 
         final PbsAst.Expression elseExpression;
@@ -129,15 +140,22 @@ final class PbsExprControlFlowParser {
             final var pattern = parseSwitchPattern();
             context.consume(PbsTokenKind.COLON, "Expected ':' after switch pattern");
             final var block = context.parseSurfaceBlock("Expected switch arm block");
-            arms.add(new PbsAst.SwitchArm(pattern, block, context.span(pattern.span().getStart(), block.span().getEnd())));
+            arms.add(
+                    new PbsAst.SwitchArm(
+                            pattern,
+                            block,
+                            context.span(pattern.span().getStart(), block.span().getEnd())));
 
             if (!cursor.match(PbsTokenKind.COMMA)) {
                 break;
             }
         }
 
-        final var close = context.consume(PbsTokenKind.RIGHT_BRACE, "Expected '}' to close switch expression");
-        return new PbsAst.SwitchExpr(selector, ReadOnlyList.wrap(arms), context.span(switchToken.start(), close.end()));
+        final var close =
+                context.consume(
+                        PbsTokenKind.RIGHT_BRACE, "Expected '}' to close switch expression");
+        return new PbsAst.SwitchExpr(
+                selector, ReadOnlyList.wrap(arms), context.span(switchToken.start(), close.end()));
     }
 
     PbsAst.SwitchPattern parseSwitchPattern() {
@@ -170,8 +188,7 @@ final class PbsExprControlFlowParser {
         context.report(token, ParseErrors.E_PARSE_INVALID_SWITCH_FORM, "Invalid switch pattern");
         cursor.advance();
         return new PbsAst.WildcardSwitchPattern(
-                PbsAst.WildcardSwitchKind.RECOVERY,
-                context.span(token.start(), token.end()));
+                PbsAst.WildcardSwitchKind.RECOVERY, context.span(token.start(), token.end()));
     }
 
     PbsAst.Expression parseLiteralPatternExpression() {
@@ -198,16 +215,18 @@ final class PbsExprControlFlowParser {
     }
 
     PbsAst.ErrorPath parseErrorPath() {
-        final var first = context.consume(PbsTokenKind.IDENTIFIER, "Expected identifier in error path");
+        final var first =
+                context.consume(PbsTokenKind.IDENTIFIER, "Expected identifier in error path");
         final var segments = new ArrayList<String>();
         segments.add(first.lexeme());
         var end = first.end();
         while (cursor.match(PbsTokenKind.DOT)) {
-            final var segment = context.consume(PbsTokenKind.IDENTIFIER, "Expected identifier after '.' in error path");
+            final var segment =
+                    context.consume(
+                            PbsTokenKind.IDENTIFIER, "Expected identifier after '.' in error path");
             segments.add(segment.lexeme());
             end = segment.end();
         }
         return new PbsAst.ErrorPath(ReadOnlyList.wrap(segments), context.span(first.start(), end));
     }
-
 }

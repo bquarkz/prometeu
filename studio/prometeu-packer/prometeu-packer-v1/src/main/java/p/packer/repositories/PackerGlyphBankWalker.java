@@ -1,21 +1,18 @@
 package p.packer.repositories;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
+import java.nio.file.Path;
+import java.util.*;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import p.packer.messages.diagnostics.PackerDiagnosticCategory;
 import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
 import p.packer.models.*;
 
-import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
-import java.io.ByteArrayInputStream;
-import java.nio.file.Path;
-import java.util.*;
-
 public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphBankRequirements> {
     private static final int MAX_COLORS_PER_PALETTE = 24;
-    private static final Set<String> SUPPORTED_MIME_TYPES = Set.of(
-            "image/png"
-    );
+    private static final Set<String> SUPPORTED_MIME_TYPES = Set.of("image/png");
 
     public PackerGlyphBankWalker(ObjectMapper mapper) {
         super(mapper);
@@ -28,8 +25,7 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
 
     @Override
     protected boolean canReuseMetadata(
-            final PackerFileProbe fileProbe,
-            final PackerFileCacheEntry cachedEntry) {
+            final PackerFileProbe fileProbe, final PackerFileCacheEntry cachedEntry) {
         if (!super.canReuseMetadata(fileProbe, cachedEntry)) {
             return false;
         }
@@ -45,29 +41,41 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
 
         final var image = readImage(fileProbe, diagnostics);
         if (image == null) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "Unable to decode tile image content: " + fileProbe.path().getFileName(),
-                    fileProbe.path(),
-                    true
-            ));
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "Unable to decode tile image content: "
+                                    + fileProbe.path().getFileName(),
+                            fileProbe.path(),
+                            true));
             return new PackerProbeResult(fileProbe, Map.of(), diagnostics);
         }
 
         final var width = image.getWidth();
         final var height = image.getHeight();
-        if (width < 8 || height < 8 || width > 65535 || height > 65535 || width % 8 != 0 || height % 8 != 0
-                || (!requirements.variableDimensions() && (width != requirements.tileSize() || height != requirements.tileSize()))) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "Invalid glyph dimensions for " + fileProbe.path().getFileName()
-                            + ": expected dimensions 8..65535 in multiples of 8"
-                            + " but got " + width + "x" + height,
-                    fileProbe.path(),
-                    true
-            ));
+        if (width < 8
+                || height < 8
+                || width > 65535
+                || height > 65535
+                || width % 8 != 0
+                || height % 8 != 0
+                || (!requirements.variableDimensions()
+                        && (width != requirements.tileSize()
+                                || height != requirements.tileSize()))) {
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "Invalid glyph dimensions for "
+                                    + fileProbe.path().getFileName()
+                                    + ": expected dimensions 8..65535 in multiples of 8"
+                                    + " but got "
+                                    + width
+                                    + "x"
+                                    + height,
+                            fileProbe.path(),
+                            true));
         }
 
         final Map<Integer, Integer> paletteIndexByRgba = new LinkedHashMap<>();
@@ -96,26 +104,32 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
         }
 
         if (exceededPaletteLimit) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "Tile image exceeds color limit for " + fileProbe.path().getFileName()
-                            + ": expected at most " + MAX_COLORS_PER_PALETTE + " RGBA8888 colors",
-                    fileProbe.path(),
-                    true
-            ));
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "Tile image exceeds color limit for "
+                                    + fileProbe.path().getFileName()
+                                    + ": expected at most "
+                                    + MAX_COLORS_PER_PALETTE
+                                    + " RGBA8888 colors",
+                            fileProbe.path(),
+                            true));
         }
 
         if (diagnostics.stream().anyMatch(PackerDiagnostic::blocking)) {
             return new PackerProbeResult(fileProbe, Map.of(), diagnostics);
         }
 
-        final var tile = new PackerTileIndexedV1(image.getWidth(), image.getHeight(), paletteIndices);
+        final var tile =
+                new PackerTileIndexedV1(image.getWidth(), image.getHeight(), paletteIndices);
         final var palette = buildPalette(paletteIndexByRgba);
-        // Disabled for now: derived tile/palette JSON artifacts are not emitted during normal walks.
+        // Disabled for now: derived tile/palette JSON artifacts are not emitted during normal
+        // walks.
         // If we want filesystem-side debug artifacts again, uncomment the call below.
         // serializeProbeArtifacts(fileProbe, assetRoot, tile, palette, diagnostics);
-        return new PackerProbeResult(fileProbe, Map.of("tile", tile, "palette", palette), diagnostics);
+        return new PackerProbeResult(
+                fileProbe, Map.of("tile", tile, "palette", palette), diagnostics);
     }
 
     private boolean hasReusableTileMetadata(final Map<String, Object> metadata) {
@@ -199,14 +213,11 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
         return Map.of(
                 "width", tile.width(),
                 "height", tile.height(),
-                "paletteIndices", indices
-        );
+                "paletteIndices", indices);
     }
 
     private Map<String, Object> toPalettePayload(final PackerPaletteV1 palette) {
-        return Map.of(
-                "rgba8888", palette.rgba8888()
-        );
+        return Map.of("rgba8888", palette.rgba8888());
     }
 
     private PackerPaletteV1 buildPalette(final Map<Integer, Integer> paletteIndexByRgba) {
@@ -228,9 +239,9 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
     }
 
     private java.awt.image.BufferedImage readImage(
-            final PackerFileProbe fileProbe,
-            final List<PackerDiagnostic> diagnostics) {
-        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(fileProbe.content()))) {
+            final PackerFileProbe fileProbe, final List<PackerDiagnostic> diagnostics) {
+        try (var input =
+                new MemoryCacheImageInputStream(new ByteArrayInputStream(fileProbe.content()))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) return null;
             var reader = readers.next();
@@ -241,13 +252,13 @@ public class PackerGlyphBankWalker extends PackerAbstractBankWalker<PackerGlyphB
                 reader.dispose();
             }
         } catch (Exception exception) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "Unable to decode tile image content: " + exception.getMessage(),
-                    fileProbe.path(),
-                    true
-            ));
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "Unable to decode tile image content: " + exception.getMessage(),
+                            fileProbe.path(),
+                            true));
             return null;
         }
     }

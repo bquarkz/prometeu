@@ -3,8 +3,7 @@ package p.studio.compiler.pbs.semantics;
 import p.studio.compiler.pbs.ast.PbsAst;
 
 final class PbsCtorReturnScanner {
-    private PbsCtorReturnScanner() {
-    }
+    private PbsCtorReturnScanner() {}
 
     static boolean containsReturnStatement(final PbsAst.Block block) {
         if (block == null) {
@@ -21,13 +20,16 @@ final class PbsCtorReturnScanner {
                 }
                 continue;
             }
-            if (statement instanceof PbsAst.ForStatement forStatement && containsReturnStatement(forStatement.body())) {
+            if (statement instanceof PbsAst.ForStatement forStatement
+                    && containsReturnStatement(forStatement.body())) {
                 return true;
             }
-            if (statement instanceof PbsAst.WhileStatement whileStatement && containsReturnStatement(whileStatement.body())) {
+            if (statement instanceof PbsAst.WhileStatement whileStatement
+                    && containsReturnStatement(whileStatement.body())) {
                 return true;
             }
-            if (statement instanceof PbsAst.ExpressionStatement expressionStatement && containsReturnExpression(expressionStatement.expression())) {
+            if (statement instanceof PbsAst.ExpressionStatement expressionStatement
+                    && containsReturnExpression(expressionStatement.expression())) {
                 return true;
             }
         }
@@ -39,7 +41,8 @@ final class PbsCtorReturnScanner {
         if (ifStatement == null) {
             return false;
         }
-        if (containsReturnStatement(ifStatement.thenBlock()) || containsReturnStatement(ifStatement.elseBlock())) {
+        if (containsReturnStatement(ifStatement.thenBlock())
+                || containsReturnStatement(ifStatement.elseBlock())) {
             return true;
         }
         return containsReturnInIfStatement(ifStatement.elseIf());
@@ -53,7 +56,8 @@ final class PbsCtorReturnScanner {
             return containsReturnStatement(blockExpr.block());
         }
         if (expression instanceof PbsAst.IfExpr ifExpr) {
-            return containsReturnStatement(ifExpr.thenBlock()) || containsReturnExpression(ifExpr.elseExpression());
+            return containsReturnStatement(ifExpr.thenBlock())
+                    || containsReturnExpression(ifExpr.elseExpression());
         }
         if (expression instanceof PbsAst.SwitchExpr switchExpr) {
             for (final var arm : switchExpr.arms()) {

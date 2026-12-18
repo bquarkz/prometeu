@@ -4,8 +4,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 public record PackerRuntimeMaterializationConfig(
-        PackerWalkMode mode,
-        Predicate<PackerProbeResult> projectionFilter) {
+        PackerWalkMode mode, Predicate<PackerProbeResult> projectionFilter) {
 
     public PackerRuntimeMaterializationConfig {
         mode = Objects.requireNonNull(mode, "mode");

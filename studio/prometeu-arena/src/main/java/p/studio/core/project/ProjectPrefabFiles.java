@@ -1,11 +1,6 @@
 package p.studio.core.project;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.api.project.EditorScene.Prefab;
-import p.studio.api.project.GameObjectDocument;
-import p.studio.api.project.ProjectPrefabLibrary;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -13,6 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.EditorScene.Prefab;
+import p.studio.api.project.GameObjectDocument;
+import p.studio.api.project.ProjectPrefabLibrary;
 
 /** Project catalogue, independent of which Arenas are loaded in the Studio. */
 public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
@@ -35,7 +34,9 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     }
 
     @Override
-    public List<Prefab> list() { return library.list(); }
+    public List<Prefab> list() {
+        return library.list();
+    }
 
     @Override
     public GameObjectDocument open(Prefab prefab) {
@@ -45,7 +46,10 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     @Override
     public Prefab create(String name) {
         synchronized (ProjectSceneFiles.class) {
-            var root = ProjectSceneFiles.JSON.createObjectNode().put("id", UUID.randomUUID().toString());
+            var root =
+                    ProjectSceneFiles.JSON
+                            .createObjectNode()
+                            .put("id", UUID.randomUUID().toString());
             var schemas = new BehaviourSchemas(project, ProjectSceneFiles.JSON, schemaSource);
             return library.create(name, root, schemas);
         }
@@ -58,14 +62,19 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
             var references = new ArrayList<String>();
             var id = prefab.id().toString();
             for (var arena : ProjectSceneFiles.list(project)) {
-                var document = ProjectSceneFiles.readDocument(project.resolve("scenes").resolve(arena.name() + ".json"));
+                var document =
+                        ProjectSceneFiles.readDocument(
+                                project.resolve("scenes").resolve(arena.name() + ".json"));
                 if (references(document.path("gameObjects"), id)) references.add(arena.name());
             }
             if (references.isEmpty()) {
                 var path = library.path(prefab.id());
                 ProjectSceneFiles.readDocument(path);
-                try { Files.delete(path); }
-                catch (IOException failure) { throw new UncheckedIOException(failure); }
+                try {
+                    Files.delete(path);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
             }
             return List.copyOf(references);
         }
@@ -73,8 +82,8 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
 
     private static boolean references(JsonNode objects, String id) {
         for (var object : objects) {
-            if (id.equalsIgnoreCase(object.path("prefab").textValue()) || references(object.path("children"), id))
-                return true;
+            if (id.equalsIgnoreCase(object.path("prefab").textValue())
+                    || references(object.path("children"), id)) return true;
         }
         return false;
     }

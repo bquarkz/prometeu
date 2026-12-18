@@ -1,12 +1,11 @@
 package p.studio.compiler.source.tables;
 
-import p.studio.compiler.source.identifiers.SourceIdentifier;
-
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import p.studio.compiler.source.identifiers.SourceIdentifier;
 
 public abstract class DenseTable<IDENTIFIER extends SourceIdentifier, VALUE>
         implements DenseTableReader<IDENTIFIER, VALUE>, DenseTableWriter<IDENTIFIER, VALUE> {
@@ -18,7 +17,9 @@ public abstract class DenseTable<IDENTIFIER extends SourceIdentifier, VALUE>
     }
 
     @Override
-    public final int size() { return values.size(); }
+    public final int size() {
+        return values.size();
+    }
 
     @Override
     public final VALUE get(final IDENTIFIER identifier) {
@@ -39,39 +40,41 @@ public abstract class DenseTable<IDENTIFIER extends SourceIdentifier, VALUE>
 
     @Override
     public Iterable<IDENTIFIER> identifiers() {
-        return () -> new Iterator<>() {
+        return () ->
+                new Iterator<>() {
 
-            private int current = 0;
+                    private int current = 0;
 
-            @Override
-            public boolean hasNext() {
-                return current < values.size();
-            }
+                    @Override
+                    public boolean hasNext() {
+                        return current < values.size();
+                    }
 
-            @Override
-            public IDENTIFIER next() {
-                return identifierGenerator.apply(current++);
-            }
-        };
+                    @Override
+                    public IDENTIFIER next() {
+                        return identifierGenerator.apply(current++);
+                    }
+                };
     }
 
     @Override
     public Iterable<VALUE> values() {
-        return () -> new Iterator<>() {
+        return () ->
+                new Iterator<>() {
 
-            private int current = 0;
+                    private int current = 0;
 
-            @Override
-            public boolean hasNext() {
-                return current < values.size();
-            }
+                    @Override
+                    public boolean hasNext() {
+                        return current < values.size();
+                    }
 
-            @Override
-            public VALUE next() {
-                final var identifier = identifierGenerator.apply(current++);
-                return get(identifier);
-            }
-        };
+                    @Override
+                    public VALUE next() {
+                        final var identifier = identifierGenerator.apply(current++);
+                        return get(identifier);
+                    }
+                };
     }
 
     @Override

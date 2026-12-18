@@ -1,6 +1,9 @@
 package p.studio.core.session;
 
-import p.studio.core.project.ProjectSourceFileReader;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+import static java.nio.file.StandardOpenOption.READ;
+import static java.nio.file.StandardOpenOption.WRITE;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -18,15 +21,12 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-
-import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
-import static java.nio.file.StandardOpenOption.CREATE_NEW;
-import static java.nio.file.StandardOpenOption.READ;
-import static java.nio.file.StandardOpenOption.WRITE;
+import p.studio.core.project.ProjectSourceFileReader;
 
 /** A single stable writer lock and one authoritative, atomically replaced checkpoint. */
 final class PrivateDocumentJournal implements AutoCloseable {
-    private static final java.util.concurrent.atomic.AtomicLong JOURNAL_IDS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong JOURNAL_IDS =
+            new java.util.concurrent.atomic.AtomicLong();
     private final long journalId = JOURNAL_IDS.incrementAndGet();
     private static final Set<Object> HELD_LOCKS = new HashSet<>();
     private static final String DIRECTORY = ".studio";
@@ -35,13 +35,24 @@ final class PrivateDocumentJournal implements AutoCloseable {
     private static final Set<java.nio.file.attribute.PosixFilePermission> PRIVATE =
             PosixFilePermissions.fromString("rw-------");
     private static final Set<java.nio.file.attribute.PosixFilePermission> FOREIGN_DIRECTORY_WRITE =
-            Set.of(java.nio.file.attribute.PosixFilePermission.GROUP_WRITE,
+            Set.of(
+                    java.nio.file.attribute.PosixFilePermission.GROUP_WRITE,
                     java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE);
 
     enum Phase {
-        BEFORE_STUDIO_CREATE, WRITING, BEFORE_FILE_FORCE, BEFORE_RENAME, AFTER_RENAME, AFTER_DIRECTORY_FORCE, AFTER_RETIREMENT
+        BEFORE_STUDIO_CREATE,
+        WRITING,
+        BEFORE_FILE_FORCE,
+        BEFORE_RENAME,
+        AFTER_RENAME,
+        AFTER_DIRECTORY_FORCE,
+        AFTER_RETIREMENT
     }
-    @FunctionalInterface interface Fault { void at(Phase phase) throws IOException; }
+
+    @FunctionalInterface
+    interface Fault {
+        void at(Phase phase) throws IOException;
+    }
 
     private final Path project;
     private final Object rootKey;
@@ -54,7 +65,11 @@ final class PrivateDocumentJournal implements AutoCloseable {
     private boolean registered;
 
     PrivateDocumentJournal(Path project, Fault fault) throws IOException {
-        this(new ProjectSourceFileReader(project).rootAnchor().orElseThrow(PrivateDocumentJournal::unavailable), fault);
+        this(
+                new ProjectSourceFileReader(project)
+                        .rootAnchor()
+                        .orElseThrow(PrivateDocumentJournal::unavailable),
+                fault);
     }
 
     PrivateDocumentJournal(ProjectSourceFileReader.Root anchor, Fault fault) throws IOException {
@@ -62,24 +77,27 @@ final class PrivateDocumentJournal implements AutoCloseable {
         this.rootKey = anchor.key();
         this.fault = fault;
         try {
-            withRoot(this.project.getRoot(), root -> {
-                owner = attributes(root, name(".")).owner();
-                final Path studio = name(DIRECTORY);
-                try {
-                    studioDirectoryKey(root);
-                } catch (NoSuchFileException missing) {
-                    fault.at(Phase.BEFORE_STUDIO_CREATE);
-                    ProjectSourceFileReader.createPrivateStudioDirectory(this.project, rootKey);
-                }
-                studioKey = studioDirectoryKey(root);
-                try (var directory = root.newDirectoryStream(studio, NOFOLLOW_LINKS)) {
-                    verifyDirectory(directory, studioKey);
-                    acquire(directory);
-                    verify(root, directory);
-                    force(root);
-                }
-                return null;
-            });
+            withRoot(
+                    this.project.getRoot(),
+                    root -> {
+                        owner = attributes(root, name(".")).owner();
+                        final Path studio = name(DIRECTORY);
+                        try {
+                            studioDirectoryKey(root);
+                        } catch (NoSuchFileException missing) {
+                            fault.at(Phase.BEFORE_STUDIO_CREATE);
+                            ProjectSourceFileReader.createPrivateStudioDirectory(
+                                    this.project, rootKey);
+                        }
+                        studioKey = studioDirectoryKey(root);
+                        try (var directory = root.newDirectoryStream(studio, NOFOLLOW_LINKS)) {
+                            verifyDirectory(directory, studioKey);
+                            acquire(directory);
+                            verify(root, directory);
+                            force(root);
+                        }
+                        return null;
+                    });
         } catch (IOException | RuntimeException failure) {
             try {
                 close();
@@ -94,7 +112,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
         final Path path = name(LOCK);
         synchronized (HELD_LOCKS) {
             try {
-                try (var created = channel(directory, path, Set.of(CREATE_NEW, WRITE, NOFOLLOW_LINKS))) {
+                try (var created =
+                        channel(directory, path, Set.of(CREATE_NEW, WRITE, NOFOLLOW_LINKS))) {
                     created.force(true);
                     RecoveryJournalIoEvent.emit(journalId, "lock-force", 0);
                 }
@@ -106,7 +125,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
             if (!registered) throw unavailable();
             lockChannel = channel(directory, path, Set.of(WRITE, NOFOLLOW_LINKS));
             lock = lockChannel.tryLock();
-            if (lock == null || !lockKey.equals(privateFileKey(directory, path))) throw unavailable();
+            if (lock == null || !lockKey.equals(privateFileKey(directory, path)))
+                throw unavailable();
         }
     }
 
@@ -127,7 +147,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
                 while (content.hasRemaining()) {
                     if (file.read(content) < 0) throw unavailable();
                 }
-                if (file.size() != size || !key.equals(privateFileKey(directory, path))) throw unavailable();
+                if (file.size() != size || !key.equals(privateFileKey(directory, path)))
+                    throw unavailable();
                 verify(root, directory);
                 return content.array();
             }
@@ -151,7 +172,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
                 stage = stage(directory, content);
                 rollback = preserveCurrent(directory, current);
                 verify(root, directory);
-                if (!stage.key().equals(privateFileKey(directory, stage.path()))) throw unavailable();
+                if (!stage.key().equals(privateFileKey(directory, stage.path())))
+                    throw unavailable();
                 fault.at(Phase.BEFORE_RENAME);
                 directory.move(stage.path(), directory, current);
                 RecoveryJournalIoEvent.emit(journalId, "publish-rename", 0);
@@ -169,7 +191,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
                         rollback = null;
                     } catch (IOException | RuntimeException restorationFailure) {
                         failure.addSuppressed(restorationFailure);
-                        // Preserve the private predecessor for diagnosis. Startup reads CURRENT only.
+                        // Preserve the private predecessor for diagnosis. Startup reads CURRENT
+                        // only.
                         rollback = null;
                     }
                 }
@@ -208,7 +231,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
         }
     }
 
-    private Stage preserveCurrent(SecureDirectoryStream<Path> directory, Path current) throws IOException {
+    private Stage preserveCurrent(SecureDirectoryStream<Path> directory, Path current)
+            throws IOException {
         final Object key;
         try {
             key = privateFileKey(directory, current);
@@ -218,7 +242,7 @@ final class PrivateDocumentJournal implements AutoCloseable {
         final Path path = stageName();
         Stage rollback = null;
         try (var original = channel(directory, current, Set.of(READ, NOFOLLOW_LINKS));
-             var backup = channel(directory, path, Set.of(CREATE_NEW, WRITE, NOFOLLOW_LINKS))) {
+                var backup = channel(directory, path, Set.of(CREATE_NEW, WRITE, NOFOLLOW_LINKS))) {
             rollback = new Stage(path, privateFileKey(directory, path));
             final long size = original.size();
             if (size <= 0 || size > DocumentCheckpoint.MAX_BYTES) throw unavailable();
@@ -232,7 +256,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
             if (!key.equals(privateFileKey(directory, current))) throw unavailable();
             backup.force(true);
             RecoveryJournalIoEvent.emit(journalId, "rollback-force", 0);
-            // An unconfirmed rename must have a recoverable predecessor even if its own force fails.
+            // An unconfirmed rename must have a recoverable predecessor even if its own force
+            // fails.
             force(directory);
             return rollback;
         } catch (IOException | RuntimeException failure) {
@@ -241,15 +266,21 @@ final class PrivateDocumentJournal implements AutoCloseable {
         }
     }
 
-    private void restorePrevious(SecureDirectoryStream<Path> root, SecureDirectoryStream<Path> directory,
-                                 Path current, Stage replaced, Stage rollback) throws IOException {
+    private void restorePrevious(
+            SecureDirectoryStream<Path> root,
+            SecureDirectoryStream<Path> directory,
+            Path current,
+            Stage replaced,
+            Stage rollback)
+            throws IOException {
         verify(root, directory);
         if (!replaced.key().equals(privateFileKey(directory, current))) throw unavailable();
         if (rollback == null) {
             directory.deleteFile(current);
             RecoveryJournalIoEvent.emit(journalId, "restore-delete", 0);
         } else {
-            if (!rollback.key().equals(privateFileKey(directory, rollback.path()))) throw unavailable();
+            if (!rollback.key().equals(privateFileKey(directory, rollback.path())))
+                throw unavailable();
             directory.move(rollback.path(), directory, current);
             RecoveryJournalIoEvent.emit(journalId, "restore-rename", 0);
         }
@@ -274,20 +305,25 @@ final class PrivateDocumentJournal implements AutoCloseable {
     }
 
     private <T> T withJournal(JournalOperation<T> operation) throws IOException {
-        return withRoot(project.getRoot(), root -> {
-            try (var directory = root.newDirectoryStream(name(DIRECTORY), NOFOLLOW_LINKS)) {
-                verify(root, directory);
-                return operation.run(root, directory);
-            }
-        });
+        return withRoot(
+                project.getRoot(),
+                root -> {
+                    try (var directory = root.newDirectoryStream(name(DIRECTORY), NOFOLLOW_LINKS)) {
+                        verify(root, directory);
+                        return operation.run(root, directory);
+                    }
+                });
     }
 
-    private void verify(SecureDirectoryStream<Path> root, SecureDirectoryStream<Path> directory) throws IOException {
+    private void verify(SecureDirectoryStream<Path> root, SecureDirectoryStream<Path> directory)
+            throws IOException {
         verifyDirectory(root, rootKey);
         if (!attributes(root, name(".")).owner().equals(owner)) throw unavailable();
         if (!studioKey.equals(studioDirectoryKey(root))) throw unavailable();
         verifyDirectory(directory, studioKey);
-        if (lock == null || !lock.isValid() || !lockKey.equals(privateFileKey(directory, name(LOCK)))) {
+        if (lock == null
+                || !lock.isValid()
+                || !lockKey.equals(privateFileKey(directory, name(LOCK)))) {
             throw unavailable();
         }
     }
@@ -299,7 +335,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
         }
     }
 
-    private <T> T descend(SecureDirectoryStream<Path> directory, int depth, RootOperation<T> operation)
+    private <T> T descend(
+            SecureDirectoryStream<Path> directory, int depth, RootOperation<T> operation)
             throws IOException {
         if (depth == project.getNameCount()) {
             verifyDirectory(directory, rootKey);
@@ -315,21 +352,25 @@ final class PrivateDocumentJournal implements AutoCloseable {
         }
     }
 
-    private Object privateFileKey(SecureDirectoryStream<Path> directory, Path file) throws IOException {
+    private Object privateFileKey(SecureDirectoryStream<Path> directory, Path file)
+            throws IOException {
         final var attrs = attributes(directory, file);
-        if (!attrs.isRegularFile() || !attrs.owner().equals(owner)
-                || !attrs.permissions().equals(PRIVATE) || attrs.fileKey() == null) throw unavailable();
+        if (!attrs.isRegularFile()
+                || !attrs.owner().equals(owner)
+                || !attrs.permissions().equals(PRIVATE)
+                || attrs.fileKey() == null) throw unavailable();
         // Never open another descriptor for the lock inode. On POSIX, closing one
         // in this process can release an existing writer's advisory lock.
         if (!file.equals(name(LOCK))) {
             if (attrs.fileKey().equals(lockKey)) throw unavailable();
-            ProjectSourceFileReader.verifyPrivateRecoveryAccess(project.resolve(DIRECTORY).resolve(file),
-                    attrs.fileKey(), false);
+            ProjectSourceFileReader.verifyPrivateRecoveryAccess(
+                    project.resolve(DIRECTORY).resolve(file), attrs.fileKey(), false);
         }
         return attrs.fileKey();
     }
 
-    private Object directoryKey(SecureDirectoryStream<Path> directory, Path path) throws IOException {
+    private Object directoryKey(SecureDirectoryStream<Path> directory, Path path)
+            throws IOException {
         final var attrs = attributes(directory, path);
         if (!attrs.isDirectory() || attrs.fileKey() == null) throw unavailable();
         return attrs.fileKey();
@@ -337,30 +378,43 @@ final class PrivateDocumentJournal implements AutoCloseable {
 
     private Object studioDirectoryKey(SecureDirectoryStream<Path> root) throws IOException {
         final var attrs = attributes(root, name(DIRECTORY));
-        if (!attrs.isDirectory() || attrs.fileKey() == null || !attrs.owner().equals(owner)
-                || attrs.permissions().stream().anyMatch(FOREIGN_DIRECTORY_WRITE::contains)) throw unavailable();
-        ProjectSourceFileReader.verifyPrivateRecoveryAccess(project.resolve(DIRECTORY), attrs.fileKey(), true);
+        if (!attrs.isDirectory()
+                || attrs.fileKey() == null
+                || !attrs.owner().equals(owner)
+                || attrs.permissions().stream().anyMatch(FOREIGN_DIRECTORY_WRITE::contains))
+            throw unavailable();
+        ProjectSourceFileReader.verifyPrivateRecoveryAccess(
+                project.resolve(DIRECTORY), attrs.fileKey(), true);
         return attrs.fileKey();
     }
 
-    private void verifyDirectory(SecureDirectoryStream<Path> directory, Object key) throws IOException {
+    private void verifyDirectory(SecureDirectoryStream<Path> directory, Object key)
+            throws IOException {
         final var view = directory.getFileAttributeView(PosixFileAttributeView.class);
         if (view == null) throw unavailable();
         final var attrs = view.readAttributes();
         if (!attrs.isDirectory() || !key.equals(attrs.fileKey())) throw unavailable();
     }
 
-    private PosixFileAttributes attributes(SecureDirectoryStream<Path> directory, Path name) throws IOException {
-        final var view = directory.getFileAttributeView(name, PosixFileAttributeView.class, NOFOLLOW_LINKS);
+    private PosixFileAttributes attributes(SecureDirectoryStream<Path> directory, Path name)
+            throws IOException {
+        final var view =
+                directory.getFileAttributeView(name, PosixFileAttributeView.class, NOFOLLOW_LINKS);
         if (view == null) throw unavailable();
         return view.readAttributes();
     }
 
-    private FileChannel channel(SecureDirectoryStream<Path> directory, Path name,
-                                Set<? extends java.nio.file.OpenOption> options) throws IOException {
-        final var raw = directory.newByteChannel(name, options, PosixFilePermissions.asFileAttribute(PRIVATE));
+    private FileChannel channel(
+            SecureDirectoryStream<Path> directory,
+            Path name,
+            Set<? extends java.nio.file.OpenOption> options)
+            throws IOException {
+        final var raw =
+                directory.newByteChannel(
+                        name, options, PosixFilePermissions.asFileAttribute(PRIVATE));
         if (raw instanceof FileChannel file) {
-            RecoveryJournalIoEvent.emit(journalId, options.contains(CREATE_NEW) ? "create-open" : "open", 0);
+            RecoveryJournalIoEvent.emit(
+                    journalId, options.contains(CREATE_NEW) ? "create-open" : "open", 0);
             return file;
         }
         raw.close();
@@ -382,7 +436,8 @@ final class PrivateDocumentJournal implements AutoCloseable {
         return new IOException("Private document recovery is unavailable");
     }
 
-    @Override public void close() throws IOException {
+    @Override
+    public void close() throws IOException {
         try {
             if (lockChannel != null) lockChannel.close();
         } finally {
@@ -393,11 +448,14 @@ final class PrivateDocumentJournal implements AutoCloseable {
         }
     }
 
-    @FunctionalInterface private interface RootOperation<T> {
+    @FunctionalInterface
+    private interface RootOperation<T> {
         T run(SecureDirectoryStream<Path> root) throws IOException;
     }
 
-    @FunctionalInterface private interface JournalOperation<T> {
-        T run(SecureDirectoryStream<Path> root, SecureDirectoryStream<Path> directory) throws IOException;
+    @FunctionalInterface
+    private interface JournalOperation<T> {
+        T run(SecureDirectoryStream<Path> root, SecureDirectoryStream<Path> directory)
+                throws IOException;
     }
 }

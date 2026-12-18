@@ -1,10 +1,13 @@
 package p.studio.ui.javafx.data;
 
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
 import javafx.application.Platform;
-import javafx.collections.FXCollections;
-import javafx.collections.transformation.FilteredList;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -18,10 +21,6 @@ import p.studio.ui.javafx.code.CodeIcon;
 import p.studio.ui.javafx.components.StudioIconButton;
 import p.studio.ui.javafx.components.StudioTabs;
 
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.function.*;
-
 public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
     private final AppearanceContext context;
     private final ProjectData service;
@@ -29,14 +28,15 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
     private final Consumer<Throwable> report;
     private final String projectName;
     private final SimpleStringProperty footer = new SimpleStringProperty();
-    private final javafx.collections.ObservableList<ProjectData.Entry> entries = FXCollections.observableArrayList();
+    private final javafx.collections.ObservableList<ProjectData.Entry> entries =
+            FXCollections.observableArrayList();
     private final FilteredList<ProjectData.Entry> filtered = new FilteredList<>(entries);
     private final ListView<ProjectData.Entry> hierarchy = new ListView<>(filtered);
     private final TextField search = new TextField();
     private final ListView<String> uses = new ListView<>();
     private final StackPane work = new StackPane();
     private final Button add = new Button(), save = new Button(), cancel = new Button();
-    private final Map<String,TextField> inputs = new LinkedHashMap<>();
+    private final Map<String, TextField> inputs = new LinkedHashMap<>();
     private ProjectData.Catalog catalog = new ProjectData.Catalog(List.of(), List.of());
     private ProjectData.Document document;
     private DataModel model;
@@ -44,7 +44,11 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
     private boolean dirty, saving, loading, filling;
     private long generation;
 
-    public DataTab(AppearanceContext context, ProjectSession session, Executor worker, Consumer<Throwable> report) {
+    public DataTab(
+            AppearanceContext context,
+            ProjectSession session,
+            Executor worker,
+            Consumer<Throwable> report) {
         this.context = context;
         this.worker = worker;
         this.report = report;
@@ -66,10 +70,12 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         header.setRight(add);
         search.setId("data-search");
         search.getStyleClass().add("studio-field");
-        search.textProperty().addListener((o, previous, text) -> {
-            String term = text.strip().toLowerCase(Locale.ROOT);
-            filtered.setPredicate(entry -> entry.address().toLowerCase(Locale.ROOT).contains(term));
-        });
+        search.textProperty()
+                .addListener((o, previous, text) -> {
+                    String term = text.strip().toLowerCase(Locale.ROOT);
+                    filtered.setPredicate(
+                            entry -> entry.address().toLowerCase(Locale.ROOT).contains(term));
+                });
         var left = panel(new VBox(6, header, search), hierarchy);
         var right = panel(usedTitle, uses);
         hierarchy.setId("data-hierarchy");
@@ -79,7 +85,7 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         work.setId("data-workarea");
         work.setPadding(new Insets(12));
         var layout = new GridPane();
-        for (int percent : new int[]{25, 50, 25}) {
+        for (int percent : new int[] {25, 50, 25}) {
             var col = new ColumnConstraints();
             col.setPercentWidth(percent);
             layout.getColumnConstraints().add(col);
@@ -92,17 +98,23 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         configure(add, CodeIcon.ADD, "data.new", "data-new", this::create);
         configure(save, CodeIcon.SAVE, "banks.saveAtlas", "data-save", this::save);
         configure(cancel, CodeIcon.UNDO, "banks.cancelAtlas", "data-cancel", this::rollback);
-        hierarchy.getSelectionModel().selectedItemProperty().addListener((o, old, selected) -> {
-            if (filling) return;
-            if (selected != null) open(selected);
-            else if (!dirty && !saving) {
-                ++generation;
-                loading = false;
-                clear();
-                actions();
-            }
-        });
-        selectedProperty().addListener((o, old, selected) -> { if (selected && service != null && !dirty) refresh(); });
+        hierarchy
+                .getSelectionModel()
+                .selectedItemProperty()
+                .addListener((o, old, selected) -> {
+                    if (filling) return;
+                    if (selected != null) open(selected);
+                    else if (!dirty && !saving) {
+                        ++generation;
+                        loading = false;
+                        clear();
+                        actions();
+                    }
+                });
+        selectedProperty()
+                .addListener((o, old, selected) -> {
+                    if (selected && service != null && !dirty) refresh();
+                });
         context.onClose(() -> generation++);
         actions();
     }
@@ -121,7 +133,9 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         button.setOnAction(e -> action.run());
     }
 
-    public ReadOnlyStringProperty footerInformationProperty() { return footer; }
+    public ReadOnlyStringProperty footerInformationProperty() {
+        return footer;
+    }
 
     private void actions() {
         add.setDisable(service == null || loading || saving || dirty || catalog.models().isEmpty());
@@ -131,12 +145,20 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         cancel.setDisable(saving || !dirty);
     }
 
-    private <T> void run(long ticket, Supplier<T> read, Consumer<T> success, Consumer<Throwable> failure) {
-        CompletableFuture.supplyAsync(read, worker).whenComplete((value, error) -> Platform.runLater(() -> {
-            if (generation != ticket || context.isClosed()) return;
-            if (error == null) success.accept(value);
-            else failure.accept(error instanceof CompletionException && error.getCause() != null ? error.getCause() : error);
-        }));
+    private <T> void run(
+            long ticket, Supplier<T> read, Consumer<T> success, Consumer<Throwable> failure) {
+        CompletableFuture.supplyAsync(read, worker)
+                .whenComplete((value, error) ->
+                        Platform.runLater(() -> {
+                            if (generation != ticket || context.isClosed()) return;
+                            if (error == null) success.accept(value);
+                            else
+                                failure.accept(
+                                        error instanceof CompletionException
+                                                        && error.getCause() != null
+                                                ? error.getCause()
+                                                : error);
+                        }));
     }
 
     private void clear() {
@@ -159,14 +181,19 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         loading = true;
         spin();
         actions();
-        run(ticket, service::catalog, found -> {
-            loading = false;
-            catalog = found;
-            entries.setAll(found.entries());
-            work.getChildren().clear();
-            if (found.models().isEmpty()) work.getChildren().add(new Label(context.text("data.noModels")));
-            actions();
-        }, this::loadFailed);
+        run(
+                ticket,
+                service::catalog,
+                found -> {
+                    loading = false;
+                    catalog = found;
+                    entries.setAll(found.entries());
+                    work.getChildren().clear();
+                    if (found.models().isEmpty())
+                        work.getChildren().add(new Label(context.text("data.noModels")));
+                    actions();
+                },
+                this::loadFailed);
     }
 
     private void loadFailed(Throwable failure) {
@@ -188,14 +215,26 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         loading = true;
         spin();
         actions();
-        run(ticket, () -> service.open(entry), loaded -> {
-            loading = false;
-            document = loaded;
-            model = catalog.models().stream().filter(m -> m.name().equals(entry.model())).findFirst().orElseThrow();
-            render(loaded.values());
-            footer.set(projectName + " / " + entry.address());
-            run(ticket, () -> service.uses(entry), names -> uses.getItems().setAll(names), report);
-        }, this::loadFailed);
+        run(
+                ticket,
+                () -> service.open(entry),
+                loaded -> {
+                    loading = false;
+                    document = loaded;
+                    model =
+                            catalog.models().stream()
+                                    .filter(m -> m.name().equals(entry.model()))
+                                    .findFirst()
+                                    .orElseThrow();
+                    render(loaded.values());
+                    footer.set(projectName + " / " + entry.address());
+                    run(
+                            ticket,
+                            () -> service.uses(entry),
+                            names -> uses.getItems().setAll(names),
+                            report);
+                },
+                this::loadFailed);
     }
 
     private void create() {
@@ -209,16 +248,28 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         var name = new TextField();
         name.setId("data-new-name");
         var pane = dialog.getDialogPane();
-        pane.setContent(new VBox(8, new Label(context.text("data.model")), types,
-                new HBox(4, new Label(AssetNamespace.ROM.addressPrefix()), name)));
+        pane.setContent(
+                new VBox(
+                        8,
+                        new Label(context.text("data.model")),
+                        types,
+                        new HBox(4, new Label(AssetNamespace.ROM.addressPrefix()), name)));
         pane.getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
         var ok = pane.lookupButton(ButtonType.OK);
-        Runnable check = () -> {
-            try {
-                String address = AssetNamespace.ROM.address(AssetNamespace.ROM.authoringFolder(name.getText()));
-                ok.setDisable(catalog.entries().stream().anyMatch(e -> AssetNamespace.overlaps(e.address(), address)));
-            } catch (IllegalArgumentException invalid) { ok.setDisable(true); }
-        };
+        Runnable check =
+                () -> {
+                    try {
+                        String address =
+                                AssetNamespace.ROM.address(
+                                        AssetNamespace.ROM.authoringFolder(name.getText()));
+                        ok.setDisable(
+                                catalog.entries().stream()
+                                        .anyMatch(e ->
+                                                AssetNamespace.overlaps(e.address(), address)));
+                    } catch (IllegalArgumentException invalid) {
+                        ok.setDisable(true);
+                    }
+                };
         name.textProperty().addListener((o, a, b) -> check.run());
         check.run();
         try (var theme = context.child()) {
@@ -229,13 +280,20 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         hierarchy.getSelectionModel().clearSelection();
         clear();
         newName = name.getText().strip();
-        model = catalog.models().stream().filter(m -> m.name().equals(types.getValue())).findFirst().orElseThrow();
+        model =
+                catalog.models().stream()
+                        .filter(m -> m.name().equals(types.getValue()))
+                        .findFirst()
+                        .orElseThrow();
         dirty = true;
         render(model.initialValues());
-        footer.set(projectName + " / " + AssetNamespace.ROM.address(AssetNamespace.ROM.authoringFolder(newName)));
+        footer.set(
+                projectName
+                        + " / "
+                        + AssetNamespace.ROM.address(AssetNamespace.ROM.authoringFolder(newName)));
     }
 
-    private void render(Map<String,Object> stored) {
+    private void render(Map<String, Object> stored) {
         inputs.clear();
         var title = new Label(model.name());
         title.getStyleClass().add("studio-title");
@@ -247,7 +305,11 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
             var input = new TextField(String.valueOf(value));
             input.setId("data-field-" + field.name());
             input.getStyleClass().add("studio-field");
-            input.textProperty().addListener((o, a, b) -> { dirty = true; actions(); });
+            input.textProperty()
+                    .addListener((o, a, b) -> {
+                        dirty = true;
+                        actions();
+                    });
             GridPane.setHgrow(input, Priority.ALWAYS);
             form.addRow(inputs.size(), new Label(field.name()), input);
             inputs.put(field.name(), input);
@@ -262,15 +324,19 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         actions();
     }
 
-    private Map<String,Object> values() {
-        var result = new LinkedHashMap<String,Object>();
+    private Map<String, Object> values() {
+        var result = new LinkedHashMap<String, Object>();
         if (model == null) return null;
         try {
             for (var field : model.fields()) {
                 String text = inputs.get(field.name()).getText();
-                result.put(field.name(), field.kind() == DataModel.Kind.STRING ? text : Integer.valueOf(text));
+                result.put(
+                        field.name(),
+                        field.kind() == DataModel.Kind.STRING ? text : Integer.valueOf(text));
             }
-        } catch (NumberFormatException invalid) { return null; }
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
         return result;
     }
 
@@ -284,43 +350,64 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         saving = true;
         work.setDisable(true);
         actions();
-        run(ticket, () -> expected == null ? service.create(name, schema, values) : service.save(expected, schema, values), stored -> {
-            saving = false;
-            work.setDisable(false);
-            dirty = false;
-            if (expected == null) {
-                var updated = new ArrayList<>(entries);
-                updated.add(stored.entry());
-                updated.sort(Comparator.comparing(ProjectData.Entry::address));
-                catalog = new ProjectData.Catalog(catalog.models(), updated);
-                filling = true;
-                search.clear();
-                entries.setAll(updated);
-                hierarchy.getSelectionModel().select(stored.entry());
-                filling = false;
-            }
-            document = stored;
-            newName = null;
-            render(stored.values());
-            footer.set(projectName + " / " + stored.entry().address());
-            run(ticket, () -> service.uses(stored.entry()), names -> uses.getItems().setAll(names), report);
-        }, failure -> {
-            saving = false;
-            work.setDisable(false);
-            actions();
-            report.accept(failure);
-        });
+        run(
+                ticket,
+                () ->
+                        expected == null
+                                ? service.create(name, schema, values)
+                                : service.save(expected, schema, values),
+                stored -> {
+                    saving = false;
+                    work.setDisable(false);
+                    dirty = false;
+                    if (expected == null) {
+                        var updated = new ArrayList<>(entries);
+                        updated.add(stored.entry());
+                        updated.sort(Comparator.comparing(ProjectData.Entry::address));
+                        catalog = new ProjectData.Catalog(catalog.models(), updated);
+                        filling = true;
+                        search.clear();
+                        entries.setAll(updated);
+                        hierarchy.getSelectionModel().select(stored.entry());
+                        filling = false;
+                    }
+                    document = stored;
+                    newName = null;
+                    render(stored.values());
+                    footer.set(projectName + " / " + stored.entry().address());
+                    run(
+                            ticket,
+                            () -> service.uses(stored.entry()),
+                            names -> uses.getItems().setAll(names),
+                            report);
+                },
+                failure -> {
+                    saving = false;
+                    work.setDisable(false);
+                    actions();
+                    report.accept(failure);
+                });
     }
 
     private void rollback() {
-        if (document == null) { clear(); actions(); }
-        else { dirty = false; render(document.values()); }
+        if (document == null) {
+            clear();
+            actions();
+        } else {
+            dirty = false;
+            render(document.values());
+        }
     }
 
     public boolean confirmLeave() {
         if (saving) return false;
         if (!dirty) return true;
-        var dialog = new Alert(Alert.AlertType.CONFIRMATION, context.text("data.discard"), ButtonType.OK, ButtonType.CANCEL);
+        var dialog =
+                new Alert(
+                        Alert.AlertType.CONFIRMATION,
+                        context.text("data.discard"),
+                        ButtonType.OK,
+                        ButtonType.CANCEL);
         dialog.initOwner(work.getScene().getWindow());
         try (var theme = context.child()) {
             theme.attach(dialog.getDialogPane());
@@ -328,7 +415,11 @@ public final class DataTab extends Tab implements StudioTabs.NavigationGuard {
         }
     }
 
-    @Override public void beforeLeaving(Runnable navigate) {
-        if (confirmLeave()) { if (dirty) rollback(); navigate.run(); }
+    @Override
+    public void beforeLeaving(Runnable navigate) {
+        if (confirmLeave()) {
+            if (dirty) rollback();
+            navigate.run();
+        }
     }
 }

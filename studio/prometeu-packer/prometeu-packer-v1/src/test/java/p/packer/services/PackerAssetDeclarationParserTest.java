@@ -1,6 +1,11 @@
 package p.packer.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.packer.messages.assets.AssetFamilyCatalog;
@@ -8,21 +13,18 @@ import p.packer.messages.assets.OutputCodecCatalog;
 import p.packer.messages.diagnostics.PackerDiagnosticCategory;
 import p.packer.testing.PackerFixtureLocator;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 final class PackerAssetDeclarationParserTest {
-    private final PackerAssetDeclarationParser parser = new PackerAssetDeclarationParser(new ObjectMapper());
+    private final PackerAssetDeclarationParser parser =
+            new PackerAssetDeclarationParser(new ObjectMapper());
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void parsesValidDeclarationFixture() {
-        final var result = parser.parse(PackerFixtureLocator.fixtureRoot("workspaces/managed-basic/assets/ui/atlas/asset.json"));
+        final var result =
+                parser.parse(
+                        PackerFixtureLocator.fixtureRoot(
+                                "workspaces/managed-basic/assets/ui/atlas/asset.json"));
 
         assertTrue(result.valid());
         assertNotNull(result.declaration());
@@ -39,7 +41,9 @@ final class PackerAssetDeclarationParserTest {
     @Test
     void parsesPipelineMetadataAsDedicatedOutputObject() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-pipeline",
@@ -64,13 +68,22 @@ final class PackerAssetDeclarationParserTest {
         assertTrue(result.valid());
         assertEquals(2, result.declaration().outputPipelineMetadata().size());
         assertTrue(result.declaration().outputPipelineMetadata().get("normalized").asBoolean());
-        assertEquals(128, result.declaration().outputPipelineMetadata().get("samples").path("1").path("length").asInt());
+        assertEquals(
+                128,
+                result.declaration()
+                        .outputPipelineMetadata()
+                        .get("samples")
+                        .path("1")
+                        .path("length")
+                        .asInt());
     }
 
     @Test
     void parsesSceneBankDeclaration() throws Exception {
         final Path manifest = tempDir.resolve("scene-asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-scene",
@@ -95,7 +108,9 @@ final class PackerAssetDeclarationParserTest {
     @Test
     void parsesLegacySceneBankDeclarationFormatAsTilemapContract() throws Exception {
         final Path manifest = tempDir.resolve("legacy-scene-asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-scene-legacy",
@@ -120,7 +135,9 @@ final class PackerAssetDeclarationParserTest {
     @Test
     void rejectsNonObjectPipelineMetadata() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-pipeline",
@@ -138,13 +155,17 @@ final class PackerAssetDeclarationParserTest {
         final var result = parser.parse(manifest);
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("output.pipeline")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic -> diagnostic.message().contains("output.pipeline")));
     }
 
     @Test
     void parsesPaletteDeclarationsUsingExplicitIndexContract() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-palette-contract",
@@ -172,14 +193,32 @@ final class PackerAssetDeclarationParserTest {
 
         assertTrue(result.valid());
         assertTrue(result.declaration().outputPipelineMetadata().get("palettes").isArray());
-        assertEquals(1, result.declaration().outputPipelineMetadata().get("palettes").get(0).path("index").asInt());
-        assertEquals(0xFF0000FF, result.declaration().outputPipelineMetadata().get("palettes").get(0).path("palette").path("rgba8888").get(0).asInt());
+        assertEquals(
+                1,
+                result.declaration()
+                        .outputPipelineMetadata()
+                        .get("palettes")
+                        .get(0)
+                        .path("index")
+                        .asInt());
+        assertEquals(
+                0xFF0000FF,
+                result.declaration()
+                        .outputPipelineMetadata()
+                        .get("palettes")
+                        .get(0)
+                        .path("palette")
+                        .path("rgba8888")
+                        .get(0)
+                        .asInt());
     }
 
     @Test
     void rejectsPaletteDeclarationsWithDuplicateIndices() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-palette-duplicate",
@@ -212,13 +251,18 @@ final class PackerAssetDeclarationParserTest {
         final var result = parser.parse(manifest);
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("duplicate palette index 0")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.message().contains("duplicate palette index 0")));
     }
 
     @Test
     void acceptsHighAuthoringIndexForOnePublishedPalette() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-palette-too-high",
@@ -249,35 +293,58 @@ final class PackerAssetDeclarationParserTest {
 
     @Test
     void rejectsMalformedJsonWithStructuralDiagnostic() {
-        final var result = parser.parse(PackerFixtureLocator.fixtureRoot("workspaces/invalid-malformed/assets/bad/asset.json"));
+        final var result =
+                parser.parse(
+                        PackerFixtureLocator.fixtureRoot(
+                                "workspaces/invalid-malformed/assets/bad/asset.json"));
 
         assertFalse(result.valid());
         assertNull(result.declaration());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.category() == PackerDiagnosticCategory.STRUCTURAL));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.category() == PackerDiagnosticCategory.STRUCTURAL));
     }
 
     @Test
     void rejectsMissingRequiredFields() {
-        final var result = parser.parse(PackerFixtureLocator.fixtureRoot("workspaces/invalid-missing-fields/assets/bad/asset.json"));
+        final var result =
+                parser.parse(
+                        PackerFixtureLocator.fixtureRoot(
+                                "workspaces/invalid-missing-fields/assets/bad/asset.json"));
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("name")));
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("asset_uuid")));
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("format")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic -> diagnostic.message().contains("name")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic -> diagnostic.message().contains("asset_uuid")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic -> diagnostic.message().contains("format")));
     }
 
     @Test
     void rejectsUnsupportedSchemaVersion() {
-        final var result = parser.parse(PackerFixtureLocator.fixtureRoot("workspaces/invalid-version/assets/bad/asset.json"));
+        final var result =
+                parser.parse(
+                        PackerFixtureLocator.fixtureRoot(
+                                "workspaces/invalid-version/assets/bad/asset.json"));
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.category() == PackerDiagnosticCategory.VERSIONING));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.category() == PackerDiagnosticCategory.VERSIONING));
     }
 
     @Test
     void rejectsLegacyInputsField() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-outside",
@@ -292,13 +359,18 @@ final class PackerAssetDeclarationParserTest {
         final var result = parser.parse(manifest);
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("no longer supported")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.message().contains("no longer supported")));
     }
 
     @Test
     void rejectsUnknownAssetFamily() throws Exception {
         final Path manifest = tempDir.resolve("asset.json");
-        Files.writeString(manifest, """
+        Files.writeString(
+                manifest,
+                """
                 {
                   "schema_version": 1,
                   "asset_uuid": "uuid-video",
@@ -312,6 +384,9 @@ final class PackerAssetDeclarationParserTest {
         final var result = parser.parse(manifest);
 
         assertFalse(result.valid());
-        assertTrue(result.diagnostics().stream().anyMatch(diagnostic -> diagnostic.message().contains("Field 'type' must be one of")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .anyMatch(diagnostic ->
+                                diagnostic.message().contains("Field 'type' must be one of")));
     }
 }

@@ -1,19 +1,15 @@
 package p.studio.compiler.pbs.semantics;
 
-import p.studio.compiler.pbs.ast.PbsAst;
-import p.studio.compiler.source.identifiers.ModuleId;
-
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.source.identifiers.ModuleId;
 
 public final class PbsGlobalDependencySupport {
-    private PbsGlobalDependencySupport() {
-    }
+    private PbsGlobalDependencySupport() {}
 
-    public record GlobalRef(
-            ModuleId moduleId,
-            String globalName) {
+    public record GlobalRef(ModuleId moduleId, String globalName) {
         public GlobalRef {
             moduleId = moduleId == null ? ModuleId.none() : moduleId;
         }
@@ -25,7 +21,12 @@ public final class PbsGlobalDependencySupport {
             final Set<String> localGlobals,
             final Map<String, GlobalRef> importedGlobalsByLocalName) {
         final var dependencies = new LinkedHashSet<GlobalRef>();
-        collectRecursive(expression, currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+        collectRecursive(
+                expression,
+                currentModuleId,
+                localGlobals,
+                importedGlobalsByLocalName,
+                dependencies);
         return dependencies;
     }
 
@@ -50,36 +51,81 @@ public final class PbsGlobalDependencySupport {
             return;
         }
         if (expression instanceof PbsAst.GroupExpr groupExpr) {
-            collectRecursive(groupExpr.expression(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            collectRecursive(
+                    groupExpr.expression(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
             return;
         }
         if (expression instanceof PbsAst.UnaryExpr unaryExpr) {
-            collectRecursive(unaryExpr.expression(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            collectRecursive(
+                    unaryExpr.expression(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
             return;
         }
         if (expression instanceof PbsAst.BinaryExpr binaryExpr) {
-            collectRecursive(binaryExpr.left(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
-            collectRecursive(binaryExpr.right(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            collectRecursive(
+                    binaryExpr.left(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
+            collectRecursive(
+                    binaryExpr.right(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
             return;
         }
         if (expression instanceof PbsAst.MemberExpr memberExpr) {
-            collectRecursive(memberExpr.receiver(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            collectRecursive(
+                    memberExpr.receiver(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
             return;
         }
         if (expression instanceof PbsAst.ArrayLiteralExpr literal) {
-            for (var value : literal.elements()) collectRecursive(value, currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            for (var value : literal.elements())
+                collectRecursive(
+                        value,
+                        currentModuleId,
+                        localGlobals,
+                        importedGlobalsByLocalName,
+                        dependencies);
             return;
         }
         if (expression instanceof PbsAst.IndexExpr index) {
-            collectRecursive(index.receiver(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
-            collectRecursive(index.index(), currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+            collectRecursive(
+                    index.receiver(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
+            collectRecursive(
+                    index.index(),
+                    currentModuleId,
+                    localGlobals,
+                    importedGlobalsByLocalName,
+                    dependencies);
             return;
         }
         if (expression instanceof PbsAst.NewExpr newExpr) {
             for (final var argument : newExpr.arguments()) {
-                collectRecursive(argument, currentModuleId, localGlobals, importedGlobalsByLocalName, dependencies);
+                collectRecursive(
+                        argument,
+                        currentModuleId,
+                        localGlobals,
+                        importedGlobalsByLocalName,
+                        dependencies);
             }
         }
     }
 }
-

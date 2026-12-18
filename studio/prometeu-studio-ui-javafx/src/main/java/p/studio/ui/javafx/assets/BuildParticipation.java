@@ -12,12 +12,14 @@ final class BuildParticipation {
     private BuildParticipation() {}
 
     static void show(Labeled control, AppearanceContext context, boolean included) {
-        control.setText(context.text(included ? "banks.build.shortIncluded" : "banks.build.shortExcluded"));
+        control.setText(
+                context.text(included ? "banks.build.shortIncluded" : "banks.build.shortExcluded"));
         style(control, included);
     }
 
     static void style(Labeled control, boolean included) {
-        if (!control.getStyleClass().contains("build-participation")) control.getStyleClass().add("build-participation");
+        if (!control.getStyleClass().contains("build-participation"))
+            control.getStyleClass().add("build-participation");
         control.pseudoClassStateChanged(INCLUDED, included);
         control.pseudoClassStateChanged(EXCLUDED, !included);
     }

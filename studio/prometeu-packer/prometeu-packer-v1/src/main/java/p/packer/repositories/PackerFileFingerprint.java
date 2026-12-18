@@ -1,14 +1,12 @@
 package p.packer.repositories;
 
-import p.packer.models.PackerFileProbe;
-
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import p.packer.models.PackerFileProbe;
 
 final class PackerFileFingerprint {
-    private PackerFileFingerprint() {
-    }
+    private PackerFileFingerprint() {}
 
     static String sha256(final PackerFileProbe fileProbe) {
         try {

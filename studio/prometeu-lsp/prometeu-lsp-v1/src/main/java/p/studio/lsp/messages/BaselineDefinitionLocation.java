@@ -3,11 +3,7 @@ package p.studio.lsp.messages;
 import java.util.Objects;
 
 public record BaselineDefinitionLocation(
-        String uri,
-        int startLine,
-        int startCharacter,
-        int endLine,
-        int endCharacter) {
+        String uri, int startLine, int startCharacter, int endLine, int endCharacter) {
 
     public BaselineDefinitionLocation {
         uri = requireText(uri, "uri");
@@ -16,9 +12,7 @@ public record BaselineDefinitionLocation(
         }
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

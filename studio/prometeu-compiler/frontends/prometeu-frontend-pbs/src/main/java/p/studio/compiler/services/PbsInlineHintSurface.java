@@ -1,13 +1,9 @@
 package p.studio.compiler.services;
 
+import java.util.Objects;
 import p.studio.compiler.source.Span;
 
-import java.util.Objects;
-
-public record PbsInlineHintSurface(
-        Span anchorSpan,
-        String label,
-        String category) {
+public record PbsInlineHintSurface(Span anchorSpan, String label, String category) {
 
     public PbsInlineHintSurface {
         anchorSpan = Objects.requireNonNull(anchorSpan, "anchorSpan");

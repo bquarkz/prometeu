@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /** Tracks the lifetime of asynchronous inspection replies within one Play session. */
 final class DebugInspectionEpoch {
-    record Token(String runId, String programSha256, long pause, long selection) { }
+    record Token(String runId, String programSha256, long pause, long selection) {}
 
     private String runId;
     private String programSha256;
@@ -44,6 +44,8 @@ final class DebugInspectionEpoch {
     }
 
     synchronized boolean isCurrent(Token token) {
-        return paused && token != null && token.equals(new Token(runId, programSha256, pause, selection));
+        return paused
+                && token != null
+                && token.equals(new Token(runId, programSha256, pause, selection));
     }
 }

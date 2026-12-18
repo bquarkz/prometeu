@@ -1,8 +1,7 @@
 package p.studio.compiler.pbs.stdlib;
 
-import p.studio.AppMode;
-
 import java.util.Optional;
+import p.studio.AppMode;
 
 public final class EmptyStdlibEnvironmentResolver implements StdlibEnvironmentResolver {
     private static final StdlibEnvironment EMPTY = (project, pathSegments) -> Optional.empty();
@@ -12,4 +11,3 @@ public final class EmptyStdlibEnvironmentResolver implements StdlibEnvironmentRe
         return EMPTY;
     }
 }
-

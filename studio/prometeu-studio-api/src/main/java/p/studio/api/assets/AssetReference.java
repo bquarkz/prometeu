@@ -1,6 +1,7 @@
 package p.studio.api.assets;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /** Stable Studio identity for an asset, independent of the backing asset provider. */
 public record AssetReference(String value) {
@@ -20,7 +21,7 @@ public record AssetReference(String value) {
     }
 
     public static AssetReference forAssetUuid(String uuid) {
-        return new AssetReference(ASSET_UUID_PREFIX + java.util.UUID.fromString(uuid));
+        return new AssetReference(ASSET_UUID_PREFIX + UUID.fromString(uuid));
     }
 
     public boolean isAssetUuidReference() {
@@ -35,7 +36,8 @@ public record AssetReference(String value) {
     }
 
     public static AssetReference forRelativeAssetRoot(String relativeAssetRoot) {
-        final String normalized = Objects.requireNonNull(relativeAssetRoot, "relativeAssetRoot").trim();
+        final String normalized =
+                Objects.requireNonNull(relativeAssetRoot, "relativeAssetRoot").trim();
         if (normalized.isBlank()) {
             throw new IllegalArgumentException("relativeAssetRoot must not be blank");
         }

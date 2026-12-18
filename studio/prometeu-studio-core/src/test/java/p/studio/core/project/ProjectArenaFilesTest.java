@@ -1,41 +1,70 @@
 package p.studio.core.project;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.api.project.EditorScene.BehaviourReferenceField;
-import p.studio.api.project.EditorScene.GameObject;
-import p.studio.api.project.EditorScene.IntegerField;
-import p.studio.api.project.EditorScene.Placement;
-import p.studio.api.project.EditorScene.PropertyKey;
-import p.studio.api.project.EditorScene.Transform;
+import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.EditorScene;
+import p.studio.api.project.EditorScene.BehaviourReferenceField;
+import p.studio.api.project.EditorScene.BehaviourUI;
+import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.GameObjectUI;
+import p.studio.api.project.EditorScene.GlyphUI;
+import p.studio.api.project.EditorScene.IntegerField;
+import p.studio.api.project.EditorScene.IntegerProperty;
+import p.studio.api.project.EditorScene.Placement;
+import p.studio.api.project.EditorScene.PropertyKey;
+import p.studio.api.project.EditorScene.Transform;
+import p.studio.api.project.EditorScene.UIRect;
+import p.studio.api.project.ScenePlayComposition.Row;
 
 class ProjectArenaFilesTest {
     @TempDir Path project;
 
-    @Test void uiHierarchySurvivesReopenAndCountsAsSceneContent() {
+    @Test
+    void uiHierarchySurvivesReopenAndCountsAsSceneContent() {
         var scene = ProjectSceneFiles.create(project, "Hud");
         assertTrue(scene.composition().ui().isEmpty());
-        var point = p.studio.api.project.EditorScene.UIPoint.CENTER;
+        var point = EditorScene.UIPoint.CENTER;
         assertEquals(2, point.x(5));
         assertEquals(3, point.y(7));
-        assertEquals(5, p.studio.api.project.EditorScene.UIPoint.BOTTOM_RIGHT.x(5));
-        var bank = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var glyph = new p.studio.api.project.EditorScene.GlyphUI(bank, "tile", "palette");
-        var child = new p.studio.api.project.EditorScene.GameObjectUI("child", "Child", -3, 4, 5, 7,
-                point, point, List.of(new p.studio.api.project.EditorScene.BehaviourUI(java.util.UUID.randomUUID().toString(), "GlyphUI", glyph, java.util.Map.of(), java.util.Map.of())), List.of());
-        var root = new p.studio.api.project.EditorScene.GameObjectUI("root", "Root", 1, 2, 10, 20,
-                point, point, List.of(), List.of(child));
+        assertEquals(5, EditorScene.UIPoint.BOTTOM_RIGHT.x(5));
+        var bank = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        var glyph = new GlyphUI(bank, "tile", "palette");
+        var child =
+                new GameObjectUI(
+                        "child",
+                        "Child",
+                        -3,
+                        4,
+                        5,
+                        7,
+                        point,
+                        point,
+                        List.of(
+                                new BehaviourUI(
+                                        UUID.randomUUID().toString(),
+                                        "GlyphUI",
+                                        glyph,
+                                        Map.of(),
+                                        Map.of())),
+                        List.of());
+        var root =
+                new GameObjectUI(
+                        "root", "Root", 1, 2, 10, 20, point, point, List.of(), List.of(child));
         scene.setUI(List.of(root));
         assertFalse(scene.deleteIfEmpty());
         assertEquals(List.of(root), ProjectSceneFiles.list(project).getFirst().composition().ui());
@@ -43,46 +72,58 @@ class ProjectArenaFilesTest {
         assertEquals(List.of(root), scene.composition().ui());
     }
 
-    @Test void uiAlignmentUsesIndependentPointsWithoutClippingToParent() {
-        var topLeft = p.studio.api.project.EditorScene.UIPoint.TOP_LEFT;
-        var center = p.studio.api.project.EditorScene.UIPoint.CENTER;
-        var rect = new p.studio.api.project.EditorScene.UIRect(0, 0, 640, 360);
-        var component = new p.studio.api.project.EditorScene.GameObjectUI("hud", "HUD", 4, 4, 0, 0,
-                topLeft, center, List.of(), List.of());
-        assertEquals(new p.studio.api.project.EditorScene.UIRect(0, 0, 8, 8), component.glyphBounds(component.bounds(rect), 8, 8));
-        var centered = new p.studio.api.project.EditorScene.GameObjectUI("child", "Child", -3, 2, 5, 7,
-                center, center, List.of(), List.of());
-        assertEquals(new p.studio.api.project.EditorScene.UIRect(1, 6, 5, 7), centered.bounds(new p.studio.api.project.EditorScene.UIRect(4, 4, 5, 7)));
+    @Test
+    void uiAlignmentUsesIndependentPointsWithoutClippingToParent() {
+        var topLeft = EditorScene.UIPoint.TOP_LEFT;
+        var center = EditorScene.UIPoint.CENTER;
+        var rect = new UIRect(0, 0, 640, 360);
+        var component =
+                new GameObjectUI("hud", "HUD", 4, 4, 0, 0, topLeft, center, List.of(), List.of());
+        assertEquals(new UIRect(0, 0, 8, 8), component.glyphBounds(component.bounds(rect), 8, 8));
+        var centered =
+                new GameObjectUI(
+                        "child", "Child", -3, 2, 5, 7, center, center, List.of(), List.of());
+        assertEquals(new UIRect(1, 6, 5, 7), centered.bounds(new UIRect(4, 4, 5, 7)));
     }
 
-    @Test void legacyGlyphAlignmentIsIgnoredWithoutRewritingAndRemovedOnSave() throws Exception {
+    @Test
+    void legacyGlyphAlignmentIsIgnoredWithoutRewritingAndRemovedOnSave() throws Exception {
         var scene = ProjectSceneFiles.create(project, "Legacy UI");
         var file = project.resolve("scenes/Legacy UI.json");
-        String old = """
+        String old =
+                """
                 {"gameObjects":[],"ui":[{"id":"parent","name":"Parent","x":0,"y":0,"width":8,"height":8,
                 "anchor":"TOP_LEFT","pivot":"CENTER","children":[],"extensions":[{"kind":"glyph","glyph":{
                 "bank":"00000000-0000-0000-0000-000000000001","tile":"heart","palette":"red","anchor":"BOTTOM_RIGHT","pivot":"TOP"}}]}]}
                 """;
         Files.writeString(file, old);
         var ui = scene.composition().ui();
-        assertEquals(ui.getFirst().behaviours().getFirst().id(), scene.composition().ui().getFirst().behaviours().getFirst().id());
+        assertEquals(
+                ui.getFirst().behaviours().getFirst().id(),
+                scene.composition().ui().getFirst().behaviours().getFirst().id());
         assertEquals(old, Files.readString(file));
-        assertEquals(p.studio.api.project.EditorScene.UIPoint.CENTER, ui.getFirst().pivot());
+        assertEquals(EditorScene.UIPoint.CENTER, ui.getFirst().pivot());
         scene.setUI(ui);
-        var glyph = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours/0/glyph");
-        assertFalse(glyph.has("anchor")); assertFalse(glyph.has("pivot"));
+        var glyph = new ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours/0/glyph");
+        assertFalse(glyph.has("anchor"));
+        assertFalse(glyph.has("pivot"));
         Files.writeString(file, old);
         scene.setAutoEnter(false);
-        glyph = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours/0/glyph");
-        assertFalse(glyph.has("anchor")); assertFalse(glyph.has("pivot"));
-        Files.writeString(file, old.replace("\"tile\":\"heart\"", "\"surprise\":true,\"tile\":\"heart\""));
+        glyph = new ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours/0/glyph");
+        assertFalse(glyph.has("anchor"));
+        assertFalse(glyph.has("pivot"));
+        Files.writeString(
+                file, old.replace("\"tile\":\"heart\"", "\"surprise\":true,\"tile\":\"heart\""));
         assertThrows(IllegalArgumentException.class, scene::composition);
     }
 
-    @Test void legacyGlyphsKeepOrderAndDistinctStableAttachmentIds() throws Exception {
+    @Test
+    void legacyGlyphsKeepOrderAndDistinctStableAttachmentIds() throws Exception {
         var scene = ProjectSceneFiles.create(project, "Legacy attachments");
         var file = project.resolve("scenes/Legacy attachments.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[],"ui":[{"id":"hud","name":"HUD","x":0,"y":0,"width":8,"height":8,
                 "anchor":"TOP_LEFT","pivot":"CENTER","children":[],"extensions":[
                 {"kind":"glyph","glyph":{"bank":"00000000-0000-0000-0000-000000000001","tile":"first","palette":"red"}},
@@ -90,20 +131,31 @@ class ProjectArenaFilesTest {
                 """);
         var ui = scene.composition().ui();
         var behaviours = ui.getFirst().behaviours();
-        assertEquals(List.of("first", "second"), behaviours.stream().map(b -> b.glyph().tile()).toList());
+        assertEquals(
+                List.of("first", "second"),
+                behaviours.stream().map(b -> b.glyph().tile()).toList());
         assertNotEquals(behaviours.get(0).id(), behaviours.get(1).id());
         assertEquals(behaviours, scene.composition().ui().getFirst().behaviours());
         scene.setUI(ui);
-        assertEquals(behaviours, ProjectSceneFiles.list(project).getFirst().composition().ui().getFirst().behaviours());
-        var persisted = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).at("/ui/0");
+        assertEquals(
+                behaviours,
+                ProjectSceneFiles.list(project)
+                        .getFirst()
+                        .composition()
+                        .ui()
+                        .getFirst()
+                        .behaviours());
+        var persisted = new ObjectMapper().readTree(file.toFile()).at("/ui/0");
         assertFalse(persisted.has("extensions"));
         assertEquals(2, persisted.path("behaviours").size());
     }
 
-    @Test void oldAndCanonicalGlyphNamesMigrateWithoutChangingIdsOrOpeningFile() throws Exception {
+    @Test
+    void oldAndCanonicalGlyphNamesMigrateWithoutChangingIdsOrOpeningFile() throws Exception {
         var scene = ProjectSceneFiles.create(project, "Mixed glyphs");
         var file = project.resolve("scenes/Mixed glyphs.json");
-        var original = """
+        var original =
+                """
                 {"gameObjects":[],"ui":[{"id":"hud","name":"HUD","x":0,"y":0,"width":8,"height":8,
                 "anchor":"TOP_LEFT","pivot":"CENTER","children":[],"behaviours":[
                 {"id":"old","type":"UIGlyph","glyph":{"bank":"00000000-0000-0000-0000-000000000001","tile":"first","palette":"red"}},
@@ -112,16 +164,21 @@ class ProjectArenaFilesTest {
         Files.writeString(file, original);
         var ui = scene.composition().ui();
         assertEquals(original, Files.readString(file));
-        assertEquals(List.of("old", "new"), ui.getFirst().behaviours().stream().map(b -> b.id()).toList());
-        assertEquals(List.of("GlyphUI", "GlyphUI"), ui.getFirst().behaviours().stream().map(b -> b.type()).toList());
+        assertEquals(
+                List.of("old", "new"),
+                ui.getFirst().behaviours().stream().map(b -> b.id()).toList());
+        assertEquals(
+                List.of("GlyphUI", "GlyphUI"),
+                ui.getFirst().behaviours().stream().map(b -> b.type()).toList());
         scene.setUI(ui);
-        var saved = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours");
+        var saved = new ObjectMapper().readTree(file.toFile()).at("/ui/0/behaviours");
         assertEquals("GlyphUI", saved.get(0).path("type").asText());
         assertEquals("GlyphUI", saved.get(1).path("type").asText());
         assertEquals(ui, ProjectSceneFiles.list(project).getFirst().composition().ui());
     }
 
-    @Test void sceneAlwaysHasAStructuralArenaAndOnlyItsObjectsAreRoots() {
+    @Test
+    void sceneAlwaysHasAStructuralArenaAndOnlyItsObjectsAreRoots() {
         var scene = ProjectSceneFiles.create(project, "Empty");
         assertNotNull(scene.composition().arena());
         assertTrue(scene.composition().arena().gameObjects().isEmpty());
@@ -129,91 +186,142 @@ class ProjectArenaFilesTest {
         scene.add("first", "child", "Child");
         scene.move("child", null, Placement.CHILD);
         var reopened = ProjectSceneFiles.list(project).getFirst().composition();
-        assertEquals(List.of("first", "child"), reopened.arena().gameObjects().stream().map(GameObject::id).toList());
+        assertEquals(
+                List.of("first", "child"),
+                reopened.arena().gameObjects().stream().map(GameObject::id).toList());
         assertTrue(reopened.arena().gameObjects().getFirst().children().isEmpty());
-        assertThrows(UnsupportedOperationException.class, () -> reopened.arena().gameObjects().clear());
+        assertThrows(
+                UnsupportedOperationException.class, () -> reopened.arena().gameObjects().clear());
         assertTrue(Files.isRegularFile(project.resolve("scenes/Empty.json")));
         assertFalse(Files.exists(project.resolve("arenas")));
     }
 
-    @Test void playPersistsCanonicalSceneSelectionOrderAndDiscoversWithoutConfiguration() throws Exception {
+    @Test
+    void playPersistsCanonicalSceneSelectionOrderAndDiscoversWithoutConfiguration()
+            throws Exception {
         var second = ProjectSceneFiles.create(project, "B");
         second.setAutoEnter(false);
         ProjectSceneFiles.create(project, "A");
         var discovered = ScenePlayCompositionFiles.forPlay(project, "pbs").orElseThrow();
-        assertEquals(List.of("A", "B"), discovered.scenes().stream().map(p.studio.api.project.ScenePlayComposition.Row::name).toList());
-        assertTrue(discovered.scenes().stream().allMatch(p.studio.api.project.ScenePlayComposition.Row::loaded));
+        assertEquals(List.of("A", "B"), discovered.scenes().stream().map(Row::name).toList());
+        assertTrue(discovered.scenes().stream().allMatch(Row::loaded));
         assertFalse(second.composition().autoEnter());
         var configured = discovered.move(0, 1).change("B", false);
         ScenePlayCompositionFiles.save(project, configured);
-        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(project.resolve("scenes/.play.json").toFile());
+        var json = new ObjectMapper().readTree(project.resolve("scenes/.play.json").toFile());
         assertTrue(json.has("scenes"));
         assertEquals(1, json.size());
-        var legacy = ((com.fasterxml.jackson.databind.node.ObjectNode) json).put("backgroundRgb", 0x112233);
+        var legacy = ((ObjectNode) json).put("backgroundRgb", 0x112233);
         Files.writeString(project.resolve("scenes/.play.json"), legacy.toString());
         assertEquals(configured, ScenePlayCompositionFiles.forPlay(project, "pbs").orElseThrow());
-        assertEquals(List.of("A", "B"), ProjectSceneFiles.list(project).stream().map(p.studio.api.project.EditorScene::name).toList());
+        assertEquals(
+                List.of("A", "B"),
+                ProjectSceneFiles.list(project).stream().map(EditorScene::name).toList());
         Files.writeString(project.resolve("scenes/.play.json"), "{\"arenas\":[]}");
-        assertThrows(java.io.UncheckedIOException.class, () -> ScenePlayCompositionFiles.read(project));
+        assertThrows(UncheckedIOException.class, () -> ScenePlayCompositionFiles.read(project));
     }
 
-    @Test void injectedProviderSuppliesOneSharedCatalogForArenaAndPrefab() throws Exception {
-        Files.writeString(project.resolve("prometeu.json"), """
+    @Test
+    void injectedProviderSuppliesOneSharedCatalogForArenaAndPrefab() throws Exception {
+        Files.writeString(
+                project.resolve("prometeu.json"),
+                """
                 {"language":"another-language","stdlib":"7","target":"Game","manifest_version":2,"app_id":"12345678-1234-4234-8234-1234deadbeef","identity_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
                 """);
-        Files.writeString(Files.createDirectories(project.resolve("scenes")).resolve("Lab.json"), """
+        Files.writeString(
+                Files.createDirectories(project.resolve("scenes")).resolve("Lab.json"),
+                """
                 {"gameObjects":[{"id":"instance","name":"Rig","prefab":"00000000-0000-0000-0000-000000000001",
                   "prefabIds":{"source-peer":"instance-peer"}}]}
                 """);
-        Files.writeString(Files.createDirectories(project.resolve("prefabs")).resolve("00000000-0000-0000-0000-000000000001.json"), """
+        Files.writeString(
+                Files.createDirectories(project.resolve("prefabs"))
+                        .resolve("00000000-0000-0000-0000-000000000001.json"),
+                """
                 {"name":"Rig","gameObjects":[{"id":"source-root","name":"Rig","behaviours":["Alternate","Local"],
                   "behaviourProperties":{"Alternate":{"power":17,"peer":"source-peer"},"Local":{"count":9}},
                   "children":[{"id":"source-peer","name":"Peer","behaviours":["Peer"]}]}]}
                 """);
-        Files.writeString(Files.createDirectories(project.resolve("behaviours")).resolve("Local.json"), """
+        Files.writeString(
+                Files.createDirectories(project.resolve("behaviours")).resolve("Local.json"),
+                """
                 {"fields":[{"id":"count","type":"int","default":3}]}
                 """);
         Files.writeString(project.resolve("alternate-translation.txt"), "Força");
         var discoveries = new AtomicInteger();
-        var provider = new ArenaBehaviourProvider() {
-            @Override public String language() { return "injected"; }
+        var provider =
+                new ArenaBehaviourProvider() {
+                    @Override
+                    public String language() {
+                        return "injected";
+                    }
 
-            @Override public Map<String, Schema> discover(Path root, int stdlib, String target) {
-                discoveries.incrementAndGet();
-                assertEquals(project.toAbsolutePath(), root);
-                assertEquals(7, stdlib);
-                assertEquals("Game", target);
-                String translation;
-                try { translation = Files.readString(root.resolve("alternate-translation.txt")); }
-                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-                return Map.of("Alternate", new Schema("AlternateDef", Map.of("power", new IntegerField(Map.of("pt", translation), 0, 5)),
-                        Map.of("peer", new BehaviourReferenceField("Peer", false, "")), "", "alternate:module"),
-                        "Peer", new Schema("PeerDef", Map.of()));
-            }
-        };
+                    @Override
+                    public Map<String, Schema> discover(Path root, int stdlib, String target) {
+                        discoveries.incrementAndGet();
+                        assertEquals(project.toAbsolutePath(), root);
+                        assertEquals(7, stdlib);
+                        assertEquals("Game", target);
+                        String translation;
+                        try {
+                            translation =
+                                    Files.readString(root.resolve("alternate-translation.txt"));
+                        } catch (IOException failure) {
+                            throw new UncheckedIOException(failure);
+                        }
+                        return Map.of(
+                                "Alternate",
+                                new Schema(
+                                        "AlternateDef",
+                                        Map.of(
+                                                "power",
+                                                new IntegerField(Map.of("pt", translation), 0, 5)),
+                                        Map.of(
+                                                "peer",
+                                                new BehaviourReferenceField("Peer", false, "")),
+                                        "",
+                                        "alternate:module"),
+                                "Peer",
+                                new Schema("PeerDef", Map.of()));
+                    }
+                };
         var arena = ProjectSceneFiles.list(project, provider).getFirst();
         var sameFile = ProjectSceneFiles.list(project, provider).getFirst();
         assertEquals(arena, sameFile);
         assertTrue(Set.of(arena).contains(sameFile));
 
-
         var composition = arena.composition();
 
         assertEquals(1, discoveries.get());
         assertEquals(Set.of("Alternate", "Peer"), composition.catalog().keySet());
-        assertEquals("Força", composition.catalog().get("Alternate").fields().get("power")
-                .label(java.util.Locale.forLanguageTag("pt-BR"), "power"));
+        assertEquals(
+                "Força",
+                composition
+                        .catalog()
+                        .get("Alternate")
+                        .fields()
+                        .get("power")
+                        .label(Locale.forLanguageTag("pt-BR"), "power"));
         assertEquals("alternate:module", composition.catalog().get("Alternate").module());
         var inherited = composition.arena().gameObjects().getFirst();
         assertEquals(17, inherited.properties().get(new PropertyKey("Alternate", "power")).value());
         assertEquals(9, inherited.properties().get(new PropertyKey("Local", "count")).value());
-        assertEquals("instance-peer", inherited.references().get(new PropertyKey("Alternate", "peer")).value().objectId());
+        assertEquals(
+                "instance-peer",
+                inherited
+                        .references()
+                        .get(new PropertyKey("Alternate", "peer"))
+                        .value()
+                        .objectId());
         var prefab = arena.loadPrefab(arena.prefabs().getFirst());
-        assertEquals("source-peer", prefab.references().get(new PropertyKey("Alternate", "peer")).value().objectId());
+        assertEquals(
+                "source-peer",
+                prefab.references().get(new PropertyKey("Alternate", "peer")).value().objectId());
         assertEquals(2, discoveries.get());
     }
 
-    @Test void prefabDeletionChecksReferencesAcrossSavedArenas() {
+    @Test
+    void prefabDeletionChecksReferencesAcrossSavedArenas() {
         var prefabs = new ProjectPrefabFiles(project);
         var asset = prefabs.create("Lamp");
         var board = ProjectSceneFiles.create(project, "Board");
@@ -229,7 +337,8 @@ class ProjectArenaFilesTest {
         assertTrue(new ProjectPrefabFiles(project).list().isEmpty());
     }
 
-    @Test void extractsOneSourceAndResolvesStableObjectsInEachInstance() throws Exception {
+    @Test
+    void extractsOneSourceAndResolvesStableObjectsInEachInstance() throws Exception {
         var arena = ProjectSceneFiles.create(project, "Lab");
         arena.add(null, "wall", "Wall");
         arena.add("wall", "sensor", "Left sensor");
@@ -255,17 +364,25 @@ class ProjectArenaFilesTest {
         var child = source.children().getFirst();
         arena.editPrefab(prefab, child, "Beam", new Transform(2, 3, 0, 1, 1), Map.of());
         var reopened = ProjectSceneFiles.list(project);
-        var hall = reopened.stream().filter(a -> a.name().equals("Hall")).findFirst().orElseThrow().load().getFirst();
+        var hall =
+                reopened.stream()
+                        .filter(a -> a.name().equals("Hall"))
+                        .findFirst()
+                        .orElseThrow()
+                        .load()
+                        .getFirst();
         assertEquals("Beam", hall.children().getFirst().name());
         assertEquals(childId, hall.children().getFirst().id());
         assertEquals(2, hall.children().getFirst().transform().x());
-        assertEquals("Beam", arena.load().getFirst().children().getFirst().children().getFirst().name());
+        assertEquals(
+                "Beam", arena.load().getFirst().children().getFirst().children().getFirst().name());
         assertEquals(t, arena.load().getFirst().children().getFirst().transform());
         assertTrue(otherArena.remove("probe").isEmpty());
         assertEquals(source.id(), arena.loadPrefab(prefab).id());
     }
 
-    @Test void rejectedPrefabEditsPreserveTheArenaAndSource() throws Exception {
+    @Test
+    void rejectedPrefabEditsPreserveTheArenaAndSource() throws Exception {
         var arena = ProjectSceneFiles.create(project, "Board");
         arena.add(null, "base", "Base");
         arena.add("base", "lamp", "Lamp");
@@ -277,31 +394,56 @@ class ProjectArenaFilesTest {
         assertThrows(IllegalArgumentException.class, () -> arena.createPrefab("base", "Nested"));
         assertThrows(IllegalArgumentException.class, () -> arena.add("lamp", "x", "X"));
         assertThrows(IllegalArgumentException.class, () -> arena.detach("lamp", "Blink"));
-        assertThrows(IllegalArgumentException.class, () -> arena.edit(linked, "Changed", linked.transform(), Map.of(new PropertyKey("B", "x"), 1)));
-        assertThrows(IllegalArgumentException.class, () -> arena.instantiatePrefab(null, "lamp", linked.prefab().asset()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        arena.edit(
+                                linked,
+                                "Changed",
+                                linked.transform(),
+                                Map.of(new PropertyKey("B", "x"), 1)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> arena.instantiatePrefab(null, "lamp", linked.prefab().asset()));
         assertEquals(List.of(linked.prefab().asset()), arena.prefabs());
         assertEquals(before, Files.readString(file));
-        Files.move(project.resolve("prefabs/" + linked.prefab().asset().id() + ".json"), project.resolve("hidden.json"));
+        Files.move(
+                project.resolve("prefabs/" + linked.prefab().asset().id() + ".json"),
+                project.resolve("hidden.json"));
         assertThrows(UncheckedIOException.class, arena::composition);
         assertEquals(before, Files.readString(file));
     }
 
-    @Test void reordersAuthoredAndPrefabInstanceBehavioursWithoutLosingTheirFields() throws Exception {
-        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"fixture\",\"target\":\"Game\"}");
-        var provider = new ArenaBehaviourProvider() {
-            @Override public String language() { return "fixture"; }
-            @Override public Map<String, Schema> discover(Path root, int stdlib, String target) {
-                return Map.of("LocalA", new Schema("LocalADef", Map.of()),
-                        "LocalB", new Schema("LocalBDef", Map.of()));
-            }
-        };
+    @Test
+    void reordersAuthoredAndPrefabInstanceBehavioursWithoutLosingTheirFields() throws Exception {
+        Files.writeString(
+                project.resolve("prometeu.json"), "{\"language\":\"fixture\",\"target\":\"Game\"}");
+        var provider =
+                new ArenaBehaviourProvider() {
+                    @Override
+                    public String language() {
+                        return "fixture";
+                    }
+
+                    @Override
+                    public Map<String, Schema> discover(Path root, int stdlib, String target) {
+                        return Map.of(
+                                "LocalA",
+                                new Schema("LocalADef", Map.of()),
+                                "LocalB",
+                                new Schema("LocalBDef", Map.of()));
+                    }
+                };
         var schemas = Files.createDirectories(project.resolve("behaviours"));
         for (var type : List.of("First", "Second", "Third", "LocalA", "LocalB")) {
-            Files.writeString(schemas.resolve(type + ".json"),
+            Files.writeString(
+                    schemas.resolve(type + ".json"),
                     "{\"fields\":[{\"id\":\"value\",\"type\":\"int\",\"default\":0}]}");
         }
         var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[{"id":"a","name":"Panel","behaviours":["First","Second","Third"],
                  "behaviourProperties":{"First":{"value":7},"Second":{"future":"keep"}},"other":"retained"}]}
                 """);
@@ -313,7 +455,7 @@ class ProjectArenaFilesTest {
         assertThrows(IllegalStateException.class, () -> arena.moveBehaviour(original, "First", -1));
         assertThrows(IllegalArgumentException.class, () -> arena.moveBehaviour(moved, "First", 1));
         assertEquals(before, Files.readString(file));
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var mapper = new ObjectMapper();
         var stored = mapper.readTree(file.toFile()).at("/gameObjects/0");
         assertEquals(7, stored.at("/behaviourProperties/First/value").intValue());
         assertEquals("keep", stored.at("/behaviourProperties/Second/future").textValue());
@@ -328,21 +470,27 @@ class ProjectArenaFilesTest {
         arena.moveBehaviour(instance, "LocalB", -1);
         assertEquals(List.of("LocalB", "LocalA"), arena.load().getFirst().instanceBehaviours());
         assertTrue(arena.load().getLast().instanceBehaviours().isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> arena.moveBehaviour(arena.load().getFirst(), "First", -1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> arena.moveBehaviour(arena.load().getFirst(), "First", -1));
 
         var prefab = new ProjectPrefabFiles(project, provider).open(asset);
         var source = prefab.load().getFirst();
         prefab.moveBehaviour(source, "First", -2);
         assertEquals(List.of("First", "Second", "Third"), prefab.load().getFirst().behaviours());
-        assertEquals(List.of("First", "Second", "Third", "LocalB", "LocalA"),
+        assertEquals(
+                List.of("First", "Second", "Third", "LocalB", "LocalA"),
                 arena.load().getFirst().behaviours());
         assertEquals(List.of("First", "Second", "Third"), arena.load().getLast().behaviours());
         assertEquals(secondInstance.id(), arena.load().getLast().id());
     }
 
-    @Test void detachesOnlyTheSelectedLocalBehaviourAndItsSavedFields() throws Exception {
+    @Test
+    void detachesOnlyTheSelectedLocalBehaviourAndItsSavedFields() throws Exception {
         var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[{"id":"a","name":"Panel","behaviours":["Motor","Legacy","Scanner"],
                  "behaviourProperties":{"Legacy":{"delay":8,"unknown":1},"Motor":{"power":2}},
                  "children":[{"id":"b","name":"Child","behaviours":["Legacy"],"behaviourProperties":{"Legacy":{"delay":9}}}]}]}
@@ -351,7 +499,7 @@ class ProjectArenaFilesTest {
         var panel = arena.detach("a", "Legacy").getFirst();
         assertEquals(List.of("Motor", "Scanner"), panel.behaviours());
         assertEquals(List.of("Legacy"), panel.children().getFirst().behaviours());
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var mapper = new ObjectMapper();
         var stored = mapper.readTree(file.toFile()).at("/gameObjects/0");
         assertFalse(stored.path("behaviourProperties").has("Legacy"));
         assertEquals(2, stored.at("/behaviourProperties/Motor/power").intValue());
@@ -363,36 +511,72 @@ class ProjectArenaFilesTest {
         var child = mapper.readTree(file.toFile()).at("/gameObjects/0/children/0");
         assertFalse(child.has("behaviours"));
         assertFalse(child.has("behaviourProperties"));
-        assertTrue(arena.composition().arena().gameObjects().getFirst().children().getFirst().behaviours().isEmpty());
+        assertTrue(
+                arena.composition()
+                        .arena()
+                        .gameObjects()
+                        .getFirst()
+                        .children()
+                        .getFirst()
+                        .behaviours()
+                        .isEmpty());
     }
 
-    @Test void instanceFieldsFollowTheirSourceUntilExplicitlySetAndReset() throws Exception {
+    @Test
+    void instanceFieldsFollowTheirSourceUntilExplicitlySetAndReset() throws Exception {
         var schemas = Files.createDirectories(project.resolve("behaviours"));
-        Files.writeString(schemas.resolve("Blink.json"), """
+        Files.writeString(
+                schemas.resolve("Blink.json"),
+                """
                 {"fields":[{"id":"ticks","type":"int","min":1,"default":30},{"id":"power","type":"int","default":1}]}
                 """);
         var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[{"id":"rig","name":"Panel","children":[{"id":"bulb","name":"Lamp",
                     "behaviours":["Blink"],"behaviourProperties":{"Blink":{"ticks":5}}}]}]}
                 """);
         var arena = ProjectSceneFiles.list(project).getFirst();
         var prefab = arena.createPrefab("rig", "Panel").getFirst().prefab().asset();
-        var second = arena.instantiatePrefab(null, "another", prefab).getLast().children().getFirst();
+        var second =
+                arena.instantiatePrefab(null, "another", prefab).getLast().children().getFirst();
         var ticks = new PropertyKey("Blink", "ticks");
         var power = new PropertyKey("Blink", "power");
-        var edited = arena.edit(second, second.name(), second.transform(), Map.of(ticks, 20, power, 3)).getLast().children().getFirst();
+        var edited =
+                arena.edit(second, second.name(), second.transform(), Map.of(ticks, 20, power, 3))
+                        .getLast()
+                        .children()
+                        .getFirst();
         assertNotEquals("bulb", edited.id());
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        assertEquals(20, mapper.readTree(file.toFile()).at("/gameObjects/1/fieldOverrides/bulb/Blink/ticks").intValue());
+        var mapper = new ObjectMapper();
+        assertEquals(
+                20,
+                mapper.readTree(file.toFile())
+                        .at("/gameObjects/1/fieldOverrides/bulb/Blink/ticks")
+                        .intValue());
         var child = arena.loadPrefab(prefab).children().getFirst();
         arena.editPrefab(prefab, child, "Renamed", child.transform(), Map.of(ticks, 20));
         var current = arena.composition().arena().gameObjects().getLast().children().getFirst();
         assertEquals(edited.id(), current.id());
-        assertEquals(current.properties().get(ticks).value(), current.properties().get(ticks).inheritedValue());
+        assertEquals(
+                current.properties().get(ticks).value(),
+                current.properties().get(ticks).inheritedValue());
         assertTrue(current.properties().get(ticks).overridden());
-        assertThrows(IllegalStateException.class, () -> arena.edit(edited, edited.name(), edited.transform(), Map.of(), Set.of(ticks)));
-        var inherited = arena.edit(current, current.name(), current.transform(), Map.of(), Set.of(ticks)).getLast().children().getFirst();
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        arena.edit(
+                                edited,
+                                edited.name(),
+                                edited.transform(),
+                                Map.of(),
+                                Set.of(ticks)));
+        var inherited =
+                arena.edit(current, current.name(), current.transform(), Map.of(), Set.of(ticks))
+                        .getLast()
+                        .children()
+                        .getFirst();
         assertFalse(inherited.properties().get(ticks).overridden());
         assertEquals(3, inherited.properties().get(power).value());
         child = arena.loadPrefab(prefab).children().getFirst();
@@ -405,12 +589,18 @@ class ProjectArenaFilesTest {
         assertFalse(mapper.readTree(file.toFile()).at("/gameObjects/1").has("fieldOverrides"));
     }
 
-    @Test void restoringAnInheritedAttachmentUsesTheCurrentSourceAndKeepsOtherOverrides() throws Exception {
+    @Test
+    void restoringAnInheritedAttachmentUsesTheCurrentSourceAndKeepsOtherOverrides()
+            throws Exception {
         var schemas = Files.createDirectories(project.resolve("behaviours"));
-        for (String type : List.of("Pulse", "Motor")) Files.writeString(schemas.resolve(type + ".json"),
-                "{\"fields\":[{\"id\":\"ticks\",\"type\":\"int\",\"default\":5}]}");
+        for (String type : List.of("Pulse", "Motor"))
+            Files.writeString(
+                    schemas.resolve(type + ".json"),
+                    "{\"fields\":[{\"id\":\"ticks\",\"type\":\"int\",\"default\":5}]}");
         var file = Files.createDirectories(project.resolve("scenes")).resolve("Panel.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[{"id":"root","name":"Panel","children":[{"id":"lamp","name":"Light","behaviours":["Pulse","Motor"]}]}]}
                 """);
         var arena = ProjectSceneFiles.list(project).getFirst();
@@ -418,7 +608,11 @@ class ProjectArenaFilesTest {
         var lamp = arena.instantiatePrefab(null, "another", prefab).getLast().children().getFirst();
         var pulse = new PropertyKey("Pulse", "ticks");
         var motor = new PropertyKey("Motor", "ticks");
-        var edited = arena.edit(lamp, lamp.name(), lamp.transform(), Map.of(pulse, 20, motor, 3)).getLast().children().getFirst();
+        var edited =
+                arena.edit(lamp, lamp.name(), lamp.transform(), Map.of(pulse, 20, motor, 3))
+                        .getLast()
+                        .children()
+                        .getFirst();
         arena.setInheritedBehaviourRemoved(edited, "Pulse", true);
         arena = ProjectSceneFiles.list(project).getFirst();
         var roots = arena.composition().arena().gameObjects();
@@ -426,42 +620,55 @@ class ProjectArenaFilesTest {
         assertEquals(List.of("Pulse", "Motor"), removed.declaredBehaviours());
         assertEquals(List.of("Motor"), removed.behaviours());
         assertFalse(removed.properties().containsKey(pulse));
-        assertEquals(List.of("Pulse", "Motor"), roots.getFirst().children().getFirst().behaviours());
+        assertEquals(
+                List.of("Pulse", "Motor"), roots.getFirst().children().getFirst().behaviours());
         var source = arena.loadPrefab(prefab).children().getFirst();
         arena.editPrefab(prefab, source, source.name(), source.transform(), Map.of(pulse, 8));
-        var restored = arena.setInheritedBehaviourRemoved(removed, "Pulse", false).getLast().children().getFirst();
+        var restored =
+                arena.setInheritedBehaviourRemoved(removed, "Pulse", false)
+                        .getLast()
+                        .children()
+                        .getFirst();
         assertEquals(List.of("Pulse", "Motor"), restored.behaviours());
         assertEquals(8, restored.properties().get(pulse).value());
         assertFalse(restored.properties().get(pulse).overridden());
         assertEquals(3, restored.properties().get(motor).value());
-        var entry = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).at("/gameObjects/1");
+        var entry = new ObjectMapper().readTree(file.toFile()).at("/gameObjects/1");
         assertFalse(entry.has("removedBehaviours"));
         assertFalse(entry.at("/fieldOverrides/lamp").has("Pulse"));
     }
 
-    @Test void resolvingLayersRestoresTheImmediateSource() throws Exception {
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    @Test
+    void resolvingLayersRestoresTheImmediateSource() throws Exception {
+        var mapper = new ObjectMapper();
         var empty = mapper.createObjectNode();
         var variant = mapper.readTree("{\"fieldOverrides\":{\"lamp\":{\"Blink\":{\"ticks\":20}}}}");
         var instance = mapper.readTree("{\"fieldOverrides\":{\"lamp\":{\"Blink\":{\"ticks\":8}}}}");
         var ticks = new PropertyKey("Blink", "ticks");
-        var field = new p.studio.api.project.EditorScene.IntegerField(Map.of(), 1, 30);
-        var base = Map.of(ticks, new p.studio.api.project.EditorScene.IntegerProperty(field, 5));
+        var field = new IntegerField(Map.of(), 1, 30);
+        var base = Map.of(ticks, new IntegerProperty(field, 5));
         var slow = PrefabFieldOverrides.resolve(variant, "lamp", base);
         assertEquals(8, PrefabFieldOverrides.resolve(instance, "lamp", slow).get(ticks).value());
-        assertEquals(20, PrefabFieldOverrides.resolve(instance, "lamp", slow).get(ticks).inheritedValue());
+        assertEquals(
+                20,
+                PrefabFieldOverrides.resolve(instance, "lamp", slow).get(ticks).inheritedValue());
         assertEquals(20, PrefabFieldOverrides.resolve(empty, "lamp", slow).get(ticks).value());
         assertEquals(5, PrefabFieldOverrides.resolve(empty, "lamp", base).get(ticks).value());
     }
 
-    @Test void behaviourSchemaIsSharedButOverridesBelongToTheSelectedObject() throws Exception {
+    @Test
+    void behaviourSchemaIsSharedButOverridesBelongToTheSelectedObject() throws Exception {
         var schema = Files.createDirectories(project.resolve("behaviours")).resolve("Scanner.json");
-        Files.writeString(schema, """
+        Files.writeString(
+                schema,
+                """
                 {"fields":[{"id":"range","type":"int","min":0,"default":9},
                            {"id":"delay","type":"int","min":0,"default":3}]}
                 """);
         var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
-        Files.writeString(file, """
+        Files.writeString(
+                file,
+                """
                 {"gameObjects":[{"id":"a","name":"A","behaviours":["Scanner","Beacon"],
                   "behaviourProperties":{"Scanner":{"future":"keep"},"Beacon":{"color":"red"}},
                   "children":[{"id":"b","name":"B","behaviours":["Scanner"]}]}]}
@@ -479,22 +686,31 @@ class ProjectArenaFilesTest {
         assertEquals(7, reopened.properties().get(delay).value());
         assertEquals(9, reopened.children().getFirst().properties().get(range).value());
         var before = Files.readString(file);
-        assertThrows(IllegalStateException.class, () -> arena.edit(first, "Stale", first.transform(), Map.of(range, 1)));
-        assertThrows(IllegalArgumentException.class, () -> arena.edit(reopened, "Invalid", first.transform(), Map.of(range, -1)));
+        assertThrows(
+                IllegalStateException.class,
+                () -> arena.edit(first, "Stale", first.transform(), Map.of(range, 1)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> arena.edit(reopened, "Invalid", first.transform(), Map.of(range, -1)));
         assertEquals(before, Files.readString(file));
         arena.edit(reopened, "A", first.transform(), Map.of(range, 9));
-        var object = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile()).path("gameObjects").get(0);
+        var object = new ObjectMapper().readTree(file.toFile()).path("gameObjects").get(0);
         assertFalse(object.path("behaviourProperties").path("Scanner").has("range"));
         assertEquals("keep", object.at("/behaviourProperties/Scanner/future").textValue());
         assertEquals("red", object.at("/behaviourProperties/Beacon/color").textValue());
         assertFalse(object.at("/children/0").has("behaviourProperties"));
     }
 
-    @Test void deletionChecksTheStoredArenaAndRemovesOnlyTheSelectedSubtree() throws Exception {
+    @Test
+    void deletionChecksTheStoredArenaAndRemovesOnlyTheSelectedSubtree() throws Exception {
         var arena = ProjectSceneFiles.create(project, "Workshop");
         var other = ProjectSceneFiles.create(project, "Other");
         assertTrue(arena.load().isEmpty());
-        var secondHandle = ProjectSceneFiles.list(project).stream().filter(a -> a.name().equals("Workshop")).findFirst().orElseThrow();
+        var secondHandle =
+                ProjectSceneFiles.list(project).stream()
+                        .filter(a -> a.name().equals("Workshop"))
+                        .findFirst()
+                        .orElseThrow();
         secondHandle.add(null, "keep", "Robot");
         secondHandle.add(null, "remove", "Robot");
         secondHandle.add("remove", "sensor", "Sensor");
@@ -508,13 +724,20 @@ class ProjectArenaFilesTest {
         assertTrue(arena.remove("keep").isEmpty());
         assertTrue(arena.deleteIfEmpty());
         assertFalse(Files.exists(file));
-        assertEquals(List.of(other.name()), ProjectSceneFiles.list(project).stream().map(a -> a.name()).toList());
+        assertEquals(
+                List.of(other.name()),
+                ProjectSceneFiles.list(project).stream().map(a -> a.name()).toList());
     }
 
-    @Test void createsOrdersAndReparentsSubtreesWithoutChangingIdentityOrLocalTransform() throws Exception {
+    @Test
+    void createsOrdersAndReparentsSubtreesWithoutChangingIdentityOrLocalTransform()
+            throws Exception {
         var arena = ProjectSceneFiles.create(project, "Workshop");
-        assertThrows(UncheckedIOException.class, () -> ProjectSceneFiles.create(project, "Workshop"));
-        assertThrows(IllegalArgumentException.class, () -> ProjectSceneFiles.create(project, "../Outside"));
+        assertThrows(
+                UncheckedIOException.class, () -> ProjectSceneFiles.create(project, "Workshop"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ProjectSceneFiles.create(project, "../Outside"));
         arena.add(null, "room", "Room");
         arena.add(null, "robot", "Robot");
         var robot = arena.add("robot", "tool", "Tool").get(1);
@@ -528,7 +751,8 @@ class ProjectArenaFilesTest {
         assertEquals("tool", nested.children().getFirst().id());
         var path = project.resolve("scenes/Workshop.json");
         var before = Files.readString(path);
-        assertThrows(IllegalArgumentException.class, () -> arena.move("room", "tool", Placement.CHILD));
+        assertThrows(
+                IllegalArgumentException.class, () -> arena.move("room", "tool", Placement.CHILD));
         assertThrows(IllegalArgumentException.class, () -> arena.add("room", "robot", "Duplicate"));
         assertEquals(before, Files.readString(path));
         arena.move("robot", null, Placement.CHILD);
@@ -537,9 +761,12 @@ class ProjectArenaFilesTest {
         assertTrue(loaded.getFirst().children().isEmpty());
     }
 
-    @Test void editsLegacyDescriptorsPreservingUnknownFieldsAndDetectsAStaleInspector() throws Exception {
+    @Test
+    void editsLegacyDescriptorsPreservingUnknownFieldsAndDetectsAStaleInspector() throws Exception {
         var path = Files.createDirectories(project.resolve("scenes")).resolve("Legacy.json");
-        Files.writeString(path, """
+        Files.writeString(
+                path,
+                """
                 {"future":true,"gameObjects":[{"id":"robot","name":"Robot","behaviours":["PulseTool"],
                   "extra":4,"transform":{"futureAxis":7,"x":2.5,"y":-3.5}}]}
                 """);
@@ -548,8 +775,10 @@ class ProjectArenaFilesTest {
         assertEquals(new Transform(2, -4, 0, 1, 1), original.transform());
         assertTrue(Files.readString(path).contains("-3.5"));
         arena.edit(original, "Player", new Transform(20, 0, 0, 1, 1));
-        assertThrows(IllegalStateException.class, () -> arena.edit(original, "Stale", Transform.IDENTITY));
-        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(path.toFile());
+        assertThrows(
+                IllegalStateException.class,
+                () -> arena.edit(original, "Stale", Transform.IDENTITY));
+        var json = new ObjectMapper().readTree(path.toFile());
         var robot = json.get("gameObjects").get(0);
         assertTrue(json.get("future").booleanValue());
         assertEquals(4, robot.get("extra").intValue());

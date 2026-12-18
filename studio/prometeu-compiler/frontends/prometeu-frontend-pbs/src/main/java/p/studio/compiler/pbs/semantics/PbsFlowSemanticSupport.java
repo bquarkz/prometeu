@@ -1,14 +1,20 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.*;
+import java.util.IdentityHashMap;
 import lombok.experimental.UtilityClass;
 import p.studio.compiler.messages.FESurfaceContext;
+import p.studio.compiler.pbs.PbsContractTypes;
+import p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer;
+import p.studio.compiler.pbs.PbsRomModels;
+import p.studio.compiler.pbs.PbsSdkCollections;
+import p.studio.compiler.pbs.PbsSdkSceneRef;
+import p.studio.compiler.pbs.PbsTypeSubstitution;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.*;
 
 @UtilityClass
 final class PbsFlowSemanticSupport {
@@ -22,23 +28,37 @@ final class PbsFlowSemanticSupport {
         }
 
         private static ExprResult type(final TypeView type, final boolean discardableResult) {
-            if (type.kind() == Kind.FN) return new ExprResult(type,
-                    List.of(new CallableSymbol("Fn", List.of(), type.functionInputs(), type.functionOutput(), Span.none(), null, "", false)), false, discardableResult);
+            if (type.kind() == Kind.FN)
+                return new ExprResult(
+                        type,
+                        List.of(
+                                new CallableSymbol(
+                                        "Fn",
+                                        List.of(),
+                                        type.functionInputs(),
+                                        type.functionOutput(),
+                                        Span.none(),
+                                        null,
+                                        "",
+                                        false)),
+                        false,
+                        discardableResult);
             return new ExprResult(type, List.of(), false, discardableResult);
         }
-    
-        static ExprResult callables(final List<CallableSymbol> callables, final boolean methodTarget) {
+
+        static ExprResult callables(
+                final List<CallableSymbol> callables, final boolean methodTarget) {
             return new ExprResult(TypeView.unknown(), List.copyOf(callables), methodTarget, false);
         }
     }
-    
+
     enum ExprUse {
         VALUE,
         CALL_TARGET,
         APPLY_TARGET,
         ASSIGN_TARGET
     }
-    
+
     enum Kind {
         UNKNOWN,
         UNIT,
@@ -65,12 +85,9 @@ final class PbsFlowSemanticSupport {
         ADDRESSABLE,
         ASSET_NAMESPACE
     }
-    
-    record TupleField(
-            String label,
-            TypeView type) {
-    }
-    
+
+    record TupleField(String label, TypeView type) {}
+
     record TypeView(
             Kind kind,
             String name,
@@ -82,12 +99,30 @@ final class PbsFlowSemanticSupport {
             String nominalIdentity,
             PbsAst.TypeRef sourceType,
             Set<String> implementers) {
-        TypeView(Kind kind, String name, List<TupleField> tupleFields, TypeView inner, TypeView errorType,
-                List<TypeView> functionInputs, TypeView functionOutput) {
-            this(kind, name, tupleFields, inner, errorType, functionInputs, functionOutput, null, null, Set.of());
+        TypeView(
+                Kind kind,
+                String name,
+                List<TupleField> tupleFields,
+                TypeView inner,
+                TypeView errorType,
+                List<TypeView> functionInputs,
+                TypeView functionOutput) {
+            this(
+                    kind,
+                    name,
+                    tupleFields,
+                    inner,
+                    errorType,
+                    functionInputs,
+                    functionOutput,
+                    null,
+                    null,
+                    Set.of());
         }
+
         static TypeView romTable() {
-            return new TypeView(Kind.ROM_TABLE, "rom_table", List.of(), null, null, List.of(), null);
+            return new TypeView(
+                    Kind.ROM_TABLE, "rom_table", List.of(), null, null, List.of(), null);
         }
 
         static TypeView rom(String name) {
@@ -97,15 +132,15 @@ final class PbsFlowSemanticSupport {
         static TypeView unknown() {
             return new TypeView(Kind.UNKNOWN, null, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView unit() {
             return new TypeView(Kind.UNIT, "unit", List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView intType() {
             return new TypeView(Kind.INT, "int", List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView longType() {
             return new TypeView(Kind.LONG, "long", List.of(), null, null, List.of(), null);
         }
@@ -113,44 +148,44 @@ final class PbsFlowSemanticSupport {
         static TypeView floatType() {
             return new TypeView(Kind.FLOAT, "float", List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView bool() {
             return new TypeView(Kind.BOOL, "bool", List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView str() {
             return new TypeView(Kind.STR, "str", List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView struct(final String name) {
             return new TypeView(Kind.STRUCT, name, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView service(final String name) {
             return new TypeView(Kind.SERVICE, name, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView contract(final String name) {
             return new TypeView(Kind.CONTRACT, name, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView function(
-                final String name,
-                final List<TypeView> inputTypes,
-                final TypeView outputType) {
-            return new TypeView(Kind.FN, name, List.of(), null, null, List.copyOf(inputTypes), outputType);
+                final String name, final List<TypeView> inputTypes, final TypeView outputType) {
+            return new TypeView(
+                    Kind.FN, name, List.of(), null, null, List.copyOf(inputTypes), outputType);
         }
-    
+
         static TypeView enumType(final String name) {
             return new TypeView(Kind.ENUM, name, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView error(final String name) {
             return new TypeView(Kind.ERROR, name, List.of(), null, null, List.of(), null);
         }
-    
+
         static TypeView romArray(final TypeView inner) {
-            return new TypeView(Kind.ROM_ARRAY, "rom_array", List.of(), inner, null, List.of(), null);
+            return new TypeView(
+                    Kind.ROM_ARRAY, "rom_array", List.of(), inner, null, List.of(), null);
         }
 
         static TypeView romMap(final TypeView inner) {
@@ -164,15 +199,16 @@ final class PbsFlowSemanticSupport {
         static TypeView optional(final TypeView inner) {
             return new TypeView(Kind.OPTIONAL, "optional", List.of(), inner, null, List.of(), null);
         }
-    
+
         static TypeView result(final TypeView error, final TypeView payload) {
             return new TypeView(Kind.RESULT, "result", List.of(), payload, error, List.of(), null);
         }
-    
+
         static TypeView tuple(final List<TupleField> fields) {
-            return new TypeView(Kind.TUPLE, "tuple", List.copyOf(fields), null, null, List.of(), null);
+            return new TypeView(
+                    Kind.TUPLE, "tuple", List.copyOf(fields), null, null, List.of(), null);
         }
-    
+
         static TypeView typeRef(final String name) {
             return new TypeView(Kind.TYPE_REF, name, List.of(), null, null, List.of(), null);
         }
@@ -185,7 +221,7 @@ final class PbsFlowSemanticSupport {
             return new TypeView(Kind.ASSET_NAMESPACE, path, List.of(), null, null, List.of(), null);
         }
     }
-    
+
     record CallableSymbol(
             String name,
             List<CallableParameter> parameters,
@@ -200,59 +236,71 @@ final class PbsFlowSemanticSupport {
         }
     }
 
-    record CallableParameter(
-            String name,
-            int order,
-            TypeView type,
-            Span span) {
-    }
-    
-    
-    record StructInfo(
-            Map<String, StructFieldInfo> fields,
-            Map<String, List<CallableSymbol>> methods) {
-    }
+    record CallableParameter(String name, int order, TypeView type, Span span) {}
 
-    record StructFieldInfo(
-            TypeView type,
-            boolean isPublic,
-            boolean isMutable) {
-    }
-    
-    record ServiceInfo(
-            Map<String, List<CallableSymbol>> methods) {
-    }
-    
-    record ContractInfo(
-            Map<String, List<CallableSymbol>> methods) {
-    }
-    
+    record StructInfo(
+            Map<String, StructFieldInfo> fields, Map<String, List<CallableSymbol>> methods) {}
+
+    record StructFieldInfo(TypeView type, boolean isPublic, boolean isMutable) {}
+
+    record ServiceInfo(Map<String, List<CallableSymbol>> methods) {}
+
+    record ContractInfo(Map<String, List<CallableSymbol>> methods) {}
+
     static final class Model {
-        private Model(p.studio.compiler.pbs.PbsRomModels romModels) { this.romModels = romModels; }
-        p.studio.compiler.pbs.PbsContractTypes contractTypes;
+        private Model(PbsRomModels romModels) {
+            this.romModels = romModels;
+        }
+
+        PbsContractTypes contractTypes;
+
         boolean isSdkIndexedCollection(TypeView type) {
-            return type != null && p.studio.compiler.pbs.PbsSdkCollections.isIndexedCollection(contractTypes.declaration(
-                    type.sourceType() == null ? PbsAst.TypeRef.simple(type.name(), Span.none()) : type.sourceType()));
+            return type != null
+                    && PbsSdkCollections.isIndexedCollection(
+                            contractTypes.declaration(
+                                    type.sourceType() == null
+                                            ? PbsAst.TypeRef.simple(type.name(), Span.none())
+                                            : type.sourceType()));
         }
+
         boolean isSdkMap(TypeView type) {
-            return type != null && p.studio.compiler.pbs.PbsSdkCollections.isMap(contractTypes.declaration(
-                    type.sourceType() == null ? PbsAst.TypeRef.simple(type.name(), Span.none()) : type.sourceType()));
+            return type != null
+                    && PbsSdkCollections.isMap(
+                            contractTypes.declaration(
+                                    type.sourceType() == null
+                                            ? PbsAst.TypeRef.simple(type.name(), Span.none())
+                                            : type.sourceType()));
         }
+
         boolean isSdkCollection(TypeView type) {
-            return type != null && p.studio.compiler.pbs.PbsSdkCollections.isCollection(contractTypes.declaration(
-                    type.sourceType() == null ? PbsAst.TypeRef.simple(type.name(), Span.none()) : type.sourceType()));
+            return type != null
+                    && PbsSdkCollections.isCollection(
+                            contractTypes.declaration(
+                                    type.sourceType() == null
+                                            ? PbsAst.TypeRef.simple(type.name(), Span.none())
+                                            : type.sourceType()));
         }
+
         boolean isSdkPrivateMember(TypeView type, String member) {
             if (type == null) return false;
-            var declaration = contractTypes.declaration(type.sourceType() == null
-                    ? PbsAst.TypeRef.simple(type.name(), Span.none()) : type.sourceType());
-            return declaration instanceof PbsAst.StructDecl owner && owner.methods().stream()
-                    .anyMatch(m -> m.name().equals(member) && p.studio.compiler.pbs.PbsSdkCollections.attribute(m.attributes(), "SdkPrivate") != null);
+            var declaration =
+                    contractTypes.declaration(
+                            type.sourceType() == null
+                                    ? PbsAst.TypeRef.simple(type.name(), Span.none())
+                                    : type.sourceType());
+            return declaration instanceof PbsAst.StructDecl owner
+                    && owner.methods().stream()
+                            .anyMatch(m ->
+                                    m.name().equals(member)
+                                            && PbsSdkCollections.attribute(
+                                                            m.attributes(), "SdkPrivate")
+                                                    != null);
         }
-        final Set<p.studio.compiler.source.Span> allowedFactoryOrigins = new HashSet<>();
+
+        final Set<Span> allowedFactoryOrigins = new HashSet<>();
         final Map<String, List<CallableSymbol>> topLevelCallables = new HashMap<>();
         final Map<String, StructInfo> structs = new HashMap<>();
-        final Map<PbsAst.TopDecl, StructInfo> structsByDeclaration = new java.util.IdentityHashMap<>();
+        final Map<PbsAst.TopDecl, StructInfo> structsByDeclaration = new IdentityHashMap<>();
 
         StructInfo structInfo(TypeView type) {
             if (type == null) return null;
@@ -262,6 +310,7 @@ final class PbsFlowSemanticSupport {
             }
             return structs.get(type.name());
         }
+
         final Map<String, ServiceInfo> services = new HashMap<>();
         final Map<String, ContractInfo> contracts = new HashMap<>();
         final Map<String, Set<String>> enums = new HashMap<>();
@@ -276,14 +325,15 @@ final class PbsFlowSemanticSupport {
         final Set<String> knownContractNames = new HashSet<>();
         final Set<String> knownEnumNames = new HashSet<>();
         final Set<String> knownErrorNames = new HashSet<>();
-        final p.studio.compiler.pbs.PbsRomModels romModels;
+        final PbsRomModels romModels;
         final Map<String, String> romAssets = new HashMap<>();
         final java.util.Set<String> integerAssetMembers = new java.util.HashSet<>();
         final Map<String, Integer> assetIdByAddress = new HashMap<>();
         final Set<String> assetNamespacePrefixes = new HashSet<>();
-    
+
         static Model from(final PbsAst.File ast) {
-            return from(ast, ReadOnlyList.empty(), FESurfaceContext.empty(), DiagnosticSink.empty());
+            return from(
+                    ast, ReadOnlyList.empty(), FESurfaceContext.empty(), DiagnosticSink.empty());
         }
 
         static Model from(
@@ -307,12 +357,16 @@ final class PbsFlowSemanticSupport {
                 final FESurfaceContext feSurfaceContext,
                 final DiagnosticSink diagnostics,
                 final boolean validateContracts) {
-            final var model = new Model(new p.studio.compiler.pbs.PbsRomModels(ast, supplementalTopDecls));
-            model.contractTypes = new p.studio.compiler.pbs.PbsContractTypes(ast, supplementalTopDecls, diagnostics);
+            final var model = new Model(new PbsRomModels(ast, supplementalTopDecls));
+            model.contractTypes = new PbsContractTypes(ast, supplementalTopDecls, diagnostics);
             if (validateContracts) model.contractTypes.validate(ast);
-            for (var declaration : ast.topDecls()) model.allowedFactoryOrigins.add(declaration.span());
-            for (var declaration : supplementalTopDecls) if (declaration instanceof PbsAst.TypeBindingDecl binding && binding.sameModule() && binding.span().getFileId().equals(ast.span().getFileId()))
-                model.allowedFactoryOrigins.add(binding.declaration().span());
+            for (var declaration : ast.topDecls())
+                model.allowedFactoryOrigins.add(declaration.span());
+            for (var declaration : supplementalTopDecls)
+                if (declaration instanceof PbsAst.TypeBindingDecl binding
+                        && binding.sameModule()
+                        && binding.span().getFileId().equals(ast.span().getFileId()))
+                    model.allowedFactoryOrigins.add(binding.declaration().span());
             for (final var topDecl : ast.topDecls()) {
                 model.registerKnownTopDecl(topDecl);
             }
@@ -325,29 +379,48 @@ final class PbsFlowSemanticSupport {
             for (final var topDecl : supplementalTopDecls) {
                 model.ingestTopDecl(topDecl);
             }
-            for (var imported : ast.imports()) for (var item : imported.items()) {
-                if (item.alias() == null || item.alias().isBlank() || !model.services.containsKey(item.name())) continue;
-                model.services.putIfAbsent(item.alias(), model.services.get(item.name()));
-                model.serviceSingletons.put(item.alias(), model.withIdentity(TypeView.service(item.alias()), PbsAst.TypeRef.simple(item.alias(), item.span())));
-            }
+            for (var imported : ast.imports())
+                for (var item : imported.items()) {
+                    if (item.alias() == null
+                            || item.alias().isBlank()
+                            || !model.services.containsKey(item.name())) continue;
+                    model.services.putIfAbsent(item.alias(), model.services.get(item.name()));
+                    model.serviceSingletons.put(
+                            item.alias(),
+                            model.withIdentity(
+                                    TypeView.service(item.alias()),
+                                    PbsAst.TypeRef.simple(item.alias(), item.span())));
+                }
             model.ingestAssetSurface(feSurfaceContext, diagnostics);
             return model;
         }
 
         ContractInfo contractInfo(TypeView type) {
-            return contracts.get(type.nominalIdentity() == null ? type.name() : type.nominalIdentity());
+            return contracts.get(
+                    type.nominalIdentity() == null ? type.name() : type.nominalIdentity());
         }
 
         TypeView withIdentity(TypeView type, PbsAst.TypeRef reference) {
             if (contractTypes.declaration(reference) == null) return type;
-            return new TypeView(type.kind(), type.name(), type.tupleFields(), type.inner(), type.errorType(),
-                    type.functionInputs(), type.functionOutput(), contractTypes.key(reference), reference, type.implementers());
+            return new TypeView(
+                    type.kind(),
+                    type.name(),
+                    type.tupleFields(),
+                    type.inner(),
+                    type.errorType(),
+                    type.functionInputs(),
+                    type.functionOutput(),
+                    contractTypes.key(reference),
+                    reference,
+                    type.implementers());
         }
 
         boolean isGenericStruct(TypeView type) {
-            return type.kind() == Kind.STRUCT && type.sourceType() != null
-                    && p.studio.compiler.pbs.PbsContractTypes.applicationOrigin(
-                            contractTypes.declaration(type.sourceType())) != null;
+            return type.kind() == Kind.STRUCT
+                    && type.sourceType() != null
+                    && PbsContractTypes.applicationOrigin(
+                                    contractTypes.declaration(type.sourceType()))
+                            != null;
         }
 
         TypeView contractView(PbsAst.TypeRef reference) {
@@ -356,18 +429,40 @@ final class PbsFlowSemanticSupport {
             if (!contracts.containsKey(instance.key())) {
                 var methods = new HashMap<String, List<CallableSymbol>>();
                 contracts.put(instance.key(), new ContractInfo(methods));
-                for (var signature : instance.declaration().signatures()) methods.computeIfAbsent(signature.name(), ignored -> new ArrayList<>())
-                        .add(callableFrom(signature.name(), signature.parameters(), signature.returnKind(), signature.returnType(),
-                                signature.resultErrorType(), signature.span(), signature.attributes()));
+                for (var signature : instance.declaration().signatures())
+                    methods.computeIfAbsent(signature.name(), ignored -> new ArrayList<>())
+                            .add(
+                                    callableFrom(
+                                            signature.name(),
+                                            signature.parameters(),
+                                            signature.returnKind(),
+                                            signature.returnType(),
+                                            signature.resultErrorType(),
+                                            signature.span(),
+                                            signature.attributes()));
             }
-            return new TypeView(Kind.CONTRACT, contractTypes.display(reference), List.of(), null, null, List.of(), null,
-                    instance.key(), reference, contractTypes.implementers(reference));
+            return new TypeView(
+                    Kind.CONTRACT,
+                    contractTypes.display(reference),
+                    List.of(),
+                    null,
+                    null,
+                    List.of(),
+                    null,
+                    instance.key(),
+                    reference,
+                    contractTypes.implementers(reference));
         }
 
         boolean isOpaqueBuiltin(TypeView type) {
-            if (type != null && type.sourceType() != null && p.studio.compiler.pbs.PbsSdkSceneRef.isReference(contractTypes.declaration(type.sourceType()))) return true;
+            if (type != null
+                    && type.sourceType() != null
+                    && PbsSdkSceneRef.isReference(contractTypes.declaration(type.sourceType())))
+                return true;
             if (type == null || !knownBuiltinTypeNames.contains(type.name())) return false;
-            if (type.sourceType() != null && !(contractTypes.declaration(type.sourceType()) instanceof PbsAst.BuiltinTypeDecl)) return false;
+            if (type.sourceType() != null
+                    && !(contractTypes.declaration(type.sourceType())
+                            instanceof PbsAst.BuiltinTypeDecl)) return false;
             var declaration = structInfo(type);
             return declaration != null && declaration.fields().isEmpty();
         }
@@ -375,12 +470,19 @@ final class PbsFlowSemanticSupport {
         private void registerKnownTopDecl(final PbsAst.TopDecl topDecl) {
             if (topDecl instanceof PbsAst.TypeBindingDecl binding) {
                 registerKnownTopDecl(binding.declaration());
-                if (binding.declaration() instanceof PbsAst.ContractDecl) knownContractNames.add(binding.name());
-                if (binding.declaration() instanceof PbsAst.StructDecl || binding.declaration() instanceof PbsAst.BuiltinTypeDecl) knownStructNames.add(binding.name());
-                if (binding.declaration() instanceof PbsAst.BuiltinTypeDecl) knownBuiltinTypeNames.add(binding.name());
-                if (binding.declaration() instanceof PbsAst.ServiceDecl) knownServiceNames.add(binding.name());
-                if (binding.declaration() instanceof PbsAst.EnumDecl) knownEnumNames.add(binding.name());
-                if (binding.declaration() instanceof PbsAst.ErrorDecl) knownErrorNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.ContractDecl)
+                    knownContractNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.StructDecl
+                        || binding.declaration() instanceof PbsAst.BuiltinTypeDecl)
+                    knownStructNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.BuiltinTypeDecl)
+                    knownBuiltinTypeNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.ServiceDecl)
+                    knownServiceNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.EnumDecl)
+                    knownEnumNames.add(binding.name());
+                if (binding.declaration() instanceof PbsAst.ErrorDecl)
+                    knownErrorNames.add(binding.name());
                 return;
             }
             if (topDecl instanceof PbsAst.StructDecl structDecl) {
@@ -412,19 +514,26 @@ final class PbsFlowSemanticSupport {
                 knownErrorNames.add(errorDecl.name());
                 return;
             }
-
         }
 
         private void ingestTopDecl(final PbsAst.TopDecl topDecl) {
             if (topDecl instanceof PbsAst.TypeBindingDecl binding) {
                 ingestTopDecl(binding.declaration());
-                if (binding.declaration() instanceof PbsAst.StructDecl s) structs.put(binding.name(), structs.get(s.name()));
-                if (binding.declaration() instanceof PbsAst.BuiltinTypeDecl b) structs.put(binding.name(), structs.get(b.name()));
-                if (binding.declaration() instanceof PbsAst.EnumDecl e) enums.put(binding.name(), enums.get(e.name()));
-                if (binding.declaration() instanceof PbsAst.ErrorDecl e) errors.put(binding.name(), errors.get(e.name()));
+                if (binding.declaration() instanceof PbsAst.StructDecl s)
+                    structs.put(binding.name(), structs.get(s.name()));
+                if (binding.declaration() instanceof PbsAst.BuiltinTypeDecl b)
+                    structs.put(binding.name(), structs.get(b.name()));
+                if (binding.declaration() instanceof PbsAst.EnumDecl e)
+                    enums.put(binding.name(), enums.get(e.name()));
+                if (binding.declaration() instanceof PbsAst.ErrorDecl e)
+                    errors.put(binding.name(), errors.get(e.name()));
                 if (binding.declaration() instanceof PbsAst.ServiceDecl s) {
                     services.put(binding.name(), services.get(s.name()));
-                    serviceSingletons.put(binding.name(), withIdentity(TypeView.service(binding.name()), PbsAst.TypeRef.simple(binding.name(), binding.span())));
+                    serviceSingletons.put(
+                            binding.name(),
+                            withIdentity(
+                                    TypeView.service(binding.name()),
+                                    PbsAst.TypeRef.simple(binding.name(), binding.span())));
                     for (var constant : s.constants()) {
                         var original = s.name() + "." + constant.name();
                         var alias = binding.name() + "." + constant.name();
@@ -446,16 +555,17 @@ final class PbsFlowSemanticSupport {
                 }
                 final var methods = new HashMap<String, List<CallableSymbol>>();
                 for (final var declaredMethod : structDecl.methods()) {
-                    var method = p.studio.compiler.pbs.PbsTypeSubstitution.forOwner(declaredMethod,structDecl.name());
+                    var method = PbsTypeSubstitution.forOwner(declaredMethod, structDecl.name());
                     methods.computeIfAbsent(method.name(), ignored -> new ArrayList<>())
-                            .add(callableFrom(
-                                    method.name(),
-                                    method.parameters(),
-                                    method.returnKind(),
-                                    method.returnType(),
-                                    method.resultErrorType(),
-                                    method.span(),
-                                    method.attributes()));
+                            .add(
+                                    callableFrom(
+                                            method.name(),
+                                            method.parameters(),
+                                            method.returnKind(),
+                                            method.returnType(),
+                                            method.resultErrorType(),
+                                            method.span(),
+                                            method.attributes()));
                 }
                 var info = new StructInfo(fields, methods);
                 structsByDeclaration.put(structDecl, info);
@@ -467,22 +577,20 @@ final class PbsFlowSemanticSupport {
                 for (final var field : builtinTypeDecl.fields()) {
                     fields.put(
                             field.name(),
-                            new StructFieldInfo(
-                                    typeFrom(field.typeRef()),
-                                    true,
-                                    false));
+                            new StructFieldInfo(typeFrom(field.typeRef()), true, false));
                 }
                 final var methods = new HashMap<String, List<CallableSymbol>>();
                 for (final var signature : builtinTypeDecl.signatures()) {
                     methods.computeIfAbsent(signature.name(), ignored -> new ArrayList<>())
-                            .add(callableFrom(
-                                    signature.name(),
-                                    signature.parameters(),
-                                    signature.returnKind(),
-                                    signature.returnType(),
-                                    signature.resultErrorType(),
-                                    signature.span(),
-                                    signature.attributes()));
+                            .add(
+                                    callableFrom(
+                                            signature.name(),
+                                            signature.parameters(),
+                                            signature.returnKind(),
+                                            signature.returnType(),
+                                            signature.resultErrorType(),
+                                            signature.span(),
+                                            signature.attributes()));
                 }
                 var info = new StructInfo(fields, methods);
                 structsByDeclaration.put(builtinTypeDecl, info);
@@ -492,16 +600,17 @@ final class PbsFlowSemanticSupport {
             if (topDecl instanceof PbsAst.ServiceDecl serviceDecl) {
                 final var methods = new HashMap<String, List<CallableSymbol>>();
                 for (final var declaredMethod : serviceDecl.methods()) {
-                    var method = p.studio.compiler.pbs.PbsTypeSubstitution.forOwner(declaredMethod,serviceDecl.name());
+                    var method = PbsTypeSubstitution.forOwner(declaredMethod, serviceDecl.name());
                     methods.computeIfAbsent(method.name(), ignored -> new ArrayList<>())
-                            .add(callableFrom(
-                                    method.name(),
-                                    method.parameters(),
-                                    method.returnKind(),
-                                    method.returnType(),
-                                    method.resultErrorType(),
-                                    method.span(),
-                                    method.attributes()));
+                            .add(
+                                    callableFrom(
+                                            method.name(),
+                                            method.parameters(),
+                                            method.returnKind(),
+                                            method.returnType(),
+                                            method.resultErrorType(),
+                                            method.span(),
+                                            method.attributes()));
                 }
                 for (var constant : serviceDecl.constants()) {
                     var key = serviceDecl.name() + "." + constant.name();
@@ -509,23 +618,29 @@ final class PbsFlowSemanticSupport {
                     serviceConstants.put(key, constant);
                 }
                 services.put(serviceDecl.name(), new ServiceInfo(methods));
-                serviceSingletons.put(serviceDecl.name(), withIdentity(TypeView.service(serviceDecl.name()), PbsAst.TypeRef.simple(serviceDecl.name(), serviceDecl.span())));
+                serviceSingletons.put(
+                        serviceDecl.name(),
+                        withIdentity(
+                                TypeView.service(serviceDecl.name()),
+                                PbsAst.TypeRef.simple(serviceDecl.name(), serviceDecl.span())));
                 return;
             }
             if (topDecl instanceof PbsAst.HostDecl hostDecl) {
                 final var methods = new HashMap<String, List<CallableSymbol>>();
                 for (final var signature : hostDecl.signatures()) {
                     methods.computeIfAbsent(signature.name(), ignored -> new ArrayList<>())
-                            .add(callableFrom(
-                                    signature.name(),
-                                    signature.parameters(),
-                                    signature.returnKind(),
-                                    signature.returnType(),
-                                    signature.resultErrorType(),
-                                    signature.span(),
-                                    signature.attributes()));
+                            .add(
+                                    callableFrom(
+                                            signature.name(),
+                                            signature.parameters(),
+                                            signature.returnKind(),
+                                            signature.returnType(),
+                                            signature.resultErrorType(),
+                                            signature.span(),
+                                            signature.attributes()));
                 }
-                // Host owners are value singletons with callable members, same access shape as services.
+                // Host owners are value singletons with callable members, same access shape as
+                // services.
                 services.put(hostDecl.name(), new ServiceInfo(methods));
                 serviceSingletons.put(hostDecl.name(), TypeView.service(hostDecl.name()));
                 return;
@@ -535,28 +650,31 @@ final class PbsFlowSemanticSupport {
                 final var methods = new HashMap<String, List<CallableSymbol>>();
                 for (final var signature : contractDecl.signatures()) {
                     methods.computeIfAbsent(signature.name(), ignored -> new ArrayList<>())
-                            .add(callableFrom(
-                                    signature.name(),
-                                    signature.parameters(),
-                                    signature.returnKind(),
-                                    signature.returnType(),
-                                    signature.resultErrorType(),
-                                    signature.span(),
-                                    signature.attributes()));
+                            .add(
+                                    callableFrom(
+                                            signature.name(),
+                                            signature.parameters(),
+                                            signature.returnKind(),
+                                            signature.returnType(),
+                                            signature.resultErrorType(),
+                                            signature.span(),
+                                            signature.attributes()));
                 }
                 contracts.put(contractDecl.name(), new ContractInfo(methods));
                 return;
             }
             if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
-                topLevelCallables.computeIfAbsent(functionDecl.name(), ignored -> new ArrayList<>())
-                        .add(callableFrom(
-                                functionDecl.name(),
-                                functionDecl.parameters(),
-                                functionDecl.returnKind(),
-                                functionDecl.returnType(),
-                                functionDecl.resultErrorType(),
-                                functionDecl.span(),
-                                functionDecl.attributes()));
+                topLevelCallables
+                        .computeIfAbsent(functionDecl.name(), ignored -> new ArrayList<>())
+                        .add(
+                                callableFrom(
+                                        functionDecl.name(),
+                                        functionDecl.parameters(),
+                                        functionDecl.returnKind(),
+                                        functionDecl.returnType(),
+                                        functionDecl.resultErrorType(),
+                                        functionDecl.span(),
+                                        functionDecl.attributes()));
                 return;
             }
 
@@ -576,17 +694,20 @@ final class PbsFlowSemanticSupport {
                 constTypes.put(constDecl.name(), typeFrom(constDecl.explicitType()));
                 return;
             }
-            if (topDecl instanceof PbsAst.GlobalDecl globalDecl && globalDecl.explicitType() != null) {
+            if (topDecl instanceof PbsAst.GlobalDecl globalDecl
+                    && globalDecl.explicitType() != null) {
                 globalTypes.put(globalDecl.name(), typeFrom(globalDecl.explicitType()));
             }
         }
 
         private void ingestAssetSurface(
-                final FESurfaceContext feSurfaceContext,
-                final DiagnosticSink diagnostics) {
-            final var effectiveSurfaceContext = feSurfaceContext == null ? FESurfaceContext.empty() : feSurfaceContext;
+                final FESurfaceContext feSurfaceContext, final DiagnosticSink diagnostics) {
+            final var effectiveSurfaceContext =
+                    feSurfaceContext == null ? FESurfaceContext.empty() : feSurfaceContext;
             for (final var addressable : effectiveSurfaceContext.assets()) {
-                if (addressable == null || addressable.address().isBlank() || !addressable.visibleToSource()) {
+                if (addressable == null
+                        || addressable.address().isBlank()
+                        || !addressable.visibleToSource()) {
                     continue;
                 }
                 for (String address : addressable.sourceAddresses()) {
@@ -605,7 +726,8 @@ final class PbsFlowSemanticSupport {
                         Diagnostics.error(
                                 diagnostics,
                                 PbsSemanticsErrors.E_SEM_INVALID_MEMBER_ACCESS.name(),
-                                "Asset surface collision: '%s' cannot be both terminal and namespace prefix".formatted(prefix),
+                                "Asset surface collision: '%s' cannot be both terminal and namespace prefix"
+                                        .formatted(prefix),
                                 astSyntheticSpan());
                     }
                 }
@@ -613,7 +735,8 @@ final class PbsFlowSemanticSupport {
         }
 
         boolean hasAssetNamespaceRoot() {
-            return assetNamespacePrefixes.contains("assets") || assetIdByAddress.containsKey("assets");
+            return assetNamespacePrefixes.contains("assets")
+                    || assetIdByAddress.containsKey("assets");
         }
 
         boolean isAssetNamespace(final String path) {
@@ -653,7 +776,7 @@ final class PbsFlowSemanticSupport {
         private Span astSyntheticSpan() {
             return Span.none();
         }
-    
+
         private CallableSymbol callableFrom(
                 final String name,
                 final ReadOnlyList<PbsAst.Parameter> parameters,
@@ -668,21 +791,26 @@ final class PbsFlowSemanticSupport {
                 final var parameter = parameters.get(index);
                 final var type = typeFrom(parameter.typeRef());
                 input.add(type);
-                semanticParameters.add(new CallableParameter(
-                        parameter.name(),
-                        index,
-                        type,
-                        parameter.span()));
+                semanticParameters.add(
+                        new CallableParameter(parameter.name(), index, type, parameter.span()));
             }
-            return new CallableSymbol(name, semanticParameters, input, callableReturn(returnKind, returnType, resultErrorType),
-                    span, documentationFromAttributes(attributes), p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer.codeFromAttributes(attributes), attributes.stream()
-                            .anyMatch(a -> a.trustedSdkOrigin() && a.name().equals("DiscardableResult")));
+            return new CallableSymbol(
+                    name,
+                    semanticParameters,
+                    input,
+                    callableReturn(returnKind, returnType, resultErrorType),
+                    span,
+                    documentationFromAttributes(attributes),
+                    PbsDocumentationTextBlockNormalizer.codeFromAttributes(attributes),
+                    attributes.stream()
+                            .anyMatch(a ->
+                                    a.trustedSdkOrigin() && a.name().equals("DiscardableResult")));
         }
 
         static String documentationFromAttributes(final ReadOnlyList<PbsAst.Attribute> attributes) {
-            return p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer.fromAttributes(attributes);
+            return PbsDocumentationTextBlockNormalizer.fromAttributes(attributes);
         }
-    
+
         private TypeView callableReturn(
                 final PbsAst.ReturnKind returnKind,
                 final PbsAst.TypeRef returnType,
@@ -690,17 +818,18 @@ final class PbsFlowSemanticSupport {
             return switch (returnKind) {
                 case INFERRED_UNIT, EXPLICIT_UNIT -> TypeView.unit();
                 case PLAIN -> collapse(typeFrom(returnType));
-                case RESULT -> TypeView.result(typeFrom(resultErrorType), collapse(typeFrom(returnType)));
+                case RESULT ->
+                        TypeView.result(typeFrom(resultErrorType), collapse(typeFrom(returnType)));
             };
         }
-    
+
         private TypeView collapse(final TypeView type) {
             if (type.kind() == Kind.TUPLE && type.tupleFields().size() == 1) {
                 return type.tupleFields().getFirst().type();
             }
             return type;
         }
-    
+
         TypeView typeFrom(final PbsAst.TypeRef typeRef) {
             if (typeRef == null) {
                 return TypeView.unit();
@@ -730,24 +859,33 @@ final class PbsFlowSemanticSupport {
                     if ("Addressable".equals(typeRef.name())) {
                         yield TypeView.addressable(typeRef.name());
                     }
-                    if (structs.containsKey(typeRef.name()) || knownStructNames.contains(typeRef.name())) {
+                    if (structs.containsKey(typeRef.name())
+                            || knownStructNames.contains(typeRef.name())) {
                         yield withIdentity(TypeView.struct(typeRef.name()), typeRef);
                     }
-                    if (services.containsKey(typeRef.name()) || knownServiceNames.contains(typeRef.name())) {
+                    if (services.containsKey(typeRef.name())
+                            || knownServiceNames.contains(typeRef.name())) {
                         yield withIdentity(TypeView.service(typeRef.name()), typeRef);
                     }
-                    if (contracts.containsKey(typeRef.name()) || knownContractNames.contains(typeRef.name())) {
+                    if (contracts.containsKey(typeRef.name())
+                            || knownContractNames.contains(typeRef.name())) {
                         yield contractView(typeRef);
                     }
-                    if (enums.containsKey(typeRef.name()) || knownEnumNames.contains(typeRef.name())) {
+                    if (enums.containsKey(typeRef.name())
+                            || knownEnumNames.contains(typeRef.name())) {
                         yield TypeView.enumType(typeRef.name());
                     }
-                    if (errors.containsKey(typeRef.name()) || knownErrorNames.contains(typeRef.name())) {
+                    if (errors.containsKey(typeRef.name())
+                            || knownErrorNames.contains(typeRef.name())) {
                         yield TypeView.error(typeRef.name());
                     }
                     yield TypeView.unknown();
                 }
-                case FN -> TypeView.function("Fn", typeRef.fields().stream().map(f -> typeFrom(f.typeRef())).toList(), collapse(typeFrom(typeRef.inner())));
+                case FN ->
+                        TypeView.function(
+                                "Fn",
+                                typeRef.fields().stream().map(f -> typeFrom(f.typeRef())).toList(),
+                                collapse(typeFrom(typeRef.inner())));
                 case ARRAY -> TypeView.array(typeFrom(typeRef.inner()));
                 case ROM_ARRAY -> TypeView.romArray(typeFrom(typeRef.inner()));
                 case ROM_TABLE -> TypeView.romTable();
@@ -764,24 +902,20 @@ final class PbsFlowSemanticSupport {
             };
         }
     }
-    
+
     static final class Scope {
         private final Map<String, LocalSymbol> names = new HashMap<>();
         boolean rejectUnknown;
 
-        record LocalSymbol(
-                TypeView type,
-                boolean mutable,
-                boolean parameter) {
-        }
-    
+        record LocalSymbol(TypeView type, boolean mutable, boolean parameter) {}
+
         Scope copy() {
             final var scope = new Scope();
             scope.names.putAll(names);
             scope.rejectUnknown = rejectUnknown;
             return scope;
         }
-    
+
         void bind(final String name, final TypeView type) {
             bind(name, type, true);
         }

@@ -25,26 +25,32 @@ final class IntegerSlider extends HBox {
         setMinWidth(0);
         getChildren().addAll(slider, field);
 
-        slider.valueProperty().addListener((o, old, next) -> {
-            if (updatingFromText) return;
-            int whole = (int) Math.round(next.doubleValue());
-            if (whole != next.doubleValue()) {
-                slider.setValue(whole);
-                return;
-            }
-            if (!Integer.toString(whole).equals(field.getText())) field.setText(Integer.toString(whole));
-        });
-        field.textProperty().addListener((o, old, next) -> {
-            try {
-                int whole = Integer.parseInt(next.strip());
-                if (minimum <= whole && whole <= maximum && slider.getValue() != whole) {
-                    updatingFromText = true;
-                    try { slider.setValue(whole); }
-                    finally { updatingFromText = false; }
-                }
-            } catch (NumberFormatException incomplete) {
-                // Keep the last valid slider position while the user edits the number.
-            }
-        });
+        slider.valueProperty()
+                .addListener((o, old, next) -> {
+                    if (updatingFromText) return;
+                    int whole = (int) Math.round(next.doubleValue());
+                    if (whole != next.doubleValue()) {
+                        slider.setValue(whole);
+                        return;
+                    }
+                    if (!Integer.toString(whole).equals(field.getText()))
+                        field.setText(Integer.toString(whole));
+                });
+        field.textProperty()
+                .addListener((o, old, next) -> {
+                    try {
+                        int whole = Integer.parseInt(next.strip());
+                        if (minimum <= whole && whole <= maximum && slider.getValue() != whole) {
+                            updatingFromText = true;
+                            try {
+                                slider.setValue(whole);
+                            } finally {
+                                updatingFromText = false;
+                            }
+                        }
+                    } catch (NumberFormatException incomplete) {
+                        // Keep the last valid slider position while the user edits the number.
+                    }
+                });
     }
 }

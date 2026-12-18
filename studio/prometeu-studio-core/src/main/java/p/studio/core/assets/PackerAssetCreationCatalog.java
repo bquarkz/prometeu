@@ -1,20 +1,21 @@
 package p.studio.core.assets;
 
+import java.util.Arrays;
+import java.util.List;
 import p.packer.messages.assets.AssetFamilyCatalog;
 import p.packer.messages.assets.OutputCodecCatalog;
 import p.packer.messages.assets.OutputFormatCatalog;
 import p.studio.api.assets.AssetCreationCatalog;
 import p.studio.api.assets.AssetFamily;
 
-import java.util.Arrays;
-import java.util.List;
-
 public final class PackerAssetCreationCatalog implements AssetCreationCatalog {
     @Override
     public List<AssetFamily> supportedFamilies() {
         return Arrays.stream(AssetFamily.values())
                 .filter(family -> family != AssetFamily.UNKNOWN && family != AssetFamily.ROM)
-                .filter(family -> AssetFamilyCatalog.fromManifestType(family.manifestType()) != AssetFamilyCatalog.UNKNOWN)
+                .filter(family ->
+                        AssetFamilyCatalog.fromManifestType(family.manifestType())
+                                != AssetFamilyCatalog.UNKNOWN)
                 .toList();
     }
 
@@ -31,7 +32,9 @@ public final class PackerAssetCreationCatalog implements AssetCreationCatalog {
     @Override
     public List<String> availableCodecs(String outputFormat) {
         final OutputFormatCatalog format = format(outputFormat);
-        return format == null ? List.of() : format.availableCodecs().stream().map(Enum::name).toList();
+        return format == null
+                ? List.of()
+                : format.availableCodecs().stream().map(Enum::name).toList();
     }
 
     @Override

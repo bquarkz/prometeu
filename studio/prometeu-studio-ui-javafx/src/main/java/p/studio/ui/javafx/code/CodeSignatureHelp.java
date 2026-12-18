@@ -5,7 +5,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
-
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.scene.control.Label;
@@ -26,8 +25,9 @@ import p.studio.ui.javafx.code.CodeEditorTarget.Request;
 
 /** Call information for the exact focused editor position, without taking input focus. */
 final class CodeSignatureHelp {
-    private static final KeyCombination INVOKE = new KeyCodeCombination(KeyCode.SPACE,
-            KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN);
+    private static final KeyCombination INVOKE =
+            new KeyCodeCombination(
+                    KeyCode.SPACE, KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN);
 
     private final AppearanceContext appearance;
     private final PauseTransition refreshDelay = new PauseTransition(Duration.millis(100));
@@ -85,27 +85,31 @@ final class CodeSignatureHelp {
 
     void observe(CodeEditorTarget target) {
         var area = target.area();
-        area.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (target != active || !target.eligible() || !INVOKE.match(event)) return;
-            if (popup.isShowing() && request != null && request.revision.current(active)) {
-                selected = (selected + 1) % lastHelp.signatures().size();
-                manualSelection = lastHelp.signatures().size() > 1;
-                render();
-            } else {
-                tracking = true;
-                triggers.clear();
-                start();
-            }
-            event.consume();
-        });
+        area.addEventFilter(
+                KeyEvent.KEY_PRESSED,
+                event -> {
+                    if (target != active || !target.eligible() || !INVOKE.match(event)) return;
+                    if (popup.isShowing() && request != null && request.revision.current(active)) {
+                        selected = (selected + 1) % lastHelp.signatures().size();
+                        manualSelection = lastHelp.signatures().size() > 1;
+                        render();
+                    } else {
+                        tracking = true;
+                        triggers.clear();
+                        start();
+                    }
+                    event.consume();
+                });
         area.caretPositionProperty().addListener((observable, before, after) -> changed(target));
         area.selectionProperty().addListener((observable, before, after) -> changed(target));
-        area.focusedProperty().addListener((observable, before, focused) -> {
-            if (!focused) dismiss(target);
-        });
-        area.editableProperty().addListener((observable, before, editable) -> {
-            if (!editable) dismiss(target);
-        });
+        area.focusedProperty()
+                .addListener((observable, before, focused) -> {
+                    if (!focused) dismiss(target);
+                });
+        area.editableProperty()
+                .addListener((observable, before, editable) -> {
+                    if (!editable) dismiss(target);
+                });
         area.sceneProperty().addListener((observable, before, after) -> dismiss(target));
         area.addEventFilter(ScrollEvent.SCROLL, event -> dismiss(target));
     }
@@ -122,7 +126,8 @@ final class CodeSignatureHelp {
         String inserted = change.getInserted();
         if (!tracking && inserted.codePointCount(0, inserted.length()) == 1) {
             int point = inserted.codePointAt(0);
-            if (!Character.isUnicodeIdentifierPart(point) && !Character.isWhitespace(point)
+            if (!Character.isUnicodeIdentifierPart(point)
+                    && !Character.isWhitespace(point)
                     && !Character.isISOControl(point)) {
                 triggers.add(inserted);
             }
@@ -158,7 +163,10 @@ final class CodeSignatureHelp {
 
     private void start() {
         resetRequest();
-        if (active == null || !tracking && triggers.isEmpty() || executor == null || provider == null) {
+        if (active == null
+                || !tracking && triggers.isEmpty()
+                || executor == null
+                || provider == null) {
             dismiss();
             return;
         }
@@ -172,8 +180,15 @@ final class CodeSignatureHelp {
         var language = provider;
         var committed = Set.copyOf(triggers);
         try {
-            job.submit(executor, cancelled -> language.get().signatureHelpEditor(
-                            revision.document(), revision.position(), committed, cancelled))
+            job.submit(
+                            executor,
+                            cancelled ->
+                                    language.get()
+                                            .signatureHelpEditor(
+                                                    revision.document(),
+                                                    revision.position(),
+                                                    committed,
+                                                    cancelled))
                     .whenComplete((help, failure) -> Platform.runLater(() -> show(job, help)));
         } catch (RuntimeException rejected) {
             dismiss();
@@ -207,11 +222,14 @@ final class CodeSignatureHelp {
         int index = lastHelp.activeParameter();
         boolean hasParameter = index < current.parameters().size();
         parameter.setText(hasParameter ? current.parameters().get(index) : "");
-        parameter.setAccessibleText(hasParameter
-                ? appearance.text("code.documents.activeParameter", parameter.getText()) : null);
+        parameter.setAccessibleText(
+                hasParameter
+                        ? appearance.text("code.documents.activeParameter", parameter.getText())
+                        : null);
         parameter.setVisible(hasParameter);
         int count = lastHelp.signatures().size();
-        overload.setText(count > 1 ? appearance.text("code.documents.overloads", selected + 1, count) : "");
+        overload.setText(
+                count > 1 ? appearance.text("code.documents.overloads", selected + 1, count) : "");
         overload.setVisible(count > 1);
     }
 }

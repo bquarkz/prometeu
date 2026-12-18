@@ -1,14 +1,10 @@
 package p.packer.dtos;
 
+import java.util.Objects;
 import p.packer.messages.assets.AssetAction;
 
-import java.util.Objects;
-
 public record PackerAssetActionAvailabilityDTO(
-        AssetAction action,
-        boolean enabled,
-        boolean visible,
-        String reason) {
+        AssetAction action, boolean enabled, boolean visible, String reason) {
 
     public PackerAssetActionAvailabilityDTO {
         Objects.requireNonNull(action, "action");

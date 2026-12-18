@@ -10,8 +10,10 @@ public record PackerPackExecutionSummaryDTO(
         List<PackerEmittedArtifactDTO> emittedArtifacts) {
 
     public PackerPackExecutionSummaryDTO {
-        canonicalArtifactName = Objects.requireNonNull(canonicalArtifactName, "canonicalArtifactName").trim();
-        emittedArtifacts = List.copyOf(Objects.requireNonNull(emittedArtifacts, "emittedArtifacts"));
+        canonicalArtifactName =
+                Objects.requireNonNull(canonicalArtifactName, "canonicalArtifactName").trim();
+        emittedArtifacts =
+                List.copyOf(Objects.requireNonNull(emittedArtifacts, "emittedArtifacts"));
         if (canonicalArtifactName.isBlank()) {
             throw new IllegalArgumentException("canonicalArtifactName must not be blank");
         }

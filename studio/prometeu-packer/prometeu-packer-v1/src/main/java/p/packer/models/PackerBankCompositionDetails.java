@@ -8,7 +8,8 @@ public record PackerBankCompositionDetails(
         List<PackerBankCompositionFile> selectedFiles,
         long measuredBankSizeBytes) {
 
-    public static final PackerBankCompositionDetails EMPTY = new PackerBankCompositionDetails(List.of(), List.of(), 0L);
+    public static final PackerBankCompositionDetails EMPTY =
+            new PackerBankCompositionDetails(List.of(), List.of(), 0L);
 
     public PackerBankCompositionDetails {
         availableFiles = List.copyOf(Objects.requireNonNull(availableFiles, "availableFiles"));

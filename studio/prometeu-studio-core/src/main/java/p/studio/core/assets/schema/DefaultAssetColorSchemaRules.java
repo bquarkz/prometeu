@@ -1,16 +1,15 @@
 package p.studio.core.assets.schema;
 
-import p.studio.api.assets.metadata.AssetStudioGlyphMaterialArtifactBinding;
-import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchema;
-import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchemaStatus;
-import p.studio.api.assets.schema.AssetColorSchemaRules;
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import p.studio.api.assets.metadata.AssetStudioGlyphMaterialArtifactBinding;
+import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchema;
+import p.studio.api.assets.metadata.AssetStudioGlyphMaterialSchemaStatus;
+import p.studio.api.assets.schema.AssetColorSchemaRules;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 public final class DefaultAssetColorSchemaRules implements AssetColorSchemaRules {
     @Override
@@ -28,8 +27,10 @@ public final class DefaultAssetColorSchemaRules implements AssetColorSchemaRules
             }
         }
         for (AssetStudioGlyphMaterialArtifactBinding binding : schema.artifactBindings()) {
-            final AssetWorkspaceBankCompositionFile selectedTile = selectedByArtifactId.get(binding.artifactId());
-            if (selectedTile == null || !Objects.equals(binding.fingerprint(), fingerprint(selectedTile))) {
+            final AssetWorkspaceBankCompositionFile selectedTile =
+                    selectedByArtifactId.get(binding.artifactId());
+            if (selectedTile == null
+                    || !Objects.equals(binding.fingerprint(), fingerprint(selectedTile))) {
                 return AssetStudioGlyphMaterialSchemaStatus.INCONSISTENT;
             }
         }
@@ -83,9 +84,19 @@ public final class DefaultAssetColorSchemaRules implements AssetColorSchemaRules
                 }
                 final int value = number.intValue();
                 final int alpha = value & 0xFF;
-                colors.add(alpha == 0xFF
-                        ? String.format("#%02X%02X%02X", (value >>> 24) & 0xFF, (value >>> 16) & 0xFF, (value >>> 8) & 0xFF)
-                        : String.format("#%02X%02X%02X%02X", (value >>> 24) & 0xFF, (value >>> 16) & 0xFF, (value >>> 8) & 0xFF, alpha));
+                colors.add(
+                        alpha == 0xFF
+                                ? String.format(
+                                        "#%02X%02X%02X",
+                                        (value >>> 24) & 0xFF,
+                                        (value >>> 16) & 0xFF,
+                                        (value >>> 8) & 0xFF)
+                                : String.format(
+                                        "#%02X%02X%02X%02X",
+                                        (value >>> 24) & 0xFF,
+                                        (value >>> 16) & 0xFF,
+                                        (value >>> 8) & 0xFF,
+                                        alpha));
             }
             if (!colors.isEmpty()) {
                 return List.copyOf(colors);
@@ -95,8 +106,12 @@ public final class DefaultAssetColorSchemaRules implements AssetColorSchemaRules
         if (originalColors instanceof Iterable<?> argbIterable) {
             for (Object item : argbIterable) {
                 if (item instanceof Number number) {
-                    colors.add(String.format("#%02X%02X%02X", (number.intValue() >> 16) & 0xFF,
-                            (number.intValue() >> 8) & 0xFF, number.intValue() & 0xFF));
+                    colors.add(
+                            String.format(
+                                    "#%02X%02X%02X",
+                                    (number.intValue() >> 16) & 0xFF,
+                                    (number.intValue() >> 8) & 0xFF,
+                                    number.intValue() & 0xFF));
                 }
             }
         }

@@ -1,5 +1,13 @@
 package p.packer.services;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import p.packer.PackerWorkspacePaths;
 import p.packer.messages.*;
 import p.packer.messages.assets.AssetAction;
@@ -8,18 +16,21 @@ import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
 import p.packer.models.*;
 import p.packer.repositories.PackerRuntimeRegistry;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-
 public final class PackerAssetActionReadService {
     static boolean studioLocked(Path root) {
-        var path=root.resolve("bank-lock.studio.json");if(!java.nio.file.Files.exists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
-        if(java.nio.file.Files.isSymbolicLink(path))return true;
-        try{var data=new com.fasterxml.jackson.databind.ObjectMapper().readTree(path.toFile());return data.path("version").asInt()!=1||!data.path("locked").isBoolean()||data.path("locked").asBoolean();}catch(Exception invalid){return true;}
+        var path = root.resolve("bank-lock.studio.json");
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return false;
+        if (Files.isSymbolicLink(path)) return true;
+        try {
+            var data = new ObjectMapper().readTree(path.toFile());
+            return data.path("version").asInt() != 1
+                    || !data.path("locked").isBoolean()
+                    || data.path("locked").asBoolean();
+        } catch (Exception invalid) {
+            return true;
+        }
     }
+
     private final PackerRuntimeRegistry runtimeRegistry;
     private final PackerAssetReferenceResolver assetReferenceResolver;
     private final PackerRegistryLookup registryLookup;
@@ -29,37 +40,44 @@ public final class PackerAssetActionReadService {
             PackerAssetReferenceResolver assetReferenceResolver,
             PackerRegistryLookup registryLookup) {
         this.runtimeRegistry = Objects.requireNonNull(runtimeRegistry, "runtimeRegistry");
-        this.assetReferenceResolver = Objects.requireNonNull(assetReferenceResolver, "assetReferenceResolver");
+        this.assetReferenceResolver =
+                Objects.requireNonNull(assetReferenceResolver, "assetReferenceResolver");
         this.registryLookup = Objects.requireNonNull(registryLookup, "registryLookup");
     }
 
     public GetAssetActionsResult getAssetActions(GetAssetActionsRequest request) {
         final PackerProjectContext project = Objects.requireNonNull(request, "request").project();
         final PackerRuntimeSnapshot snapshot = runtimeRegistry.getOrLoad(project).snapshot();
-        final PackerRegisterAssetEvaluation registerEvaluation = evaluateRegister(snapshot, project, request.assetReference());
-        final PackerMoveAssetEvaluation moveEvaluation = evaluateMove(snapshot, project, request.assetReference(), null);
-        final PackerDeleteAssetEvaluation deleteEvaluation = evaluateDelete(snapshot, project, request.assetReference());
+        final PackerRegisterAssetEvaluation registerEvaluation =
+                evaluateRegister(snapshot, project, request.assetReference());
+        final PackerMoveAssetEvaluation moveEvaluation =
+                evaluateMove(snapshot, project, request.assetReference(), null);
+        final PackerDeleteAssetEvaluation deleteEvaluation =
+                evaluateDelete(snapshot, project, request.assetReference());
         final List<PackerAssetActionAvailability> actions = new ArrayList<>();
         if (registerEvaluation.resolved().registryEntry().isEmpty()) {
-            actions.add(new PackerAssetActionAvailability(
-                    AssetAction.REGISTER,
-                    registerEvaluation.canRegister(),
-                    true,
-                    registerEvaluation.reason()));
+            actions.add(
+                    new PackerAssetActionAvailability(
+                            AssetAction.REGISTER,
+                            registerEvaluation.canRegister(),
+                            true,
+                            registerEvaluation.reason()));
         }
         if (moveEvaluation.resolved().runtimeAsset().isPresent()) {
-            actions.add(new PackerAssetActionAvailability(
-                    AssetAction.MOVE,
-                    moveEvaluation.canMove(),
-                    true,
-                    moveEvaluation.reason()));
+            actions.add(
+                    new PackerAssetActionAvailability(
+                            AssetAction.MOVE,
+                            moveEvaluation.canMove(),
+                            true,
+                            moveEvaluation.reason()));
         }
         if (deleteEvaluation.resolved().runtimeAsset().isPresent()) {
-            actions.add(new PackerAssetActionAvailability(
-                    AssetAction.DELETE,
-                    deleteEvaluation.canDelete(),
-                    true,
-                    deleteEvaluation.reason()));
+            actions.add(
+                    new PackerAssetActionAvailability(
+                            AssetAction.DELETE,
+                            deleteEvaluation.canDelete(),
+                            true,
+                            deleteEvaluation.reason()));
         }
 
         final PackerOperationStatus status;
@@ -67,8 +85,12 @@ public final class PackerAssetActionReadService {
                 && moveEvaluation.resolved().runtimeAsset().isEmpty()
                 && deleteEvaluation.resolved().runtimeAsset().isEmpty()) {
             status = PackerOperationStatus.FAILED;
-        } else if (combinedDiagnostics(registerEvaluation.diagnostics(), moveEvaluation.diagnostics(), deleteEvaluation.diagnostics())
-                .stream().anyMatch(PackerDiagnostic::blocking)) {
+        } else if (combinedDiagnostics(
+                        registerEvaluation.diagnostics(),
+                        moveEvaluation.diagnostics(),
+                        deleteEvaluation.diagnostics())
+                .stream()
+                .anyMatch(PackerDiagnostic::blocking)) {
             status = PackerOperationStatus.PARTIAL;
         } else {
             status = PackerOperationStatus.SUCCESS;
@@ -77,50 +99,67 @@ public final class PackerAssetActionReadService {
                 status,
                 "Asset action capabilities resolved from runtime snapshot.",
                 PackerReadMessageMapper.toAssetActionAvailabilityDTOs(actions),
-                PackerReadMessageMapper.toDiagnosticDTOs(combinedDiagnostics(
-                        registerEvaluation.diagnostics(),
-                        moveEvaluation.diagnostics(),
-                        deleteEvaluation.diagnostics())));
+                PackerReadMessageMapper.toDiagnosticDTOs(
+                        combinedDiagnostics(
+                                registerEvaluation.diagnostics(),
+                                moveEvaluation.diagnostics(),
+                                deleteEvaluation.diagnostics())));
     }
 
     public PackerRegisterAssetEvaluation evaluateRegister(
             PackerRuntimeSnapshot snapshot,
             PackerProjectContext project,
             AssetReference assetReference) {
-        final PackerResolvedAssetReference resolved = assetReferenceResolver.resolve(project, snapshot, assetReference);
+        final PackerResolvedAssetReference resolved =
+                assetReferenceResolver.resolve(project, snapshot, assetReference);
         final List<PackerDiagnostic> diagnostics = new ArrayList<>(resolved.diagnostics());
         if (resolved.registryEntry().isPresent()) {
-            return new PackerRegisterAssetEvaluation(resolved, diagnostics, false, "Asset is already registered.");
+            return new PackerRegisterAssetEvaluation(
+                    resolved, diagnostics, false, "Asset is already registered.");
         }
         if (resolved.runtimeAsset().isEmpty()) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "asset.json was not found for the requested asset root.",
-                    resolved.assetRoot().resolve("asset.json"),
-                    true));
-            return new PackerRegisterAssetEvaluation(resolved, diagnostics, false, "asset.json was not found for the requested asset root.");
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "asset.json was not found for the requested asset root.",
+                            resolved.assetRoot().resolve("asset.json"),
+                            true));
+            return new PackerRegisterAssetEvaluation(
+                    resolved,
+                    diagnostics,
+                    false,
+                    "asset.json was not found for the requested asset root.");
         }
-        if(studioLocked(resolved.assetRoot()))return new PackerRegisterAssetEvaluation(resolved,diagnostics,false,"Bank is locked.");
+        if (studioLocked(resolved.assetRoot()))
+            return new PackerRegisterAssetEvaluation(
+                    resolved, diagnostics, false, "Bank is locked.");
 
         final PackerRuntimeAsset runtimeAsset = resolved.runtimeAsset().get();
         final PackerAssetDeclarationParseResult parsed = runtimeAsset.parsedDeclaration();
         diagnostics.addAll(parsed.diagnostics());
         if (!parsed.valid()) {
-            return new PackerRegisterAssetEvaluation(resolved, diagnostics, false, firstBlockingReason(diagnostics, "Asset declaration is invalid."));
+            return new PackerRegisterAssetEvaluation(
+                    resolved,
+                    diagnostics,
+                    false,
+                    firstBlockingReason(diagnostics, "Asset declaration is invalid."));
         }
 
         final PackerAssetDeclaration declaration = parsed.declaration();
-        final Optional<PackerRegistryEntry> sameUuidEntry = registryLookup.findByAssetUuid(snapshot.registry(), declaration.assetUuid());
+        final Optional<PackerRegistryEntry> sameUuidEntry =
+                registryLookup.findByAssetUuid(snapshot.registry(), declaration.assetUuid());
         if (sameUuidEntry.isPresent()) {
-            final Path registeredRoot = PackerWorkspacePaths.assetRoot(project, sameUuidEntry.get().root());
+            final Path registeredRoot =
+                    PackerWorkspacePaths.assetRoot(project, sameUuidEntry.get().root());
             if (!registeredRoot.equals(resolved.assetRoot())) {
-                diagnostics.add(new PackerDiagnostic(
-                        PackerDiagnosticSeverity.ERROR,
-                        PackerDiagnosticCategory.STRUCTURAL,
-                        "Field 'asset_uuid' is already registered to another asset root.",
-                        runtimeAsset.manifestPath(),
-                        true));
+                diagnostics.add(
+                        new PackerDiagnostic(
+                                PackerDiagnosticSeverity.ERROR,
+                                PackerDiagnosticCategory.STRUCTURAL,
+                                "Field 'asset_uuid' is already registered to another asset root.",
+                                runtimeAsset.manifestPath(),
+                                true));
                 return new PackerRegisterAssetEvaluation(
                         resolved,
                         diagnostics,
@@ -129,9 +168,11 @@ public final class PackerAssetActionReadService {
             }
         }
 
-        final Optional<PackerRegistryEntry> sameRootEntry = registryLookup.findByRoot(project, snapshot.registry(), resolved.assetRoot());
+        final Optional<PackerRegistryEntry> sameRootEntry =
+                registryLookup.findByRoot(project, snapshot.registry(), resolved.assetRoot());
         if (sameRootEntry.isPresent()) {
-            return new PackerRegisterAssetEvaluation(resolved, diagnostics, false, "Asset root is already registered.");
+            return new PackerRegisterAssetEvaluation(
+                    resolved, diagnostics, false, "Asset root is already registered.");
         }
 
         return new PackerRegisterAssetEvaluation(resolved, diagnostics, true, null);
@@ -141,16 +182,18 @@ public final class PackerAssetActionReadService {
             PackerRuntimeSnapshot snapshot,
             PackerProjectContext project,
             AssetReference assetReference) {
-        final PackerResolvedAssetReference resolved = assetReferenceResolver.resolve(project, snapshot, assetReference);
+        final PackerResolvedAssetReference resolved =
+                assetReferenceResolver.resolve(project, snapshot, assetReference);
         final List<PackerDiagnostic> diagnostics = new ArrayList<>(resolved.diagnostics());
         if (resolved.runtimeAsset().isEmpty()) {
             if (resolved.registryEntry().isPresent()) {
-                diagnostics.add(new PackerDiagnostic(
-                        PackerDiagnosticSeverity.ERROR,
-                        PackerDiagnosticCategory.STRUCTURAL,
-                        "asset.json was not found for the requested asset root.",
-                        resolved.assetRoot().resolve("asset.json"),
-                        true));
+                diagnostics.add(
+                        new PackerDiagnostic(
+                                PackerDiagnosticSeverity.ERROR,
+                                PackerDiagnosticCategory.STRUCTURAL,
+                                "asset.json was not found for the requested asset root.",
+                                resolved.assetRoot().resolve("asset.json"),
+                                true));
             }
             return new PackerDeleteAssetEvaluation(
                     resolved,
@@ -158,7 +201,8 @@ public final class PackerAssetActionReadService {
                     false,
                     "asset.json was not found for the requested asset root.");
         }
-        if(studioLocked(resolved.assetRoot()))return new PackerDeleteAssetEvaluation(resolved,diagnostics,false,"Bank is locked.");
+        if (studioLocked(resolved.assetRoot()))
+            return new PackerDeleteAssetEvaluation(resolved, diagnostics, false, "Bank is locked.");
         return new PackerDeleteAssetEvaluation(resolved, diagnostics, true, null);
     }
 
@@ -167,15 +211,17 @@ public final class PackerAssetActionReadService {
             PackerProjectContext project,
             AssetReference assetReference,
             String requestedTargetRoot) {
-        final PackerResolvedAssetReference resolved = assetReferenceResolver.resolve(project, snapshot, assetReference);
+        final PackerResolvedAssetReference resolved =
+                assetReferenceResolver.resolve(project, snapshot, assetReference);
         final List<PackerDiagnostic> diagnostics = new ArrayList<>(resolved.diagnostics());
         if (resolved.runtimeAsset().isEmpty()) {
-            diagnostics.add(new PackerDiagnostic(
-                    PackerDiagnosticSeverity.ERROR,
-                    PackerDiagnosticCategory.STRUCTURAL,
-                    "asset.json was not found for the requested asset root.",
-                    resolved.assetRoot().resolve("asset.json"),
-                    true));
+            diagnostics.add(
+                    new PackerDiagnostic(
+                            PackerDiagnosticSeverity.ERROR,
+                            PackerDiagnosticCategory.STRUCTURAL,
+                            "asset.json was not found for the requested asset root.",
+                            resolved.assetRoot().resolve("asset.json"),
+                            true));
             return new PackerMoveAssetEvaluation(
                     resolved,
                     diagnostics,
@@ -186,7 +232,15 @@ public final class PackerAssetActionReadService {
                     Optional.empty());
         }
 
-        if(studioLocked(resolved.assetRoot()))return new PackerMoveAssetEvaluation(resolved,diagnostics,false,"Bank is locked.",Optional.empty(),Optional.empty(),Optional.empty());
+        if (studioLocked(resolved.assetRoot()))
+            return new PackerMoveAssetEvaluation(
+                    resolved,
+                    diagnostics,
+                    false,
+                    "Bank is locked.",
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty());
         if (requestedTargetRoot == null) {
             return new PackerMoveAssetEvaluation(
                     resolved,
@@ -234,7 +288,7 @@ public final class PackerAssetActionReadService {
         }
 
         final Path targetManifestPath = targetRoot.resolve("asset.json");
-        if (java.nio.file.Files.isRegularFile(targetManifestPath)) {
+        if (Files.isRegularFile(targetManifestPath)) {
             return new PackerMoveAssetEvaluation(
                     resolved,
                     diagnostics,

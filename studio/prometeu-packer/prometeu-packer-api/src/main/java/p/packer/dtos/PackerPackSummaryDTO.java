@@ -4,8 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record PackerPackSummaryDTO(
-        int totalIncludedAssetCount,
-        List<PackerPackSummaryAssetDTO> assets) {
+        int totalIncludedAssetCount, List<PackerPackSummaryAssetDTO> assets) {
 
     public PackerPackSummaryDTO {
         if (totalIncludedAssetCount < 0) {

@@ -1,9 +1,8 @@
 package p.packer.models;
 
-import p.packer.messages.assets.PackerCodecConfigurationFieldType;
-
 import java.util.List;
 import java.util.Objects;
+import p.packer.messages.assets.PackerCodecConfigurationFieldType;
 
 public record PackerCodecConfigurationField(
         String key,
@@ -20,7 +19,8 @@ public record PackerCodecConfigurationField(
         value = Objects.requireNonNullElse(value, "").trim();
         options = List.copyOf(Objects.requireNonNull(options, "options"));
         if (key.isBlank() || label.isBlank()) {
-            throw new IllegalArgumentException("codec configuration field key and label must not be blank");
+            throw new IllegalArgumentException(
+                    "codec configuration field key and label must not be blank");
         }
     }
 }

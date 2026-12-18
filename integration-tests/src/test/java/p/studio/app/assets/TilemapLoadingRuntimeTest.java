@@ -1,7 +1,20 @@
 package p.studio.app.assets;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.StreamSupport;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,8 +23,9 @@ import p.studio.api.assets.AssetReference;
 import p.studio.api.automation.AutomationOutcome;
 import p.studio.api.automation.TaskTools;
 import p.studio.api.project.ProjectLocalStudioSetup;
-import p.studio.app.compiler.CompilerBuildGatewayAdapter;
+import p.studio.app.compiler.InstalledCompilerGateway;
 import p.studio.app.operation.ExecutorOperationExecutor;
+import p.studio.app.packer.InstalledNativePacker;
 import p.studio.app.runtime.HeadlessProcessGateway;
 import p.studio.core.assets.PackerAssetCommands;
 import p.studio.core.project.ProjectCatalogService;
@@ -19,25 +33,13 @@ import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.runtime.HeadlessGateway;
 import p.studio.core.shipper.StudioShipperService;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.StreamSupport;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 @Tag("integration")
 class TilemapLoadingRuntimeTest {
     @TempDir Path temp;
     private final ObjectMapper json = new ObjectMapper();
 
-    @Test void arenaLoadsBoardIntoItsDeclaredSlotBeforeDisplayingIt() throws Exception {
+    @Test
+    void arenaLoadsBoardIntoItsDeclaredSlotBeforeDisplayingIt() throws Exception {
         var baseline = play("preloaded", true);
         var loaded = play("on-demand", false);
         assertEquals(640, loaded.getWidth());
@@ -50,14 +52,31 @@ class TilemapLoadingRuntimeTest {
     private BufferedImage play(String fixture, boolean preloaded) throws Exception {
         var root = temp.resolve(fixture);
         PongAssetFixture.withGlyphs(root, preloaded);
-        var setup = new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
-        var project = new ProjectCatalogService(temp, json, new ProjectLocalStudioSetupStore(json)).openProject(root);
-        try (var workers = Executors.newSingleThreadExecutor(); var packer = Packer.bootstrap(json, event -> {})) {
+        var setup =
+                new ProjectLocalStudioSetup(System.getProperty("studio.test.runtimeInstall"), null);
+        var project =
+                new ProjectCatalogService(temp, json, new ProjectLocalStudioSetupStore(json))
+                        .openProject(root);
+        try (var workers = Executors.newSingleThreadExecutor();
+                var packer = Packer.bootstrap(json, event -> {})) {
             var service = packer.workspaceService();
-            var shipper = new StudioShipperService(p.studio.app.compiler.InstalledCompilerGateway.create(null), service, json, new ExecutorOperationExecutor(workers)).withPackExecution(p.studio.app.packer.InstalledNativePacker.create(service, json)).withManifestExecution(p.studio.app.packer.InstalledNativePacker.manifest())
-                    .withAssetPreflight(new AssetBudgetInspection(json, service, ignored -> setup))
-                    .withNativeSceneTarget(new AssetCapacityProfiles(json)::nativeSceneTarget);
-            var build = shipper.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
+            var shipper =
+                    new StudioShipperService(
+                                    InstalledCompilerGateway.create(null),
+                                    service,
+                                    json,
+                                    new ExecutorOperationExecutor(workers))
+                            .withPackExecution(InstalledNativePacker.create(service, json))
+                            .withManifestExecution(InstalledNativePacker.manifest())
+                            .withAssetPreflight(
+                                    new AssetBudgetInspection(json, service, ignored -> setup))
+                            .withNativeSceneTarget(
+                                    new AssetCapacityProfiles(json)::nativeSceneTarget);
+            var build =
+                    shipper.preparePlay(project, setup, ignored -> {})
+                            .completion()
+                            .toCompletableFuture()
+                            .get(60, TimeUnit.SECONDS);
             assertTrue(build.success(), build.diagnostics().toString());
             var output = build.manifestPath().getParent();
             var table = json.readTree(output.resolve("asset_table.json").toFile());
@@ -65,13 +84,22 @@ class TilemapLoadingRuntimeTest {
             int signals = bankId(table, "GLYPH");
             var preload = json.readTree(output.resolve("preload.json").toFile());
             assertEquals(preloaded ? 2 : 0, preload.size());
-            assertEquals(preloaded, StreamSupport.stream(preload.spliterator(), false).anyMatch(
-                    row -> row.path("asset_id").asInt() == signals && row.path("slot").asInt(-1) == 0));
-            assertEquals(preloaded, StreamSupport.stream(preload.spliterator(), false).anyMatch(row -> row.path("asset_id").asInt() == board));
+            assertEquals(
+                    preloaded,
+                    StreamSupport.stream(preload.spliterator(), false)
+                            .anyMatch(row ->
+                                    row.path("asset_id").asInt() == signals
+                                            && row.path("slot").asInt(-1) == 0));
+            assertEquals(
+                    preloaded,
+                    StreamSupport.stream(preload.spliterator(), false)
+                            .anyMatch(row -> row.path("asset_id").asInt() == board));
             var arena = json.readTree(root.resolve("scenes/Pong.json").toFile());
             assertEquals(preloaded ? 0 : 1, arena.at("/banks/0/slot").asInt(-1));
 
-            var runtime = new HeadlessProcessGateway(json, ignored -> setup).bootTest(project, fixture, build, Map.of());
+            var runtime =
+                    new HeadlessProcessGateway(json, ignored -> setup)
+                            .bootTest(project, fixture, build, Map.of());
             BufferedImage image;
             try {
                 image = frame(runtime);
@@ -79,13 +107,19 @@ class TilemapLoadingRuntimeTest {
                     assertNotEquals(0xff38caaa, image.getRGB(23, 23));
                     assertNotEquals(0xff8de3ff, image.getRGB(55, 23));
                 }
-                for (int i = 0; i < 120 && (image.getRGB(23, 23) != 0xff38caaa
-                        || image.getRGB(193, 159) != 0xff4dedcd); i++) image = frame(runtime);
+                for (int i = 0;
+                        i < 120
+                                && (image.getRGB(23, 23) != 0xff38caaa
+                                        || image.getRGB(193, 159) != 0xff4dedcd);
+                        i++) image = frame(runtime);
                 assertEquals(0xff38caaa, image.getRGB(23, 23), fixture);
                 assertArrayEquals(pixels(image), pixels(frame(runtime)));
                 if (!preloaded) {
-                    var binds = runtime.logs(null, 128).events().stream().map(event -> event.event())
-                            .filter(event -> event.name().equals("glyph_lab.tilemap_bound")).toList();
+                    var binds =
+                            runtime.logs(null, 128).events().stream()
+                                    .map(event -> event.event())
+                                    .filter(event -> event.name().equals("glyph_lab.tilemap_bound"))
+                                    .toList();
                     assertEquals(1, binds.size());
                     var fields = binds.getFirst().properties();
                     assertEquals(board, fields.get("assetId").wireValue());
@@ -97,20 +131,31 @@ class TilemapLoadingRuntimeTest {
             if (!preloaded) {
                 var before = cartridgeFiles(output);
                 var commands = new PackerAssetCommands(service);
-                assertTrue(commands.updateBuildParticipation(project, AssetReference.forAssetId(signals), false).successful());
-                var failed = shipper.preparePlay(project, setup, ignored -> {}).completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
+                assertTrue(
+                        commands.updateBuildParticipation(
+                                        project, AssetReference.forAssetId(signals), false)
+                                .successful());
+                var failed =
+                        shipper.preparePlay(project, setup, ignored -> {})
+                                .completion()
+                                .toCompletableFuture()
+                                .get(60, TimeUnit.SECONDS);
                 assertFalse(failed.success());
-                assertTrue(failed.diagnostics().stream().anyMatch(d -> d.contains("Arena Pong → assets.board → assets.signals")),
+                assertTrue(
+                        failed.diagnostics().stream()
+                                .anyMatch(d ->
+                                        d.contains("Arena Pong → assets.board → assets.signals")),
                         failed.diagnostics().toString());
                 var after = cartridgeFiles(output);
                 assertEquals(before.keySet(), after.keySet());
-                before.forEach((name, bytes) -> assertArrayEquals(bytes, after.get(name), name.toString()));
+                before.forEach((name, bytes) ->
+                        assertArrayEquals(bytes, after.get(name), name.toString()));
             }
             return image;
         }
     }
 
-    private Map<Path, byte[]> cartridgeFiles(Path directory) throws java.io.IOException {
+    private Map<Path, byte[]> cartridgeFiles(Path directory) throws IOException {
         var result = new HashMap<Path, byte[]>();
         try (var files = Files.walk(directory)) {
             for (var file : files.filter(Files::isRegularFile).toList()) {
@@ -122,7 +167,11 @@ class TilemapLoadingRuntimeTest {
 
     private int bankId(JsonNode table, String type) {
         return StreamSupport.stream(table.spliterator(), false)
-                .filter(row -> type.equals(row.path("bank_type").asText())).findFirst().orElseThrow().get("asset_id").intValue();
+                .filter(row -> type.equals(row.path("bank_type").asText()))
+                .findFirst()
+                .orElseThrow()
+                .get("asset_id")
+                .intValue();
     }
 
     private BufferedImage frame(HeadlessGateway.Session runtime) throws Exception {

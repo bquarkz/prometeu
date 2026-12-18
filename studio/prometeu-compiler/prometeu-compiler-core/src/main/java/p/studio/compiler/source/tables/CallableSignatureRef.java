@@ -1,19 +1,13 @@
 package p.studio.compiler.source.tables;
 
+import java.util.Objects;
 import p.studio.compiler.source.identifiers.ModuleId;
 
-import java.util.Objects;
-
 public record CallableSignatureRef(
-        ModuleId moduleId,
-        String callableName,
-        int arity,
-        String typeShape) {
+        ModuleId moduleId, String callableName, int arity, String typeShape) {
 
     public CallableSignatureRef(
-            final String callableName,
-            final int arity,
-            final String typeShape) {
+            final String callableName, final int arity, final String typeShape) {
         this(ModuleId.none(), callableName, arity, typeShape);
     }
 

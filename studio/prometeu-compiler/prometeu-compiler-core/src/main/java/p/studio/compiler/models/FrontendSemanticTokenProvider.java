@@ -9,10 +9,11 @@ public interface FrontendSemanticTokenProvider {
     List<FrontendSemanticToken> tokenize(String documentText);
 
     /**
-     * Optional first-paint tokens using only the supplied document. Return at most
-     * {@code limit} tokens and propagate cancellation. Offsets are UTF-8 bytes.
+     * Optional first-paint tokens using only the supplied document. Return at most {@code limit}
+     * tokens and propagate cancellation. Offsets are UTF-8 bytes.
      */
-    default List<FrontendSemanticToken> initialTokens(String documentText, int limit, Runnable checkCancelled) {
+    default List<FrontendSemanticToken> initialTokens(
+            String documentText, int limit, Runnable checkCancelled) {
         return List.of();
     }
 

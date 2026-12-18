@@ -1,8 +1,7 @@
 package p.studio.compiler.pbs.stdlib;
 
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.Optional;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public interface StdlibEnvironment {
     Optional<StdlibModuleSource> resolveModule(String project, ReadOnlyList<String> pathSegments);
@@ -11,4 +10,3 @@ public interface StdlibEnvironment {
         return ReadOnlyList.empty();
     }
 }
-

@@ -18,17 +18,14 @@ public record FrontendHostProjectionEntrySpec(
         fallbackTokenModifiers = normalizeList(fallbackTokenModifiers, "fallbackTokenModifiers");
     }
 
-    private static List<String> normalizeList(
-            final List<String> values,
-            final String field) {
-        return List.copyOf(Objects.requireNonNull(values, field).stream()
-                .map(value -> requireText(value, field + " entry"))
-                .toList());
+    private static List<String> normalizeList(final List<String> values, final String field) {
+        return List.copyOf(
+                Objects.requireNonNull(values, field).stream()
+                        .map(value -> requireText(value, field + " entry"))
+                        .toList());
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

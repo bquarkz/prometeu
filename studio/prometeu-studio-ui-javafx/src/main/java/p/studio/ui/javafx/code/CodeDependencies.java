@@ -15,12 +15,30 @@ import javafx.scene.layout.VBox;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeDependencies extends BorderPane {
-    enum Kind { DIRECT, TRANSITIVE, SDK }
+    enum Kind {
+        DIRECT,
+        TRANSITIVE,
+        SDK
+    }
 
-    enum Operation { IDLE, RUNNING, CANCELLED, SUCCEEDED, FAILED }
+    enum Operation {
+        IDLE,
+        RUNNING,
+        CANCELLED,
+        SUCCEEDED,
+        FAILED
+    }
 
-    record Entry(String id, String name, Kind kind, String declaration, String origin,
-                 String effective, List<String> requiredBy, String detail, CodeDocuments.Document document) {
+    record Entry(
+            String id,
+            String name,
+            Kind kind,
+            String declaration,
+            String origin,
+            String effective,
+            List<String> requiredBy,
+            String detail,
+            CodeDocuments.Document document) {
         Entry {
             requiredBy = List.copyOf(requiredBy);
         }
@@ -54,7 +72,10 @@ final class CodeDependencies extends BorderPane {
         this(appearance, open, null);
     }
 
-    CodeDependencies(AppearanceContext appearance, Consumer<CodeDocuments.Document> open, Consumer<Entry> openProject) {
+    CodeDependencies(
+            AppearanceContext appearance,
+            Consumer<CodeDocuments.Document> open,
+            Consumer<Entry> openProject) {
         this.appearance = appearance;
         opensOwner = openProject != null;
         setId("code-dependencies");
@@ -63,18 +84,28 @@ final class CodeDependencies extends BorderPane {
 
         entries.setId("code-dependencies-list");
         entries.getStyleClass().add("code-dependencies-list");
-        entries.setCellFactory(view -> new ListCell<>() {
-            @Override
-            protected void updateItem(Entry item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? null : appearance.text("code.dependencies.entry", item.name(),
-                    appearance.text(switch (item.kind()) {
-                        case DIRECT -> "code.dependencies.kind.direct";
-                        case TRANSITIVE -> "code.dependencies.kind.transitive";
-                        case SDK -> "code.dependencies.kind.sdk";
-                    })));
-            }
-        });
+        entries.setCellFactory(view ->
+                new ListCell<>() {
+                    @Override
+                    protected void updateItem(Entry item, boolean empty) {
+                        super.updateItem(item, empty);
+                        setText(
+                                empty || item == null
+                                        ? null
+                                        : appearance.text(
+                                                "code.dependencies.entry",
+                                                item.name(),
+                                                appearance.text(
+                                                        switch (item.kind()) {
+                                                            case DIRECT ->
+                                                                    "code.dependencies.kind.direct";
+                                                            case TRANSITIVE ->
+                                                                    "code.dependencies.kind.transitive";
+                                                            case SDK ->
+                                                                    "code.dependencies.kind.sdk";
+                                                        })));
+                    }
+                });
 
         addField("declaration", declaration);
         addField("origin", origin);
@@ -90,8 +121,14 @@ final class CodeDependencies extends BorderPane {
             var entry = entries.getSelectionModel().getSelectedItem();
             if (entry != null && entry.document() != null) {
                 var document = entry.document();
-                open.accept(new CodeDocuments.Document(document.id(), document.path(), document.origin(),
-                    document.language(), document.text(), true));
+                open.accept(
+                        new CodeDocuments.Document(
+                                document.id(),
+                                document.path(),
+                                document.origin(),
+                                document.language(),
+                                document.text(),
+                                true));
             }
         });
         if (opensOwner) {
@@ -239,7 +276,10 @@ final class CodeDependencies extends BorderPane {
     }
 
     private void showValue(Label label, String text) {
-        label.setText(text == null || text.isBlank() ? appearance.text("code.dependencies.noValue") : text);
+        label.setText(
+                text == null || text.isBlank()
+                        ? appearance.text("code.dependencies.noValue")
+                        : text);
     }
 
     private void refreshOperation() {
@@ -247,15 +287,19 @@ final class CodeDependencies extends BorderPane {
         boolean running = operation == Operation.RUNNING;
         setShown(progress, running);
         setShown(cancel, running && cancelAction != null);
-        String result = switch (operation) {
-            case IDLE -> "";
-            case RUNNING -> appearance.text("code.dependencies.operation.running");
-            case CANCELLED -> appearance.text("code.dependencies.operation.cancelled");
-            case SUCCEEDED -> appearance.text("code.dependencies.operation.succeeded");
-            case FAILED -> appearance.text("code.dependencies.operation.failed");
-        };
-        operationStatus.setText(operationLibrary == null ? result
-                : appearance.text("code.dependencies.operation.library", operationLibrary, result));
+        String result =
+                switch (operation) {
+                    case IDLE -> "";
+                    case RUNNING -> appearance.text("code.dependencies.operation.running");
+                    case CANCELLED -> appearance.text("code.dependencies.operation.cancelled");
+                    case SUCCEEDED -> appearance.text("code.dependencies.operation.succeeded");
+                    case FAILED -> appearance.text("code.dependencies.operation.failed");
+                };
+        operationStatus.setText(
+                operationLibrary == null
+                        ? result
+                        : appearance.text(
+                                "code.dependencies.operation.library", operationLibrary, result));
         progress.setAccessibleText(operationStatus.getText());
     }
 

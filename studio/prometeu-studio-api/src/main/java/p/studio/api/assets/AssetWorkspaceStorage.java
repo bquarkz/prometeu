@@ -1,8 +1,7 @@
 package p.studio.api.assets;
 
-import p.studio.api.project.ProjectReference;
-
 import java.nio.file.Path;
+import p.studio.api.project.ProjectReference;
 
 public interface AssetWorkspaceStorage {
     Path assetsRoot(ProjectReference projectReference);

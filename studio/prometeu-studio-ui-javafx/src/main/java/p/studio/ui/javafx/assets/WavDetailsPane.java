@@ -61,7 +61,8 @@ final class WavDetailsPane extends GridPane {
         samples.setText(context.text("assets.wav.samplesPerChannel", wave.frames()));
         size.setText(context.text("assets.wav.bytes", preview.sourceBytes()));
         duration.setText(context.text("assets.wav.seconds", wave.frames() / (double) wave.rate()));
-        channels.setText(context.text(wave.channels() == 1 ? "assets.wav.mono" : "assets.wav.stereo"));
+        channels.setText(
+                context.text(wave.channels() == 1 ? "assets.wav.mono" : "assets.wav.stereo"));
         rate.setText(context.text("assets.wav.hertz", wave.rate()));
     }
 }

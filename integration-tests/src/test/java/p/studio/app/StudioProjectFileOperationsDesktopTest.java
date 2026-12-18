@@ -1,5 +1,11 @@
 package p.studio.app;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.app.StudioDesktopEditorSupport.*;
+import static p.studio.app.StudioDesktopTreeSupport.*;
+import static p.studio.app.StudioDesktopUiSupport.*;
+import static p.studio.app.StudioProjectNavigatorSupport.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,26 +45,40 @@ import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.project.ProjectLocalStudioStateStore;
 import p.studio.core.session.LspLifecyclePort;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static p.studio.app.StudioDesktopEditorSupport.*;
-import static p.studio.app.StudioDesktopTreeSupport.*;
-import static p.studio.app.StudioDesktopUiSupport.*;
-import static p.studio.app.StudioProjectNavigatorSupport.*;
-
 @Tag("integration")
 class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport {
     @TempDir Path temporary;
-    @BeforeAll static void start() throws Exception { startFx(); }
-    @AfterAll static void end() { endFx(); }
 
-    @Test void codeQuickOpensAndRelocatesTheSameBoundEditor() throws Exception {
+    @BeforeAll
+    static void start() throws Exception {
+        startFx();
+    }
+
+    @AfterAll
+    static void end() {
+        endFx();
+    }
+
+    @Test
+    void codeQuickOpensAndRelocatesTheSameBoundEditor() throws Exception {
         var mapper = new ObjectMapper();
         var setups = new ProjectLocalStudioSetupStore(mapper);
         var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
         var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var project = catalog.createProject(new ProjectCreationRequest("Source actions", catalog.projectsRoot(),
-                "pbs", 1, ProjectTarget.Game, "src", 4, null));
+        var windows =
+                new p.studio.core.project.preferences.JsonWindowStateStore(
+                        temporary.resolve("windows.json"), mapper);
+        var project =
+                catalog.createProject(
+                        new ProjectCreationRequest(
+                                "Source actions",
+                                catalog.projectsRoot(),
+                                "pbs",
+                                1,
+                                ProjectTarget.Game,
+                                "src",
+                                4,
+                                null));
         var root = project.rootPath();
         var original = root.resolve("src/source-notes.pbs");
         var folder = Files.createDirectories(root.resolve("src/destination"));
@@ -71,29 +91,60 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
         var access = new ProjectAccessRegistry();
         var knowledge = new p.studio.app.compiler.CompilerProjectKnowledge(access, catalog, mapper);
         try (var operations = Executors.newSingleThreadExecutor();
-             var lsp = new p.studio.app.lsp.InProcessLanguageWorkspace(null, null, catalog, knowledge, mapper);
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     new ProjectLocalStudioStateStore(mapper), setups, lsp, access,
-                     new ExecutorOperationExecutor(operations), p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
+                var lsp =
+                        new p.studio.app.lsp.InProcessLanguageWorkspace(
+                                null, null, catalog, knowledge, mapper);
+                var sessions =
+                        new StudioApplicationConfiguration()
+                                .projectSessionFactory(
+                                        new ProjectLocalStudioStateStore(mapper),
+                                        setups,
+                                        lsp,
+                                        access,
+                                        new ExecutorOperationExecutor(operations),
+                                        p.studio.api.automation.AutomationConnectionLifecycle
+                                                .none(),
+                                        p.studio.api.automation.AgentIntegrationPreparation
+                                                .unavailable(),
+                                        null,
+                                        null,
+                                        null);
+                var h =
+                        launch(
+                                catalog,
+                                known,
+                                setups,
+                                windows,
+                                noRuntimeSettings(),
+                                null,
+                                sessions)) {
             try {
                 openCode(h, project);
                 var files = showFilesForOpening(h);
                 var reader = fx(h.window::projectSession).sourceReader().orElseThrow();
-                var admitted = reader.read(new ProjectSourceReader.FileEntry("src/source-notes.pbs"), () -> false);
-                assertEquals("pbs", assertInstanceOf(ProjectSourceReader.Snapshot.class, admitted).languageId());
+                var admitted =
+                        reader.read(
+                                new ProjectSourceReader.FileEntry("src/source-notes.pbs"),
+                                () -> false);
+                assertEquals(
+                        "pbs",
+                        assertInstanceOf(ProjectSourceReader.Snapshot.class, admitted)
+                                .languageId());
                 fire(h.stage, "code-files-expand-all");
                 fire(h.stage, "code-command-open");
                 var quick = chatDialog("code-quick-open-dialog");
                 fx(() -> {
-                    ((TextField) quick.getScene().lookup("#code-quick-open-query")).setText("source-notes");
-                    assertEquals(List.of("src/source-notes.pbs"), ((ListView<?>) quick.getScene()
-                            .lookup("#code-quick-open-results")).getItems());
+                    ((TextField) quick.getScene().lookup("#code-quick-open-query"))
+                            .setText("source-notes");
+                    assertEquals(
+                            List.of("src/source-notes.pbs"),
+                            ((ListView<?>) quick.getScene().lookup("#code-quick-open-results"))
+                                    .getItems());
                     return null;
                 });
                 fire(quick, "code-quick-open-source");
-                await(() -> fx(() -> activeDocumentReady(h.stage, "source-notes.pbs", "Project /")));
+                await(() ->
+                        fx(() -> activeDocumentReady(h.stage, "source-notes.pbs", "Project /")));
                 var editor = fx(() -> activeDocumentEditor(h.stage));
                 var tab = fx(() -> openDocumentTabs(h.stage).getSelectionModel().getSelectedItem());
                 fireStructure(h.stage, "goToLine");
@@ -106,7 +157,10 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                     return null;
                 });
                 fire(gotoLine, "code-go-to-line-confirm");
-                await(() -> fx(() -> editorCall(editor, "getCaretPosition").equals(text.indexOf("// three"))));
+                await(() ->
+                        fx(() ->
+                                editorCall(editor, "getCaretPosition")
+                                        .equals(text.indexOf("// three"))));
                 fire(h.stage, "code-command-back");
                 await(() -> fx(() -> editorCall(editor, "getCaretPosition").equals(0)));
 
@@ -118,20 +172,29 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 fileHierarchyCommand(() -> fileRow(files, "source-notes.pbs"), "code-file-move");
                 chooseSourceDestination("src/destination");
                 var preview = fileActionDialog("move");
-                assertTrue(fx(() -> ((DialogPane) preview.getScene().lookup("#code-file-move-dialog"))
-                        .getContentText().contains("Unsaved")));
+                assertTrue(
+                        fx(() ->
+                                ((DialogPane) preview.getScene().lookup("#code-file-move-dialog"))
+                                        .getContentText()
+                                        .contains("Unsaved")));
                 fire(preview, "code-file-move-cancel");
                 assertFalse(Files.exists(moved));
 
                 fileHierarchyCommand(() -> fileRow(files, "source-notes.pbs"), "code-file-move");
                 chooseSourceDestination("src/destination");
                 fire(fileActionDialog("move"), "code-file-move-confirm");
-                await(() -> Files.exists(moved) && !Files.exists(original)
-                        && fx(() -> documentLocation(h.stage).equals("Project / src/destination/source-notes.pbs")
-                                && (Boolean) editorCall(editor, "isEditable")));
+                await(() ->
+                        Files.exists(moved)
+                                && !Files.exists(original)
+                                && fx(() ->
+                                        documentLocation(h.stage)
+                                                        .equals(
+                                                                "Project / src/destination/source-notes.pbs")
+                                                && (Boolean) editorCall(editor, "isEditable")));
                 assertEquals(text, Files.readString(moved));
                 fx(() -> {
-                    assertSame(tab, openDocumentTabs(h.stage).getSelectionModel().getSelectedItem());
+                    assertSame(
+                            tab, openDocumentTabs(h.stage).getSelectionModel().getSelectedItem());
                     assertSame(editor, activeDocumentEditor(h.stage));
                     assertEquals(dirty, editorText(editor));
                     editorCall(editor, "undo");
@@ -142,32 +205,53 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 });
                 await(() -> recoveryCheckpointConfirmed(h));
                 fileHierarchyCommand(() -> fileRow(files, "destination"), "code-file-undo");
-                await(() -> Files.exists(original) && !Files.exists(moved)
-                        && fx(() -> documentLocation(h.stage).equals("Project / src/source-notes.pbs")
-                                && (Boolean) editorCall(editor, "isEditable")));
+                await(() ->
+                        Files.exists(original)
+                                && !Files.exists(moved)
+                                && fx(() ->
+                                        documentLocation(h.stage)
+                                                        .equals("Project / src/source-notes.pbs")
+                                                && (Boolean) editorCall(editor, "isEditable")));
                 assertEquals(dirty, fx(() -> editorText(editor)));
                 await(() -> fx(() -> hasSourceRow(files, "source-notes.pbs")));
 
                 fileHierarchyCommand(() -> fileRow(files, "source-notes.pbs"), "code-file-rename");
                 enterSourceFilename("renamed-notes.pbs");
                 fire(fileActionDialog("move"), "code-file-move-confirm");
-                await(() -> Files.exists(renamed) && !Files.exists(original)
-                        && fx(() -> documentLocation(h.stage).equals("Project / src/renamed-notes.pbs")
-                                && (Boolean) editorCall(editor, "isEditable")));
+                await(() ->
+                        Files.exists(renamed)
+                                && !Files.exists(original)
+                                && fx(() ->
+                                        documentLocation(h.stage)
+                                                        .equals("Project / src/renamed-notes.pbs")
+                                                && (Boolean) editorCall(editor, "isEditable")));
                 assertEquals(text, Files.readString(renamed));
                 await(() -> recoveryCheckpointConfirmed(h));
 
                 fire(h.stage, "code-command-saveAll");
-                await(() -> Files.readString(renamed).equals(dirty)
-                        && fx(() -> h.stage.getScene().lookup("#code-command-saveAll").isDisabled()));
+                await(() ->
+                        Files.readString(renamed).equals(dirty)
+                                && fx(() ->
+                                        h.stage
+                                                .getScene()
+                                                .lookup("#code-command-saveAll")
+                                                .isDisabled()));
                 var reboundLinks = new AtomicReference<Stage>();
                 await(() -> {
                     fireStructure(h.stage, "links");
                     return fx(() -> {
-                        reboundLinks.set(Window.getWindows().stream().filter(Window::isShowing)
-                                .filter(window -> window.getScene() != null
-                                        && window.getScene().lookup("#code-document-links-dialog") != null)
-                                .map(Stage.class::cast).findFirst().orElse(null));
+                        reboundLinks.set(
+                                Window.getWindows().stream()
+                                        .filter(Window::isShowing)
+                                        .filter(window ->
+                                                window.getScene() != null
+                                                        && window.getScene()
+                                                                        .lookup(
+                                                                                "#code-document-links-dialog")
+                                                                != null)
+                                        .map(Stage.class::cast)
+                                        .findFirst()
+                                        .orElse(null));
                         return reboundLinks.get() != null;
                     });
                 });
@@ -175,7 +259,8 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
 
                 fx(() -> {
                     assertSame(editor, activeDocumentEditor(h.stage));
-                    assertSame(tab, openDocumentTabs(h.stage).getSelectionModel().getSelectedItem());
+                    assertSame(
+                            tab, openDocumentTabs(h.stage).getSelectionModel().getSelectedItem());
                     assertEquals(dirty, editorText(editor));
                     assertNull(h.stage.getScene().lookup("#code-command-saveAs"));
                     editorCall(editor, "undo");
@@ -213,8 +298,11 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 directory = directory.isEmpty() ? segment : directory + "/" + segment;
                 String expected = "path=" + directory + "]";
                 branch.setExpanded(true);
-                branch = branch.getChildren().stream().filter(child -> child.getValue().toString().contains(expected))
-                        .findFirst().orElseThrow();
+                branch =
+                        branch.getChildren().stream()
+                                .filter(child -> child.getValue().toString().contains(expected))
+                                .findFirst()
+                                .orElseThrow();
             }
             tree.getSelectionModel().select(branch);
             return null;
@@ -231,31 +319,66 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
         fire(dialog, "code-file-filename-confirm");
     }
 
-    @Test void codeHierarchyCreatesDeletesAndRestoresProjectFiles() throws Exception {
+    @Test
+    void codeHierarchyCreatesDeletesAndRestoresProjectFiles() throws Exception {
         var mapper = new ObjectMapper();
         var setups = new ProjectLocalStudioSetupStore(mapper);
         var states = new ProjectLocalStudioStateStore(mapper);
         var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
         var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var ref = catalog.createProject(new ProjectCreationRequest("File action fixture", catalog.projectsRoot(),
-                "pbs", 1, ProjectTarget.Game, "src", 4, null));
+        var windows =
+                new p.studio.core.project.preferences.JsonWindowStateStore(
+                        temporary.resolve("windows.json"), mapper);
+        var ref =
+                catalog.createProject(
+                        new ProjectCreationRequest(
+                                "File action fixture",
+                                catalog.projectsRoot(),
+                                "pbs",
+                                1,
+                                ProjectTarget.Game,
+                                "src",
+                                4,
+                                null));
         var root = ref.rootPath();
-        Files.writeString(root.resolve("src/main.pbs"), "fn main() -> int { return 0; }\n[Frame] fn frame() -> void {}\n");
+        Files.writeString(
+                root.resolve("src/main.pbs"),
+                "fn main() -> int { return 0; }\n[Frame] fn frame() -> void {}\n");
         var nested = Files.createDirectories(root.resolve("src/nested"));
         var protectedFolder = Files.createDirectories(root.resolve("nested-project"));
         Files.writeString(protectedFolder.resolve("prometeu.json"), "{}");
         var source = nested.resolve("created.pbs");
-        var lsp = new LspLifecyclePort() {
-            public void boot(ProjectReference project) {}
-            public void shutdown(ProjectReference project) {}
-        };
+        var lsp =
+                new LspLifecyclePort() {
+                    public void boot(ProjectReference project) {}
+
+                    public void shutdown(ProjectReference project) {}
+                };
         try (var operations = Executors.newSingleThreadExecutor();
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     states, setups, lsp, new ProjectAccessRegistry(), new ExecutorOperationExecutor(operations),
-                     p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
+                var sessions =
+                        new StudioApplicationConfiguration()
+                                .projectSessionFactory(
+                                        states,
+                                        setups,
+                                        lsp,
+                                        new ProjectAccessRegistry(),
+                                        new ExecutorOperationExecutor(operations),
+                                        p.studio.api.automation.AutomationConnectionLifecycle
+                                                .none(),
+                                        p.studio.api.automation.AgentIntegrationPreparation
+                                                .unavailable(),
+                                        null,
+                                        null,
+                                        null);
+                var h =
+                        launch(
+                                catalog,
+                                known,
+                                setups,
+                                windows,
+                                noRuntimeSettings(),
+                                null,
+                                sessions)) {
             try {
                 openCode(h, ref);
                 var files = showFilesForOpening(h);
@@ -265,10 +388,21 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                     double x = 12;
                     double y = protectedRow.getHeight() / 2;
                     var point = protectedRow.localToScreen(x, y);
-                    protectedRow.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
-                            x, y, point.getX(), point.getY(), false, new PickResult(protectedRow, x, y)));
-                    assertTrue(Window.getWindows().stream().noneMatch(window ->
-                            window instanceof ContextMenu menu && "code-file-actions".equals(menu.getId()) && menu.isShowing()));
+                    protectedRow.fireEvent(
+                            new ContextMenuEvent(
+                                    ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                    x,
+                                    y,
+                                    point.getX(),
+                                    point.getY(),
+                                    false,
+                                    new PickResult(protectedRow, x, y)));
+                    assertTrue(
+                            Window.getWindows().stream()
+                                    .noneMatch(window ->
+                                            window instanceof ContextMenu menu
+                                                    && "code-file-actions".equals(menu.getId())
+                                                    && menu.isShowing()));
                     return null;
                 });
 
@@ -286,13 +420,18 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 capture(nativeMenu, "code-hierarchy-context-menu");
                 fireFileHierarchyItem(nativeMenu, "code-file-create-source");
                 var naming = fileActionDialog("name");
-                assertTrue(fx(() -> ((DialogPane) naming.getScene().lookup("#code-file-name-dialog"))
-                        .getHeaderText().contains("src/nested")));
+                assertTrue(
+                        fx(() ->
+                                ((DialogPane) naming.getScene().lookup("#code-file-name-dialog"))
+                                        .getHeaderText()
+                                        .contains("src/nested")));
                 answerFileName("created", false);
                 assertFalse(Files.exists(source));
                 fileHierarchyCommand(() -> fileRow(files, "nested"), "code-file-create-source");
                 answerFileName("created", true);
-                await(() -> Files.isRegularFile(source) && fx(() -> activeDocumentIs(h.stage, "created.pbs", "Project /")));
+                await(() ->
+                        Files.isRegularFile(source)
+                                && fx(() -> activeDocumentIs(h.stage, "created.pbs", "Project /")));
                 var original = Files.readAllBytes(source);
                 assertTrue(Files.readString(source).contains("fn source_created()"));
                 await(() -> fx(() -> !fileRow(files, "nested").getTreeItem().isLeaf()));
@@ -300,11 +439,21 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 await(() -> fx(() -> hasSourceRow(files, "created.pbs")));
 
                 var editor = fx(() -> activeDocumentEditor(h.stage));
-                fx(() -> { replaceEditorText(editor, 0, 0, "// edited\n"); return null; });
+                fx(() -> {
+                    replaceEditorText(editor, 0, 0, "// edited\n");
+                    return null;
+                });
                 fileHierarchyCommand(() -> fileRow(files, "created.pbs"), "code-file-delete");
-                await(() -> fx(() -> ((Label) h.stage.getScene().lookup("#studio-notice")).getText().contains("Save or discard")));
+                await(() ->
+                        fx(() ->
+                                ((Label) h.stage.getScene().lookup("#studio-notice"))
+                                        .getText()
+                                        .contains("Save or discard")));
                 assertArrayEquals(original, Files.readAllBytes(source));
-                fx(() -> { editorCall(editor, "undo"); return null; });
+                fx(() -> {
+                    editorCall(editor, "undo");
+                    return null;
+                });
                 var deleteMenu = fx(() -> openContextMenu(fileRow(files, "created.pbs")));
                 capture(deleteMenu, "code-hierarchy-delete-menu");
                 fireFileHierarchyItem(deleteMenu, "code-file-delete");
@@ -314,13 +463,21 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
                 assertTrue(Files.exists(source));
                 fileHierarchyCommand(() -> fileRow(files, "created.pbs"), "code-file-delete");
                 fire(fileActionDialog("delete"), "code-file-delete-confirm");
-                await(() -> !Files.exists(source) && fx(() -> h.window.projectSession()
-                        .projectLocalStudioState().codeDocumentsState().ordered().isEmpty()));
+                await(() ->
+                        !Files.exists(source)
+                                && fx(() ->
+                                        h.window
+                                                .projectSession()
+                                                .projectLocalStudioState()
+                                                .codeDocumentsState()
+                                                .ordered()
+                                                .isEmpty()));
                 await(() -> fx(() -> !hasSourceRow(files, "created.pbs")));
 
                 var pickerFiles = showFilesForOpening(h);
                 restoreFile(() -> fileRow(pickerFiles, "nested"), "src/nested/created.pbs");
-                await(() -> Files.exists(source) && fx(() -> hasSourceRow(pickerFiles, "created.pbs")));
+                await(() ->
+                        Files.exists(source) && fx(() -> hasSourceRow(pickerFiles, "created.pbs")));
                 assertArrayEquals(original, Files.readAllBytes(source));
             } finally {
                 for (String purpose : List.of("delete", "name", "folder")) {
@@ -337,34 +494,56 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
     }
 
     private static void fireFileHierarchyItem(ContextMenu menu, String id) throws Exception {
-        var selectedItem = fx(() -> {
-            assertEquals("code-file-actions", menu.getId());
-            menu.getItems().stream().filter(item -> item instanceof Menu group
-                            && group.getItems().stream().anyMatch(child -> id.equals(child.getId())))
-                    .forEach(item -> assertFalse(item.isDisable(), id));
-            var choice = menu.getItems().stream().flatMap(candidate -> candidate instanceof Menu group
-                            ? group.getItems().stream() : Stream.of(candidate))
-                    .filter(candidate -> id.equals(candidate.getId())).findFirst().orElseThrow();
-            assertFalse(choice.isDisable(), id);
-            menu.hide();
-            return choice;
-        });
+        var selectedItem =
+                fx(() -> {
+                    assertEquals("code-file-actions", menu.getId());
+                    menu.getItems().stream()
+                            .filter(item ->
+                                    item instanceof Menu group
+                                            && group.getItems().stream()
+                                                    .anyMatch(child -> id.equals(child.getId())))
+                            .forEach(item -> assertFalse(item.isDisable(), id));
+                    var choice =
+                            menu.getItems().stream()
+                                    .flatMap(candidate ->
+                                            candidate instanceof Menu group
+                                                    ? group.getItems().stream()
+                                                    : Stream.of(candidate))
+                                    .filter(candidate -> id.equals(candidate.getId()))
+                                    .findFirst()
+                                    .orElseThrow();
+                    assertFalse(choice.isDisable(), id);
+                    menu.hide();
+                    return choice;
+                });
         Platform.runLater(selectedItem::fire);
     }
 
     private static ContextMenu hierarchyMenu() {
-        return Window.getWindows().stream().filter(window -> window instanceof ContextMenu menu
-                        && "code-file-actions".equals(menu.getId()) && menu.isShowing())
-                .map(ContextMenu.class::cast).findFirst().orElse(null);
+        return Window.getWindows().stream()
+                .filter(window ->
+                        window instanceof ContextMenu menu
+                                && "code-file-actions".equals(menu.getId())
+                                && menu.isShowing())
+                .map(ContextMenu.class::cast)
+                .findFirst()
+                .orElse(null);
     }
 
     private static void restoreFile(Supplier<Node> owner, String path) throws Exception {
         fx(() -> {
             var menu = openContextMenu(owner.get());
-            var undo = (Menu) menu.getItems().stream().filter(item -> "code-file-undo".equals(item.getId()))
-                    .findFirst().orElseThrow();
-            var restore = undo.getItems().stream().filter(item -> item.getText().equals("Restore " + path))
-                    .findFirst().orElseThrow();
+            var undo =
+                    (Menu)
+                            menu.getItems().stream()
+                                    .filter(item -> "code-file-undo".equals(item.getId()))
+                                    .findFirst()
+                                    .orElseThrow();
+            var restore =
+                    undo.getItems().stream()
+                            .filter(item -> item.getText().equals("Restore " + path))
+                            .findFirst()
+                            .orElseThrow();
             menu.hide();
             restore.fire();
             return null;
@@ -372,9 +551,15 @@ class StudioProjectFileOperationsDesktopTest extends StudioDesktopWindowSupport 
     }
 
     private static Stage findFileActionDialog(String purpose) {
-        return Window.getWindows().stream().filter(window -> window.isShowing() && window.getScene() != null
-                        && window.getScene().lookup("#code-file-" + purpose + "-dialog") != null)
-                .map(Stage.class::cast).findFirst().orElse(null);
+        return Window.getWindows().stream()
+                .filter(window ->
+                        window.isShowing()
+                                && window.getScene() != null
+                                && window.getScene().lookup("#code-file-" + purpose + "-dialog")
+                                        != null)
+                .map(Stage.class::cast)
+                .findFirst()
+                .orElse(null);
     }
 
     private static Stage fileActionDialog(String purpose) throws Exception {

@@ -1,11 +1,11 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.stream.Collectors;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.utilities.structures.ReadOnlyList;
 
 final class PbsCallableShape {
-    private PbsCallableShape() {
-    }
+    private PbsCallableShape() {}
 
     static String callableShapeKey(
             final ReadOnlyList<PbsAst.Parameter> parameters,
@@ -51,7 +51,9 @@ final class PbsCallableShape {
 
     private static String carrierTypeKey(final PbsAst.TypeRef typeRef) {
         final var unwrapped = unwrapGroup(typeRef);
-        if (unwrapped != null && unwrapped.kind() == PbsAst.TypeRefKind.NAMED_TUPLE && unwrapped.fields().size() == 1) {
+        if (unwrapped != null
+                && unwrapped.kind() == PbsAst.TypeRefKind.NAMED_TUPLE
+                && unwrapped.fields().size() == 1) {
             return typeKey(unwrapped.fields().getFirst().typeRef());
         }
         return typeKey(unwrapped);
@@ -78,7 +80,13 @@ final class PbsCallableShape {
         return switch (unwrapped.kind()) {
             case SIMPLE -> "simple:" + unwrapped.name();
             case SELF -> "self";
-            case FN -> "Fn(" + unwrapped.fields().stream().map(f -> typeKey(f.typeRef())).collect(java.util.stream.Collectors.joining(",")) + ") -> " + typeKey(unwrapped.inner());
+            case FN ->
+                    "Fn("
+                            + unwrapped.fields().stream()
+                                    .map(f -> typeKey(f.typeRef()))
+                                    .collect(Collectors.joining(","))
+                            + ") -> "
+                            + typeKey(unwrapped.inner());
             case ARRAY -> "array(" + typeKey(unwrapped.inner()) + ")";
             case ROM_ARRAY -> "rom_array(" + typeKey(unwrapped.inner()) + ")";
             case ROM_TABLE -> "rom_table";
@@ -86,10 +94,13 @@ final class PbsCallableShape {
             case OPTIONAL -> "optional(" + typeKey(unwrapped.inner()) + ")";
             case UNIT -> "unit";
             case GROUP -> typeKey(unwrapped.inner());
-            case NAMED_TUPLE -> "tuple(" + unwrapped.fields().stream()
-                    .map(field -> typeKey(field.typeRef()))
-                    .reduce((left, right) -> left + "," + right)
-                    .orElse("") + ")";
+            case NAMED_TUPLE ->
+                    "tuple("
+                            + unwrapped.fields().stream()
+                                    .map(field -> typeKey(field.typeRef()))
+                                    .reduce((left, right) -> left + "," + right)
+                                    .orElse("")
+                            + ")";
             case ERROR -> "error";
         };
     }

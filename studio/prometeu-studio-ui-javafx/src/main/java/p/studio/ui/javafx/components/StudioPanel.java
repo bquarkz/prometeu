@@ -5,6 +5,8 @@ import javafx.scene.layout.StackPane;
 
 public final class StudioPanel extends StackPane {
     public StudioPanel(Node... contents) {
-        super(contents); getStyleClass().add("studio-panel"); PixelGeometry.apply(this);
+        super(contents);
+        getStyleClass().add("studio-panel");
+        PixelGeometry.apply(this);
     }
 }

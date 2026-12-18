@@ -1,11 +1,10 @@
 package p.studio.core.assets.schema;
 
-import p.studio.api.assets.schema.AssetColorSchemaRules;
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
-
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import p.studio.api.assets.schema.AssetColorSchemaRules;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 record AssetColorSchemaDraft(
         String schemaId,
@@ -23,11 +22,14 @@ record AssetColorSchemaDraft(
     }
 
     static AssetColorSchemaDraft noSelection() {
-        return new AssetColorSchemaDraft(null, false, false, List.of(), List.of(), List.of(), false);
+        return new AssetColorSchemaDraft(
+                null, false, false, List.of(), List.of(), List.of(), false);
     }
 
-    AssetColorSchemaDraft moveToAssigned(List<AssetWorkspaceBankCompositionFile> files, AssetColorSchemaRules rules) {
-        final List<AssetWorkspaceBankCompositionFile> nextAvailable = new ArrayList<>(availableTiles);
+    AssetColorSchemaDraft moveToAssigned(
+            List<AssetWorkspaceBankCompositionFile> files, AssetColorSchemaRules rules) {
+        final List<AssetWorkspaceBankCompositionFile> nextAvailable =
+                new ArrayList<>(availableTiles);
         final List<AssetWorkspaceBankCompositionFile> nextAssigned = new ArrayList<>(assignedTiles);
         for (AssetWorkspaceBankCompositionFile file : files) {
             if (nextAvailable.remove(file) && !nextAssigned.contains(file)) {
@@ -37,8 +39,10 @@ record AssetColorSchemaDraft(
         return withTiles(nextAvailable, nextAssigned, rules);
     }
 
-    AssetColorSchemaDraft moveToAvailable(List<AssetWorkspaceBankCompositionFile> files, AssetColorSchemaRules rules) {
-        final List<AssetWorkspaceBankCompositionFile> nextAvailable = new ArrayList<>(availableTiles);
+    AssetColorSchemaDraft moveToAvailable(
+            List<AssetWorkspaceBankCompositionFile> files, AssetColorSchemaRules rules) {
+        final List<AssetWorkspaceBankCompositionFile> nextAvailable =
+                new ArrayList<>(availableTiles);
         final List<AssetWorkspaceBankCompositionFile> nextAssigned = new ArrayList<>(assignedTiles);
         for (AssetWorkspaceBankCompositionFile file : files) {
             if (nextAssigned.remove(file) && !nextAvailable.contains(file)) {
@@ -72,13 +76,25 @@ record AssetColorSchemaDraft(
         if (schemaId == null || schemaId.isBlank()) {
             return this;
         }
-        return new AssetColorSchemaDraft(schemaId, existingSchema, true, availableTiles, assignedTiles,
-                preferredColors, deriveColorsFromTiles);
+        return new AssetColorSchemaDraft(
+                schemaId,
+                existingSchema,
+                true,
+                availableTiles,
+                assignedTiles,
+                preferredColors,
+                deriveColorsFromTiles);
     }
 
     AssetColorSchemaDraft asUpdateDraft(AssetColorSchemaRules rules) {
-        return new AssetColorSchemaDraft(schemaId, existingSchema, false, availableTiles, assignedTiles,
-                orderedColors(rules), true);
+        return new AssetColorSchemaDraft(
+                schemaId,
+                existingSchema,
+                false,
+                availableTiles,
+                assignedTiles,
+                orderedColors(rules),
+                true);
     }
 
     List<String> orderedColors(AssetColorSchemaRules rules) {
@@ -87,7 +103,9 @@ record AssetColorSchemaDraft(
         }
         final LinkedHashSet<String> active = new LinkedHashSet<>();
         for (AssetWorkspaceBankCompositionFile tile : assignedTiles) {
-            rules.tileColors(tile).stream().map(AssetColorSchemaDraft::normalize).forEach(active::add);
+            rules.tileColors(tile).stream()
+                    .map(AssetColorSchemaDraft::normalize)
+                    .forEach(active::add);
         }
         final List<String> ordered = new ArrayList<>();
         for (String preferredColor : preferredColors) {
@@ -107,8 +125,14 @@ record AssetColorSchemaDraft(
             List<AssetWorkspaceBankCompositionFile> nextAvailable,
             List<AssetWorkspaceBankCompositionFile> nextAssigned,
             AssetColorSchemaRules rules) {
-        return new AssetColorSchemaDraft(schemaId, existingSchema, false, nextAvailable, nextAssigned,
-                orderedColors(rules), true);
+        return new AssetColorSchemaDraft(
+                schemaId,
+                existingSchema,
+                false,
+                nextAvailable,
+                nextAssigned,
+                orderedColors(rules),
+                true);
     }
 
     private static List<String> normalize(List<String> colors) {

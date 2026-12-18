@@ -16,19 +16,71 @@ public record PrometeuManifest(
         Integer memcardSlots,
         TestTargets testTargets,
         String manifestSha256) {
-    public PrometeuManifest(String name, String version, String language, int stdlib, AppMode target,
-            ReadOnlyList<DependencyReference> dependencies, String appId, Integer memcardSlots, TestTargets testTargets) {
-        this(name, version, language, stdlib, target, dependencies, appId, null, memcardSlots, testTargets, null);
+    public PrometeuManifest(
+            String name,
+            String version,
+            String language,
+            int stdlib,
+            AppMode target,
+            ReadOnlyList<DependencyReference> dependencies,
+            String appId,
+            Integer memcardSlots,
+            TestTargets testTargets) {
+        this(
+                name,
+                version,
+                language,
+                stdlib,
+                target,
+                dependencies,
+                appId,
+                null,
+                memcardSlots,
+                testTargets,
+                null);
     }
+
     public PrometeuManifest {
         testTargets = testTargets == null ? TestTargets.empty() : testTargets;
     }
-    public PrometeuManifest(String name, String version, String language, int stdlib, AppMode target,
-            ReadOnlyList<DependencyReference> dependencies, String appId, Integer memcardSlots) {
-        this(name, version, language, stdlib, target, dependencies, appId, memcardSlots, TestTargets.empty());
+
+    public PrometeuManifest(
+            String name,
+            String version,
+            String language,
+            int stdlib,
+            AppMode target,
+            ReadOnlyList<DependencyReference> dependencies,
+            String appId,
+            Integer memcardSlots) {
+        this(
+                name,
+                version,
+                language,
+                stdlib,
+                target,
+                dependencies,
+                appId,
+                memcardSlots,
+                TestTargets.empty());
     }
-    public PrometeuManifest(String name, String version, String language, int stdlib, AppMode target,
+
+    public PrometeuManifest(
+            String name,
+            String version,
+            String language,
+            int stdlib,
+            AppMode target,
             ReadOnlyList<DependencyReference> dependencies) {
-        this(name, version, language, stdlib, target, dependencies, null, null, TestTargets.empty());
+        this(
+                name,
+                version,
+                language,
+                stdlib,
+                target,
+                dependencies,
+                null,
+                null,
+                TestTargets.empty());
     }
 }

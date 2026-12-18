@@ -1,18 +1,19 @@
 package p.studio.compiler.pbs.semantics;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class PbsSemanticsResultFlowRulesTest {
 
     @Test
     void shouldAcceptValidResultReturnAndHandleArmTerminals() {
-        final var source = """
+        final var source =
+                """
                 declare error InErr { A; B; }
                 declare error OutErr { Retry; Abort; }
 
@@ -33,19 +34,41 @@ class PbsSemanticsResultFlowRulesTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_FLOW_INVALID_POSITION.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_RESULT_FLOW_INVALID_POSITION
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID
+                                                        .name())));
     }
 
     @Test
     void shouldRejectOkAndErrOutsideAllowedResultFlowPositions() {
-        final var source = """
+        final var source =
+                """
                 declare error Err { Fail; }
 
                 fn bad(v: int) -> int {
@@ -58,13 +81,20 @@ class PbsSemanticsResultFlowRulesTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_FLOW_INVALID_POSITION.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_RESULT_FLOW_INVALID_POSITION
+                                                        .name())));
     }
 
     @Test
     void shouldRejectMismatchedResultPayloadAndErrorLabels() {
-        final var source = """
+        final var source =
+                """
                 declare error ErrA { Fail; }
                 declare error ErrB { Stop; }
 
@@ -80,15 +110,26 @@ class PbsSemanticsResultFlowRulesTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID
+                                                        .name())));
     }
 
     @Test
     void shouldRejectInvalidHandleBlockTerminalAndInvalidHandleTerminalForms() {
-        final var source = """
+        final var source =
+                """
                 declare error InErr { Fail; }
                 declare error OutErr { Retry; Abort; }
                 declare error OtherErr { Oops; }
@@ -123,11 +164,26 @@ class PbsSemanticsResultFlowRulesTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_HANDLE_ARM_TERMINAL_INVALID
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_OK_PAYLOAD_MISMATCH
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID
+                                                        .name())));
     }
 }

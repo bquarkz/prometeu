@@ -1,71 +1,8 @@
 package p.studio.compiler;
 
-import p.studio.compiler.messages.FESurfaceContext;
-import p.studio.compiler.messages.BuildingIssueSink;
-import p.studio.compiler.messages.FrontendPhaseContext;
-import p.studio.compiler.models.FrontendBundledSources;
-import p.studio.compiler.models.FrontendSemanticToken;
-import p.studio.compiler.pbs.PbsSemanticKind;
-import p.studio.compiler.pbs.ast.PbsAst;
-import p.studio.compiler.pbs.linking.PbsModuleVisibilityValidator.ModuleCoordinates;
-import p.studio.compiler.pbs.parser.PbsParser;
-import p.studio.compiler.pbs.lexer.PbsLexer;
-import p.studio.compiler.pbs.lexer.PbsToken;
-import p.studio.compiler.pbs.lexer.PbsTokenKind;
-import p.studio.compiler.pbs.stdlib.InterfaceModuleLoader;
-import p.studio.compiler.pbs.semantics.PbsEditorialCompletionCandidate;
-import p.studio.compiler.pbs.semantics.PbsEditorialDocumentSymbol;
-import p.studio.compiler.pbs.semantics.PbsEditorialLocation;
-import p.studio.compiler.pbs.semantics.PbsEditorialResolvedSymbol;
-import p.studio.compiler.pbs.semantics.PbsEditorialSignatureHelp;
-import p.studio.compiler.pbs.semantics.PbsEditorialSymbolKind;
-import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
-import p.studio.compiler.pbs.semantics.PbsEditorialSupportService.EditorialDocument;
-import p.studio.compiler.models.SourceKind;
-import p.studio.compiler.pbs.semantics.PbsEditorialRename;
-import p.studio.compiler.pbs.semantics.PbsEditorialWorkspaceSymbol;
-import p.studio.compiler.pbs.PbsCallHierarchy;
-import p.studio.compiler.pbs.PbsDocumentFormatter;
-import p.studio.compiler.pbs.PbsSemanticTokenOverlay;
-import p.studio.compiler.pbs.PbsStructureRanges;
-import p.studio.compiler.pbs.semantics.PbsQuickFix;
-import p.studio.compiler.pbs.semantics.PbsQuickFixCollector;
-import p.studio.compiler.services.PBSFrontendPhaseService.PbsSemanticReadSurface;
-import p.studio.compiler.services.PBSFrontendPhaseService.BarrelDocument;
-import p.studio.compiler.services.FrontendCallHierarchyItem;
-import p.studio.compiler.services.FrontendCallSite;
-import p.studio.compiler.services.FrontendCodeAction;
-import p.studio.compiler.services.FrontendCompletionCandidate;
-import p.studio.compiler.services.FrontendSymbolKind;
-import p.studio.compiler.services.FrontendDocumentLink;
-import p.studio.compiler.services.FrontendFoldingRange;
-import p.studio.compiler.services.FrontendSelectionRange;
-import p.studio.compiler.services.FrontendDefinitionLocation;
-import p.studio.compiler.services.FrontendSourceDocument;
-import p.studio.compiler.services.FrontendDocumentRequest;
-import p.studio.compiler.services.FrontendDocumentSymbol;
-import p.studio.compiler.services.FrontendRenameEdit;
-import p.studio.compiler.services.FrontendRenameResult;
-import p.studio.compiler.services.FrontendDocumentation;
-import p.studio.compiler.services.FrontendEditorialContext;
-import p.studio.compiler.services.FrontendHover;
-import p.studio.compiler.services.FrontendLanguageService;
-import p.studio.compiler.services.FrontendSignature;
-import p.studio.compiler.services.FrontendSignatureHelp;
-import p.studio.compiler.services.FrontendSymbolKind;
-import p.studio.compiler.services.FrontendWorkspaceRequest;
-import p.studio.compiler.services.FrontendWorkspaceSymbol;
-import p.studio.compiler.services.PBSFrontendPhaseService;
-import p.studio.compiler.source.Span;
-import p.studio.compiler.source.diagnostics.DiagnosticSink;
-import p.studio.compiler.source.identifiers.FileId;
-import p.studio.compiler.source.tables.FileTableReader;
-import p.studio.compiler.source.tables.ModuleReference;
-import p.studio.utilities.structures.ReadOnlyList;
-
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -73,36 +10,122 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import p.studio.compiler.messages.BuildingIssueSink;
+import p.studio.compiler.messages.FESurfaceContext;
+import p.studio.compiler.messages.FrontendPhaseContext;
+import p.studio.compiler.models.FrontendBundledSources;
+import p.studio.compiler.models.FrontendSemanticToken;
+import p.studio.compiler.models.SourceKind;
+import p.studio.compiler.pbs.PbsCallHierarchy;
+import p.studio.compiler.pbs.PbsDocumentFormatter;
+import p.studio.compiler.pbs.PbsSemanticKind;
+import p.studio.compiler.pbs.PbsSemanticTokenOverlay;
+import p.studio.compiler.pbs.PbsStructureRanges;
+import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.pbs.lexer.PbsLexer;
+import p.studio.compiler.pbs.lexer.PbsToken;
+import p.studio.compiler.pbs.lexer.PbsTokenKind;
+import p.studio.compiler.pbs.linking.PbsModuleVisibilityValidator.ModuleCoordinates;
+import p.studio.compiler.pbs.parser.PbsParser;
+import p.studio.compiler.pbs.semantics.PbsEditorialCompletionCandidate;
+import p.studio.compiler.pbs.semantics.PbsEditorialDocumentSymbol;
+import p.studio.compiler.pbs.semantics.PbsEditorialLocation;
+import p.studio.compiler.pbs.semantics.PbsEditorialRename;
+import p.studio.compiler.pbs.semantics.PbsEditorialResolvedSymbol;
+import p.studio.compiler.pbs.semantics.PbsEditorialSignatureHelp;
+import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
+import p.studio.compiler.pbs.semantics.PbsEditorialSupportService.EditorialDocument;
+import p.studio.compiler.pbs.semantics.PbsEditorialSymbolKind;
+import p.studio.compiler.pbs.semantics.PbsEditorialWorkspaceSymbol;
+import p.studio.compiler.pbs.semantics.PbsQuickFix;
+import p.studio.compiler.pbs.semantics.PbsQuickFixCollector;
+import p.studio.compiler.pbs.stdlib.InterfaceModuleLoader;
+import p.studio.compiler.services.FrontendCallHierarchyItem;
+import p.studio.compiler.services.FrontendCallSite;
+import p.studio.compiler.services.FrontendCodeAction;
+import p.studio.compiler.services.FrontendCompletionCandidate;
+import p.studio.compiler.services.FrontendDefinitionLocation;
+import p.studio.compiler.services.FrontendDocumentLink;
+import p.studio.compiler.services.FrontendDocumentRequest;
+import p.studio.compiler.services.FrontendDocumentSymbol;
+import p.studio.compiler.services.FrontendDocumentation;
+import p.studio.compiler.services.FrontendEditorialContext;
+import p.studio.compiler.services.FrontendFoldingRange;
+import p.studio.compiler.services.FrontendHover;
+import p.studio.compiler.services.FrontendLanguageService;
+import p.studio.compiler.services.FrontendRenameEdit;
+import p.studio.compiler.services.FrontendRenameResult;
+import p.studio.compiler.services.FrontendSelectionRange;
+import p.studio.compiler.services.FrontendSignature;
+import p.studio.compiler.services.FrontendSignatureHelp;
+import p.studio.compiler.services.FrontendSourceDocument;
+import p.studio.compiler.services.FrontendSymbolKind;
+import p.studio.compiler.services.FrontendWorkspaceRequest;
+import p.studio.compiler.services.FrontendWorkspaceSymbol;
+import p.studio.compiler.services.PBSFrontendPhaseService;
+import p.studio.compiler.services.PBSFrontendPhaseService.BarrelDocument;
+import p.studio.compiler.services.PBSFrontendPhaseService.PbsSemanticReadSurface;
+import p.studio.compiler.source.Span;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.identifiers.FileId;
+import p.studio.compiler.source.tables.FileTableReader;
+import p.studio.compiler.source.tables.ModuleReference;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PBSFrontendLanguageService implements FrontendLanguageService {
     @Override
-    public boolean supportsExternalSources() { return true; }
+    public boolean supportsExternalSources() {
+        return true;
+    }
 
     @Override
-    public Optional<BundledDocument> bundledDocument(final FrontendPhaseContext phaseContext,
-            final FrontendBundledSources.Family family, final List<String> module, final String member,
+    public Optional<BundledDocument> bundledDocument(
+            final FrontendPhaseContext phaseContext,
+            final FrontendBundledSources.Family family,
+            final List<String> module,
+            final String member,
             final DiagnosticSink diagnostics) {
-        final var namespace = switch (family) {
-            case SDK -> "sdk";
-            case CORE -> "core";
-        };
+        final var namespace =
+                switch (family) {
+                    case SDK -> "sdk";
+                    case CORE -> "core";
+                };
         final var compilerPath = InterfaceModuleLoader.canonicalPath(namespace, module, member);
-        final var surface = PBSFrontendPhaseService.semanticReadSurface(phaseContext, diagnostics,
-                BuildingIssueSink.empty(), Optional.of(new ModuleCoordinates(namespace, ReadOnlyList.wrap(module))));
+        final var surface =
+                PBSFrontendPhaseService.semanticReadSurface(
+                        phaseContext,
+                        diagnostics,
+                        BuildingIssueSink.empty(),
+                        Optional.of(new ModuleCoordinates(namespace, ReadOnlyList.wrap(module))));
         // A module already present in the project graph reuses its canonical file id.
         for (int index = 0; index < phaseContext.fileTable.size(); index++) {
             final var file = new FileId(index);
             final var handle = phaseContext.fileTable.get(file);
             if (!handle.getCanonPath().equals(compilerPath)
                     || (surface.sourceKindByFile().get(file) != SourceKind.SDK_INTERFACE
-                        && !surface.barrelsByFile().containsKey(file))) {
+                            && !surface.barrelsByFile().containsKey(file))) {
                 continue;
             }
-            final var editorial = new FrontendEditorialContext(editorialSyntax(surface, file),
-                    surface.supplementalTopDeclsByFile().getOrDefault(file, ReadOnlyList.empty()),
-                    phaseContext.feSurfaceContext(), phaseContext.fileTable, surface);
-            return handle.readUtf8().map(text -> new BundledDocument(new FrontendSourceDocument(compilerPath, text,
-                    "bundled", handle.getRelativePath().toString(), "pbs", true, editorial), file));
+            final var editorial =
+                    new FrontendEditorialContext(
+                            editorialSyntax(surface, file),
+                            surface.supplementalTopDeclsByFile()
+                                    .getOrDefault(file, ReadOnlyList.empty()),
+                            phaseContext.feSurfaceContext(),
+                            phaseContext.fileTable,
+                            surface);
+            return handle.readUtf8()
+                    .map(text ->
+                            new BundledDocument(
+                                    new FrontendSourceDocument(
+                                            compilerPath,
+                                            text,
+                                            "bundled",
+                                            handle.getRelativePath().toString(),
+                                            "pbs",
+                                            true,
+                                            editorial),
+                                    file));
         }
         return Optional.empty();
     }
@@ -113,31 +136,80 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final FrontendEditorialContext context,
             final Path path) {
         if (!(context.projectSurface() instanceof PbsSemanticReadSurface surface)
-                || !(context.sourceFiles() instanceof FileTableReader files)) return Optional.empty();
+                || !(context.sourceFiles() instanceof FileTableReader files))
+            return Optional.empty();
         FrontendSourceDocument projectSource = null;
         for (final var file : files.identifiers()) {
             final var syntax = editorialSyntax(surface, file);
             if (syntax == null) continue;
             final var handle = files.get(file);
-            if (handle == null || !handle.getCanonPath().toAbsolutePath().normalize().equals(path.toAbsolutePath().normalize())) continue;
+            if (handle == null
+                    || !handle.getCanonPath()
+                            .toAbsolutePath()
+                            .normalize()
+                            .equals(path.toAbsolutePath().normalize())) continue;
             final var text = handle.readUtf8();
             if (text.isEmpty()) return Optional.empty();
-            final boolean bundled = surface.sourceKindByFile().get(file) == SourceKind.SDK_INTERFACE;
+            final boolean bundled =
+                    surface.sourceKindByFile().get(file) == SourceKind.SDK_INTERFACE;
             final Path owner = surface.ownerRootByFile().get(file);
-            final boolean generated = path.toAbsolutePath().normalize().startsWith(Path.of("/virtual/generated/animations"));
-            final boolean external = generated || bundled || owner == null || !owner.toAbsolutePath().normalize().equals(request.projectRoot().toAbsolutePath().normalize());
-            final var source = new FrontendSourceDocument(path, text.orElseThrow(),
-                    generated ? "generated" : bundled ? "bundled" : external ? "dependency" : "project",
-                    handle.getRelativePath().toString(), "pbs", external,
-                    new FrontendEditorialContext(syntax,
-                            surface.supplementalTopDeclsByFile().getOrDefault(file, ReadOnlyList.empty()),
-                            context.semanticContext(), files, surface),
-                    generated && context.semanticContext() instanceof FESurfaceContext animationContext
-                            ? animationContext.animations().stream().map(p.studio.compiler.services.PbsAnimationProjection::generate)
-                                .filter(g->g.path().equals(path)).flatMap(g->g.origins().stream()).toList() : List.of(),
-                    generated && context.semanticContext() instanceof FESurfaceContext animationContext
-                            ? animationContext.animations().stream().map(p.studio.compiler.services.PbsAnimationProjection::generate)
-                                .filter(g->g.path().equals(path)).map(p.studio.compiler.services.PbsAnimationProjection.Generated::revision).findFirst().orElse("") : "");
+            final boolean generated =
+                    path.toAbsolutePath()
+                            .normalize()
+                            .startsWith(Path.of("/virtual/generated/animations"));
+            final boolean external =
+                    generated
+                            || bundled
+                            || owner == null
+                            || !owner.toAbsolutePath()
+                                    .normalize()
+                                    .equals(request.projectRoot().toAbsolutePath().normalize());
+            final var source =
+                    new FrontendSourceDocument(
+                            path,
+                            text.orElseThrow(),
+                            generated
+                                    ? "generated"
+                                    : bundled ? "bundled" : external ? "dependency" : "project",
+                            handle.getRelativePath().toString(),
+                            "pbs",
+                            external,
+                            new FrontendEditorialContext(
+                                    syntax,
+                                    surface.supplementalTopDeclsByFile()
+                                            .getOrDefault(file, ReadOnlyList.empty()),
+                                    context.semanticContext(),
+                                    files,
+                                    surface),
+                            generated
+                                            && context.semanticContext()
+                                                    instanceof FESurfaceContext animationContext
+                                    ? animationContext.animations().stream()
+                                            .map(
+                                                    p.studio.compiler.services
+                                                                    .PbsAnimationProjection
+                                                            ::generate)
+                                            .filter(g -> g.path().equals(path))
+                                            .flatMap(g -> g.origins().stream())
+                                            .toList()
+                                    : List.of(),
+                            generated
+                                            && context.semanticContext()
+                                                    instanceof FESurfaceContext animationContext
+                                    ? animationContext.animations().stream()
+                                            .map(
+                                                    p.studio.compiler.services
+                                                                    .PbsAnimationProjection
+                                                            ::generate)
+                                            .filter(g -> g.path().equals(path))
+                                            .map(
+                                                    p.studio.compiler.services
+                                                                    .PbsAnimationProjection
+                                                                    .Generated
+                                                            ::revision)
+                                            .findFirst()
+                                            .orElse("")
+                                    : "");
             // A dependency may physically overlap a project source root. External
             // ownership wins even if another file-table entry treats it as local.
             if (external) return Optional.of(source);
@@ -145,6 +217,7 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         }
         return Optional.ofNullable(projectSource);
     }
+
     private final PbsEditorialSupportService editorialSupportService;
     private final PBSSemanticTokenProvider semanticTokenProvider;
 
@@ -155,48 +228,52 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     PBSFrontendLanguageService(
             final PbsEditorialSupportService editorialSupportService,
             final PBSSemanticTokenProvider semanticTokenProvider) {
-        this.editorialSupportService = Objects.requireNonNull(editorialSupportService, "editorialSupportService");
-        this.semanticTokenProvider = Objects.requireNonNull(semanticTokenProvider, "semanticTokenProvider");
-    }
-
-    @Override
-    public Optional<FrontendEditorialContext> prepareEditorialContext(final FrontendPhaseContext phaseContext) {
-        if (phaseContext == null) {
-            return Optional.empty();
-        }
-        final var semanticReadSurface = PBSFrontendPhaseService.semanticReadSurface(
-                phaseContext,
-                DiagnosticSink.empty(),
-                BuildingIssueSink.empty());
-        return Optional.of(new FrontendEditorialContext(
-                null,
-                ReadOnlyList.empty(),
-                phaseContext.feSurfaceContext(),
-                phaseContext.fileTable,
-                semanticReadSurface));
+        this.editorialSupportService =
+                Objects.requireNonNull(editorialSupportService, "editorialSupportService");
+        this.semanticTokenProvider =
+                Objects.requireNonNull(semanticTokenProvider, "semanticTokenProvider");
     }
 
     @Override
     public Optional<FrontendEditorialContext> prepareEditorialContext(
-            final FrontendPhaseContext phaseContext,
-            final FileId fileId) {
+            final FrontendPhaseContext phaseContext) {
+        if (phaseContext == null) {
+            return Optional.empty();
+        }
+        final var semanticReadSurface =
+                PBSFrontendPhaseService.semanticReadSurface(
+                        phaseContext, DiagnosticSink.empty(), BuildingIssueSink.empty());
+        return Optional.of(
+                new FrontendEditorialContext(
+                        null,
+                        ReadOnlyList.empty(),
+                        phaseContext.feSurfaceContext(),
+                        phaseContext.fileTable,
+                        semanticReadSurface));
+    }
+
+    @Override
+    public Optional<FrontendEditorialContext> prepareEditorialContext(
+            final FrontendPhaseContext phaseContext, final FileId fileId) {
         if (phaseContext == null || fileId == null) {
             return Optional.empty();
         }
-        final var semanticReadSurface = PBSFrontendPhaseService.semanticReadSurface(
-                phaseContext,
-                DiagnosticSink.empty(),
-                BuildingIssueSink.empty());
+        final var semanticReadSurface =
+                PBSFrontendPhaseService.semanticReadSurface(
+                        phaseContext, DiagnosticSink.empty(), BuildingIssueSink.empty());
         final var ast = editorialSyntax(semanticReadSurface, fileId);
         if (ast == null) {
             return Optional.empty();
         }
-        return Optional.of(new FrontendEditorialContext(
-                ast,
-                semanticReadSurface.supplementalTopDeclsByFile().getOrDefault(fileId, ReadOnlyList.empty()),
-                phaseContext.feSurfaceContext(),
-                phaseContext.fileTable,
-                semanticReadSurface));
+        return Optional.of(
+                new FrontendEditorialContext(
+                        ast,
+                        semanticReadSurface
+                                .supplementalTopDeclsByFile()
+                                .getOrDefault(fileId, ReadOnlyList.empty()),
+                        phaseContext.feSurfaceContext(),
+                        phaseContext.fileTable,
+                        semanticReadSurface));
     }
 
     private static Object editorialSyntax(PbsSemanticReadSurface surface, FileId file) {
@@ -210,12 +287,19 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final int offset) {
-        return editorialSupportService.completion(sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
+        return editorialSupportService.completion(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
     }
 
-    @Override public boolean completionSupported() { return true; }
+    @Override
+    public boolean completionSupported() {
+        return true;
+    }
 
-    @Override public List<String> completionTriggerCharacters() { return List.of(".", "@", "/", ":", "-"); }
+    @Override
+    public List<String> completionTriggerCharacters() {
+        return List.of(".", "@", "/", ":", "-");
+    }
 
     @Override
     public List<FrontendCompletionCandidate> completion(
@@ -225,30 +309,43 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)) {
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)) {
             return List.of();
         }
 
         final var reference = moduleRefAt(ast, offset);
-        if (reference != null && editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface) {
-            return moduleCompletions(surface.moduleCompletionLabels(), request.documentText(), reference, offset);
+        if (reference != null
+                && editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface) {
+            return moduleCompletions(
+                    surface.moduleCompletionLabels(), request.documentText(), reference, offset);
         }
         @SuppressWarnings("unchecked")
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
-        final var completion = editorialSupportService.completionWithRange(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext,
-                offset);
+        final var completion =
+                editorialSupportService.completionWithRange(
+                        request.documentText(),
+                        ast,
+                        typedSupplementalTopDecls,
+                        feSurfaceContext,
+                        offset);
         return completion.candidates().stream()
                 .filter(candidate -> candidate.label().startsWith(completion.prefix()))
-                .map(candidate -> new FrontendCompletionCandidate(
-                        candidate.label(), toFrontendSymbolKind(candidate.kind()), candidate.detail(),
-                        candidate.documentation(), candidate.origin(), Optional.of(new FrontendCompletionCandidate.Replacement(
-                                completion.start(), completion.end(), candidate.label()))))
+                .map(candidate ->
+                        new FrontendCompletionCandidate(
+                                candidate.label(),
+                                toFrontendSymbolKind(candidate.kind()),
+                                candidate.detail(),
+                                candidate.documentation(),
+                                candidate.origin(),
+                                Optional.of(
+                                        new FrontendCompletionCandidate.Replacement(
+                                                completion.start(),
+                                                completion.end(),
+                                                candidate.label()))))
                 .toList();
     }
 
@@ -258,7 +355,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final int offset) {
-        return editorialSupportService.hover(sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
+        return editorialSupportService.hover(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
     }
 
     @Override
@@ -266,14 +364,18 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext,
             final int offset) {
-        if (request != null && editorialContext != null && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
+        if (request != null
+                && editorialContext != null
+                && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
             return barrelHover(request.documentText(), barrel, offset);
         }
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)) {
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)) {
             return Optional.empty();
         }
 
@@ -281,26 +383,41 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
         return hover(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext,
-                offset).map(symbol -> toFrontendHover(symbol, editorialContext));
+                        request.documentText(),
+                        ast,
+                        typedSupplementalTopDecls,
+                        feSurfaceContext,
+                        offset)
+                .map(symbol -> toFrontendHover(symbol, editorialContext));
     }
 
-    private static Optional<FrontendHover> barrelHover(String source, BarrelDocument barrel, int offset) {
+    private static Optional<FrontendHover> barrelHover(
+            String source, BarrelDocument barrel, int offset) {
         for (final var item : barrel.ast().items()) {
             final var name = barrel.ast().nameSpans().get(item);
-            if (name == null || !name.contains(offset) || !barrel.boundSymbols().contains(item)) continue;
+            if (name == null || !name.contains(offset) || !barrel.boundSymbols().contains(item))
+                continue;
             final var bytes = source.getBytes(StandardCharsets.UTF_8);
             final var span = item.span();
-            final var signature = new String(bytes, Math.toIntExact(span.getStart()), Math.toIntExact(span.length()),
-                    StandardCharsets.UTF_8);
+            final var signature =
+                    new String(
+                            bytes,
+                            Math.toIntExact(span.getStart()),
+                            Math.toIntExact(span.length()),
+                            StandardCharsets.UTF_8);
             final var kind = FrontendSymbolKind.valueOf(barrelKind(item).name());
-            final var visibility = item.visibility() == PbsAst.Visibility.PUB
-                    ? "Public module interface." : "Module-local interface.";
-            return Optional.of(new FrontendHover(item.name(), kind, "", barrel.module(),
-                    List.of(new FrontendSignature(signature, List.of(), "")), FrontendDocumentation.markdown(visibility)));
+            final var visibility =
+                    item.visibility() == PbsAst.Visibility.PUB
+                            ? "Public module interface."
+                            : "Module-local interface.";
+            return Optional.of(
+                    new FrontendHover(
+                            item.name(),
+                            kind,
+                            "",
+                            barrel.module(),
+                            List.of(new FrontendSignature(signature, List.of(), "")),
+                            FrontendDocumentation.markdown(visibility)));
         }
         return Optional.empty();
     }
@@ -320,11 +437,20 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         };
     }
 
-    @Override public boolean signatureHelpSupported() { return true; }
+    @Override
+    public boolean signatureHelpSupported() {
+        return true;
+    }
 
-    @Override public List<String> signatureHelpTriggerCharacters() { return List.of("(", ","); }
+    @Override
+    public List<String> signatureHelpTriggerCharacters() {
+        return List.of("(", ",");
+    }
 
-    @Override public List<String> signatureHelpRetriggerCharacters() { return List.of(","); }
+    @Override
+    public List<String> signatureHelpRetriggerCharacters() {
+        return List.of(",");
+    }
 
     public Optional<PbsEditorialSignatureHelp> signatureHelp(
             final String sourceText,
@@ -332,7 +458,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final int offset) {
-        return editorialSupportService.signatureHelp(sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
+        return editorialSupportService.signatureHelp(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
     }
 
     @Override
@@ -343,8 +470,10 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)) {
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)) {
             return FrontendSignatureHelp.empty();
         }
 
@@ -352,11 +481,11 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
         return signatureHelp(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext,
-                offset)
+                        request.documentText(),
+                        ast,
+                        typedSupplementalTopDecls,
+                        feSurfaceContext,
+                        offset)
                 .map(this::toFrontendSignatureHelp)
                 .orElseGet(FrontendSignatureHelp::empty);
     }
@@ -367,7 +496,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final int offset) {
-        return editorialSupportService.definition(sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
+        return editorialSupportService.definition(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext, offset);
     }
 
     @Override
@@ -378,8 +508,10 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)
                 || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)) {
             return List.of();
         }
@@ -388,17 +520,23 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
         final ArrayList<FrontendDefinitionLocation> locations = new ArrayList<>();
-        for (final PbsEditorialLocation location : definition(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext,
-                offset)) {
+        for (final PbsEditorialLocation location :
+                definition(
+                        request.documentText(),
+                        ast,
+                        typedSupplementalTopDecls,
+                        feSurfaceContext,
+                        offset)) {
             final var handle = fileTable.get(location.span().getFileId());
             if (handle != null) {
-                sourceDocument(request, editorialContext, handle.getCanonPath()).ifPresent(source ->
-                        locations.add(new FrontendDefinitionLocation(source.path(),
-                                toOffset(location.span().getStart()), toOffset(location.span().getEnd()), source)));
+                sourceDocument(request, editorialContext, handle.getCanonPath())
+                        .ifPresent(source ->
+                                locations.add(
+                                        new FrontendDefinitionLocation(
+                                                source.path(),
+                                                toOffset(location.span().getStart()),
+                                                toOffset(location.span().getEnd()),
+                                                source)));
             }
         }
         return List.copyOf(locations);
@@ -412,8 +550,10 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)
                 || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)) {
             return List.of();
         }
@@ -421,12 +561,13 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         @SuppressWarnings("unchecked")
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
-        final List<PbsEditorialLocation> editorialIdentity = definition(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext,
-                offset);
+        final List<PbsEditorialLocation> editorialIdentity =
+                definition(
+                        request.documentText(),
+                        ast,
+                        typedSupplementalTopDecls,
+                        feSurfaceContext,
+                        offset);
         final ArrayList<PbsEditorialLocation> physicalIdentity = new ArrayList<>();
         for (final PbsEditorialLocation location : editorialIdentity) {
             if (toFrontendLocation(location, fileTable).isPresent()) {
@@ -437,19 +578,19 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             return List.of();
         }
 
-        final EditorialDocument cursorDocument = new EditorialDocument(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext);
-        final List<PbsEditorialLocation> usages = editorialSupportService.references(
-                cursorDocument,
-                offset,
-                projectDocuments(request, editorialContext, cursorDocument, fileTable));
+        final EditorialDocument cursorDocument =
+                new EditorialDocument(
+                        request.documentText(), ast, typedSupplementalTopDecls, feSurfaceContext);
+        final List<PbsEditorialLocation> usages =
+                editorialSupportService.references(
+                        cursorDocument,
+                        offset,
+                        projectDocuments(request, editorialContext, cursorDocument, fileTable));
         final LinkedHashMap<String, FrontendDefinitionLocation> mapped = new LinkedHashMap<>();
         for (final PbsEditorialLocation usage : usages) {
-            toFrontendLocation(usage, fileTable).ifPresent(location ->
-                    mapped.putIfAbsent(frontendLocationKey(location), location));
+            toFrontendLocation(usage, fileTable)
+                    .ifPresent(location ->
+                            mapped.putIfAbsent(frontendLocationKey(location), location));
         }
         return List.copyOf(mapped.values());
     }
@@ -462,21 +603,32 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> declarations)
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> declarations)
                 || !(editorialContext.semanticContext() instanceof FESurfaceContext surfaceContext)
                 || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)) {
             return Optional.empty();
         }
         @SuppressWarnings("unchecked")
         final var supplemental = (ReadOnlyList<PbsAst.TopDecl>) declarations;
-        final var cursor = new EditorialDocument(request.documentText(), ast, supplemental, surfaceContext);
+        final var cursor =
+                new EditorialDocument(request.documentText(), ast, supplemental, surfaceContext);
         // The declaration itself may be backed by an installed source. Include
         // its exact text along with the project files from the same semantic view.
-        return editorialSupportService.usagesAtDeclaration(cursor, offset, () -> {
-                    final var documents = new ArrayList<>(projectDocuments(request, editorialContext, cursor, fileTable));
-                    if (documents.stream().noneMatch(document -> document.ast() == ast)) documents.add(cursor);
-                    return documents;
-                }).map(usages -> {
+        return editorialSupportService
+                .usagesAtDeclaration(
+                        cursor,
+                        offset,
+                        () -> {
+                            final var documents =
+                                    new ArrayList<>(
+                                            projectDocuments(
+                                                    request, editorialContext, cursor, fileTable));
+                            if (documents.stream().noneMatch(document -> document.ast() == ast))
+                                documents.add(cursor);
+                            return documents;
+                        })
+                .map(usages -> {
                     final var sources = new HashMap<Path, Optional<FrontendSourceDocument>>();
                     final var mapped = new LinkedHashMap<String, FrontendDefinitionLocation>();
                     for (final var usage : usages) {
@@ -486,9 +638,16 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
                             throw new IllegalStateException("Usage source is unavailable");
                         }
                         final var path = handle.getCanonPath().toAbsolutePath().normalize();
-                        final var source = sources.computeIfAbsent(path, key -> sourceDocument(request, editorialContext, key));
-                        final var location = new FrontendDefinitionLocation(path, toOffset(span.getStart()),
-                                toOffset(span.getEnd()), source.orElse(null));
+                        final var source =
+                                sources.computeIfAbsent(
+                                        path,
+                                        key -> sourceDocument(request, editorialContext, key));
+                        final var location =
+                                new FrontendDefinitionLocation(
+                                        path,
+                                        toOffset(span.getStart()),
+                                        toOffset(span.getEnd()),
+                                        source.orElse(null));
                         mapped.putIfAbsent(frontendLocationKey(location), location);
                     }
                     return List.copyOf(mapped.values());
@@ -499,7 +658,9 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     public List<FrontendDocumentSymbol> documentSymbols(final FrontendDocumentRequest request) {
         final var file = new FileId(0);
         final var diagnostics = DiagnosticSink.empty();
-        final var syntax = PbsParser.parse(PbsLexer.lex(request.documentText(), file, diagnostics), file, diagnostics);
+        final var syntax =
+                PbsParser.parse(
+                        PbsLexer.lex(request.documentText(), file, diagnostics), file, diagnostics);
         return documentSymbols(request, new FrontendEditorialContext(syntax, null, null));
     }
 
@@ -507,17 +668,30 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     public List<FrontendDocumentSymbol> documentSymbols(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext) {
-        if (editorialContext != null && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
-            return barrel.ast().items().stream().flatMap(item ->
-                    Optional.ofNullable(barrel.ast().nameSpans().get(item)).stream().map(name -> new FrontendDocumentSymbol(
-                            item.name(), barrelSymbolKind(item), "", toOffset(item.span().getStart()),
-                            toOffset(item.span().getEnd()), toOffset(name.getStart()), toOffset(name.getEnd()), List.of())))
+        if (editorialContext != null
+                && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
+            return barrel.ast().items().stream()
+                    .flatMap(item ->
+                            Optional.ofNullable(barrel.ast().nameSpans().get(item)).stream()
+                                    .map(name ->
+                                            new FrontendDocumentSymbol(
+                                                    item.name(),
+                                                    barrelSymbolKind(item),
+                                                    "",
+                                                    toOffset(item.span().getStart()),
+                                                    toOffset(item.span().getEnd()),
+                                                    toOffset(name.getStart()),
+                                                    toOffset(name.getEnd()),
+                                                    List.of())))
                     .toList();
         }
-        if (editorialContext == null || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
+        if (editorialContext == null
+                || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
             return List.of();
         }
-        final var tokens = declarationTokens(request == null ? "" : request.documentText(), ast.span().getFileId());
+        final var tokens =
+                declarationTokens(
+                        request == null ? "" : request.documentText(), ast.span().getFileId());
         return editorialSupportService.documentSymbols(ast).stream()
                 .map(symbol -> toFrontendDocumentSymbol(symbol, tokens))
                 .toList();
@@ -526,7 +700,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     @Override
     public java.util.Set<Integer> publicDocumentationOffsets(
             final FrontendDocumentRequest request, final FrontendEditorialContext context) {
-        if (context == null || !(context.projectSurface() instanceof PbsSemanticReadSurface surface)) {
+        if (context == null
+                || !(context.projectSurface() instanceof PbsSemanticReadSurface surface)) {
             return java.util.Set.of();
         }
         if (!(context.syntaxTree() instanceof PbsAst.File ast)) return java.util.Set.of();
@@ -539,33 +714,46 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             }
         }
         var offsets = new java.util.HashSet<Integer>();
-        var symbols = documentSymbols(request, context).stream().collect(java.util.stream.Collectors.groupingBy(
-                FrontendDocumentSymbol::rangeStart));
+        var symbols =
+                documentSymbols(request, context).stream()
+                        .collect(
+                                java.util.stream.Collectors.groupingBy(
+                                        FrontendDocumentSymbol::rangeStart));
         for (var declaration : ast.topDecls()) {
             if (!exported.contains(new RenameSourceSpan(declaration.span()))) continue;
-            for (var symbol : symbols.getOrDefault(toOffset(declaration.span().getStart()), List.of())) {
+            for (var symbol :
+                    symbols.getOrDefault(toOffset(declaration.span().getStart()), List.of())) {
                 if (symbol.rangeEnd() != declaration.span().getEnd()) continue;
                 offsets.add(symbol.selectionStart());
                 for (var child : symbol.children()) {
-                    if (publicDocumentationMember(declaration, child)) offsets.add(child.selectionStart());
+                    if (publicDocumentationMember(declaration, child))
+                        offsets.add(child.selectionStart());
                 }
             }
         }
         return java.util.Set.copyOf(offsets);
     }
 
-    private static boolean publicDocumentationMember(PbsAst.TopDecl declaration, FrontendDocumentSymbol child) {
+    private static boolean publicDocumentationMember(
+            PbsAst.TopDecl declaration, FrontendDocumentSymbol child) {
         if (declaration instanceof PbsAst.StructDecl struct) {
             if (child.kind() == FrontendSymbolKind.CONSTRUCTOR
-                    && p.studio.compiler.pbs.PbsStdlibConstruction.factoryOnly(struct)) return false;
+                    && p.studio.compiler.pbs.PbsStdlibConstruction.factoryOnly(struct))
+                return false;
             for (var field : struct.fields()) {
                 if (field.span().getStart() == child.rangeStart()
                         && field.span().getEnd() == child.rangeEnd()) return field.isPublic();
             }
             if (child.kind() == FrontendSymbolKind.METHOD) {
-                return struct.methods().stream().noneMatch(method -> method.name().equals(child.name())
-                        && (p.studio.compiler.pbs.PbsMixins.privateMethod(method)
-                        || p.studio.compiler.pbs.PbsSdkCollections.attribute(method.attributes(), "SdkPrivate") != null));
+                return struct.methods().stream()
+                        .noneMatch(method ->
+                                method.name().equals(child.name())
+                                        && (p.studio.compiler.pbs.PbsMixins.privateMethod(method)
+                                                || p.studio.compiler.pbs.PbsSdkCollections
+                                                                .attribute(
+                                                                        method.attributes(),
+                                                                        "SdkPrivate")
+                                                        != null));
             }
             return child.kind() == FrontendSymbolKind.CONSTRUCTOR;
         }
@@ -580,10 +768,12 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             return child.kind() == FrontendSymbolKind.METHOD;
         }
         if (declaration instanceof PbsAst.ServiceDecl) {
-            return child.kind() == FrontendSymbolKind.METHOD || child.kind() == FrontendSymbolKind.CONST;
+            return child.kind() == FrontendSymbolKind.METHOD
+                    || child.kind() == FrontendSymbolKind.CONST;
         }
         if (declaration instanceof PbsAst.EnumDecl) return child.kind() == FrontendSymbolKind.ENUM;
-        if (declaration instanceof PbsAst.ErrorDecl) return child.kind() == FrontendSymbolKind.ERROR;
+        if (declaration instanceof PbsAst.ErrorDecl)
+            return child.kind() == FrontendSymbolKind.ERROR;
         return false;
     }
 
@@ -633,10 +823,10 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
                 toFrontendWorkspaceSymbol(symbol, path, tokens).ifPresent(symbols::add);
             }
         }
-        symbols.sort(Comparator
-                .comparing(FrontendWorkspaceSymbol::name, String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(symbol -> symbol.path().toString())
-                .thenComparingInt(FrontendWorkspaceSymbol::startOffset));
+        symbols.sort(
+                Comparator.comparing(FrontendWorkspaceSymbol::name, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(symbol -> symbol.path().toString())
+                        .thenComparingInt(FrontendWorkspaceSymbol::startOffset));
         return List.copyOf(symbols);
     }
 
@@ -667,7 +857,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (newName == null) {
             return FrontendRenameResult.refused("invalid identifier");
         }
-        final PbsEditorialRename planned = editorialRename(request, editorialContext, offset, newName);
+        final PbsEditorialRename planned =
+                editorialRename(request, editorialContext, offset, newName);
         if (planned == null) {
             return FrontendRenameResult.refused("not renameable");
         }
@@ -688,15 +879,16 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         }
         for (final PbsEditorialLocation site : sites) {
             final var mapped = toFrontendLocation(site, fileTable);
-            if (mapped.isEmpty()) return FrontendRenameResult.refused("rename requires a non-editable source");
+            if (mapped.isEmpty())
+                return FrontendRenameResult.refused("rename requires a non-editable source");
             final var location = mapped.orElseThrow();
             edits.putIfAbsent(
-                            frontendLocationKey(location),
-                            new FrontendRenameEdit(
-                                    location.path(),
-                                    location.startOffset(),
-                                    location.endOffset(),
-                                    newName));
+                    frontendLocationKey(location),
+                    new FrontendRenameEdit(
+                            location.path(),
+                            location.startOffset(),
+                            location.endOffset(),
+                            newName));
         }
         if (edits.isEmpty()) {
             return FrontendRenameResult.refused("not renameable");
@@ -705,29 +897,44 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     }
 
     private record RenameSourceSpan(FileId file, long start, long end) {
-        RenameSourceSpan(Span span) { this(span.getFileId(), span.getStart(), span.getEnd()); }
+        RenameSourceSpan(Span span) {
+            this(span.getFileId(), span.getStart(), span.getEnd());
+        }
     }
 
-    private static Optional<String> collectRenameExports(PbsSemanticReadSurface surface, PbsEditorialRename planned,
-            String newName, List<PbsEditorialLocation> sites) {
-        final var identities = planned.identity().stream().map(location -> new RenameSourceSpan(location.span()))
-                .collect(java.util.stream.Collectors.toSet());
-        final var editedSpans = planned.sites().stream().map(PbsEditorialLocation::span)
-                .collect(java.util.stream.Collectors.groupingBy(Span::getFileId));
+    private static Optional<String> collectRenameExports(
+            PbsSemanticReadSurface surface,
+            PbsEditorialRename planned,
+            String newName,
+            List<PbsEditorialLocation> sites) {
+        final var identities =
+                planned.identity().stream()
+                        .map(location -> new RenameSourceSpan(location.span()))
+                        .collect(java.util.stream.Collectors.toSet());
+        final var editedSpans =
+                planned.sites().stream()
+                        .map(PbsEditorialLocation::span)
+                        .collect(java.util.stream.Collectors.groupingBy(Span::getFileId));
         for (final var barrel : surface.barrelsByFile().values()) {
             for (final var binding : barrel.declarations().entrySet()) {
                 final var declaration = binding.getValue();
                 final var declarationSpan = new RenameSourceSpan(declaration);
                 final var source = surface.astByFile().get(declarationSpan.file());
                 final var edits = editedSpans.getOrDefault(declarationSpan.file(), List.of());
-                if (source != null && !edits.isEmpty() && source.topDecls().stream()
-                        .filter(candidate -> declarationSpan.equals(new RenameSourceSpan(candidate.span())))
-                        .anyMatch(candidate -> touchesExportSignature(candidate, edits))) {
+                if (source != null
+                        && !edits.isEmpty()
+                        && source.topDecls().stream()
+                                .filter(candidate ->
+                                        declarationSpan.equals(
+                                                new RenameSourceSpan(candidate.span())))
+                                .anyMatch(candidate -> touchesExportSignature(candidate, edits))) {
                     return Optional.of("Rename requires editing a type in an exported signature");
                 }
-                if (!identities.contains(declarationSpan) || !planned.originalName().equals(binding.getKey().name())) continue;
+                if (!identities.contains(declarationSpan)
+                        || !planned.originalName().equals(binding.getKey().name())) continue;
                 if (!newName.equals(planned.originalName())
-                        && barrel.ast().items().stream().anyMatch(item -> item.name().equals(newName))) {
+                        && barrel.ast().items().stream()
+                                .anyMatch(item -> item.name().equals(newName))) {
                     return Optional.of("Name collision in an export");
                 }
                 final var name = barrel.ast().nameSpans().get(binding.getKey());
@@ -740,16 +947,21 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
 
     private static boolean touchesExportSignature(PbsAst.TopDecl declaration, List<Span> edited) {
         if (p.studio.compiler.pbs.PbsGenericInstantiation.parameters(declaration).stream()
-                .anyMatch(parameter -> edited.stream().anyMatch(site -> parameter.span().contains(site.getStart())))) {
+                .anyMatch(parameter ->
+                        edited.stream()
+                                .anyMatch(site -> parameter.span().contains(site.getStart())))) {
             return true;
         }
         if (!(declaration instanceof PbsAst.FunctionDecl function)) return false;
-        return function.parameters().stream().anyMatch(parameter -> touchesType(parameter.typeRef(), edited))
-                || touchesType(function.returnType(), edited) || touchesType(function.resultErrorType(), edited);
+        return function.parameters().stream()
+                        .anyMatch(parameter -> touchesType(parameter.typeRef(), edited))
+                || touchesType(function.returnType(), edited)
+                || touchesType(function.resultErrorType(), edited);
     }
 
     private static boolean touchesType(PbsAst.TypeRef type, List<Span> edited) {
-        return type != null && edited.stream().anyMatch(site -> type.span().contains(site.getStart()));
+        return type != null
+                && edited.stream().anyMatch(site -> type.span().contains(site.getStart()));
     }
 
     @Override
@@ -776,18 +988,23 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             }
             final PbsAst.ModuleRef moduleRef = importDecl.moduleRef();
             final Span span = moduleRef.span();
-            if (span == null || span.isNone() || moduleRef.project() == null || moduleRef.project().isBlank()) {
+            if (span == null
+                    || span.isNone()
+                    || moduleRef.project() == null
+                    || moduleRef.project().isBlank()) {
                 continue;
             }
-            final Path target = surface.physicalModuleFileByReference().get(
-                    new ModuleReference(moduleRef.project(), moduleRef.pathSegments()));
+            final Path target =
+                    surface.physicalModuleFileByReference()
+                            .get(
+                                    new ModuleReference(
+                                            moduleRef.project(), moduleRef.pathSegments()));
             if (target == null) {
                 continue;
             }
-            links.add(new FrontendDocumentLink(
-                    target,
-                    toOffset(span.getStart()),
-                    toOffset(span.getEnd())));
+            links.add(
+                    new FrontendDocumentLink(
+                            target, toOffset(span.getStart()), toOffset(span.getEnd())));
         }
         return List.copyOf(links);
     }
@@ -801,9 +1018,8 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     public List<FrontendFoldingRange> foldingRanges(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext) {
-        return PbsStructureRanges.foldingRanges(request == null || request.documentText() == null
-                ? ""
-                : request.documentText());
+        return PbsStructureRanges.foldingRanges(
+                request == null || request.documentText() == null ? "" : request.documentText());
     }
 
     @Override
@@ -855,30 +1071,29 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     }
 
     private List<FrontendCallSite> callSites(
-            final PbsAst.File ast,
-            final FrontendCallHierarchyItem target,
-            final boolean incoming) {
+            final PbsAst.File ast, final FrontendCallHierarchyItem target, final boolean incoming) {
         if (ast == null || target == null) {
             return List.of();
         }
-        final PbsCallHierarchy.Callable callable = new PbsCallHierarchy.Callable(
-                target.name(),
-                target.method(),
-                target.startOffset(),
-                target.endOffset());
-        final var calls = incoming
-                ? PbsCallHierarchy.incomingCalls(ast, callable)
-                : PbsCallHierarchy.outgoingCalls(ast, callable);
+        final PbsCallHierarchy.Callable callable =
+                new PbsCallHierarchy.Callable(
+                        target.name(), target.method(), target.startOffset(), target.endOffset());
+        final var calls =
+                incoming
+                        ? PbsCallHierarchy.incomingCalls(ast, callable)
+                        : PbsCallHierarchy.outgoingCalls(ast, callable);
         return calls.stream()
-                .map(call -> new FrontendCallSite(
-                        toCallItem(incoming ? call.caller() : call.callee()),
-                        call.startOffset(),
-                        call.endOffset()))
+                .map(call ->
+                        new FrontendCallSite(
+                                toCallItem(incoming ? call.caller() : call.callee()),
+                                call.startOffset(),
+                                call.endOffset()))
                 .toList();
     }
 
     private static PbsAst.File callHierarchyAst(final FrontendEditorialContext editorialContext) {
-        if (editorialContext == null || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
+        if (editorialContext == null
+                || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
             return null;
         }
         return ast;
@@ -886,10 +1101,7 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
 
     private FrontendCallHierarchyItem toCallItem(final PbsCallHierarchy.Callable callable) {
         return new FrontendCallHierarchyItem(
-                callable.name(),
-                callable.method(),
-                callable.startOffset(),
-                callable.endOffset());
+                callable.name(), callable.method(), callable.startOffset(), callable.endOffset());
     }
 
     @Override
@@ -899,8 +1111,11 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
 
     @Override
     public Optional<String> formatDocument(final FrontendDocumentRequest request) {
-        return Optional.of(PbsDocumentFormatter.format(
-                request == null || request.documentText() == null ? "" : request.documentText()));
+        return Optional.of(
+                PbsDocumentFormatter.format(
+                        request == null || request.documentText() == null
+                                ? ""
+                                : request.documentText()));
     }
 
     @Override
@@ -923,18 +1138,20 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (path == null || !path.equals(request.documentPath().toAbsolutePath().normalize())) {
             return List.of();
         }
-        final boolean interfaceModule = editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface
-                && surface.sourceKindByFile() != null
-                && surface.sourceKindByFile().get(fileId) == SourceKind.SDK_INTERFACE;
+        final boolean interfaceModule =
+                editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface
+                        && surface.sourceKindByFile() != null
+                        && surface.sourceKindByFile().get(fileId) == SourceKind.SDK_INTERFACE;
         final ArrayList<FrontendCodeAction> actions = new ArrayList<>();
         for (final PbsQuickFix repair : PbsQuickFixCollector.collect(ast, interfaceModule)) {
-            actions.add(new FrontendCodeAction(
-                    repair.title(),
-                    repair.diagnosticCode(),
-                    path,
-                    repair.startOffset(),
-                    repair.endOffset(),
-                    repair.newText()));
+            actions.add(
+                    new FrontendCodeAction(
+                            repair.title(),
+                            repair.diagnosticCode(),
+                            path,
+                            repair.startOffset(),
+                            repair.endOffset(),
+                            repair.newText()));
         }
         return List.copyOf(actions);
     }
@@ -947,19 +1164,19 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (request == null
                 || editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)
                 || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)) {
             return null;
         }
         @SuppressWarnings("unchecked")
         final ReadOnlyList<PbsAst.TopDecl> typedSupplementalTopDecls =
                 (ReadOnlyList<PbsAst.TopDecl>) supplementalTopDecls;
-        final EditorialDocument cursorDocument = new EditorialDocument(
-                request.documentText(),
-                ast,
-                typedSupplementalTopDecls,
-                feSurfaceContext);
+        final EditorialDocument cursorDocument =
+                new EditorialDocument(
+                        request.documentText(), ast, typedSupplementalTopDecls, feSurfaceContext);
         return editorialSupportService.rename(
                 cursorDocument,
                 offset,
@@ -967,33 +1184,58 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
                 projectDocuments(request, editorialContext, cursorDocument, fileTable));
     }
 
-    @Override public p.studio.compiler.services.FrontendAssetRelocation relocateAsset(FrontendDocumentRequest request,FrontendEditorialContext context,int assetId,String newAddress) {
+    @Override
+    public p.studio.compiler.services.FrontendAssetRelocation relocateAsset(
+            FrontendDocumentRequest request,
+            FrontendEditorialContext context,
+            int assetId,
+            String newAddress) {
         if (newAddress == null || !newAddress.startsWith("assets.") || newAddress.contains("/"))
-            return p.studio.compiler.services.FrontendAssetRelocation.refused("Invalid PBS asset address");
+            return p.studio.compiler.services.FrontendAssetRelocation.refused(
+                    "Invalid PBS asset address");
         var issues = DiagnosticSink.empty();
         var tokens = PbsLexer.lex("@@" + newAddress, FileId.none(), issues);
-        if (issues.hasErrors() || tokens.size() != 2 || !tokens.getFirst().lexeme().equals("@@" + newAddress))
-            return p.studio.compiler.services.FrontendAssetRelocation.refused("Invalid PBS asset address");
-        boolean needsPrefix = !java.util.Arrays.stream(newAddress.split("\\.")).allMatch(PbsLexer::isIdentifierLexeme);
-        if(!(context.syntaxTree() instanceof PbsAst.File ast)||!(context.supplementalDeclarations() instanceof ReadOnlyList<?> declarations)
-                ||!(context.semanticContext() instanceof FESurfaceContext surface)||!(context.sourceFiles() instanceof FileTableReader files))return p.studio.compiler.services.FrontendAssetRelocation.unsupported();
-        @SuppressWarnings("unchecked") var supplemental=(ReadOnlyList<PbsAst.TopDecl>)declarations;
-        var cursor=new EditorialDocument(request.documentText(),ast,supplemental,surface);
-        var edits=new LinkedHashMap<String,FrontendRenameEdit>();
-        for(var document:projectDocuments(request,context,cursor,files))for(var use:editorialSupportService.assetReferences(document,assetId)){
-            var span = use.span();
-            String replacement = use.prefixed() || needsPrefix ? "@@" + newAddress : newAddress;
-            var mapped=toFrontendLocation(new PbsEditorialLocation(span),files);
-            if(mapped.isEmpty())return p.studio.compiler.services.FrontendAssetRelocation.refused("Asset use is outside editable sources");
-            var location=mapped.orElseThrow();
-            if(location.path().startsWith(request.projectRoot()))edits.put(location.path()+":"+location.startOffset(),new FrontendRenameEdit(location.path(),location.startOffset(),location.endOffset(),replacement));
-        }
-        return p.studio.compiler.services.FrontendAssetRelocation.applied(List.copyOf(edits.values()));
+        if (issues.hasErrors()
+                || tokens.size() != 2
+                || !tokens.getFirst().lexeme().equals("@@" + newAddress))
+            return p.studio.compiler.services.FrontendAssetRelocation.refused(
+                    "Invalid PBS asset address");
+        boolean needsPrefix =
+                !java.util.Arrays.stream(newAddress.split("\\."))
+                        .allMatch(PbsLexer::isIdentifierLexeme);
+        if (!(context.syntaxTree() instanceof PbsAst.File ast)
+                || !(context.supplementalDeclarations() instanceof ReadOnlyList<?> declarations)
+                || !(context.semanticContext() instanceof FESurfaceContext surface)
+                || !(context.sourceFiles() instanceof FileTableReader files))
+            return p.studio.compiler.services.FrontendAssetRelocation.unsupported();
+        @SuppressWarnings("unchecked")
+        var supplemental = (ReadOnlyList<PbsAst.TopDecl>) declarations;
+        var cursor = new EditorialDocument(request.documentText(), ast, supplemental, surface);
+        var edits = new LinkedHashMap<String, FrontendRenameEdit>();
+        for (var document : projectDocuments(request, context, cursor, files))
+            for (var use : editorialSupportService.assetReferences(document, assetId)) {
+                var span = use.span();
+                String replacement = use.prefixed() || needsPrefix ? "@@" + newAddress : newAddress;
+                var mapped = toFrontendLocation(new PbsEditorialLocation(span), files);
+                if (mapped.isEmpty())
+                    return p.studio.compiler.services.FrontendAssetRelocation.refused(
+                            "Asset use is outside editable sources");
+                var location = mapped.orElseThrow();
+                if (location.path().startsWith(request.projectRoot()))
+                    edits.put(
+                            location.path() + ":" + location.startOffset(),
+                            new FrontendRenameEdit(
+                                    location.path(),
+                                    location.startOffset(),
+                                    location.endOffset(),
+                                    replacement));
+            }
+        return p.studio.compiler.services.FrontendAssetRelocation.applied(
+                List.copyOf(edits.values()));
     }
 
     private List<FrontendDefinitionLocation> physicalIdentity(
-            final PbsEditorialRename planned,
-            final FileTableReader fileTable) {
+            final PbsEditorialRename planned, final FileTableReader fileTable) {
         final ArrayList<FrontendDefinitionLocation> locations = new ArrayList<>();
         for (final PbsEditorialLocation location : planned.identity()) {
             toFrontendLocation(location, fileTable).ifPresent(locations::add);
@@ -1010,15 +1252,20 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     public List<FrontendSemanticToken> semanticTokens(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext) {
-        final String text = request == null || request.documentText() == null ? "" : request.documentText();
-        if (editorialContext != null && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
+        final String text =
+                request == null || request.documentText() == null ? "" : request.documentText();
+        if (editorialContext != null
+                && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
             return barrelTokens(semanticTokenProvider.tokenizeBarrel(text), barrel);
         }
-        final var baseline = semanticTokenProvider.tokenizeSource(text, presentationParseMode(editorialContext));
+        final var baseline =
+                semanticTokenProvider.tokenizeSource(text, presentationParseMode(editorialContext));
         if (editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.supplementalDeclarations() instanceof ReadOnlyList<?> supplementalTopDecls)
-                || !(editorialContext.semanticContext() instanceof FESurfaceContext feSurfaceContext)) {
+                || !(editorialContext.supplementalDeclarations()
+                        instanceof ReadOnlyList<?> supplementalTopDecls)
+                || !(editorialContext.semanticContext()
+                        instanceof FESurfaceContext feSurfaceContext)) {
             return baseline.tokens();
         }
         @SuppressWarnings("unchecked")
@@ -1030,32 +1277,50 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
                 ast,
                 typedSupplementalTopDecls,
                 feSurfaceContext,
-                editorialSupportService, baseline.syntaxOffsets());
+                editorialSupportService,
+                baseline.syntaxOffsets());
     }
 
     private static PbsParser.ParseMode presentationParseMode(FrontendEditorialContext context) {
-        if (context != null && context.syntaxTree() instanceof PbsAst.File file && file.span() != null
+        if (context != null
+                && context.syntaxTree() instanceof PbsAst.File file
+                && file.span() != null
                 && context.projectSurface() instanceof PbsSemanticReadSurface surface
-                && surface.sourceKindByFile().get(file.span().getFileId()) == SourceKind.SDK_INTERFACE) {
+                && surface.sourceKindByFile().get(file.span().getFileId())
+                        == SourceKind.SDK_INTERFACE) {
             return PbsParser.ParseMode.INTERFACE_MODULE;
         }
         return PbsParser.ParseMode.ORDINARY;
     }
 
-    private static List<FrontendSemanticToken> barrelTokens(List<FrontendSemanticToken> baseline, BarrelDocument barrel) {
+    private static List<FrontendSemanticToken> barrelTokens(
+            List<FrontendSemanticToken> baseline, BarrelDocument barrel) {
         final var kinds = new HashMap<Integer, PbsSemanticKind>();
-        barrel.ast().nameSpans().forEach((item, span) -> {
-            if (barrel.boundSymbols().contains(item)) kinds.put(Math.toIntExact(span.getStart()), barrelKind(item));
-            if (item instanceof PbsAst.BarrelRomItem rom && rom.keywordSpan().length() > 0) {
-                kinds.put(Math.toIntExact(rom.keywordSpan().getStart()), PbsSemanticKind.KEYWORD);
-            }
-        });
-        barrel.ast().parameterNameSpans().forEach(span ->
-                kinds.put(Math.toIntExact(span.getStart()), PbsSemanticKind.PARAMETER));
-        return baseline.stream().map(token -> {
-            final var kind = kinds.get(token.startOffset());
-            return kind == null ? token : new FrontendSemanticToken(token.startOffset(), token.endOffset(), kind.semanticKey());
-        }).toList();
+        barrel.ast()
+                .nameSpans()
+                .forEach((item, span) -> {
+                    if (barrel.boundSymbols().contains(item))
+                        kinds.put(Math.toIntExact(span.getStart()), barrelKind(item));
+                    if (item instanceof PbsAst.BarrelRomItem rom
+                            && rom.keywordSpan().length() > 0) {
+                        kinds.put(
+                                Math.toIntExact(rom.keywordSpan().getStart()),
+                                PbsSemanticKind.KEYWORD);
+                    }
+                });
+        barrel.ast()
+                .parameterNameSpans()
+                .forEach(span ->
+                        kinds.put(Math.toIntExact(span.getStart()), PbsSemanticKind.PARAMETER));
+        return baseline.stream()
+                .map(token -> {
+                    final var kind = kinds.get(token.startOffset());
+                    return kind == null
+                            ? token
+                            : new FrontendSemanticToken(
+                                    token.startOffset(), token.endOffset(), kind.semanticKey());
+                })
+                .toList();
     }
 
     public List<FrontendSemanticToken> semanticTokens(final String documentText) {
@@ -1067,7 +1332,9 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             return null;
         }
         for (final PbsAst.ImportDecl importDecl : ast.imports()) {
-            if (importDecl == null || importDecl.moduleRef() == null || importDecl.moduleRef().span() == null) {
+            if (importDecl == null
+                    || importDecl.moduleRef() == null
+                    || importDecl.moduleRef().span() == null) {
                 continue;
             }
             final long start = importDecl.moduleRef().span().getStart();
@@ -1079,26 +1346,41 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         return null;
     }
 
-    private static List<FrontendCompletionCandidate> moduleCompletions(final List<String> labels, String source,
-            PbsAst.ModuleRef reference, int offset) {
+    private static List<FrontendCompletionCandidate> moduleCompletions(
+            final List<String> labels, String source, PbsAst.ModuleRef reference, int offset) {
         if (labels == null || labels.isEmpty()) {
             return List.of();
         }
         final var span = reference.span();
-        final String projectName = p.studio.compiler.pbs.PbsSourceNames.project(reference.project());
+        final String projectName =
+                p.studio.compiler.pbs.PbsSourceNames.project(reference.project());
         final String path = ":" + String.join("/", reference.pathSegments().asList());
         final byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
         boolean replaceable = false;
         boolean quoted = false;
         String prefix = "";
-        if (span.getStart() >= 0 && span.getEnd() <= bytes.length
-                && reference.pathSegments().stream().allMatch(p.studio.compiler.pbs.lexer.PbsLexer::isIdentifierLexeme)) {
-            final String spelling = new String(bytes, (int) span.getStart(), (int) span.length(), StandardCharsets.UTF_8);
-            replaceable = spelling.equals("@" + projectName + path)
-                    || projectName.equals(reference.project()) && spelling.equals("@\"" + projectName + "\"" + path);
+        if (span.getStart() >= 0
+                && span.getEnd() <= bytes.length
+                && reference.pathSegments().stream()
+                        .allMatch(p.studio.compiler.pbs.lexer.PbsLexer::isIdentifierLexeme)) {
+            final String spelling =
+                    new String(
+                            bytes,
+                            (int) span.getStart(),
+                            (int) span.length(),
+                            StandardCharsets.UTF_8);
+            replaceable =
+                    spelling.equals("@" + projectName + path)
+                            || projectName.equals(reference.project())
+                                    && spelling.equals("@\"" + projectName + "\"" + path);
             quoted = spelling.startsWith("@\"");
             if (replaceable) {
-                prefix = new String(bytes, (int) span.getStart(), offset - (int) span.getStart(), StandardCharsets.UTF_8);
+                prefix =
+                        new String(
+                                bytes,
+                                (int) span.getStart(),
+                                offset - (int) span.getStart(),
+                                StandardCharsets.UTF_8);
             }
         }
         final ArrayList<FrontendCompletionCandidate> candidates = new ArrayList<>();
@@ -1108,14 +1390,20 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             }
             final String insert = quoted ? quoteCompletionProject(label) : label;
             if (!insert.startsWith(prefix)) continue;
-            candidates.add(new FrontendCompletionCandidate(
-                    label,
-                    FrontendSymbolKind.MODULE,
-                    "module",
-                    "",
-                    "",
-                    replaceable ? Optional.of(new FrontendCompletionCandidate.Replacement(
-                            (int) span.getStart(), (int) span.getEnd(), insert)) : Optional.empty()));
+            candidates.add(
+                    new FrontendCompletionCandidate(
+                            label,
+                            FrontendSymbolKind.MODULE,
+                            "module",
+                            "",
+                            "",
+                            replaceable
+                                    ? Optional.of(
+                                            new FrontendCompletionCandidate.Replacement(
+                                                    (int) span.getStart(),
+                                                    (int) span.getEnd(),
+                                                    insert))
+                                    : Optional.empty()));
         }
         return List.copyOf(candidates);
     }
@@ -1127,23 +1415,26 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         return "@\"" + label.substring(1, end) + "\"" + label.substring(end);
     }
 
-    private FrontendHover toFrontendHover(final PbsEditorialResolvedSymbol symbol, final FrontendEditorialContext context) {
+    private FrontendHover toFrontendHover(
+            final PbsEditorialResolvedSymbol symbol, final FrontendEditorialContext context) {
         return new FrontendHover(
                 symbol.displayName(),
                 toFrontendSymbolKind(symbol.kind()),
                 symbol.detail(),
                 symbol.origin(),
-                symbol.signatures().stream()
-                        .map(this::toFrontendSignature)
-                        .toList(),
-                FrontendDocumentation.markdown(symbol.documentation()), documentationResource(symbol, context));
+                symbol.signatures().stream().map(this::toFrontendSignature).toList(),
+                FrontendDocumentation.markdown(symbol.documentation()),
+                documentationResource(symbol, context));
     }
 
     private static p.studio.api.localization.ModuleResources.ResourceId documentationResource(
             PbsEditorialResolvedSymbol symbol, FrontendEditorialContext context) {
-        if (symbol.documentationCode().isBlank() || symbol.declarationSpan() == null
-                || symbol.declarationSpan().isNone() || !(context.sourceFiles() instanceof FileTableReader files)
-                || !(context.projectSurface() instanceof PbsSemanticReadSurface surface)) return null;
+        if (symbol.documentationCode().isBlank()
+                || symbol.declarationSpan() == null
+                || symbol.declarationSpan().isNone()
+                || !(context.sourceFiles() instanceof FileTableReader files)
+                || !(context.projectSurface() instanceof PbsSemanticReadSurface surface))
+            return null;
         var handle = files.get(symbol.declarationSpan().getFileId());
         if (handle == null || handle.getCanonPath() == null) return null;
         var directory = handle.getCanonPath().toAbsolutePath().normalize().getParent();
@@ -1153,31 +1444,45 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             var relative = virtual.relativize(directory);
             if (relative.getNameCount() > 0) {
                 String owner = relative.getName(0).toString();
-                String path = relative.getNameCount() == 1 ? "" : relative.subpath(1, relative.getNameCount()).toString().replace(java.io.File.separatorChar, '/');
+                String path =
+                        relative.getNameCount() == 1
+                                ? ""
+                                : relative.subpath(1, relative.getNameCount())
+                                        .toString()
+                                        .replace(java.io.File.separatorChar, '/');
                 module = "@" + owner + ":" + path;
             }
         } else if (directory != null) {
             for (var entry : surface.physicalModuleFileByReference().entrySet()) {
-                if (!directory.equals(entry.getValue().toAbsolutePath().normalize().getParent())) continue;
-                String candidate = "@" + entry.getKey().project() + ":" + String.join("/", entry.getKey().pathSegments().asList());
+                if (!directory.equals(entry.getValue().toAbsolutePath().normalize().getParent()))
+                    continue;
+                String candidate =
+                        "@"
+                                + entry.getKey().project()
+                                + ":"
+                                + String.join("/", entry.getKey().pathSegments().asList());
                 if (module != null && !module.equals(candidate)) return null;
                 module = candidate;
             }
         }
-        return module == null ? null : new p.studio.api.localization.ModuleResources.ResourceId(module,
-                symbol.documentationCode(), p.studio.api.localization.ModuleResources.Format.MARKDOWN);
+        return module == null
+                ? null
+                : new p.studio.api.localization.ModuleResources.ResourceId(
+                        module,
+                        symbol.documentationCode(),
+                        p.studio.api.localization.ModuleResources.Format.MARKDOWN);
     }
 
-    private FrontendSignatureHelp toFrontendSignatureHelp(final PbsEditorialSignatureHelp signatureHelp) {
+    private FrontendSignatureHelp toFrontendSignatureHelp(
+            final PbsEditorialSignatureHelp signatureHelp) {
         return new FrontendSignatureHelp(
-                signatureHelp.signatures().stream()
-                        .map(this::toFrontendSignature)
-                        .toList(),
+                signatureHelp.signatures().stream().map(this::toFrontendSignature).toList(),
                 signatureHelp.activeSignature(),
                 signatureHelp.activeParameter());
     }
 
-    private FrontendSignature toFrontendSignature(final p.studio.compiler.pbs.semantics.PbsEditorialSignature signature) {
+    private FrontendSignature toFrontendSignature(
+            final p.studio.compiler.pbs.semantics.PbsEditorialSignature signature) {
         return new FrontendSignature(signature.label(), signature.parameterLabels(), "");
     }
 
@@ -1187,23 +1492,40 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
 
     private Optional<FrontendWorkspaceSymbol> toFrontendWorkspaceSymbol(
             final PbsEditorialWorkspaceSymbol symbol,
-            final Path path, final ReadOnlyList<PbsToken> tokens) {
+            final Path path,
+            final ReadOnlyList<PbsToken> tokens) {
         if (symbol == null || path == null || symbol.span() == null || symbol.span().isNone()) {
             return Optional.empty();
         }
-        final var selection = declarationSelection(symbol.name(), symbol.kind(), symbol.span(), tokens);
-        return Optional.of(new FrontendWorkspaceSymbol(
-                symbol.name(), toFrontendSymbolKind(symbol.kind()), symbol.detail(), symbol.containerName(), path,
-                toOffset(selection.getStart()), toOffset(selection.getEnd())));
+        final var selection =
+                declarationSelection(symbol.name(), symbol.kind(), symbol.span(), tokens);
+        return Optional.of(
+                new FrontendWorkspaceSymbol(
+                        symbol.name(),
+                        toFrontendSymbolKind(symbol.kind()),
+                        symbol.detail(),
+                        symbol.containerName(),
+                        path,
+                        toOffset(selection.getStart()),
+                        toOffset(selection.getEnd())));
     }
 
-    private FrontendDocumentSymbol toFrontendDocumentSymbol(PbsEditorialDocumentSymbol symbol, ReadOnlyList<PbsToken> tokens) {
+    private FrontendDocumentSymbol toFrontendDocumentSymbol(
+            PbsEditorialDocumentSymbol symbol, ReadOnlyList<PbsToken> tokens) {
         final var declaration = symbol.span();
-        final var selection = declarationSelection(symbol.name(), symbol.kind(), declaration, tokens);
-        return new FrontendDocumentSymbol(symbol.name(), toFrontendSymbolKind(symbol.kind()), symbol.detail(),
-                toOffset(declaration.getStart()), toOffset(declaration.getEnd()), toOffset(selection.getStart()),
-                toOffset(selection.getEnd()), symbol.children().stream()
-                        .map(child -> toFrontendDocumentSymbol(child, tokens)).toList());
+        final var selection =
+                declarationSelection(symbol.name(), symbol.kind(), declaration, tokens);
+        return new FrontendDocumentSymbol(
+                symbol.name(),
+                toFrontendSymbolKind(symbol.kind()),
+                symbol.detail(),
+                toOffset(declaration.getStart()),
+                toOffset(declaration.getEnd()),
+                toOffset(selection.getStart()),
+                toOffset(selection.getEnd()),
+                symbol.children().stream()
+                        .map(child -> toFrontendDocumentSymbol(child, tokens))
+                        .toList());
     }
 
     private static ReadOnlyList<PbsToken> declarationTokens(String text, FileId file) {
@@ -1211,7 +1533,10 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     }
 
     /** Narrows the authored declaration envelope to its name when the grammar identifies it. */
-    private static Span declarationSelection(String name, PbsEditorialSymbolKind kind, Span declaration,
+    private static Span declarationSelection(
+            String name,
+            PbsEditorialSymbolKind kind,
+            Span declaration,
             ReadOnlyList<PbsToken> tokens) {
         int low = 0;
         int high = tokens.size();
@@ -1220,29 +1545,34 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             if (tokens.get(middle).start() < declaration.getStart()) low = middle + 1;
             else high = middle;
         }
-        final var prefix = switch (kind) {
-            case FUNCTION, METHOD -> PbsTokenKind.FN;
-            case CONSTRUCTOR -> PbsTokenKind.CTOR;
-            case STRUCT -> PbsTokenKind.STRUCT;
-            case BUILTIN_TYPE -> PbsTokenKind.TYPE;
-            case SERVICE -> PbsTokenKind.SERVICE;
-            case CONTRACT -> PbsTokenKind.CONTRACT;
-            case HOST -> PbsTokenKind.HOST;
-            case ENUM -> PbsTokenKind.ENUM;
-            case ERROR -> PbsTokenKind.ERROR;
-            case GLOBAL -> PbsTokenKind.GLOBAL;
-            case CONST -> PbsTokenKind.CONST;
-            default -> null;
-        };
+        final var prefix =
+                switch (kind) {
+                    case FUNCTION, METHOD -> PbsTokenKind.FN;
+                    case CONSTRUCTOR -> PbsTokenKind.CTOR;
+                    case STRUCT -> PbsTokenKind.STRUCT;
+                    case BUILTIN_TYPE -> PbsTokenKind.TYPE;
+                    case SERVICE -> PbsTokenKind.SERVICE;
+                    case CONTRACT -> PbsTokenKind.CONTRACT;
+                    case HOST -> PbsTokenKind.HOST;
+                    case ENUM -> PbsTokenKind.ENUM;
+                    case ERROR -> PbsTokenKind.ERROR;
+                    case GLOBAL -> PbsTokenKind.GLOBAL;
+                    case CONST -> PbsTokenKind.CONST;
+                    default -> null;
+                };
         PbsTokenKind previous = null;
         for (int i = low; i < tokens.size(); i++) {
             final var token = tokens.get(i);
-            if (token.start() >= declaration.getEnd() || token.kind() == PbsTokenKind.LEFT_BRACE
+            if (token.start() >= declaration.getEnd()
+                    || token.kind() == PbsTokenKind.LEFT_BRACE
                     || token.kind() == PbsTokenKind.LEFT_PAREN) break;
             if (token.kind() == PbsTokenKind.COMMENT) continue;
-            if (token.kind() == PbsTokenKind.IDENTIFIER && token.lexeme().equals(name)
-                    && (i == low || previous != null && previous == prefix
-                            || kind == PbsEditorialSymbolKind.FIELD && i + 1 < tokens.size()
+            if (token.kind() == PbsTokenKind.IDENTIFIER
+                    && token.lexeme().equals(name)
+                    && (i == low
+                            || previous != null && previous == prefix
+                            || kind == PbsEditorialSymbolKind.FIELD
+                                    && i + 1 < tokens.size()
                                     && tokens.get(i + 1).kind() == PbsTokenKind.COLON)) {
                 return new Span(declaration.getFileId(), token.start(), token.end());
             }
@@ -1270,14 +1600,17 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
             if (fileAst == null) {
                 continue;
             }
-            final ReadOnlyList<PbsAst.TopDecl> fileSupplementals = fileAst == cursorDocument.ast()
-                    ? cursorDocument.supplementalTopDecls()
-                    : surface.supplementalTopDeclsByFile().getOrDefault(entry.getKey(), ReadOnlyList.empty());
-            documents.add(new EditorialDocument(
-                    textForFile(entry.getKey(), fileTable, request),
-                    fileAst,
-                    fileSupplementals,
-                    cursorDocument.feSurfaceContext()));
+            final ReadOnlyList<PbsAst.TopDecl> fileSupplementals =
+                    fileAst == cursorDocument.ast()
+                            ? cursorDocument.supplementalTopDecls()
+                            : surface.supplementalTopDeclsByFile()
+                                    .getOrDefault(entry.getKey(), ReadOnlyList.empty());
+            documents.add(
+                    new EditorialDocument(
+                            textForFile(entry.getKey(), fileTable, request),
+                            fileAst,
+                            fileSupplementals,
+                            cursorDocument.feSurfaceContext()));
         }
         if (documents.isEmpty()) {
             return List.of(cursorDocument);
@@ -1285,18 +1618,14 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         return List.copyOf(documents);
     }
 
-    private Path pathForRegularSource(
-            final FileId fileId,
-            final FileTableReader fileTable) {
+    private Path pathForRegularSource(final FileId fileId, final FileTableReader fileTable) {
         if (!isRegularSource(fileId, fileTable)) {
             return null;
         }
         return fileTable.get(fileId).getCanonPath().toAbsolutePath().normalize();
     }
 
-    private boolean isRegularSource(
-            final FileId fileId,
-            final FileTableReader fileTable) {
+    private boolean isRegularSource(final FileId fileId, final FileTableReader fileTable) {
         if (fileId == null || fileId.isNone() || fileTable == null) {
             return false;
         }
@@ -1329,13 +1658,15 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
     }
 
     private Optional<FrontendDefinitionLocation> toFrontendLocation(
-            final PbsEditorialLocation location,
-            final FileTableReader fileTable) {
+            final PbsEditorialLocation location, final FileTableReader fileTable) {
         if (location == null || fileTable == null) {
             return Optional.empty();
         }
         final Span span = location.span();
-        if (span == null || span.isNone() || span.getFileId() == null || span.getFileId().isNone()) {
+        if (span == null
+                || span.isNone()
+                || span.getFileId() == null
+                || span.getFileId().isNone()) {
             return Optional.empty();
         }
         final var sourceHandle = fileTable.get(span.getFileId());
@@ -1346,10 +1677,9 @@ public final class PBSFrontendLanguageService implements FrontendLanguageService
         if (!Files.isRegularFile(path)) {
             return Optional.empty();
         }
-        return Optional.of(new FrontendDefinitionLocation(
-                path,
-                toOffset(span.getStart()),
-                toOffset(span.getEnd())));
+        return Optional.of(
+                new FrontendDefinitionLocation(
+                        path, toOffset(span.getStart()), toOffset(span.getEnd())));
     }
 
     private static int toOffset(final long value) {

@@ -25,7 +25,8 @@ public record PackerPackValidationAssetDTO(
             throw new IllegalArgumentException("lastModified must not be negative");
         }
         if (diagnostics.stream().anyMatch(diagnostic -> !diagnostic.blocking())) {
-            throw new IllegalArgumentException("validation diagnostics must be blocking in the first wave");
+            throw new IllegalArgumentException(
+                    "validation diagnostics must be blocking in the first wave");
         }
     }
 

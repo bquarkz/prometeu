@@ -4,27 +4,26 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.api.project.EditorScene;
-import p.studio.api.project.EditorScene.Transform;
-import p.studio.api.project.EditorScene.GameObject;
-import p.studio.api.project.EditorScene.PropertyKey;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.Objects;
+import java.util.Set;
+import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.EditorScene;
+import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.PropertyKey;
+import p.studio.api.project.EditorScene.Transform;
 
 public final class ProjectSceneFiles {
     static final ObjectMapper JSON = new ObjectMapper();
@@ -35,13 +34,17 @@ public final class ProjectSceneFiles {
         return create(projectRoot, name, BehaviourSchemas.MANIFEST_LANGUAGE);
     }
 
-    public static EditorScene create(Path projectRoot, String name, ArenaBehaviourProvider provider) {
+    public static EditorScene create(
+            Path projectRoot, String name, ArenaBehaviourProvider provider) {
         return create(projectRoot, name, BehaviourSchemas.forProvider(provider));
     }
 
-    private static synchronized EditorScene create(Path projectRoot, String name, BehaviourSchemas.Source schemas) {
+    private static synchronized EditorScene create(
+            Path projectRoot, String name, BehaviourSchemas.Source schemas) {
         String stem = name.strip();
-        if (stem.isEmpty() || stem.startsWith(".") || stem.matches(".*[\\\\/:*?\"<>|].*")
+        if (stem.isEmpty()
+                || stem.startsWith(".")
+                || stem.matches(".*[\\\\/:*?\"<>|].*")
                 || stem.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("Invalid Scene filename");
         var directory = projectRoot.resolve("scenes");
@@ -68,7 +71,11 @@ public final class ProjectSceneFiles {
                 return;
             }
             try {
-                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(
+                        temp,
+                        path,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException unsupported) {
                 Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
             }
@@ -89,8 +96,12 @@ public final class ProjectSceneFiles {
         Path directory = projectRoot.resolve("scenes");
         try (var entries = Files.list(directory)) {
             return entries.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                    .filter(path -> !path.getFileName().toString().startsWith(".") && path.getFileName().toString().endsWith(".json"))
-                    .sorted().<EditorScene>map(path -> new SceneFile(path, schemas)).toList();
+                    .filter(path ->
+                            !path.getFileName().toString().startsWith(".")
+                                    && path.getFileName().toString().endsWith(".json"))
+                    .sorted()
+                    .<EditorScene>map(path -> new SceneFile(path, schemas))
+                    .toList();
         } catch (NoSuchFileException absent) {
             return List.of();
         } catch (IOException failure) {
@@ -99,22 +110,34 @@ public final class ProjectSceneFiles {
     }
 
     record SceneFile(Path path, BehaviourSchemas.Source schemaSource) implements EditorScene {
-        @Override public boolean equals(Object other) {
+        @Override
+        public boolean equals(Object other) {
             return other instanceof SceneFile arena && path.equals(arena.path);
         }
 
-        @Override public int hashCode() {
+        @Override
+        public int hashCode() {
             return path.hashCode();
         }
 
-        @Override public String name() {
+        @Override
+        public String name() {
             String filename = path.getFileName().toString();
             return filename.substring(0, filename.length() - ".json".length());
         }
 
-        private ObjectNode read() { return readDocument(path); }
-        private BehaviourSchemas schemas() { return new BehaviourSchemas(path.toAbsolutePath().getParent().getParent(), JSON, schemaSource); }
-        private ProjectPrefabs library() { return new ProjectPrefabs(path.getParent().resolveSibling("prefabs")); }
+        private ObjectNode read() {
+            return readDocument(path);
+        }
+
+        private BehaviourSchemas schemas() {
+            return new BehaviourSchemas(
+                    path.toAbsolutePath().getParent().getParent(), JSON, schemaSource);
+        }
+
+        private ProjectPrefabs library() {
+            return new ProjectPrefabs(path.getParent().resolveSibling("prefabs"));
+        }
 
         private static List<Bank> banks(ObjectNode document) {
             var data = document.get("banks");
@@ -123,16 +146,25 @@ public final class ProjectSceneFiles {
             var result = new ArrayList<Bank>();
             for (var bank : data) {
                 var slot = bank.path("slot");
-                if (!slot.isIntegralNumber() || !slot.canConvertToInt()) throw new IllegalArgumentException("Invalid Arena bank slot");
+                if (!slot.isIntegralNumber() || !slot.canConvertToInt())
+                    throw new IllegalArgumentException("Invalid Arena bank slot");
                 if (bank.has("bank_uuid")) {
-                    if (bank.has("tilemap_uuid") || bank.has("asset")) throw new IllegalArgumentException("Expected one bank reference");
-                    result.add(new Bank(null, null, java.util.UUID.fromString(bank.path("bank_uuid").asText()), slot.intValue()));
+                    if (bank.has("tilemap_uuid") || bank.has("asset"))
+                        throw new IllegalArgumentException("Expected one bank reference");
+                    result.add(
+                            new Bank(
+                                    null,
+                                    null,
+                                    java.util.UUID.fromString(bank.path("bank_uuid").asText()),
+                                    slot.intValue()));
                 } else if (bank.has("tilemap_uuid")) {
                     var value = bank.path("tilemap_uuid").textValue();
                     if (bank.has("asset") || value == null)
-                        throw new IllegalArgumentException("Expected a single tilemap_uuid for Arena bank slot " + slot);
+                        throw new IllegalArgumentException(
+                                "Expected a single tilemap_uuid for Arena bank slot " + slot);
                     var uuid = java.util.UUID.fromString(value);
-                    if (!uuid.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException("Invalid tilemap_uuid: " + value);
+                    if (!uuid.toString().equalsIgnoreCase(value))
+                        throw new IllegalArgumentException("Invalid tilemap_uuid: " + value);
                     result.add(new Bank(null, uuid, slot.intValue()));
                 } else {
                     result.add(new Bank(bank.path("asset").textValue(), slot.intValue()));
@@ -144,46 +176,72 @@ public final class ProjectSceneFiles {
         private static boolean autoEnter(ObjectNode document) {
             var mode = document.get("autoEnter");
             if (mode == null) return true;
-            if (!mode.isBoolean()) throw new IllegalArgumentException("Expected a boolean autoEnter");
+            if (!mode.isBoolean())
+                throw new IllegalArgumentException("Expected a boolean autoEnter");
             return mode.booleanValue();
         }
-        @Override public List<BankOption> bankOptions() {
+
+        @Override
+        public List<BankOption> bankOptions() {
             return ArenaBankOptions.read(path.getParent().getParent(), Set.of());
         }
 
-        @Override public boolean autoEnter() { return autoEnter(read()); }
+        @Override
+        public boolean autoEnter() {
+            return autoEnter(read());
+        }
 
-        @Override public void setAutoEnter(boolean value) {
+        @Override
+        public void setAutoEnter(boolean value) {
             synchronized (ProjectSceneFiles.class) {
                 var document = read();
                 document.put("autoEnter", value);
-                try { publish(path, document, true); }
-                catch (IOException failure) { throw new UncheckedIOException(failure); }
+                try {
+                    publish(path, document, true);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
             }
         }
 
-        @Override public List<GameObject> load() {
+        @Override
+        public List<GameObject> load() {
             if (path.getParent().endsWith("prefabs"))
-                return List.of(new ProjectPrefabs(path.getParent()).source(java.util.UUID.fromString(name()), schemas()).root());
+                return List.of(
+                        new ProjectPrefabs(path.getParent())
+                                .source(java.util.UUID.fromString(name()), schemas())
+                                .root());
             return objects(read().get("gameObjects"), new HashSet<>(), schemas(), library());
         }
 
-        @Override public Composition composition() {
+        @Override
+        public Composition composition() {
             var schemas = schemas();
             var document = read();
             var roots = objects(document.get("gameObjects"), new HashSet<>(), schemas, library());
-            return new Composition(new Arena(roots), schemas.declarations(), autoEnter(document), banks(document), ui(document));
+            return new Composition(
+                    new Arena(roots),
+                    schemas.declarations(),
+                    autoEnter(document),
+                    banks(document),
+                    ui(document));
         }
 
         private static List<GameObjectUI> ui(ObjectNode document) {
             var value = document.get("ui");
             if (value == null) return List.of();
-            if (!value.isArray()) throw new IllegalArgumentException("Expected a UI component array");
+            if (!value.isArray())
+                throw new IllegalArgumentException("Expected a UI component array");
             try {
                 var compatible = value.deepCopy();
                 migrateUI(compatible);
-                var result = JSON.convertValue(compatible, JSON.getTypeFactory().constructCollectionType(List.class, GameObjectUI.class));
-                @SuppressWarnings("unchecked") var components = (List<GameObjectUI>) result;
+                var result =
+                        JSON.convertValue(
+                                compatible,
+                                JSON.getTypeFactory()
+                                        .constructCollectionType(List.class, GameObjectUI.class));
+                @SuppressWarnings("unchecked")
+                var components = (List<GameObjectUI>) result;
                 validateUI(components, new HashSet<>());
                 return List.copyOf(components);
             } catch (IllegalArgumentException failure) {
@@ -198,71 +256,112 @@ public final class ProjectSceneFiles {
                 var legacy = node.get("extensions");
                 if (legacy != null) {
                     if (!legacy.isArray() || node.has("behaviours"))
-                        throw new IllegalArgumentException("Invalid or conflicting legacy UI extensions");
+                        throw new IllegalArgumentException(
+                                "Invalid or conflicting legacy UI extensions");
                     var behaviours = node.putArray("behaviours");
                     for (int i = 0; i < legacy.size(); i++) {
                         var extension = legacy.get(i);
-                        if (!extension.isObject() || !"glyph".equals(extension.path("kind").asText())
-                                || extension.size() != 2 || !extension.path("glyph").isObject())
+                        if (!extension.isObject()
+                                || !"glyph".equals(extension.path("kind").asText())
+                                || extension.size() != 2
+                                || !extension.path("glyph").isObject())
                             throw new IllegalArgumentException("Invalid legacy UI extension");
                         String identity = node.path("id").asText() + ":glyph:" + i;
-                        String id = java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-                        var attachment = behaviours.addObject().put("id", id).put("type", "GlyphUI");
+                        String id =
+                                java.util
+                                        .UUID
+                                        .nameUUIDFromBytes(
+                                                identity.getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))
+                                        .toString();
+                        var attachment =
+                                behaviours.addObject().put("id", id).put("type", "GlyphUI");
                         attachment.set("glyph", extension.get("glyph").deepCopy());
                     }
                     node.remove("extensions");
                 }
                 if (!node.has("behaviours")) node.putArray("behaviours");
                 var behaviours = node.path("behaviours");
-                if (behaviours.isArray()) for (var behaviour : behaviours) {
-                    if (behaviour instanceof ObjectNode attachment && "UIGlyph".equals(attachment.path("type").asText()))
-                        attachment.put("type", "GlyphUI");
-                    if (behaviour.path("glyph") instanceof ObjectNode glyph) {
-                        glyph.remove("anchor"); glyph.remove("pivot");
+                if (behaviours.isArray())
+                    for (var behaviour : behaviours) {
+                        if (behaviour instanceof ObjectNode attachment
+                                && "UIGlyph".equals(attachment.path("type").asText()))
+                            attachment.put("type", "GlyphUI");
+                        if (behaviour.path("glyph") instanceof ObjectNode glyph) {
+                            glyph.remove("anchor");
+                            glyph.remove("pivot");
+                        }
                     }
-                }
                 migrateUI(node.path("children"));
             }
         }
 
         private static void validateUI(List<GameObjectUI> components, Set<String> ids) {
             for (var component : components) {
-                if (!ids.add(component.id())) throw new IllegalArgumentException("Duplicate UI component id: " + component.id());
+                if (!ids.add(component.id()))
+                    throw new IllegalArgumentException(
+                            "Duplicate UI component id: " + component.id());
                 validateUI(component.children(), ids);
             }
         }
 
-        @Override public void setUI(List<GameObjectUI> components) {
+        @Override
+        public void setUI(List<GameObjectUI> components) {
             synchronized (ProjectSceneFiles.class) {
                 validateUI(components, new HashSet<>());
                 var document = read();
                 document.set("ui", JSON.valueToTree(components));
-                try { publish(path, document, true); }
-                catch (IOException failure) { throw new UncheckedIOException(failure); }
+                try {
+                    publish(path, document, true);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
             }
         }
 
-        @Override public Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviourCatalog() {
+        @Override
+        public Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviourCatalog() {
             return catalog(p.studio.api.project.ArenaBehaviourProvider.Domain.ARENA);
         }
 
-        @Override public Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> uiBehaviourCatalog() {
+        @Override
+        public Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema>
+                uiBehaviourCatalog() {
             return catalog(p.studio.api.project.ArenaBehaviourProvider.Domain.UI);
         }
 
-        private Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> catalog(p.studio.api.project.ArenaBehaviourProvider.Domain domain) {
-            return schemas().declarations().entrySet().stream().filter(entry -> entry.getValue().domain() == domain)
-                    .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+        private Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> catalog(
+                p.studio.api.project.ArenaBehaviourProvider.Domain domain) {
+            return schemas().declarations().entrySet().stream()
+                    .filter(entry -> entry.getValue().domain() == domain)
+                    .collect(
+                            java.util.stream.Collectors.toUnmodifiableMap(
+                                    Map.Entry::getKey, Map.Entry::getValue));
         }
 
-        @Override public List<Prefab> prefabs() { return library().list(); }
-        @Override public GameObject loadPrefab(Prefab prefab) { return library().source(prefab.id(), schemas()).root(); }
-        @Override public void editPrefab(Prefab prefab, GameObject previous, String name, Transform transform,
-                                         Map<PropertyKey, Integer> changes) {
-            new SceneFile(library().path(prefab.id()), schemaSource).edit(previous, name, transform, changes);
+        @Override
+        public List<Prefab> prefabs() {
+            return library().list();
         }
 
-        @Override public List<GameObject> createPrefab(String objectId, String name) {
+        @Override
+        public GameObject loadPrefab(Prefab prefab) {
+            return library().source(prefab.id(), schemas()).root();
+        }
+
+        @Override
+        public void editPrefab(
+                Prefab prefab,
+                GameObject previous,
+                String name,
+                Transform transform,
+                Map<PropertyKey, Integer> changes) {
+            new SceneFile(library().path(prefab.id()), schemaSource)
+                    .edit(previous, name, transform, changes);
+        }
+
+        @Override
+        public List<GameObject> createPrefab(String objectId, String name) {
             synchronized (ProjectSceneFiles.class) {
                 var library = library();
                 var document = read();
@@ -271,7 +370,13 @@ public final class ProjectSceneFiles {
                 var before = objects(roots, new HashSet<>(), schemas, library);
                 var local = locate(roots, objectId);
                 var overrides = JSON.createObjectNode();
-                var prefab = library.extract(name, local.node(), requireObject(before, objectId), overrides, schemas);
+                var prefab =
+                        library.extract(
+                                name,
+                                local.node(),
+                                requireObject(before, objectId),
+                                overrides,
+                                schemas);
                 try {
                     var link = library.linkOriginal(prefab, local.node());
                     if (!overrides.isEmpty()) link.set("fieldOverrides", overrides);
@@ -280,41 +385,67 @@ public final class ProjectSceneFiles {
                     publish(path, document, true);
                     return result;
                 } catch (RuntimeException | IOException failure) {
-                    try { Files.delete(library.path(prefab.id())); }
-                    catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                    try {
+                        Files.delete(library.path(prefab.id()));
+                    } catch (IOException cleanup) {
+                        failure.addSuppressed(cleanup);
+                    }
                     if (failure instanceof IOException io) throw new UncheckedIOException(io);
                     throw (RuntimeException) failure;
                 }
             }
         }
 
-        @Override public List<GameObject> instantiatePrefab(String parentId, String instanceId, Prefab prefab) {
-            return mutate(this, (roots, schemas, before) -> {
-                var source = library().source(prefab.id(), schemas);
-                var siblings = parentId == null ? roots : localChildren(locate(roots, parentId).node());
-                siblings.addObject().put("id", instanceId).put("name", source.root().name()).put("prefab", prefab.id().toString());
-            });
+        @Override
+        public List<GameObject> instantiatePrefab(
+                String parentId, String instanceId, Prefab prefab) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var source = library().source(prefab.id(), schemas);
+                        var siblings =
+                                parentId == null
+                                        ? roots
+                                        : localChildren(locate(roots, parentId).node());
+                        siblings.addObject()
+                                .put("id", instanceId)
+                                .put("name", source.root().name())
+                                .put("prefab", prefab.id().toString());
+                    });
         }
 
-        @Override public GameObject attachToPrefab(Prefab prefab, String sourceId, String behaviour) {
-            return new SceneFile(library().path(prefab.id()), schemaSource).attach(sourceId, behaviour).getFirst();
+        @Override
+        public GameObject attachToPrefab(Prefab prefab, String sourceId, String behaviour) {
+            return new SceneFile(library().path(prefab.id()), schemaSource)
+                    .attach(sourceId, behaviour)
+                    .getFirst();
         }
 
-        @Override public List<GameObject> attach(String objectId, String behaviour) {
-            return mutate(this, (roots, schemas, before) -> {
-                if (!catalog(p.studio.api.project.ArenaBehaviourProvider.Domain.ARENA).containsKey(behaviour))
-                    throw new IllegalArgumentException("Unknown behaviour " + behaviour);
-                var object = requireObject(before, objectId);
-                if (object.hasAttachment(behaviour))
-                    throw new IllegalStateException("Behaviour already attached: " + behaviour);
-                var link = object.prefab();
-                var node = link == null ? locate(roots, objectId).node() : additions(roots, link);
-                node.withArray("behaviours").add(behaviour);
-            });
+        @Override
+        public List<GameObject> attach(String objectId, String behaviour) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        if (!catalog(p.studio.api.project.ArenaBehaviourProvider.Domain.ARENA)
+                                .containsKey(behaviour))
+                            throw new IllegalArgumentException("Unknown behaviour " + behaviour);
+                        var object = requireObject(before, objectId);
+                        if (object.hasAttachment(behaviour))
+                            throw new IllegalStateException(
+                                    "Behaviour already attached: " + behaviour);
+                        var link = object.prefab();
+                        var node =
+                                link == null
+                                        ? locate(roots, objectId).node()
+                                        : additions(roots, link);
+                        node.withArray("behaviours").add(behaviour);
+                    });
         }
 
         private static ObjectNode additions(ArrayNode roots, PrefabLink link) {
-            return locate(roots, link.instanceId()).node().withObjectProperty("addedBehaviours")
+            return locate(roots, link.instanceId())
+                    .node()
+                    .withObjectProperty("addedBehaviours")
                     .withObjectProperty(link.sourceId());
         }
 
@@ -324,85 +455,124 @@ public final class ProjectSceneFiles {
             return object;
         }
 
-        @Override public List<GameObject> moveBehaviour(GameObject previous, String behaviour, int offset) {
+        @Override
+        public List<GameObject> moveBehaviour(GameObject previous, String behaviour, int offset) {
             Objects.requireNonNull(previous);
             Objects.requireNonNull(behaviour);
-            return mutate(this, (roots, schemas, before) -> {
-                var current = requireObject(before, previous.id());
-                if (!Objects.equals(current.prefab(), previous.prefab())
-                        || !current.declaredBehaviours().equals(previous.declaredBehaviours())
-                        || !current.instanceBehaviours().equals(previous.instanceBehaviours())) {
-                    throw new IllegalStateException("Behaviour order changed since inspection");
-                }
-                var link = current.prefab();
-                var node = link == null ? locate(roots, current.id()).node() : additions(roots, link);
-                var names = behaviours(node);
-                int from = names.indexOf(behaviour);
-                long destination = (long) from + offset;
-                if (from < 0 || offset == 0 || destination < 0 || destination >= names.size()) {
-                    throw new IllegalArgumentException("Invalid behaviour move: " + behaviour);
-                }
-                var types = (ArrayNode) node.get("behaviours");
-                var item = types.remove(from);
-                types.insert((int) destination, item);
-            });
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var current = requireObject(before, previous.id());
+                        if (!Objects.equals(current.prefab(), previous.prefab())
+                                || !current.declaredBehaviours()
+                                        .equals(previous.declaredBehaviours())
+                                || !current.instanceBehaviours()
+                                        .equals(previous.instanceBehaviours())) {
+                            throw new IllegalStateException(
+                                    "Behaviour order changed since inspection");
+                        }
+                        var link = current.prefab();
+                        var node =
+                                link == null
+                                        ? locate(roots, current.id()).node()
+                                        : additions(roots, link);
+                        var names = behaviours(node);
+                        int from = names.indexOf(behaviour);
+                        long destination = (long) from + offset;
+                        if (from < 0
+                                || offset == 0
+                                || destination < 0
+                                || destination >= names.size()) {
+                            throw new IllegalArgumentException(
+                                    "Invalid behaviour move: " + behaviour);
+                        }
+                        var types = (ArrayNode) node.get("behaviours");
+                        var item = types.remove(from);
+                        types.insert((int) destination, item);
+                    });
         }
 
-        @Override public List<GameObject> detach(String objectId, String behaviour) {
-            return mutate(this, (roots, schemas, before) -> {
-                var object = requireObject(before, objectId);
-                var link = object.prefab();
-                if (link != null && !object.instanceBehaviours().contains(behaviour))
-                    throw new IllegalArgumentException("Expected a locally added behaviour: " + behaviour);
-                var node = link == null ? locate(roots, objectId).node() : additions(roots, link);
-                int index = behaviours(node).indexOf(behaviour);
-                if (index < 0) throw new IllegalStateException("Behaviour is not locally attached: " + behaviour);
-                var types = (ArrayNode) node.get("behaviours");
-                types.remove(index);
-                if (types.isEmpty()) node.remove("behaviours");
-                if (node.get("behaviourProperties") instanceof ObjectNode properties) {
-                    properties.remove(behaviour);
-                    if (properties.isEmpty()) node.remove("behaviourProperties");
-                }
-                if (link != null && node.isEmpty()) {
-                    var entry = locate(roots, link.instanceId()).node();
-                    var byNode = (ObjectNode) entry.get("addedBehaviours");
-                    byNode.remove(link.sourceId());
-                    if (byNode.isEmpty()) entry.remove("addedBehaviours");
-                }
-            });
+        @Override
+        public List<GameObject> detach(String objectId, String behaviour) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var object = requireObject(before, objectId);
+                        var link = object.prefab();
+                        if (link != null && !object.instanceBehaviours().contains(behaviour))
+                            throw new IllegalArgumentException(
+                                    "Expected a locally added behaviour: " + behaviour);
+                        var node =
+                                link == null
+                                        ? locate(roots, objectId).node()
+                                        : additions(roots, link);
+                        int index = behaviours(node).indexOf(behaviour);
+                        if (index < 0)
+                            throw new IllegalStateException(
+                                    "Behaviour is not locally attached: " + behaviour);
+                        var types = (ArrayNode) node.get("behaviours");
+                        types.remove(index);
+                        if (types.isEmpty()) node.remove("behaviours");
+                        if (node.get("behaviourProperties") instanceof ObjectNode properties) {
+                            properties.remove(behaviour);
+                            if (properties.isEmpty()) node.remove("behaviourProperties");
+                        }
+                        if (link != null && node.isEmpty()) {
+                            var entry = locate(roots, link.instanceId()).node();
+                            var byNode = (ObjectNode) entry.get("addedBehaviours");
+                            byNode.remove(link.sourceId());
+                            if (byNode.isEmpty()) entry.remove("addedBehaviours");
+                        }
+                    });
         }
 
-        @Override public List<GameObject> setInheritedBehaviourRemoved(GameObject instance, String behaviour, boolean removed) {
-            return mutate(this, (roots, schemas, before) -> {
-                var link = instance.prefab();
-                var current = findObject(before, instance.id());
-                if (link == null || current == null || !link.equals(current.prefab())
-                        || !current.declaredBehaviours().contains(behaviour))
-                    throw new IllegalArgumentException("Expected an inherited behaviour: " + behaviour);
-                boolean alreadyRemoved = !current.behaviours().contains(behaviour);
-                if (removed != alreadyRemoved) {
-                    var entry = locate(roots, link.instanceId()).node();
-                    ProjectPrefabs.setRemoved(entry, link.sourceId(), behaviour, removed);
-                }
-            });
+        @Override
+        public List<GameObject> setInheritedBehaviourRemoved(
+                GameObject instance, String behaviour, boolean removed) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var link = instance.prefab();
+                        var current = findObject(before, instance.id());
+                        if (link == null
+                                || current == null
+                                || !link.equals(current.prefab())
+                                || !current.declaredBehaviours().contains(behaviour))
+                            throw new IllegalArgumentException(
+                                    "Expected an inherited behaviour: " + behaviour);
+                        boolean alreadyRemoved = !current.behaviours().contains(behaviour);
+                        if (removed != alreadyRemoved) {
+                            var entry = locate(roots, link.instanceId()).node();
+                            ProjectPrefabs.setRemoved(entry, link.sourceId(), behaviour, removed);
+                        }
+                    });
         }
 
-        @Override public List<GameObject> add(String parentId, String id, String name) {
-            return mutate(this, (roots, schemas, before) -> {
-                var siblings = parentId == null ? roots : localChildren(locate(roots, parentId).node());
-                siblings.addObject().put("id", id).put("name", name.strip());
-            });
+        @Override
+        public List<GameObject> add(String parentId, String id, String name) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var siblings =
+                                parentId == null
+                                        ? roots
+                                        : localChildren(locate(roots, parentId).node());
+                        siblings.addObject().put("id", id).put("name", name.strip());
+                    });
         }
 
-        @Override public List<GameObject> remove(String id) {
-            return mutate(this, (roots, schemas, before) -> {
-                var object = locate(roots, id);
-                object.siblings().remove(object.index());
-            });
+        @Override
+        public List<GameObject> remove(String id) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var object = locate(roots, id);
+                        object.siblings().remove(object.index());
+                    });
         }
 
-        @Override public boolean deleteIfEmpty() {
+        @Override
+        public boolean deleteIfEmpty() {
             synchronized (ProjectSceneFiles.class) {
                 var document = read();
                 if (!document.get("gameObjects").isEmpty() || !ui(document).isEmpty()) return false;
@@ -415,113 +585,222 @@ public final class ProjectSceneFiles {
             }
         }
 
-        @Override public List<GameObject> move(String id, String targetId, Placement placement) {
-            return mutate(this, (roots, schemas, before) -> {
-                var source = locate(roots, id);
-                source.siblings().remove(source.index());
-                if (targetId == null && placement == Placement.CHILD) {
-                    roots.add(source.node());
-                    return;
-                }
-                // Removing the subtree first also makes every cyclic destination unreachable.
-                var target = locate(roots, targetId);
-                switch (placement) {
-                    case CHILD -> localChildren(target.node()).add(source.node());
-                    case BEFORE -> target.siblings().insert(target.index(), source.node());
-                    case AFTER -> target.siblings().insert(target.index() + 1, source.node());
-                }
-            });
+        @Override
+        public List<GameObject> move(String id, String targetId, Placement placement) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var source = locate(roots, id);
+                        source.siblings().remove(source.index());
+                        if (targetId == null && placement == Placement.CHILD) {
+                            roots.add(source.node());
+                            return;
+                        }
+                        // Removing the subtree first also makes every cyclic destination
+                        // unreachable.
+                        var target = locate(roots, targetId);
+                        switch (placement) {
+                            case CHILD -> localChildren(target.node()).add(source.node());
+                            case BEFORE -> target.siblings().insert(target.index(), source.node());
+                            case AFTER ->
+                                    target.siblings().insert(target.index() + 1, source.node());
+                        }
+                    });
         }
 
-        @Override public List<GameObject> edit(GameObject previous, String name, Transform transform,
-                                               Map<PropertyKey, Integer> changes, Set<PropertyKey> resets) {
+        @Override
+        public List<GameObject> edit(
+                GameObject previous,
+                String name,
+                Transform transform,
+                Map<PropertyKey, Integer> changes,
+                Set<PropertyKey> resets) {
             return edit(previous, name, transform, changes, Map.of(), resets);
         }
 
-        @Override public List<GameObject> edit(GameObject previous, String name, Transform transform,
-                                               Map<PropertyKey, Integer> changes, Map<PropertyKey, BehaviourReferenceTarget> referenceChanges,
-                                               Set<PropertyKey> resets) {
+        @Override
+        public List<GameObject> edit(
+                GameObject previous,
+                String name,
+                Transform transform,
+                Map<PropertyKey, Integer> changes,
+                Map<PropertyKey, BehaviourReferenceTarget> referenceChanges,
+                Set<PropertyKey> resets) {
             return edit(previous, name, transform, changes, referenceChanges, Map.of(), resets);
         }
 
-        @Override public List<GameObject> edit(GameObject previous, String name, Transform transform,
-                                               Map<PropertyKey, Integer> changes, Map<PropertyKey, BehaviourReferenceTarget> referenceChanges,
-                                               Map<PropertyKey, EditorScene.Vector2> vectorChanges, Set<PropertyKey> resets) {
-            return mutate(this, (roots, schemas, before) -> {
-                if (path.getParent().endsWith("prefabs") && before.getFirst().id().equals(previous.id())
-                        && !Transform.IDENTITY.equals(transform))
-                    throw new IllegalArgumentException("Place the prefab root in the Arena");
-                var current = findObject(before, previous.id());
-                if (current == null || !Objects.equals(current.prefab(), previous.prefab())
-                        || !previous.name().equals(current.name()) || !previous.transform().equals(current.transform()))
-                    throw new IllegalStateException("GameObject has changed on disk");
-                var selectedBanks = referenceChanges.values().stream().map(BehaviourReferenceTarget::bankId)
-                        .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
-                var options = selectedBanks.isEmpty() ? List.<BankOption>of()
-                        : ArenaBankOptions.read(path.getParent().getParent(), selectedBanks);
-                referenceChanges.forEach((key, target) -> {
-                    var property = current.references().get(key);
-                    if (property == null) throw new IllegalArgumentException("Unknown behaviour reference " + key);
-                    if (property.field().bankRoute() != null) {
-                        var route = property.field().bankRoute();
-                        if (target.objectId() != null || target.bankId() != null && options.stream()
-                                .filter(b -> b.id().equals(target.bankId()) && route.family.equals(b.family()))
-                                .flatMap(b -> b.members().stream())
-                                .noneMatch(m -> m.route().equals(route.route) && m.id().equals(target.memberId())
-                                        && (route != EditorScene.BankRoute.DATA || m.id().equals(property.field().targetType()))))
-                            throw new IllegalArgumentException("Unavailable " + route.route + " selection for " + key);
-                        return;
-                    }
-                    if (target.bankId() != null) throw new IllegalArgumentException("Expected a GameObject for " + key);
-                    if (target.objectId() == null) return;
-                    var referenced = requireObject(before, target.objectId());
-                    if (!referenced.behaviours().contains(property.field().targetType()))
-                        throw new IllegalArgumentException("Target " + target.objectId() + " lacks " + property.field().targetType());
-                });
-                var link = current.prefab();
-                var node = locate(roots, link == null ? current.id() : link.instanceId()).node();
-                if (link == null) {
-                    if (!resets.isEmpty()) throw new IllegalArgumentException("Expected a prefab instance for field reset");
-                    schemas.edit(node, previous, behaviours(node), changes, referenceChanges);
-                    schemas.editVectors(node, previous, behaviours(node), vectorChanges);
-                } else {
-                    var inheritedChanges = new LinkedHashMap<PropertyKey, Integer>();
-                    var localChanges = new LinkedHashMap<PropertyKey, Integer>();
-                    partitionChanges(previous, current, changes, inheritedChanges, localChanges);
-                    var inheritedReferences = new LinkedHashMap<PropertyKey, BehaviourReferenceTarget>();
-                    var localReferences = new LinkedHashMap<PropertyKey, BehaviourReferenceTarget>();
-                    partitionChanges(previous, current, referenceChanges, inheritedReferences, localReferences);
-                    var inheritedVectors = new LinkedHashMap<PropertyKey, EditorScene.Vector2>();
-                    var localVectors = new LinkedHashMap<PropertyKey, EditorScene.Vector2>();
-                    partitionChanges(previous, current, vectorChanges, inheritedVectors, localVectors);
-                    if (resets.stream().anyMatch(key -> !current.declaredBehaviours().contains(key.behaviour())
-                            || previous.instanceOwns(key.behaviour())))
-                        throw new IllegalStateException("Expected an inherited field for reset");
-                    PrefabFieldOverrides.edit(node, link.sourceId(), previous, current, inheritedChanges, inheritedReferences, inheritedVectors, resets);
-                    if (!localChanges.isEmpty() || !localReferences.isEmpty() || !localVectors.isEmpty()) {
-                        schemas.edit(additions(roots, link), previous, current.instanceBehaviours(), localChanges, localReferences);
-                        schemas.editVectors(additions(roots, link), previous, current.instanceBehaviours(), localVectors);
-                    }
-                    if (!link.root()) {
-                        if (!name.equals(current.name()) || !transform.equals(current.transform()))
-                            throw new IllegalArgumentException("Edit inherited name and Transform in the prefab source");
-                        return;
-                    }
-                }
-                node.put("name", name.strip());
-                if (!previous.transform().equals(transform)) {
-                    var data = node.withObjectProperty("transform");
-                    data.remove("x"); data.remove("y");
-                    data.putObject("position").put("x", transform.x()).put("y", transform.y());
-                    data.put("rotation", transform.rotation())
-                            .put("scaleX", transform.scaleX()).put("scaleY", transform.scaleY());
-                }
-            });
+        @Override
+        public List<GameObject> edit(
+                GameObject previous,
+                String name,
+                Transform transform,
+                Map<PropertyKey, Integer> changes,
+                Map<PropertyKey, BehaviourReferenceTarget> referenceChanges,
+                Map<PropertyKey, EditorScene.Vector2> vectorChanges,
+                Set<PropertyKey> resets) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        if (path.getParent().endsWith("prefabs")
+                                && before.getFirst().id().equals(previous.id())
+                                && !Transform.IDENTITY.equals(transform))
+                            throw new IllegalArgumentException(
+                                    "Place the prefab root in the Arena");
+                        var current = findObject(before, previous.id());
+                        if (current == null
+                                || !Objects.equals(current.prefab(), previous.prefab())
+                                || !previous.name().equals(current.name())
+                                || !previous.transform().equals(current.transform()))
+                            throw new IllegalStateException("GameObject has changed on disk");
+                        var selectedBanks =
+                                referenceChanges.values().stream()
+                                        .map(BehaviourReferenceTarget::bankId)
+                                        .filter(Objects::nonNull)
+                                        .collect(java.util.stream.Collectors.toSet());
+                        var options =
+                                selectedBanks.isEmpty()
+                                        ? List.<BankOption>of()
+                                        : ArenaBankOptions.read(
+                                                path.getParent().getParent(), selectedBanks);
+                        referenceChanges.forEach((key, target) -> {
+                            var property = current.references().get(key);
+                            if (property == null)
+                                throw new IllegalArgumentException(
+                                        "Unknown behaviour reference " + key);
+                            if (property.field().bankRoute() != null) {
+                                var route = property.field().bankRoute();
+                                if (target.objectId() != null
+                                        || target.bankId() != null
+                                                && options.stream()
+                                                        .filter(b ->
+                                                                b.id().equals(target.bankId())
+                                                                        && route.family.equals(
+                                                                                b.family()))
+                                                        .flatMap(b -> b.members().stream())
+                                                        .noneMatch(m ->
+                                                                m.route().equals(route.route)
+                                                                        && m.id().equals(
+                                                                                        target
+                                                                                                .memberId())
+                                                                        && (route
+                                                                                        != EditorScene
+                                                                                                .BankRoute
+                                                                                                .DATA
+                                                                                || m.id().equals(
+                                                                                                property.field()
+                                                                                                        .targetType()))))
+                                    throw new IllegalArgumentException(
+                                            "Unavailable " + route.route + " selection for " + key);
+                                return;
+                            }
+                            if (target.bankId() != null)
+                                throw new IllegalArgumentException(
+                                        "Expected a GameObject for " + key);
+                            if (target.objectId() == null) return;
+                            var referenced = requireObject(before, target.objectId());
+                            if (!referenced.behaviours().contains(property.field().targetType()))
+                                throw new IllegalArgumentException(
+                                        "Target "
+                                                + target.objectId()
+                                                + " lacks "
+                                                + property.field().targetType());
+                        });
+                        var link = current.prefab();
+                        var node =
+                                locate(roots, link == null ? current.id() : link.instanceId())
+                                        .node();
+                        if (link == null) {
+                            if (!resets.isEmpty())
+                                throw new IllegalArgumentException(
+                                        "Expected a prefab instance for field reset");
+                            schemas.edit(
+                                    node, previous, behaviours(node), changes, referenceChanges);
+                            schemas.editVectors(node, previous, behaviours(node), vectorChanges);
+                        } else {
+                            var inheritedChanges = new LinkedHashMap<PropertyKey, Integer>();
+                            var localChanges = new LinkedHashMap<PropertyKey, Integer>();
+                            partitionChanges(
+                                    previous, current, changes, inheritedChanges, localChanges);
+                            var inheritedReferences =
+                                    new LinkedHashMap<PropertyKey, BehaviourReferenceTarget>();
+                            var localReferences =
+                                    new LinkedHashMap<PropertyKey, BehaviourReferenceTarget>();
+                            partitionChanges(
+                                    previous,
+                                    current,
+                                    referenceChanges,
+                                    inheritedReferences,
+                                    localReferences);
+                            var inheritedVectors =
+                                    new LinkedHashMap<PropertyKey, EditorScene.Vector2>();
+                            var localVectors =
+                                    new LinkedHashMap<PropertyKey, EditorScene.Vector2>();
+                            partitionChanges(
+                                    previous,
+                                    current,
+                                    vectorChanges,
+                                    inheritedVectors,
+                                    localVectors);
+                            if (resets.stream()
+                                    .anyMatch(key ->
+                                            !current.declaredBehaviours().contains(key.behaviour())
+                                                    || previous.instanceOwns(key.behaviour())))
+                                throw new IllegalStateException(
+                                        "Expected an inherited field for reset");
+                            PrefabFieldOverrides.edit(
+                                    node,
+                                    link.sourceId(),
+                                    previous,
+                                    current,
+                                    inheritedChanges,
+                                    inheritedReferences,
+                                    inheritedVectors,
+                                    resets);
+                            if (!localChanges.isEmpty()
+                                    || !localReferences.isEmpty()
+                                    || !localVectors.isEmpty()) {
+                                schemas.edit(
+                                        additions(roots, link),
+                                        previous,
+                                        current.instanceBehaviours(),
+                                        localChanges,
+                                        localReferences);
+                                schemas.editVectors(
+                                        additions(roots, link),
+                                        previous,
+                                        current.instanceBehaviours(),
+                                        localVectors);
+                            }
+                            if (!link.root()) {
+                                if (!name.equals(current.name())
+                                        || !transform.equals(current.transform()))
+                                    throw new IllegalArgumentException(
+                                            "Edit inherited name and Transform in the prefab source");
+                                return;
+                            }
+                        }
+                        node.put("name", name.strip());
+                        if (!previous.transform().equals(transform)) {
+                            var data = node.withObjectProperty("transform");
+                            data.remove("x");
+                            data.remove("y");
+                            data.putObject("position")
+                                    .put("x", transform.x())
+                                    .put("y", transform.y());
+                            data.put("rotation", transform.rotation())
+                                    .put("scaleX", transform.scaleX())
+                                    .put("scaleY", transform.scaleY());
+                        }
+                    });
         }
     }
 
-    private static <T> void partitionChanges(GameObject previous, GameObject current, Map<PropertyKey, T> changes,
-                                             Map<PropertyKey, T> inherited, Map<PropertyKey, T> local) {
+    private static <T> void partitionChanges(
+            GameObject previous,
+            GameObject current,
+            Map<PropertyKey, T> changes,
+            Map<PropertyKey, T> inherited,
+            Map<PropertyKey, T> local) {
         changes.forEach((key, value) -> {
             boolean owned = current.instanceOwns(key.behaviour());
             if (owned != previous.instanceOwns(key.behaviour()))
@@ -530,7 +809,8 @@ public final class ProjectSceneFiles {
         });
     }
 
-    private static EditorScene.GameObject findObject(List<EditorScene.GameObject> objects, String id) {
+    private static EditorScene.GameObject findObject(
+            List<EditorScene.GameObject> objects, String id) {
         for (var object : objects) {
             if (object.id().equals(id)) return object;
             var child = findObject(object.children(), id);
@@ -543,7 +823,8 @@ public final class ProjectSceneFiles {
         void apply(ArrayNode roots, BehaviourSchemas schemas, List<EditorScene.GameObject> before);
     }
 
-    private static synchronized List<EditorScene.GameObject> mutate(SceneFile arena, Mutation change) {
+    private static synchronized List<EditorScene.GameObject> mutate(
+            SceneFile arena, Mutation change) {
         var path = arena.path();
         var document = arena.read();
         var roots = (ArrayNode) document.get("gameObjects");
@@ -566,13 +847,17 @@ public final class ProjectSceneFiles {
         if (Files.isSymbolicLink(path.getParent()) || Files.isSymbolicLink(path))
             throw new IllegalArgumentException("Invalid authoring path " + path);
         try (var input = Files.newInputStream(path)) {
-            if (JSON.readTree(input) instanceof ObjectNode root && root.path("gameObjects").isArray()) return root;
+            if (JSON.readTree(input) instanceof ObjectNode root
+                    && root.path("gameObjects").isArray()) return root;
             throw new IllegalArgumentException("Expected a gameObjects array in " + path);
-        } catch (IOException failure) { throw new UncheckedIOException("Reading " + path, failure); }
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Reading " + path, failure);
+        }
     }
 
     private static ArrayNode localChildren(ObjectNode node) {
-        if (node.has("prefab")) throw new IllegalArgumentException("Cannot add children inside a prefab instance");
+        if (node.has("prefab"))
+            throw new IllegalArgumentException("Cannot add children inside a prefab instance");
         return node.withArray("children");
     }
 
@@ -597,33 +882,43 @@ public final class ProjectSceneFiles {
     static Transform transform(JsonNode node) {
         var data = node.get("transform");
         if (data == null) return Transform.IDENTITY;
-        if (!data.isObject()) throw new IllegalArgumentException("Expected a local Transform object");
+        if (!data.isObject())
+            throw new IllegalArgumentException("Expected a local Transform object");
         var position = data.has("position") ? data.get("position") : data;
-        if (!position.isObject()) throw new IllegalArgumentException("Expected Transform position vector");
-        return new Transform(pixel(position, "x"), pixel(position, "y"), number(data, "rotation", 0),
-                number(data, "scaleX", 1), number(data, "scaleY", 1));
+        if (!position.isObject())
+            throw new IllegalArgumentException("Expected Transform position vector");
+        return new Transform(
+                pixel(position, "x"),
+                pixel(position, "y"),
+                number(data, "rotation", 0),
+                number(data, "scaleX", 1),
+                number(data, "scaleY", 1));
     }
 
     // Older Studio descriptors allowed subpixel positions. Reading never rewrites the file.
     private static int pixel(JsonNode data, String axis) {
         double rounded = Math.rint(number(data, axis, 0));
         if (!Double.isFinite(rounded) || rounded < Integer.MIN_VALUE || rounded > Integer.MAX_VALUE)
-            throw new IllegalArgumentException("Transform " + axis + " is outside the signed pixel range");
+            throw new IllegalArgumentException(
+                    "Transform " + axis + " is outside the signed pixel range");
         return (int) rounded;
     }
 
     private static double number(JsonNode data, String field, double fallback) {
         var value = data.get(field);
         if (value == null) return fallback;
-        if (!value.isNumber()) throw new IllegalArgumentException("Invalid Transform value: " + field);
+        if (!value.isNumber())
+            throw new IllegalArgumentException("Invalid Transform value: " + field);
         return value.doubleValue();
     }
 
-    static List<EditorScene.GameObject> objects(JsonNode entries, Set<String> ids, BehaviourSchemas schemas, ProjectPrefabs library) {
+    static List<EditorScene.GameObject> objects(
+            JsonNode entries, Set<String> ids, BehaviourSchemas schemas, ProjectPrefabs library) {
         var result = new ArrayList<EditorScene.GameObject>(entries.size());
         for (var entry : entries) {
             if (entry.has("prefab")) {
-                if (library == null) throw new IllegalArgumentException("Nested prefab instances are unsupported");
+                if (library == null)
+                    throw new IllegalArgumentException("Nested prefab instances are unsupported");
                 result.add(library.instantiate(entry, ids, schemas));
                 continue;
             }
@@ -633,9 +928,19 @@ public final class ProjectSceneFiles {
                 throw new IllegalArgumentException("Expected children array on " + id);
             if (!ids.add(id)) throw new IllegalArgumentException("Duplicate GameObject id: " + id);
             var types = behaviours(entry);
-            result.add(new EditorScene.GameObject(id, entry.path("name").textValue(), transform(entry), types,
-                    children == null ? List.of() : objects(children, ids, schemas, library), schemas.properties(types, entry),
-                    null, types, List.of(), schemas.references(types, entry), schemas.vectors(types, entry)));
+            result.add(
+                    new EditorScene.GameObject(
+                            id,
+                            entry.path("name").textValue(),
+                            transform(entry),
+                            types,
+                            children == null ? List.of() : objects(children, ids, schemas, library),
+                            schemas.properties(types, entry),
+                            null,
+                            types,
+                            List.of(),
+                            schemas.references(types, entry),
+                            schemas.vectors(types, entry)));
         }
         return List.copyOf(result);
     }
@@ -647,7 +952,8 @@ public final class ProjectSceneFiles {
         var names = new ArrayList<String>(types.size());
         for (var type : types) {
             if (!type.isTextual() || type.textValue().isBlank() || names.contains(type.textValue()))
-                throw new IllegalArgumentException("Expected distinct nonblank behaviour type names");
+                throw new IllegalArgumentException(
+                        "Expected distinct nonblank behaviour type names");
             names.add(type.textValue());
         }
         return names;

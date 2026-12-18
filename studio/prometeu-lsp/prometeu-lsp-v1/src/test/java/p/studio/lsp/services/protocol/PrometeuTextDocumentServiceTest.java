@@ -1,19 +1,25 @@
 package p.studio.lsp.services.protocol;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DefinitionParams;
+import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.DocumentSymbolParams;
-import org.eclipse.lsp4j.ReferenceContext;
-import org.eclipse.lsp4j.ReferenceParams;
-import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.HoverParams;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.MarkupContent;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.ReferenceContext;
+import org.eclipse.lsp4j.ReferenceParams;
 import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
@@ -24,12 +30,12 @@ import p.studio.lsp.messages.BaselineCompletionItem;
 import p.studio.lsp.messages.BaselineCompletionItemKind;
 import p.studio.lsp.messages.BaselineDefinition;
 import p.studio.lsp.messages.BaselineDefinitionLocation;
+import p.studio.lsp.messages.BaselineDocumentAnalysis;
 import p.studio.lsp.messages.BaselineDocumentSymbol;
 import p.studio.lsp.messages.BaselineDocumentSymbolKind;
 import p.studio.lsp.messages.BaselineDocumentSymbols;
-import p.studio.lsp.messages.BaselineReferences;
-import p.studio.lsp.messages.BaselineDocumentAnalysis;
 import p.studio.lsp.messages.BaselineHover;
+import p.studio.lsp.messages.BaselineReferences;
 import p.studio.lsp.messages.BaselineSemanticTokens;
 import p.studio.lsp.messages.BaselineServerDescription;
 import p.studio.lsp.messages.BaselineSignature;
@@ -38,78 +44,82 @@ import p.studio.lsp.messages.LspProjectContext;
 import p.studio.lsp.services.LanguageServiceBridge;
 import p.studio.lsp.services.protocol.mapping.ProtocolMessageMapper;
 
-import java.nio.file.Path;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 final class PrometeuTextDocumentServiceTest {
 
     @Test
     void shouldPassOpenDocumentOverlayToCompletionHoverAndSignatureHelp() {
         final var bridge = new RecordingBridge();
         final var mapper = new RecordingMapper();
-        final var service = new PrometeuTextDocumentService(
-                new LspProjectContext("main", "pbs", Path.of(".")),
-                bridge,
-                mapper);
+        final var service =
+                new PrometeuTextDocumentService(
+                        new LspProjectContext("main", "pbs", Path.of(".")), bridge, mapper);
         final String uri = Path.of("demo.pbs").toUri().toString();
-        final String text = """
+        final String text =
+                """
                 fn frame() -> void {
                   demo();
                 }
                 """;
 
-        final var openParams = new DidOpenTextDocumentParams(new TextDocumentItem(uri, "pbs", 1, text));
+        final var openParams =
+                new DidOpenTextDocumentParams(new TextDocumentItem(uri, "pbs", 1, text));
         service.didOpen(openParams);
 
-        final var completion = service.completion(new CompletionParams(
-                new TextDocumentIdentifier(uri),
-                new Position(1, 2))).join();
+        final var completion =
+                service.completion(
+                                new CompletionParams(
+                                        new TextDocumentIdentifier(uri), new Position(1, 2)))
+                        .join();
         final var completionList = completion.getRight();
         assertSame(mapper.completionList, completionList);
         assertEquals(text, bridge.lastCompletionText);
         assertEquals(1, bridge.lastCompletionLine);
         assertEquals(2, bridge.lastCompletionCharacter);
 
-        final Hover hover = service.hover(new HoverParams(
-                new TextDocumentIdentifier(uri),
-                new Position(1, 4))).join();
+        final Hover hover =
+                service.hover(new HoverParams(new TextDocumentIdentifier(uri), new Position(1, 4)))
+                        .join();
         final var hoverContent = (MarkupContent) hover.getContents().getRight();
         assertEquals("hover", hoverContent.getValue());
         assertEquals(text, bridge.lastHoverText);
 
-        final SignatureHelp signatureHelp = service.signatureHelp(new SignatureHelpParams(
-                new TextDocumentIdentifier(uri),
-                new Position(1, 6))).join();
+        final SignatureHelp signatureHelp =
+                service.signatureHelp(
+                                new SignatureHelpParams(
+                                        new TextDocumentIdentifier(uri), new Position(1, 6)))
+                        .join();
         assertSame(mapper.signatureHelp, signatureHelp);
         assertEquals(text, bridge.lastSignatureHelpText);
         assertEquals(1, bridge.lastSignatureHelpLine);
         assertEquals(6, bridge.lastSignatureHelpCharacter);
         assertTrue(mapper.mappedSignatureHelp.signatures().getFirst().label().contains("demo"));
 
-        final var definition = service.definition(new DefinitionParams(
-                new TextDocumentIdentifier(uri),
-                new Position(1, 2))).join();
+        final var definition =
+                service.definition(
+                                new DefinitionParams(
+                                        new TextDocumentIdentifier(uri), new Position(1, 2)))
+                        .join();
         assertSame(mapper.definitionLocations, definition.getLeft());
         assertEquals(text, bridge.lastDefinitionText);
         assertEquals(1, bridge.lastDefinitionLine);
         assertEquals(2, bridge.lastDefinitionCharacter);
 
-        final var references = service.references(new ReferenceParams(
-                new TextDocumentIdentifier(uri),
-                new Position(1, 2),
-                new ReferenceContext(true))).join();
+        final var references =
+                service.references(
+                                new ReferenceParams(
+                                        new TextDocumentIdentifier(uri),
+                                        new Position(1, 2),
+                                        new ReferenceContext(true)))
+                        .join();
         assertSame(mapper.referenceLocations, references);
         assertEquals(text, bridge.lastReferencesText);
         assertEquals(1, bridge.lastReferencesLine);
         assertEquals(2, bridge.lastReferencesCharacter);
         assertTrue(bridge.lastIncludeDeclaration);
 
-        final var documentSymbols = service.documentSymbol(new DocumentSymbolParams(
-                new TextDocumentIdentifier(uri))).join();
+        final var documentSymbols =
+                service.documentSymbol(new DocumentSymbolParams(new TextDocumentIdentifier(uri)))
+                        .join();
         assertEquals(1, documentSymbols.size());
         assertTrue(documentSymbols.getFirst().isRight());
         assertSame(mapper.documentSymbols.getFirst(), documentSymbols.getFirst().getRight());
@@ -139,7 +149,8 @@ final class PrometeuTextDocumentServiceTest {
         }
 
         @Override
-        public BaselineDocumentAnalysis analyzeDocument(final LspProjectContext context, final String documentUri, final String text) {
+        public BaselineDocumentAnalysis analyzeDocument(
+                final LspProjectContext context, final String documentUri, final String text) {
             return new BaselineDocumentAnalysis(List.of());
         }
 
@@ -153,8 +164,11 @@ final class PrometeuTextDocumentServiceTest {
             lastCompletionText = text;
             lastCompletionLine = line;
             lastCompletionCharacter = character;
-            return new BaselineCompletion(false, List.of(
-                    new BaselineCompletionItem("demo", BaselineCompletionItemKind.FUNCTION, "", "")));
+            return new BaselineCompletion(
+                    false,
+                    List.of(
+                            new BaselineCompletionItem(
+                                    "demo", BaselineCompletionItemKind.FUNCTION, "", "")));
         }
 
         @Override
@@ -178,7 +192,8 @@ final class PrometeuTextDocumentServiceTest {
             lastDefinitionText = text;
             lastDefinitionLine = line;
             lastDefinitionCharacter = character;
-            return new BaselineDefinition(List.of(new BaselineDefinitionLocation(documentUri, 0, 0, 0, 6)));
+            return new BaselineDefinition(
+                    List.of(new BaselineDefinitionLocation(documentUri, 0, 0, 0, 6)));
         }
 
         @Override
@@ -193,34 +208,34 @@ final class PrometeuTextDocumentServiceTest {
             lastReferencesLine = line;
             lastReferencesCharacter = character;
             lastIncludeDeclaration = includeDeclaration;
-            return new BaselineReferences(List.of(new BaselineDefinitionLocation(documentUri, 0, 0, 0, 6)));
+            return new BaselineReferences(
+                    List.of(new BaselineDefinitionLocation(documentUri, 0, 0, 0, 6)));
         }
 
         @Override
         public BaselineDocumentSymbols documentSymbols(
-                final LspProjectContext context,
-                final String documentUri,
-                final String text) {
+                final LspProjectContext context, final String documentUri, final String text) {
             lastDocumentSymbolsText = text;
-            return new BaselineDocumentSymbols(List.of(new BaselineDocumentSymbol(
-                    "frame",
-                    BaselineDocumentSymbolKind.FUNCTION,
-                    "",
-                    0,
-                    0,
-                    2,
-                    1,
-                    0,
-                    3,
-                    0,
-                    8,
-                    List.of())));
+            return new BaselineDocumentSymbols(
+                    List.of(
+                            new BaselineDocumentSymbol(
+                                    "frame",
+                                    BaselineDocumentSymbolKind.FUNCTION,
+                                    "",
+                                    0,
+                                    0,
+                                    2,
+                                    1,
+                                    0,
+                                    3,
+                                    0,
+                                    8,
+                                    List.of())));
         }
 
         @Override
         public p.studio.lsp.messages.BaselineWorkspaceSymbols workspaceSymbols(
-                final LspProjectContext context,
-                final String query) {
+                final LspProjectContext context, final String query) {
             return p.studio.lsp.messages.BaselineWorkspaceSymbols.empty();
         }
 
@@ -255,12 +270,13 @@ final class PrometeuTextDocumentServiceTest {
             lastSignatureHelpText = text;
             lastSignatureHelpLine = line;
             lastSignatureHelpCharacter = character;
-            return new BaselineSignatureHelp(List.of(
-                    new BaselineSignature("demo()", List.of(), "")), 0, 0);
+            return new BaselineSignatureHelp(
+                    List.of(new BaselineSignature("demo()", List.of(), "")), 0, 0);
         }
 
         @Override
-        public BaselineSemanticTokens semanticTokens(final LspProjectContext context, final String documentUri, final String text) {
+        public BaselineSemanticTokens semanticTokens(
+                final LspProjectContext context, final String documentUri, final String text) {
             return new BaselineSemanticTokens(List.of(), List.of());
         }
 
@@ -269,7 +285,8 @@ final class PrometeuTextDocumentServiceTest {
                 final LspProjectContext context,
                 final String documentUri,
                 final String text,
-                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic> diagnostics) {
+                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic>
+                        diagnostics) {
             return p.studio.lsp.messages.BaselineCodeActions.empty();
         }
 
@@ -280,7 +297,8 @@ final class PrometeuTextDocumentServiceTest {
     }
 
     private static final class RecordingMapper implements ProtocolMessageMapper {
-        private final CompletionList completionList = new CompletionList(false, List.of(new CompletionItem("demo")));
+        private final CompletionList completionList =
+                new CompletionList(false, List.of(new CompletionItem("demo")));
         private final SignatureHelp signatureHelp = new SignatureHelp();
         private final List<Location> definitionLocations = List.of();
         private final List<Location> referenceLocations = List.of();
@@ -288,14 +306,14 @@ final class PrometeuTextDocumentServiceTest {
         private BaselineSignatureHelp mappedSignatureHelp;
 
         @Override
-        public org.eclipse.lsp4j.InitializeResult mapInitializeResult(final BaselineServerDescription description) {
+        public org.eclipse.lsp4j.InitializeResult mapInitializeResult(
+                final BaselineServerDescription description) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         public org.eclipse.lsp4j.PublishDiagnosticsParams mapDiagnostics(
-                final String uri,
-                final BaselineDocumentAnalysis analysis) {
+                final String uri, final BaselineDocumentAnalysis analysis) {
             throw new UnsupportedOperationException();
         }
 
@@ -335,22 +353,26 @@ final class PrometeuTextDocumentServiceTest {
 
         @Override
         public org.eclipse.lsp4j.jsonrpc.messages.Either3<
-                org.eclipse.lsp4j.Range,
-                org.eclipse.lsp4j.PrepareRenameResult,
-                org.eclipse.lsp4j.PrepareRenameDefaultBehavior> mapPrepareRename(
-                final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
+                        org.eclipse.lsp4j.Range,
+                        org.eclipse.lsp4j.PrepareRenameResult,
+                        org.eclipse.lsp4j.PrepareRenameDefaultBehavior>
+                mapPrepareRename(final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
             return null;
         }
 
         @Override
-        public org.eclipse.lsp4j.WorkspaceEdit mapRename(final p.studio.lsp.messages.BaselineRename rename) {
+        public org.eclipse.lsp4j.WorkspaceEdit mapRename(
+                final p.studio.lsp.messages.BaselineRename rename) {
             return new org.eclipse.lsp4j.WorkspaceEdit();
         }
 
         @Override
-        public java.util.List<org.eclipse.lsp4j.jsonrpc.messages.Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>> mapCodeActions(
-                final p.studio.lsp.messages.BaselineCodeActions actions,
-                final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
+        public java.util.List<
+                        org.eclipse.lsp4j.jsonrpc.messages.Either<
+                                org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>>
+                mapCodeActions(
+                        final p.studio.lsp.messages.BaselineCodeActions actions,
+                        final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
             return java.util.List.of();
         }
 
@@ -366,7 +388,8 @@ final class PrometeuTextDocumentServiceTest {
         }
 
         @Override
-        public org.eclipse.lsp4j.SemanticTokens mapSemanticTokens(final BaselineSemanticTokens semanticTokens) {
+        public org.eclipse.lsp4j.SemanticTokens mapSemanticTokens(
+                final BaselineSemanticTokens semanticTokens) {
             throw new UnsupportedOperationException();
         }
 

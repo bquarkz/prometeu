@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
-
 import p.studio.api.session.ProjectLanguageService.ThemeTone;
 import p.studio.api.session.ProjectLanguageService.TokenStyle;
 import p.studio.api.session.ProjectLanguageService.ViewTheme;
@@ -22,18 +21,25 @@ final class CodeTokenStyles {
     private final String defaultThemeId;
 
     private record Identity(String semanticKey, TokenStyle unkeyedStyle) {}
+
     private record Entry(String semanticKey, TokenStyle fallback) {}
 
     CodeTokenStyles(List<ViewTheme> themes, String defaultThemeId) {
         this.themes = themes;
         this.defaultThemeId = defaultThemeId;
         // A provider catalogue supplies the same classes and rules across presentation passes.
-        themes.stream().filter(theme -> theme.id().equals(defaultThemeId)).findFirst().ifPresent(theme ->
-                theme.stylesBySemanticKey().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .limit(MAX_STYLES).forEach(entry -> {
-                        var style = new Entry(entry.getKey(), entry.getValue());
-                        entries.put(className(new Identity(entry.getKey(), null)), style);
-                    }));
+        themes.stream()
+                .filter(theme -> theme.id().equals(defaultThemeId))
+                .findFirst()
+                .ifPresent(theme ->
+                        theme.stylesBySemanticKey().entrySet().stream()
+                                .sorted(Map.Entry.comparingByKey())
+                                .limit(MAX_STYLES)
+                                .forEach(entry -> {
+                                    var style = new Entry(entry.getKey(), entry.getValue());
+                                    entries.put(
+                                            className(new Identity(entry.getKey(), null)), style);
+                                }));
     }
 
     private CodeTokenStyles(CodeTokenStyles source) {
@@ -61,9 +67,14 @@ final class CodeTokenStyles {
     private static String className(Identity identity) {
         // Provider keys stay out of CSS selectors.
         var style = identity.unkeyedStyle();
-        var value = style == null ? "key:" + identity.semanticKey()
-                : "style:" + (isRgb(style.foreground()) ? style.foreground() : "")
-                        + style.italic() + style.bold() + style.underline();
+        var value =
+                style == null
+                        ? "key:" + identity.semanticKey()
+                        : "style:"
+                                + (isRgb(style.foreground()) ? style.foreground() : "")
+                                + style.italic()
+                                + style.bold()
+                                + style.underline();
         return "code-token-" + UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -87,15 +98,22 @@ final class CodeTokenStyles {
         var css = new StringBuilder();
         if (matching != null && matching.palette() != null) {
             var palette = matching.palette();
-            appendColor(css, ".code-editor .paragraph-text .text", "-fx-fill", palette.baseForeground());
+            appendColor(
+                    css,
+                    ".code-editor .paragraph-text .text",
+                    "-fx-fill",
+                    palette.baseForeground());
             appendColor(css, ".code-editor .caret", "-fx-stroke", palette.baseForeground());
             appendColor(css, ".code-editor .selection", "-fx-fill", palette.selectionBackground());
-            appendColor(css, ".code-editor .lineno", "-fx-text-fill", palette.lineNumberForeground());
+            appendColor(
+                    css, ".code-editor .lineno", "-fx-text-fill", palette.lineNumberForeground());
         }
         for (var rule : entries.entrySet()) {
             var entry = rule.getValue();
-            var declared = matching == null || entry.semanticKey().isEmpty() ? null
-                    : matching.stylesBySemanticKey().get(entry.semanticKey());
+            var declared =
+                    matching == null || entry.semanticKey().isEmpty()
+                            ? null
+                            : matching.stylesBySemanticKey().get(entry.semanticKey());
             var style = declared == null ? entry.fallback() : declared;
             if (style == null) {
                 continue;
@@ -115,8 +133,11 @@ final class CodeTokenStyles {
             }
             css.append("}\n");
         }
-        return css.isEmpty() ? null : "data:text/css;base64,"
-                + Base64.getEncoder().encodeToString(css.toString().getBytes(StandardCharsets.UTF_8));
+        return css.isEmpty()
+                ? null
+                : "data:text/css;base64,"
+                        + Base64.getEncoder()
+                                .encodeToString(css.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private ViewTheme matchingTheme(Theme theme) {
@@ -135,7 +156,8 @@ final class CodeTokenStyles {
         return first;
     }
 
-    private static void appendColor(StringBuilder css, String selector, String property, String value) {
+    private static void appendColor(
+            StringBuilder css, String selector, String property, String value) {
         if (isRgb(value)) {
             css.append(selector).append(" { ");
             appendColorValue(css, property, value);

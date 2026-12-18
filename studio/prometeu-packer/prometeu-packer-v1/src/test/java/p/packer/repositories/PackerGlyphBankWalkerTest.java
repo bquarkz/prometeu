@@ -1,30 +1,28 @@
 package p.packer.repositories;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import p.packer.models.PackerAssetCacheEntry;
-import p.packer.models.PackerFileCacheEntry;
-import p.packer.models.PackerDiagnostic;
-import p.packer.models.PackerGlyphBankRequirements;
-import p.packer.models.PackerPaletteV1;
-import p.packer.models.PackerTileIndexedV1;
+import static org.junit.jupiter.api.Assertions.*;
 
-import javax.imageio.ImageIO;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import p.packer.models.PackerAssetCacheEntry;
+import p.packer.models.PackerDiagnostic;
+import p.packer.models.PackerFileCacheEntry;
+import p.packer.models.PackerGlyphBankRequirements;
+import p.packer.models.PackerPaletteV1;
+import p.packer.models.PackerTileIndexedV1;
 
 final class PackerGlyphBankWalkerTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void invalidatesCachedTileMetadataWhenPaletteIndicesAreMissing() throws Exception {
@@ -33,23 +31,28 @@ final class PackerGlyphBankWalkerTest {
         writeTile(filePath);
 
         final PackerGlyphBankWalker walker = new PackerGlyphBankWalker(MAPPER);
-        final PackerAssetCacheEntry priorCache = new PackerAssetCacheEntry(
-                1,
-                "contract",
-                List.of(new PackerFileCacheEntry(
-                        "tile.png",
-                        "image/png",
-                        Files.size(filePath),
-                        Files.getLastModifiedTime(filePath).toMillis(),
-                        null,
-                        Map.of(
-                                "tile", Map.of("width", 16, "height", 16),
-                                "palette", Map.of("rgba8888", List.of(0xFFFFFFFF))),
-                        List.of())));
+        final PackerAssetCacheEntry priorCache =
+                new PackerAssetCacheEntry(
+                        1,
+                        "contract",
+                        List.of(
+                                new PackerFileCacheEntry(
+                                        "tile.png",
+                                        "image/png",
+                                        Files.size(filePath),
+                                        Files.getLastModifiedTime(filePath).toMillis(),
+                                        null,
+                                        Map.of(
+                                                "tile", Map.of("width", 16, "height", 16),
+                                                "palette", Map.of("rgba8888", List.of(0xFFFFFFFF))),
+                                        List.of())));
 
-        final var result = walker.walk(assetRoot, new PackerGlyphBankRequirements(16), Optional.of(priorCache));
+        final var result =
+                walker.walk(
+                        assetRoot, new PackerGlyphBankRequirements(16), Optional.of(priorCache));
 
-        final PackerTileIndexedV1 tile = (PackerTileIndexedV1) result.probeResults().getFirst().metadata().get("tile");
+        final PackerTileIndexedV1 tile =
+                (PackerTileIndexedV1) result.probeResults().getFirst().metadata().get("tile");
         assertNotNull(tile);
         assertTrue(tile.paletteIndices().length > 0);
     }
@@ -72,7 +75,9 @@ final class PackerGlyphBankWalkerTest {
         final PackerGlyphBankWalker walker = new PackerGlyphBankWalker(MAPPER);
         final var result = walker.walk(assetRoot, new PackerGlyphBankRequirements(16));
 
-        assertTrue(result.diagnostics().stream().noneMatch(diagnostic -> diagnostic.message().contains("partial alpha")));
+        assertTrue(
+                result.diagnostics().stream()
+                        .noneMatch(diagnostic -> diagnostic.message().contains("partial alpha")));
         final var metadata = result.probeResults().getFirst().metadata();
         final PackerTileIndexedV1 tile = (PackerTileIndexedV1) metadata.get("tile");
         final PackerPaletteV1 palette = (PackerPaletteV1) metadata.get("palette");
@@ -80,7 +85,8 @@ final class PackerGlyphBankWalkerTest {
         assertEquals(0, Byte.toUnsignedInt(tile.paletteIndices()[0]));
         assertEquals(1, Byte.toUnsignedInt(tile.paletteIndices()[1]));
         assertEquals(2, Byte.toUnsignedInt(tile.paletteIndices()[2]));
-        assertArrayEquals(new int[]{0xFF000080, 0x00000000, 0xFF00FFFF, 0x00FF00FF}, palette.rgba8888());
+        assertArrayEquals(
+                new int[] {0xFF000080, 0x00000000, 0xFF00FFFF, 0x00FF00FF}, palette.rgba8888());
     }
 
     @Test
@@ -97,9 +103,10 @@ final class PackerGlyphBankWalkerTest {
         writeColorCountTile(invalidRoot.resolve("tile.png"), 25);
         final var invalid = walker.walk(invalidRoot, new PackerGlyphBankRequirements(16));
 
-        assertTrue(invalid.probeResults().stream()
-                .flatMap(probeResult -> probeResult.diagnostics().stream())
-                .anyMatch(PackerDiagnostic::blocking));
+        assertTrue(
+                invalid.probeResults().stream()
+                        .flatMap(probeResult -> probeResult.diagnostics().stream())
+                        .anyMatch(PackerDiagnostic::blocking));
     }
 
     private void writeTile(Path path) throws Exception {

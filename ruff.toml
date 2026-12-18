@@ -1,0 +1,8 @@
+line-length = 100
+indent-width = 4
+respect-gitignore = true
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

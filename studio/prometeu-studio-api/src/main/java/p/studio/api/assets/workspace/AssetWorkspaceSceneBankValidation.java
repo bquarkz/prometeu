@@ -10,13 +10,9 @@ public record AssetWorkspaceSceneBankValidation(
         String validatedFingerprint,
         String acceptedFingerprint) {
 
-    public static final AssetWorkspaceSceneBankValidation NOT_APPLICABLE = new AssetWorkspaceSceneBankValidation(
-            AssetWorkspaceSceneBankStatus.NOT_APPLICABLE,
-            false,
-            false,
-            "",
-            "",
-            "");
+    public static final AssetWorkspaceSceneBankValidation NOT_APPLICABLE =
+            new AssetWorkspaceSceneBankValidation(
+                    AssetWorkspaceSceneBankStatus.NOT_APPLICABLE, false, false, "", "", "");
 
     public AssetWorkspaceSceneBankValidation {
         status = Objects.requireNonNullElse(status, AssetWorkspaceSceneBankStatus.NOT_APPLICABLE);

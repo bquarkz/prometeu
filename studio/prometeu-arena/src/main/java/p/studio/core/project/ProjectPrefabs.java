@@ -2,28 +2,34 @@ package p.studio.core.project;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
-import p.studio.api.project.EditorScene.GameObject;
-import p.studio.api.project.EditorScene.Prefab;
-import p.studio.api.project.EditorScene.PrefabLink;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.GameObject;
+import p.studio.api.project.EditorScene.Prefab;
+import p.studio.api.project.EditorScene.PrefabLink;
 
 /** Project-owned source trees. A single Arena read resolves each referenced source once. */
 final class ProjectPrefabs {
     record Source(Prefab asset, GameObject root) {}
+
     private final Path directory;
     private final Map<UUID, Source> sources = new HashMap<>();
 
-    ProjectPrefabs(Path directory) { this.directory = directory; }
-    Path path(UUID id) { return directory.resolve(id + ".json"); }
+    ProjectPrefabs(Path directory) {
+        this.directory = directory;
+    }
+
+    Path path(UUID id) {
+        return directory.resolve(id + ".json");
+    }
 
     List<Prefab> list() {
-        if (Files.isSymbolicLink(directory)) throw new IllegalArgumentException("Invalid prefab directory");
+        if (Files.isSymbolicLink(directory))
+            throw new IllegalArgumentException("Invalid prefab directory");
         try (var files = Files.newDirectoryStream(directory, "*.json")) {
             var result = new ArrayList<Prefab>();
             for (var file : files) {
@@ -34,8 +40,11 @@ final class ProjectPrefabs {
             }
             result.sort(Comparator.comparing(Prefab::name, String.CASE_INSENSITIVE_ORDER));
             return List.copyOf(result);
-        } catch (NoSuchFileException absent) { return List.of(); }
-        catch (IOException failure) { throw new UncheckedIOException(failure); }
+        } catch (NoSuchFileException absent) {
+            return List.of();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     private static Prefab descriptor(UUID id, ObjectNode document) {
@@ -46,22 +55,26 @@ final class ProjectPrefabs {
     }
 
     Source source(UUID id, BehaviourSchemas schemas) {
-        return sources.computeIfAbsent(id, key -> {
-            var file = path(key);
-            var document = ProjectSceneFiles.readDocument(file);
-            var asset = descriptor(key, document);
-            var roots = ProjectSceneFiles.objects(document.get("gameObjects"), new HashSet<>(),
-                    schemas, null);
-            return new Source(asset, roots.getFirst());
-        });
+        return sources.computeIfAbsent(
+                id,
+                key -> {
+                    var file = path(key);
+                    var document = ProjectSceneFiles.readDocument(file);
+                    var asset = descriptor(key, document);
+                    var roots =
+                            ProjectSceneFiles.objects(
+                                    document.get("gameObjects"), new HashSet<>(), schemas, null);
+                    return new Source(asset, roots.getFirst());
+                });
     }
 
     Prefab create(String name, ObjectNode local, BehaviourSchemas schemas) {
         name = name.strip();
         if (name.isEmpty() || name.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("Expected a prefab name");
-        for (var existing : list()) if (existing.name().equalsIgnoreCase(name))
-            throw new IllegalArgumentException("Prefab already exists: " + name);
+        for (var existing : list())
+            if (existing.name().equalsIgnoreCase(name))
+                throw new IllegalArgumentException("Prefab already exists: " + name);
         var prefab = new Prefab(UUID.randomUUID(), name);
         var document = ProjectSceneFiles.JSON.createObjectNode().put("name", name);
         var root = local.deepCopy();
@@ -72,11 +85,18 @@ final class ProjectPrefabs {
         try {
             Files.createDirectories(directory);
             ProjectSceneFiles.publish(path(prefab.id()), document, false);
-        } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
         return prefab;
     }
 
-    Prefab extract(String name, ObjectNode original, GameObject subtree, ObjectNode overrides, BehaviourSchemas schemas) {
+    Prefab extract(
+            String name,
+            ObjectNode original,
+            GameObject subtree,
+            ObjectNode overrides,
+            BehaviourSchemas schemas) {
         var ids = new HashSet<String>();
         gatherIds(subtree, ids);
         var source = original.deepCopy();
@@ -89,18 +109,24 @@ final class ProjectPrefabs {
         for (var child : subtree.children()) gatherIds(child, ids);
     }
 
-    private static void extractReferenceOverrides(ObjectNode source, GameObject object, Set<String> ids, ObjectNode overrides) {
-        if (source.has("prefab")) throw new IllegalArgumentException("Nested prefab instances are unsupported");
-        object.references().forEach((key, property) -> {
-            String target = property.value().objectId();
-            if (target == null || ids.contains(target)) return;
-            var properties = (ObjectNode) source.get("behaviourProperties");
-            var values = (ObjectNode) properties.get(key.behaviour());
-            values.remove(key.field());
-            if (values.isEmpty()) properties.remove(key.behaviour());
-            if (properties.isEmpty()) source.remove("behaviourProperties");
-            overrides.withObjectProperty(object.id()).withObjectProperty(key.behaviour()).put(key.field(), target);
-        });
+    private static void extractReferenceOverrides(
+            ObjectNode source, GameObject object, Set<String> ids, ObjectNode overrides) {
+        if (source.has("prefab"))
+            throw new IllegalArgumentException("Nested prefab instances are unsupported");
+        object.references()
+                .forEach((key, property) -> {
+                    String target = property.value().objectId();
+                    if (target == null || ids.contains(target)) return;
+                    var properties = (ObjectNode) source.get("behaviourProperties");
+                    var values = (ObjectNode) properties.get(key.behaviour());
+                    values.remove(key.field());
+                    if (values.isEmpty()) properties.remove(key.behaviour());
+                    if (properties.isEmpty()) source.remove("behaviourProperties");
+                    overrides
+                            .withObjectProperty(object.id())
+                            .withObjectProperty(key.behaviour())
+                            .put(key.field(), target);
+                });
         for (int i = 0; i < object.children().size(); i++) {
             var child = (ObjectNode) source.path("children").get(i);
             extractReferenceOverrides(child, object.children().get(i), ids, overrides);
@@ -113,7 +139,8 @@ final class ProjectPrefabs {
         link.set("name", original.get("name"));
         if (original.has("transform")) link.set("transform", original.get("transform"));
         link.put("prefab", prefab.id().toString());
-        if (!original.path("children").isEmpty()) preserveIds(original, link.putObject("prefabIds"));
+        if (!original.path("children").isEmpty())
+            preserveIds(original, link.putObject("prefabIds"));
         return link;
     }
 
@@ -128,16 +155,24 @@ final class ProjectPrefabs {
         String instanceId = entry.path("id").textValue();
         if (instanceId == null || instanceId.isBlank())
             throw new IllegalArgumentException("Expected a prefab instance id");
-        if (!entry.path("prefab").isTextual() || entry.has("children") || entry.has("behaviours") || entry.has("behaviourProperties"))
+        if (!entry.path("prefab").isTextual()
+                || entry.has("children")
+                || entry.has("behaviours")
+                || entry.has("behaviourProperties"))
             throw new IllegalArgumentException("Invalid prefab instance " + entry.path("id"));
         var mapped = entry.path("prefabIds");
-        if (!mapped.isMissingNode() && !mapped.isObject()) throw new IllegalArgumentException("Invalid prefab child IDs");
+        if (!mapped.isMissingNode() && !mapped.isObject())
+            throw new IllegalArgumentException("Invalid prefab child IDs");
         var source = source(UUID.fromString(entry.get("prefab").textValue()), schemas);
         return instanceNode(source, source.root(), entry, arenaIds, schemas);
     }
 
-    private static GameObject instanceNode(Source source, GameObject node, JsonNode entry, Set<String> arenaIds,
-                                           BehaviourSchemas schemas) {
+    private static GameObject instanceNode(
+            Source source,
+            GameObject node,
+            JsonNode entry,
+            Set<String> arenaIds,
+            BehaviourSchemas schemas) {
         boolean root = node == source.root();
         String instanceId = entry.path("id").textValue();
         String id = occurrenceId(source, entry, node.id());
@@ -148,38 +183,66 @@ final class ProjectPrefabs {
         var fields = PrefabFieldOverrides.resolve(entry, node.id(), node.properties(), removals);
         var byNode = entry.path("addedBehaviours");
         var local = byNode.path(node.id());
-        if ((!byNode.isMissingNode() && !byNode.isObject()) || (!local.isMissingNode() && !local.isObject()))
-            throw new IllegalArgumentException("Expected added behaviours by source node on " + instanceId);
+        if ((!byNode.isMissingNode() && !byNode.isObject())
+                || (!local.isMissingNode() && !local.isObject()))
+            throw new IllegalArgumentException(
+                    "Expected added behaviours by source node on " + instanceId);
         var additions = ProjectSceneFiles.behaviours(local);
         var visible = additions.stream().filter(type -> !node.behaviours().contains(type)).toList();
         active.addAll(visible);
         fields.putAll(schemas.properties(visible, local));
-        var references = PrefabFieldOverrides.resolveReferences(entry, node.id(), node.references(), removals,
-                target -> target.objectId() == null ? target : new BehaviourReferenceTarget(occurrenceId(source, entry, target.objectId())));
+        var references =
+                PrefabFieldOverrides.resolveReferences(
+                        entry,
+                        node.id(),
+                        node.references(),
+                        removals,
+                        target ->
+                                target.objectId() == null
+                                        ? target
+                                        : new BehaviourReferenceTarget(
+                                                occurrenceId(source, entry, target.objectId())));
         references.putAll(schemas.references(visible, local));
-        var vectors = PrefabFieldOverrides.resolveVectors(entry, node.id(), node.vectors(), removals);
+        var vectors =
+                PrefabFieldOverrides.resolveVectors(entry, node.id(), node.vectors(), removals);
         vectors.putAll(schemas.vectors(visible, local));
-        return new GameObject(id, root ? entry.path("name").textValue() : node.name(),
-                root ? ProjectSceneFiles.transform(entry) : node.transform(), active,
-                node.children().stream().map(child -> instanceNode(source, child, entry, arenaIds, schemas)).toList(),
-                fields, new PrefabLink(source.asset(), node.id(), instanceId, root), node.behaviours(), additions, references, vectors);
+        return new GameObject(
+                id,
+                root ? entry.path("name").textValue() : node.name(),
+                root ? ProjectSceneFiles.transform(entry) : node.transform(),
+                active,
+                node.children().stream()
+                        .map(child -> instanceNode(source, child, entry, arenaIds, schemas))
+                        .toList(),
+                fields,
+                new PrefabLink(source.asset(), node.id(), instanceId, root),
+                node.behaviours(),
+                additions,
+                references,
+                vectors);
     }
 
     private static String occurrenceId(Source source, JsonNode entry, String sourceId) {
         String instanceId = entry.path("id").textValue();
         if (source.root().id().equals(sourceId)) return instanceId;
         var mapped = entry.path("prefabIds").get(sourceId);
-        return mapped == null ? UUID.nameUUIDFromBytes((instanceId.length() + ":" + instanceId + sourceId)
-                .getBytes(StandardCharsets.UTF_8)).toString() : mapped.textValue();
+        return mapped == null
+                ? UUID.nameUUIDFromBytes(
+                                (instanceId.length() + ":" + instanceId + sourceId)
+                                        .getBytes(StandardCharsets.UTF_8))
+                        .toString()
+                : mapped.textValue();
     }
 
     private static Set<String> removedBehaviours(JsonNode entry, String sourceId) {
         var byNode = entry.path("removedBehaviours");
         if (byNode.isMissingNode()) return Set.of();
-        if (!byNode.isObject()) throw new IllegalArgumentException("Expected removedBehaviours object");
+        if (!byNode.isObject())
+            throw new IllegalArgumentException("Expected removedBehaviours object");
         var types = byNode.path(sourceId);
         if (types.isMissingNode()) return Set.of();
-        if (!types.isArray()) throw new IllegalArgumentException("Expected removed behaviour list on " + sourceId);
+        if (!types.isArray())
+            throw new IllegalArgumentException("Expected removed behaviour list on " + sourceId);
         var removed = new LinkedHashSet<String>();
         for (var type : types) {
             if (!type.isTextual() || type.textValue().isBlank() || !removed.add(type.textValue()))

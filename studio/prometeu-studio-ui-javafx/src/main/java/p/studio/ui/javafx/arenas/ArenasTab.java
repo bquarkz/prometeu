@@ -1,5 +1,8 @@
 package p.studio.ui.javafx.arenas;
 
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Tab;
@@ -9,16 +12,17 @@ import p.studio.api.session.ProjectSession;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.components.StudioText;
 
-import java.util.concurrent.Executor;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
 public final class ArenasTab extends Tab {
     private final ArenaHierarchy hierarchy;
     private final GameObjectInspector inspector;
 
-    public ArenasTab(AppearanceContext context, Supplier<AppearanceContext> dialogContext, ProjectSession project,
-                     Executor worker, Consumer<Throwable> report, Consumer<p.studio.api.project.EditorScene.PrefabLink> openPrefab) {
+    public ArenasTab(
+            AppearanceContext context,
+            Supplier<AppearanceContext> dialogContext,
+            ProjectSession project,
+            Executor worker,
+            Consumer<Throwable> report,
+            Consumer<p.studio.api.project.EditorScene.PrefabLink> openPrefab) {
         setId("arenas-tab");
         setClosable(false);
         context.observe(() -> setText(context.text("arenas.title")));
@@ -26,25 +30,37 @@ public final class ArenasTab extends Tab {
         var workArea = workArea("arenas-work-area");
         inspector = new GameObjectInspector(context, dialogContext, worker, report, false);
         project.glyphBanks().ifPresent(inspector::glyphBanks);
-        hierarchy = new ArenaHierarchy(context, dialogContext, project, worker, report, inspector, openPrefab);
-        var split = new ProjectSplit(context, project, worker, report,
-                ProjectLocalStudioState::arenaLayout, ProjectLocalStudioState::withArenaLayout,
-                workArea, panel(context, "arenas.hierarchy", hierarchy, hierarchy.commands()),
-                panel(context, "arenas.inspector", inspector, null));
+        hierarchy =
+                new ArenaHierarchy(
+                        context, dialogContext, project, worker, report, inspector, openPrefab);
+        var split =
+                new ProjectSplit(
+                        context,
+                        project,
+                        worker,
+                        report,
+                        ProjectLocalStudioState::arenaLayout,
+                        ProjectLocalStudioState::withArenaLayout,
+                        workArea,
+                        panel(context, "arenas.hierarchy", hierarchy, hierarchy.commands()),
+                        panel(context, "arenas.inspector", inspector, null));
         setContent(split);
-        selectedProperty().addListener((obs, before, selected) -> {
-            if (selected) {
-                split.restore();
-                hierarchy.discover();
-            }
-        });
+        selectedProperty()
+                .addListener((obs, before, selected) -> {
+                    if (selected) {
+                        split.restore();
+                        hierarchy.discover();
+                    }
+                });
     }
 
     public void onOpenBehaviourSource(java.util.function.BiConsumer<String, String> open) {
         inspector.onOpenBehaviourSource(open);
     }
 
-    public void refreshInstances() { hierarchy.refreshInstances(); }
+    public void refreshInstances() {
+        hierarchy.refreshInstances();
+    }
 
     static Region workArea(String id) {
         var area = new Region();

@@ -1,5 +1,6 @@
 package p.studio.ui.javafx.arenas;
 
+import java.util.List;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -10,8 +11,6 @@ import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.GameObjectDocument.BankOption;
 import p.studio.api.project.GameObjectDocument.MemberOption;
 import p.studio.ui.javafx.appearance.AppearanceContext;
-
-import java.util.List;
 
 final class BankMemberPicker extends VBox {
     private final ComboBox<BankOption> bank = new ComboBox<>();
@@ -25,8 +24,12 @@ final class BankMemberPicker extends VBox {
     private BehaviourReferenceTarget target;
     private Runnable onSelection = () -> {};
 
-    BankMemberPicker(PropertyKey key, BehaviourReferenceProperty property, boolean inherited,
-                     AppearanceContext context, Runnable validate) {
+    BankMemberPicker(
+            PropertyKey key,
+            BehaviourReferenceProperty property,
+            boolean inherited,
+            AppearanceContext context,
+            Runnable validate) {
         super(3);
         reset.setGraphic(ArenaIcon.of("undo", context));
         this.property = property;
@@ -34,7 +37,11 @@ final class BankMemberPicker extends VBox {
         this.validate = validate;
         this.target = property.value();
         this.local = property.overridden();
-        var label = new Label(property.field().labelText() == null ? key.field() : property.field().labelText());
+        var label =
+                new Label(
+                        property.field().labelText() == null
+                                ? key.field()
+                                : property.field().labelText());
         label.getStyleClass().add("arena-caption");
         label.setLabelFor(bank);
         getStyleClass().add("arena-behaviour-property");
@@ -45,13 +52,17 @@ final class BankMemberPicker extends VBox {
         var prefix = "reference-" + key.behaviour() + "-" + key.field();
         bank.setId(prefix + "-bank");
         member.setId(prefix + "-member");
-        String prompt = property.field().bankRoute() == p.studio.api.project.EditorScene.BankRoute.DATA
-                ? "arenas.chooseData" : "arenas.chooseBank";
+        String prompt =
+                property.field().bankRoute() == p.studio.api.project.EditorScene.BankRoute.DATA
+                        ? "arenas.chooseData"
+                        : "arenas.chooseBank";
         bank.promptTextProperty().bind(context.settingsProperty().map(s -> context.text(prompt)));
-        member.promptTextProperty().bind(context.settingsProperty().map(s -> context.text("arenas.chooseMember")));
+        member.promptTextProperty()
+                .bind(context.settingsProperty().map(s -> context.text("arenas.chooseMember")));
         bank.setDisable(true);
         member.setDisable(true);
-        if (property.field().bankRoute() == p.studio.api.project.EditorScene.BankRoute.DATA) getChildren().addAll(label, bank);
+        if (property.field().bankRoute() == p.studio.api.project.EditorScene.BankRoute.DATA)
+            getChildren().addAll(label, bank);
         else getChildren().addAll(label, bank, member);
         if (inherited) {
             reset.setId(prefix + "-reset");
@@ -67,23 +78,29 @@ final class BankMemberPicker extends VBox {
             });
             getChildren().add(reset);
         }
-        bank.valueProperty().addListener((o, before, after) -> {
-            if (filling) return;
-            filling = true;
-            populateMembers(after);
-            filling = false;
-            if (property.field().bankRoute() == p.studio.api.project.EditorScene.BankRoute.DATA && after != null
-                    && !member.getItems().isEmpty()) select(member.getItems().getFirst());
-            else select(null);
-        });
-        member.valueProperty().addListener((o, before, after) -> {
-            if (!filling) select(after);
-        });
+        bank.valueProperty()
+                .addListener((o, before, after) -> {
+                    if (filling) return;
+                    filling = true;
+                    populateMembers(after);
+                    filling = false;
+                    if (property.field().bankRoute()
+                                    == p.studio.api.project.EditorScene.BankRoute.DATA
+                            && after != null
+                            && !member.getItems().isEmpty()) select(member.getItems().getFirst());
+                    else select(null);
+                });
+        member.valueProperty()
+                .addListener((o, before, after) -> {
+                    if (!filling) select(after);
+                });
     }
 
     private void select(MemberOption value) {
-        target = value == null ? new BehaviourReferenceTarget(null)
-                : BehaviourReferenceTarget.member(bank.getValue().id(), value.id());
+        target =
+                value == null
+                        ? new BehaviourReferenceTarget(null)
+                        : BehaviourReferenceTarget.member(bank.getValue().id(), value.id());
         local = inherited;
         reset.setDisable(!local);
         validate.run();
@@ -91,25 +108,52 @@ final class BankMemberPicker extends VBox {
     }
 
     void populate(List<BankOption> banks) {
-        bank.getItems().setAll(banks.stream().filter(b -> property.field().bankRoute().family.equals(b.family()))
-                .filter(b -> property.field().bankRoute() != p.studio.api.project.EditorScene.BankRoute.DATA
-                        || b.members().stream().anyMatch(m -> m.id().equals(property.field().targetType()))).toList());
+        bank.getItems()
+                .setAll(
+                        banks.stream()
+                                .filter(b -> property.field().bankRoute().family.equals(b.family()))
+                                .filter(b ->
+                                        property.field().bankRoute()
+                                                        != p.studio.api.project.EditorScene
+                                                                .BankRoute.DATA
+                                                || b.members().stream()
+                                                        .anyMatch(m ->
+                                                                m.id().equals(
+                                                                                property.field()
+                                                                                        .targetType())))
+                                .toList());
         bank.setDisable(false);
         display();
         onSelection.run();
     }
 
-    void onSelection(Runnable listener) { onSelection = listener; }
+    void onSelection(Runnable listener) {
+        onSelection = listener;
+    }
 
     private void display() {
         filling = true;
-        var selected = bank.getItems().stream().filter(b -> b.id().equals(target.bankId())).findFirst().orElse(null);
+        var selected =
+                bank.getItems().stream()
+                        .filter(b -> b.id().equals(target.bankId()))
+                        .findFirst()
+                        .orElse(null);
         bank.setValue(selected);
         populateMembers(selected);
-        var selectedMember = member.getItems().stream().filter(m -> m.id().equals(target.memberId())).findFirst().orElse(null);
+        var selectedMember =
+                member.getItems().stream()
+                        .filter(m -> m.id().equals(target.memberId()))
+                        .findFirst()
+                        .orElse(null);
         if (target.bankId() != null && selectedMember == null) {
-            if (selected == null) bank.setValue(new BankOption(target.bankId(), target.bankId().toString(), "", List.of()));
-            selectedMember = new MemberOption(property.field().bankRoute().route, target.memberId(), target.memberId());
+            if (selected == null)
+                bank.setValue(
+                        new BankOption(target.bankId(), target.bankId().toString(), "", List.of()));
+            selectedMember =
+                    new MemberOption(
+                            property.field().bankRoute().route,
+                            target.memberId(),
+                            target.memberId());
         }
         member.setValue(selectedMember);
         reset.setDisable(!local);
@@ -118,16 +162,39 @@ final class BankMemberPicker extends VBox {
 
     private void populateMembers(BankOption selected) {
         member.setValue(null);
-        member.getItems().setAll(selected == null ? List.of() : selected.members().stream()
-                .filter(m -> m.route().equals(property.field().bankRoute().route)).toList());
+        member.getItems()
+                .setAll(
+                        selected == null
+                                ? List.of()
+                                : selected.members().stream()
+                                        .filter(m ->
+                                                m.route()
+                                                        .equals(property.field().bankRoute().route))
+                                        .toList());
         member.setDisable(selected == null || member.getItems().isEmpty());
     }
 
-    BehaviourReferenceTarget value() { return target; }
-    List<BankOption> options() { return List.copyOf(bank.getItems()); }
-    boolean loaded() { return !bank.isDisabled(); }
-    boolean inherited() { return inherited; }
-    Button takeResetButton() { getChildren().remove(reset); return reset; }
+    BehaviourReferenceTarget value() {
+        return target;
+    }
+
+    List<BankOption> options() {
+        return List.copyOf(bank.getItems());
+    }
+
+    boolean loaded() {
+        return !bank.isDisabled();
+    }
+
+    boolean inherited() {
+        return inherited;
+    }
+
+    Button takeResetButton() {
+        getChildren().remove(reset);
+        return reset;
+    }
+
     void setValue(BehaviourReferenceTarget value) {
         target = value;
         local = inherited;
@@ -135,12 +202,26 @@ final class BankMemberPicker extends VBox {
         validate.run();
         onSelection.run();
     }
-    List<Object> selectionState() { return java.util.Arrays.asList(bank.getValue(), member.getValue(), target); }
-    boolean resetRequested() { return property.overridden() && !local; }
-    boolean incomplete() { return bank.getValue() != null && target.memberId() == null; }
+
+    List<Object> selectionState() {
+        return java.util.Arrays.asList(bank.getValue(), member.getValue(), target);
+    }
+
+    boolean resetRequested() {
+        return property.overridden() && !local;
+    }
+
+    boolean incomplete() {
+        return bank.getValue() != null && target.memberId() == null;
+    }
+
     boolean available() {
         if (target.bankId() == null) return !incomplete();
-        return bank.getItems().contains(bank.getValue()) && member.getItems().contains(member.getValue());
+        return bank.getItems().contains(bank.getValue())
+                && member.getItems().contains(member.getValue());
     }
-    boolean changed() { return !property.value().equals(target) || local != property.overridden(); }
+
+    boolean changed() {
+        return !property.value().equals(target) || local != property.overridden();
+    }
 }

@@ -1,15 +1,15 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.diagnostics.RelatedSpan;
 import p.studio.compiler.source.diagnostics.Severity;
 import p.studio.compiler.source.identifiers.NameId;
 import p.studio.compiler.source.tables.NameTable;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 final class PbsNamespaceBinder {
     private final NameTable nameTable;
@@ -36,7 +36,8 @@ final class PbsNamespaceBinder {
 
     void registerVisibleTopLevelSurface(final String name, final Span span, final String kind) {
         final var nameId = nameTable.register(name);
-        final var first = visibleTopLevelNamespace.putIfAbsent(nameId, new VisibleTopLevelSymbol(kind, span));
+        final var first =
+                visibleTopLevelNamespace.putIfAbsent(nameId, new VisibleTopLevelSymbol(kind, span));
         if (first == null) {
             return;
         }
@@ -44,10 +45,12 @@ final class PbsNamespaceBinder {
             return;
         }
 
-        p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics,
+        Diagnostics.report(
+                diagnostics,
                 Severity.Error,
                 PbsSemanticsErrors.E_SEM_DUPLICATE_DECLARATION.name(),
-                "Visible top-level symbol '%s' collides between %s and %s".formatted(name, kind, first.kind()),
+                "Visible top-level symbol '%s' collides between %s and %s"
+                        .formatted(name, kind, first.kind()),
                 span,
                 List.of(new RelatedSpan("First visible top-level symbol is here", first.span())));
     }
@@ -69,10 +72,12 @@ final class PbsNamespaceBinder {
             return;
         }
 
-        p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+        Diagnostics.report(
+                diagnostics,
                 Severity.Error,
                 PbsSemanticsErrors.E_SEM_DUPLICATE_CALLABLE_SHAPE.name(),
-                "Duplicate callable declaration '%s' with shape %s in %s".formatted(callableName, shape, scope.label()),
+                "Duplicate callable declaration '%s' with shape %s in %s"
+                        .formatted(callableName, shape, scope.label()),
                 span,
                 List.of(new RelatedSpan("First callable declaration is here", first)));
     }
@@ -89,10 +94,12 @@ final class PbsNamespaceBinder {
             return;
         }
 
-        p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+        Diagnostics.report(
+                diagnostics,
                 Severity.Error,
                 PbsSemanticsErrors.E_SEM_DUPLICATE_CALLABLE_SHAPE.name(),
-                "Duplicate constructor declaration '%s' with shape %s in %s".formatted(ctorName, shape, scope.label()),
+                "Duplicate constructor declaration '%s' with shape %s in %s"
+                        .formatted(ctorName, shape, scope.label()),
                 span,
                 List.of(new RelatedSpan("First constructor declaration is here", first)));
     }
@@ -109,22 +116,17 @@ final class PbsNamespaceBinder {
             return;
         }
 
-        p.studio.compiler.source.diagnostics.Diagnostics.report(diagnostics, 
+        Diagnostics.report(
+                diagnostics,
                 Severity.Error,
                 PbsSemanticsErrors.E_SEM_DUPLICATE_DECLARATION.name(),
-                "Duplicate %s declaration '%s' in %s".formatted(declarationKind, declarationName, namespaceName),
+                "Duplicate %s declaration '%s' in %s"
+                        .formatted(declarationKind, declarationName, namespaceName),
                 span,
                 List.of(new RelatedSpan("First declaration is here", first)));
     }
 
-    private record CallableIdentity(
-            PbsCallableScope scope,
-            NameId callableNameId,
-            String shape) {
-    }
+    private record CallableIdentity(PbsCallableScope scope, NameId callableNameId, String shape) {}
 
-    private record VisibleTopLevelSymbol(
-            String kind,
-            Span span) {
-    }
+    private record VisibleTopLevelSymbol(String kind, Span span) {}
 }

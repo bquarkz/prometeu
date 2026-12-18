@@ -1,44 +1,43 @@
 package p.studio.compiler.models;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import lombok.Builder;
-import p.studio.compiler.models.registry.IRRegistry;
 import lombok.Getter;
+import p.studio.compiler.models.registry.IRRegistry;
 import p.studio.compiler.source.identifiers.CallableId;
 import p.studio.compiler.source.identifiers.IntrinsicId;
 import p.studio.compiler.source.identifiers.ModuleId;
 import p.studio.compiler.source.tables.*;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-
 @Builder
 @Getter
 public class IRBackend implements IRBackendReader {
-    @Builder.Default
-    private final String entryPointCallableName = "main";
-    @Builder.Default
-    private final ModuleId entryPointModuleId = ModuleId.none();
-    @Builder.Default
-    private final ReadOnlyList<IRFunction> functions = ReadOnlyList.empty();
+    @Builder.Default private final String entryPointCallableName = "main";
+    @Builder.Default private final ModuleId entryPointModuleId = ModuleId.none();
+    @Builder.Default private final ReadOnlyList<IRFunction> functions = ReadOnlyList.empty();
+
     @Builder.Default
     private final ReadOnlyList<IRSyntheticFunction> syntheticFunctions = ReadOnlyList.empty();
+
+    @Builder.Default private final ReadOnlyList<IRGlobal> globals = ReadOnlyList.empty();
+
     @Builder.Default
-    private final ReadOnlyList<IRGlobal> globals = ReadOnlyList.empty();
-    @Builder.Default
-    private final ReadOnlyList<IRBackendExecutableFunction> executableFunctions = ReadOnlyList.empty();
-    @Builder.Default
-    private final ReadOnlyList<ModuleReference> modulePool = ReadOnlyList.empty();
+    private final ReadOnlyList<IRBackendExecutableFunction> executableFunctions =
+            ReadOnlyList.empty();
+
+    @Builder.Default private final ReadOnlyList<ModuleReference> modulePool = ReadOnlyList.empty();
+
     @Builder.Default
     private final ReadOnlyList<CallableSignatureRef> callableSignatures = ReadOnlyList.empty();
+
     @Builder.Default
     private final ReadOnlyList<IntrinsicReference> intrinsicPool = ReadOnlyList.empty();
-    @Builder.Default
-    private final IRReservedMetadata reservedMetadata = IRReservedMetadata.empty();
-    @Builder.Default
-    private final ReadOnlyList<IRRomAsset> romAssets = ReadOnlyList.empty();
-    @Builder.Default
-    private final IRRegistry registry = IRRegistry.empty();
+
+    @Builder.Default private final IRReservedMetadata reservedMetadata = IRReservedMetadata.empty();
+    @Builder.Default private final ReadOnlyList<IRRomAsset> romAssets = ReadOnlyList.empty();
+    @Builder.Default private final IRRegistry registry = IRRegistry.empty();
     private final IRLifecycleDeclaration lifecycleDeclaration;
 
     public static IRBackendAggregator aggregator() {
@@ -47,24 +46,30 @@ public class IRBackend implements IRBackendReader {
 
     public static final class IRBackendAggregator {
         private final ArrayList<IRRegistry.TypeDeclaration> registryTypes = new ArrayList<>();
-        private final ArrayList<IRRegistry.Implementation> registryImplementations = new ArrayList<>();
+        private final ArrayList<IRRegistry.Implementation> registryImplementations =
+                new ArrayList<>();
         private String entryPointCallableName;
         private ModuleId entryPointModuleId = ModuleId.none();
         private final ArrayList<IRFunction> functions = new ArrayList<>();
         private final ArrayList<IRSyntheticFunction> syntheticFunctions = new ArrayList<>();
         private final ArrayList<IRGlobal> globals = new ArrayList<>();
-        private final ArrayList<IRBackendExecutableFunction> executableFunctions = new ArrayList<>();
+        private final ArrayList<IRBackendExecutableFunction> executableFunctions =
+                new ArrayList<>();
         private final ModuleTable moduleTable = new ModuleTable();
         private final CallableTable callableTable = new CallableTable();
         private final IntrinsicTable intrinsicTable = new IntrinsicTable();
-        private final ArrayList<IRReservedMetadata.HostMethodBinding> hostMethodBindings = new ArrayList<>();
-        private final ArrayList<IRReservedMetadata.BuiltinTypeSurface> builtinTypeSurfaces = new ArrayList<>();
-        private final ArrayList<IRReservedMetadata.BuiltinConstSurface> builtinConstSurfaces = new ArrayList<>();
+        private final ArrayList<IRReservedMetadata.HostMethodBinding> hostMethodBindings =
+                new ArrayList<>();
+        private final ArrayList<IRReservedMetadata.BuiltinTypeSurface> builtinTypeSurfaces =
+                new ArrayList<>();
+        private final ArrayList<IRReservedMetadata.BuiltinConstSurface> builtinConstSurfaces =
+                new ArrayList<>();
         private final LinkedHashSet<String> requiredCapabilities = new LinkedHashSet<>();
         private final ArrayList<IRLifecycleFileDeclaration> lifecycleFiles = new ArrayList<>();
         private ReadOnlyList<ModuleId> lifecycleModuleOrder = ReadOnlyList.empty();
 
-        private final java.util.SortedMap<Integer, IRRomAsset> romAssets = new java.util.TreeMap<>();
+        private final java.util.SortedMap<Integer, IRRomAsset> romAssets =
+                new java.util.TreeMap<>();
 
         public void merge(final IRBackendFile backendFile) {
             if (backendFile == null) {
@@ -74,52 +79,78 @@ public class IRBackend implements IRBackendReader {
             final var moduleRemap = reindexModules(backendFile.modulePool());
             final var globalRemap = new java.util.HashMap<Integer, Integer>();
             for (final var syntheticFunction : backendFile.syntheticFunctions()) {
-                syntheticFunctions.add(new IRSyntheticFunction(
-                        remapModuleId(syntheticFunction.moduleId(), moduleRemap, "synthetic function"),
-                        syntheticFunction.callableName(),
-                        syntheticFunction.kind(),
-                        syntheticFunction.origin()));
+                syntheticFunctions.add(
+                        new IRSyntheticFunction(
+                                remapModuleId(
+                                        syntheticFunction.moduleId(),
+                                        moduleRemap,
+                                        "synthetic function"),
+                                syntheticFunction.callableName(),
+                                syntheticFunction.kind(),
+                                syntheticFunction.origin()));
             }
             for (final var global : backendFile.globals()) {
                 final var linkedSlot = globals.size();
                 if (globalRemap.putIfAbsent(global.slot(), linkedSlot) != null)
-                    throw new IllegalArgumentException("duplicate file-local global slot: " + global.slot());
-                globals.add(new IRGlobal(
-                        global.fileId(),
-                        remapModuleId(global.moduleId(), moduleRemap, "global"),
-                        global.name(),
-                        global.declaredTypeSurface(),
-                        linkedSlot,
-                        global.visibility(),
-                        global.isHidden(),
-                        global.hiddenKind(),
-                        new IRGlobalOrigin(
-                                global.origin().derivedFromFile(),
-                                remapModuleId(global.origin().derivedFromModule(), moduleRemap, "global origin"),
-                                global.origin().derivedFromUserSymbol(),
-                                global.origin().primarySpan(),
-                                global.origin().fallbackSyntheticLabel()),
-                        global.span()));
+                    throw new IllegalArgumentException(
+                            "duplicate file-local global slot: " + global.slot());
+                globals.add(
+                        new IRGlobal(
+                                global.fileId(),
+                                remapModuleId(global.moduleId(), moduleRemap, "global"),
+                                global.name(),
+                                global.declaredTypeSurface(),
+                                linkedSlot,
+                                global.visibility(),
+                                global.isHidden(),
+                                global.hiddenKind(),
+                                new IRGlobalOrigin(
+                                        global.origin().derivedFromFile(),
+                                        remapModuleId(
+                                                global.origin().derivedFromModule(),
+                                                moduleRemap,
+                                                "global origin"),
+                                        global.origin().derivedFromUserSymbol(),
+                                        global.origin().primarySpan(),
+                                        global.origin().fallbackSyntheticLabel()),
+                                global.span()));
             }
-            final var callableRemap = reindexCallables(backendFile.callableSignatures(), moduleRemap);
+            final var callableRemap =
+                    reindexCallables(backendFile.callableSignatures(), moduleRemap);
             final var intrinsicRemap = reindexIntrinsics(backendFile.intrinsicPool());
-            backendFile.romAssets().forEach(asset -> {
-                if (romAssets.putIfAbsent(asset.assetId(), asset) != null)
-                    throw new IllegalArgumentException("Ambiguous ROM model for asset " + asset.assetId());
-            });
+            backendFile
+                    .romAssets()
+                    .forEach(asset -> {
+                        if (romAssets.putIfAbsent(asset.assetId(), asset) != null)
+                            throw new IllegalArgumentException(
+                                    "Ambiguous ROM model for asset " + asset.assetId());
+                    });
             registryTypes.addAll(backendFile.registry().types().asList());
             for (final var impl : backendFile.registry().implementations()) {
-                registryImplementations.add(new IRRegistry.Implementation(impl.declarationKey(), impl.owner(), impl.trait(),
-                        ReadOnlyList.wrap(impl.methods().stream().map(id -> remapCallableId(id, callableRemap, "implementation")).toList())));
+                registryImplementations.add(
+                        new IRRegistry.Implementation(
+                                impl.declarationKey(),
+                                impl.owner(),
+                                impl.trait(),
+                                ReadOnlyList.wrap(
+                                        impl.methods().stream()
+                                                .map(id ->
+                                                        remapCallableId(
+                                                                id,
+                                                                callableRemap,
+                                                                "implementation"))
+                                                .toList())));
             }
             for (final var function : backendFile.executableFunctions()) {
-                executableFunctions.add(remapExecutableFunction(function, moduleRemap, callableRemap, intrinsicRemap, globalRemap));
+                executableFunctions.add(
+                        remapExecutableFunction(
+                                function, moduleRemap, callableRemap, intrinsicRemap, globalRemap));
             }
-            if (backendFile.lifecycleDeclaration() != null && !backendFile.lifecycleDeclaration().isEmpty()) {
-                lifecycleFiles.add(remapLifecycleFileDeclaration(
-                        backendFile.lifecycleDeclaration(),
-                        moduleRemap,
-                        callableRemap));
+            if (backendFile.lifecycleDeclaration() != null
+                    && !backendFile.lifecycleDeclaration().isEmpty()) {
+                lifecycleFiles.add(
+                        remapLifecycleFileDeclaration(
+                                backendFile.lifecycleDeclaration(), moduleRemap, callableRemap));
             }
             final var metadata = backendFile.reservedMetadata();
             hostMethodBindings.addAll(metadata.hostMethodBindings().asList());
@@ -167,15 +198,14 @@ public class IRBackend implements IRBackendReader {
             final var remap = new CallableId[localCallableSignatures.size()];
             for (var i = 0; i < localCallableSignatures.size(); i++) {
                 final var signature = localCallableSignatures.get(i);
-                final var remappedModuleId = remapModuleId(
-                        signature.moduleId(),
-                        moduleRemap,
-                        "callable signature");
-                remap[i] = callableTable.register(
-                        remappedModuleId,
-                        signature.callableName(),
-                        signature.arity(),
-                        signature.typeShape());
+                final var remappedModuleId =
+                        remapModuleId(signature.moduleId(), moduleRemap, "callable signature");
+                remap[i] =
+                        callableTable.register(
+                                remappedModuleId,
+                                signature.callableName(),
+                                signature.arity(),
+                                signature.typeShape());
             }
             return remap;
         }
@@ -186,49 +216,72 @@ public class IRBackend implements IRBackendReader {
                 final CallableId[] callableRemap,
                 final IntrinsicId[] intrinsicRemap,
                 final java.util.Map<Integer, Integer> globalRemap) {
-            final var remappedInstructions = new ArrayList<IRBackendExecutableFunction.Instruction>(function.instructions().size());
-            final var remappedFunctionModuleId = remapModuleId(
-                    function.moduleId(),
-                    moduleRemap,
-                    "function");
+            final var remappedInstructions =
+                    new ArrayList<IRBackendExecutableFunction.Instruction>(
+                            function.instructions().size());
+            final var remappedFunctionModuleId =
+                    remapModuleId(function.moduleId(), moduleRemap, "function");
             for (final var instruction : function.instructions()) {
                 final CallableId remappedCallee;
                 if (instruction.calleeCallableId() == null) {
                     remappedCallee = null;
                 } else {
-                    remappedCallee = remapCallableId(instruction.calleeCallableId(), callableRemap, "callee");
+                    remappedCallee =
+                            remapCallableId(
+                                    instruction.calleeCallableId(), callableRemap, "callee");
                 }
                 final IRBackendExecutableFunction.IntrinsicCallMetadata remappedIntrinsic;
-                if (instruction.kind() == IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC && instruction.intrinsicCall() != null) {
+                if (instruction.kind() == IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC
+                        && instruction.intrinsicCall() != null) {
                     final var intrinsic = instruction.intrinsicCall();
-                    remappedIntrinsic = new IRBackendExecutableFunction.IntrinsicCallMetadata(
-                            intrinsic.canonicalName(),
-                            intrinsic.canonicalVersion(),
-                            remapIntrinsicId(intrinsic.intrinsicId(), intrinsicRemap));
+                    remappedIntrinsic =
+                            new IRBackendExecutableFunction.IntrinsicCallMetadata(
+                                    intrinsic.canonicalName(),
+                                    intrinsic.canonicalVersion(),
+                                    remapIntrinsicId(intrinsic.intrinsicId(), intrinsicRemap));
                 } else {
                     remappedIntrinsic = instruction.intrinsicCall();
                 }
-                final var remappedCalleeModuleId = remapModuleId(
-                        instruction.calleeModuleId(),
-                        moduleRemap,
-                        "callee");
-                remappedInstructions.add(new IRBackendExecutableFunction.Instruction(
-                        instruction.kind(),
-                        remappedCalleeModuleId,
-                        instruction.calleeCallableName(),
-                        remappedCallee,
-                        instruction.hostCall(),
-                        remappedIntrinsic,
-                        instruction.label(),
-                        instruction.targetLabel(),
-                        instruction.kind() == IRBackendExecutableFunction.InstructionKind.GET_GLOBAL
-                                || instruction.kind() == IRBackendExecutableFunction.InstructionKind.SET_GLOBAL
-                                ? globalRemap.getOrDefault(instruction.expectedArgSlots(), instruction.expectedArgSlots())
-                                : instruction.expectedArgSlots(),
-                        instruction.expectedRetSlots(),
-                        instruction.span(), instruction.registryInstruction() == null ? null :
-                            new p.studio.compiler.models.registry.IRRegistryInstruction(instruction.registryInstruction().kind(), instruction.registryInstruction().type(), instruction.registryInstruction().targetType(),
-                                instruction.registryInstruction().function() == null ? null : remapCallableId(instruction.registryInstruction().function(), callableRemap, "Registry instruction"), instruction.registryInstruction().member())));
+                final var remappedCalleeModuleId =
+                        remapModuleId(instruction.calleeModuleId(), moduleRemap, "callee");
+                remappedInstructions.add(
+                        new IRBackendExecutableFunction.Instruction(
+                                instruction.kind(),
+                                remappedCalleeModuleId,
+                                instruction.calleeCallableName(),
+                                remappedCallee,
+                                instruction.hostCall(),
+                                remappedIntrinsic,
+                                instruction.label(),
+                                instruction.targetLabel(),
+                                instruction.kind()
+                                                        == IRBackendExecutableFunction
+                                                                .InstructionKind.GET_GLOBAL
+                                                || instruction.kind()
+                                                        == IRBackendExecutableFunction
+                                                                .InstructionKind.SET_GLOBAL
+                                        ? globalRemap.getOrDefault(
+                                                instruction.expectedArgSlots(),
+                                                instruction.expectedArgSlots())
+                                        : instruction.expectedArgSlots(),
+                                instruction.expectedRetSlots(),
+                                instruction.span(),
+                                instruction.registryInstruction() == null
+                                        ? null
+                                        : new p.studio.compiler.models.registry
+                                                .IRRegistryInstruction(
+                                                instruction.registryInstruction().kind(),
+                                                instruction.registryInstruction().type(),
+                                                instruction.registryInstruction().targetType(),
+                                                instruction.registryInstruction().function() == null
+                                                        ? null
+                                                        : remapCallableId(
+                                                                instruction
+                                                                        .registryInstruction()
+                                                                        .function(),
+                                                                callableRemap,
+                                                                "Registry instruction"),
+                                                instruction.registryInstruction().member())));
             }
             return new IRBackendExecutableFunction(
                     function.fileId(),
@@ -242,21 +295,22 @@ public class IRBackend implements IRBackendReader {
                     function.returnSlots(),
                     function.maxStackSlots(),
                     ReadOnlyList.wrap(remappedInstructions),
-                    function.span(), function.metadata(), function.semanticFacts());
+                    function.span(),
+                    function.metadata(),
+                    function.semanticFacts());
         }
 
         private IRLifecycleFileDeclaration remapLifecycleFileDeclaration(
                 final IRLifecycleFileDeclaration declaration,
                 final ModuleId[] moduleRemap,
                 final CallableId[] callableRemap) {
-            final var remappedModuleId = remapModuleId(
-                    declaration.moduleId(),
-                    moduleRemap,
-                    "lifecycle file");
+            final var remappedModuleId =
+                    remapModuleId(declaration.moduleId(), moduleRemap, "lifecycle file");
             return new IRLifecycleFileDeclaration(
                     remappedModuleId,
                     declaration.fileId(),
-                    remapLifecycleCallable(declaration.fileInitFragment(), moduleRemap, callableRemap),
+                    remapLifecycleCallable(
+                            declaration.fileInitFragment(), moduleRemap, callableRemap),
                     remapLifecycleCallable(declaration.projectInit(), moduleRemap, callableRemap),
                     remapLifecycleCallable(declaration.frameRoot(), moduleRemap, callableRemap),
                     declaration.bootstrapCalls());
@@ -278,13 +332,12 @@ public class IRBackend implements IRBackendReader {
         }
 
         private ModuleId remapModuleId(
-                final ModuleId localModuleId,
-                final ModuleId[] moduleRemap,
-                final String label) {
+                final ModuleId localModuleId, final ModuleId[] moduleRemap, final String label) {
             if (localModuleId != null && !localModuleId.isNone()) {
                 final var localIndex = localModuleId.getIndex();
                 if (localIndex < 0 || localIndex >= moduleRemap.length) {
-                    throw new IllegalArgumentException("invalid local " + label + " module id: " + localModuleId);
+                    throw new IllegalArgumentException(
+                            "invalid local " + label + " module id: " + localModuleId);
                 }
                 return moduleRemap[localIndex];
             }
@@ -297,12 +350,14 @@ public class IRBackend implements IRBackendReader {
                 final String label) {
             final var localIndex = localCallableId.getIndex();
             if (localIndex < 0 || localIndex >= callableRemap.length) {
-                throw new IllegalArgumentException("invalid local " + label + " callable id: " + localCallableId);
+                throw new IllegalArgumentException(
+                        "invalid local " + label + " callable id: " + localCallableId);
             }
             return callableRemap[localIndex];
         }
 
-        private IntrinsicId[] reindexIntrinsics(final ReadOnlyList<IntrinsicReference> localIntrinsicPool) {
+        private IntrinsicId[] reindexIntrinsics(
+                final ReadOnlyList<IntrinsicReference> localIntrinsicPool) {
             if (localIntrinsicPool == null || localIntrinsicPool.isEmpty()) {
                 return new IntrinsicId[0];
             }
@@ -314,11 +369,11 @@ public class IRBackend implements IRBackendReader {
         }
 
         private IntrinsicId remapIntrinsicId(
-                final IntrinsicId localIntrinsicId,
-                final IntrinsicId[] intrinsicRemap) {
+                final IntrinsicId localIntrinsicId, final IntrinsicId[] intrinsicRemap) {
             final var localIndex = localIntrinsicId.getIndex();
             if (localIndex < 0 || localIndex >= intrinsicRemap.length) {
-                throw new IllegalArgumentException("invalid local intrinsic id: " + localIntrinsicId);
+                throw new IllegalArgumentException(
+                        "invalid local intrinsic id: " + localIntrinsicId);
             }
             return intrinsicRemap[localIndex];
         }
@@ -352,13 +407,15 @@ public class IRBackend implements IRBackendReader {
                 return null;
             }
             if (lifecycleModuleOrder.isEmpty()) {
-                throw new IllegalStateException("lifecycle module order is required for executable handoff");
+                throw new IllegalStateException(
+                        "lifecycle module order is required for executable handoff");
             }
 
             final var modules = new ArrayList<IRLifecycleModuleDeclaration>();
             IRLifecycleCallableReference projectInit = null;
             IRLifecycleCallableReference frameRoot = null;
-            final var bootstrapCalls = new java.util.LinkedHashSet<IRBackendExecutableFunction.HostCallMetadata>();
+            final var bootstrapCalls =
+                    new java.util.LinkedHashSet<IRBackendExecutableFunction.HostCallMetadata>();
             for (final var moduleId : lifecycleModuleOrder) {
                 final var fragments = new ArrayList<IRLifecycleCallableReference>();
                 var hasLifecycleContribution = false;
@@ -379,10 +436,15 @@ public class IRBackend implements IRBackendReader {
                     }
                 }
                 if (hasLifecycleContribution) {
-                    modules.add(new IRLifecycleModuleDeclaration(moduleId, ReadOnlyList.wrap(fragments)));
+                    modules.add(
+                            new IRLifecycleModuleDeclaration(
+                                    moduleId, ReadOnlyList.wrap(fragments)));
                 }
             }
-            return new IRLifecycleDeclaration(ReadOnlyList.wrap(modules), projectInit, frameRoot,
+            return new IRLifecycleDeclaration(
+                    ReadOnlyList.wrap(modules),
+                    projectInit,
+                    frameRoot,
                     ReadOnlyList.wrap(new ArrayList<>(bootstrapCalls)));
         }
 
@@ -397,10 +459,12 @@ public class IRBackend implements IRBackendReader {
         }
 
         public IRBackend emit() {
-            return IRBackend
-                    .builder()
+            return IRBackend.builder()
                     .romAssets(ReadOnlyList.wrap(romAssets.values()))
-                    .registry(new IRRegistry(ReadOnlyList.wrap(registryTypes), ReadOnlyList.wrap(registryImplementations)))
+                    .registry(
+                            new IRRegistry(
+                                    ReadOnlyList.wrap(registryTypes),
+                                    ReadOnlyList.wrap(registryImplementations)))
                     .entryPointCallableName(resolveEntryPointCallableName())
                     .entryPointModuleId(resolveEntryPointModuleId())
                     .functions(ReadOnlyList.wrap(functions))
@@ -410,11 +474,12 @@ public class IRBackend implements IRBackendReader {
                     .modulePool(emitModulePool())
                     .callableSignatures(emitCallableSignatures())
                     .intrinsicPool(emitIntrinsicPool())
-                    .reservedMetadata(new IRReservedMetadata(
-                            ReadOnlyList.wrap(hostMethodBindings),
-                            ReadOnlyList.wrap(builtinTypeSurfaces),
-                            ReadOnlyList.wrap(builtinConstSurfaces),
-                            ReadOnlyList.wrap(requiredCapabilities.stream().toList())))
+                    .reservedMetadata(
+                            new IRReservedMetadata(
+                                    ReadOnlyList.wrap(hostMethodBindings),
+                                    ReadOnlyList.wrap(builtinTypeSurfaces),
+                                    ReadOnlyList.wrap(builtinConstSurfaces),
+                                    ReadOnlyList.wrap(requiredCapabilities.stream().toList())))
                     .lifecycleDeclaration(emitLifecycleDeclaration())
                     .build();
         }
@@ -433,21 +498,37 @@ public class IRBackend implements IRBackendReader {
     @Override
     public String toString() {
         final var sb = new StringBuilder();
-        sb.append("IRBackend{entrypoint=").append(entryPointCallableName)
+        sb.append("IRBackend{entrypoint=")
+                .append(entryPointCallableName)
                 .append('@')
-                .append(entryPointModuleId == null || entryPointModuleId.isNone() ? "-" : entryPointModuleId.getIndex())
-                .append(", functions=").append(functions.size())
-                .append(", syntheticFunctions=").append(syntheticFunctions.size())
-                .append(", globals=").append(globals.size())
-                .append(", executableFunctions=").append(executableFunctions.size())
-                .append(", modulePool=").append(modulePool.size())
-                .append(", callableSignatures=").append(callableSignatures.size())
-                .append(", intrinsicPool=").append(intrinsicPool.size())
-                .append(", hostBindings=").append(reservedMetadata.hostMethodBindings().size())
-                .append(", builtinTypes=").append(reservedMetadata.builtinTypeSurfaces().size())
-                .append(", builtinConsts=").append(reservedMetadata.builtinConstSurfaces().size())
-                .append(", requiredCapabilities=").append(reservedMetadata.requiredCapabilities().size())
-                .append(", lifecycle=").append(lifecycleDeclaration == null ? "none" : "declared")
+                .append(
+                        entryPointModuleId == null || entryPointModuleId.isNone()
+                                ? "-"
+                                : entryPointModuleId.getIndex())
+                .append(", functions=")
+                .append(functions.size())
+                .append(", syntheticFunctions=")
+                .append(syntheticFunctions.size())
+                .append(", globals=")
+                .append(globals.size())
+                .append(", executableFunctions=")
+                .append(executableFunctions.size())
+                .append(", modulePool=")
+                .append(modulePool.size())
+                .append(", callableSignatures=")
+                .append(callableSignatures.size())
+                .append(", intrinsicPool=")
+                .append(intrinsicPool.size())
+                .append(", hostBindings=")
+                .append(reservedMetadata.hostMethodBindings().size())
+                .append(", builtinTypes=")
+                .append(reservedMetadata.builtinTypeSurfaces().size())
+                .append(", builtinConsts=")
+                .append(reservedMetadata.builtinConstSurfaces().size())
+                .append(", requiredCapabilities=")
+                .append(reservedMetadata.requiredCapabilities().size())
+                .append(", lifecycle=")
+                .append(lifecycleDeclaration == null ? "none" : "declared")
                 .append('}');
 
         if (functions.isEmpty()) {
@@ -475,5 +556,4 @@ public class IRBackend implements IRBackendReader {
 
         return sb.toString().trim();
     }
-
 }

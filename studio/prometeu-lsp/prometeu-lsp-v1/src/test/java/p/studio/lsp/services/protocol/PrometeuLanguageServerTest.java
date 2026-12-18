@@ -1,16 +1,23 @@
 package p.studio.lsp.services.protocol;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CompletionException;
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.InitializeResult;
-import org.eclipse.lsp4j.InitializedParams;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
-import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SemanticTokens;
+import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
-import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.lsp4j.services.TextDocumentService;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import p.studio.lsp.messages.BaselineCompletion;
 import p.studio.lsp.messages.BaselineCompletionItem;
@@ -21,24 +28,15 @@ import p.studio.lsp.messages.BaselineEditorPalette;
 import p.studio.lsp.messages.BaselineHover;
 import p.studio.lsp.messages.BaselineSemanticHostProjection;
 import p.studio.lsp.messages.BaselineSemanticHostProjectionEntry;
-import p.studio.lsp.messages.BaselineSignature;
-import p.studio.lsp.messages.BaselineSignatureHelp;
 import p.studio.lsp.messages.BaselineSemanticTokens;
 import p.studio.lsp.messages.BaselineServerDescription;
+import p.studio.lsp.messages.BaselineSignature;
+import p.studio.lsp.messages.BaselineSignatureHelp;
 import p.studio.lsp.messages.BaselineTokenStyle;
 import p.studio.lsp.messages.BaselineVisualTheme;
 import p.studio.lsp.messages.LspProjectContext;
 import p.studio.lsp.services.LanguageServiceBridge;
 import p.studio.lsp.services.protocol.mapping.ProtocolMessageMapper;
-
-import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CompletionException;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PrometeuLanguageServerTest {
 
@@ -49,12 +47,13 @@ class PrometeuLanguageServerTest {
         final InitializeResult expected = new InitializeResult();
         mapper.initializeResult = expected;
 
-        final PrometeuLanguageServer server = new PrometeuLanguageServer(
-                new LspProjectContext("demo", "pbs", Path.of(".")),
-                bridge,
-                mapper,
-                new NoopTextDocumentService(),
-                new PrometeuWorkspaceService());
+        final PrometeuLanguageServer server =
+                new PrometeuLanguageServer(
+                        new LspProjectContext("demo", "pbs", Path.of(".")),
+                        bridge,
+                        mapper,
+                        new NoopTextDocumentService(),
+                        new PrometeuWorkspaceService());
 
         final InitializeParams params = new InitializeParams();
         params.setRootUri(Path.of(".").toAbsolutePath().normalize().toUri().toString());
@@ -71,60 +70,74 @@ class PrometeuLanguageServerTest {
     void initializeRejectsClientBoundToDifferentProjectRoot() {
         final RecordingBridge bridge = new RecordingBridge();
         final RecordingMapper mapper = new RecordingMapper();
-        final PrometeuLanguageServer server = new PrometeuLanguageServer(
-                new LspProjectContext("demo", "pbs", Path.of("/tmp/studio-project")),
-                bridge,
-                mapper,
-                new NoopTextDocumentService(),
-                new PrometeuWorkspaceService());
+        final PrometeuLanguageServer server =
+                new PrometeuLanguageServer(
+                        new LspProjectContext("demo", "pbs", Path.of("/tmp/studio-project")),
+                        bridge,
+                        mapper,
+                        new NoopTextDocumentService(),
+                        new PrometeuWorkspaceService());
 
         final InitializeParams params = new InitializeParams();
         params.setRootUri(Path.of("/tmp/another-project").toUri().toString());
 
-        final CompletionException failure = org.junit.jupiter.api.Assertions.assertThrows(
-                CompletionException.class,
-                () -> server.initialize(params).join());
+        final CompletionException failure =
+                Assertions.assertThrows(
+                        CompletionException.class, () -> server.initialize(params).join());
 
-        final ResponseErrorException responseError = assertInstanceOf(ResponseErrorException.class, failure.getCause());
+        final ResponseErrorException responseError =
+                assertInstanceOf(ResponseErrorException.class, failure.getCause());
         assertTrue(responseError.getMessage().contains("/tmp/studio-project"));
         assertEquals(0, bridge.describeServerCalls);
     }
 
     private static final class RecordingBridge implements LanguageServiceBridge {
         private int describeServerCalls;
-        private final BaselineServerDescription serverDescription = new BaselineServerDescription(
-                "demo",
-                "1",
-                "pbs",
-                true,
-                true,
-                true,
-                true,
-                true,
-                true,
-                true,
-                true,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                List.of(),
-                List.of(new BaselineSemanticHostProjection(
-                        "sample-host",
-                        List.of(new BaselineSemanticHostProjectionEntry(
-                                "demo-keyword",
-                                "keyword",
-                                List.of(),
-                                "variable",
-                                List.of())))),
-                List.of(new BaselineVisualTheme(
-                        "demo-default",
-                        "Demo Default",
-                        new BaselineEditorPalette("#111111", "#222222", "#333333", "#444444", "#555555", "#666666", "#777777"),
-                        List.of(new BaselineTokenStyle("demo-keyword", "#888888", false, false, false)))),
-                "demo-default");
+        private final BaselineServerDescription serverDescription =
+                new BaselineServerDescription(
+                        "demo",
+                        "1",
+                        "pbs",
+                        true,
+                        true,
+                        true,
+                        true,
+                        true,
+                        true,
+                        true,
+                        true,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        List.of(),
+                        List.of(
+                                new BaselineSemanticHostProjection(
+                                        "sample-host",
+                                        List.of(
+                                                new BaselineSemanticHostProjectionEntry(
+                                                        "demo-keyword",
+                                                        "keyword",
+                                                        List.of(),
+                                                        "variable",
+                                                        List.of())))),
+                        List.of(
+                                new BaselineVisualTheme(
+                                        "demo-default",
+                                        "Demo Default",
+                                        new BaselineEditorPalette(
+                                                "#111111", "#222222", "#333333", "#444444",
+                                                "#555555", "#666666", "#777777"),
+                                        List.of(
+                                                new BaselineTokenStyle(
+                                                        "demo-keyword",
+                                                        "#888888",
+                                                        false,
+                                                        false,
+                                                        false)))),
+                        "demo-default");
 
         @Override
         public BaselineServerDescription describeServer(final LspProjectContext project) {
@@ -133,7 +146,8 @@ class PrometeuLanguageServerTest {
         }
 
         @Override
-        public BaselineDocumentAnalysis analyzeDocument(final LspProjectContext project, final String documentUri, final String text) {
+        public BaselineDocumentAnalysis analyzeDocument(
+                final LspProjectContext project, final String documentUri, final String text) {
             return new BaselineDocumentAnalysis(List.of());
         }
 
@@ -144,7 +158,11 @@ class PrometeuLanguageServerTest {
                 final String text,
                 final int line,
                 final int character) {
-            return new BaselineCompletion(false, List.of(new BaselineCompletionItem("demo", BaselineCompletionItemKind.FUNCTION, "", "")));
+            return new BaselineCompletion(
+                    false,
+                    List.of(
+                            new BaselineCompletionItem(
+                                    "demo", BaselineCompletionItemKind.FUNCTION, "", "")));
         }
 
         @Override
@@ -180,16 +198,13 @@ class PrometeuLanguageServerTest {
 
         @Override
         public p.studio.lsp.messages.BaselineDocumentSymbols documentSymbols(
-                final LspProjectContext project,
-                final String documentUri,
-                final String text) {
+                final LspProjectContext project, final String documentUri, final String text) {
             return p.studio.lsp.messages.BaselineDocumentSymbols.empty();
         }
 
         @Override
         public p.studio.lsp.messages.BaselineWorkspaceSymbols workspaceSymbols(
-                final LspProjectContext project,
-                final String query) {
+                final LspProjectContext project, final String query) {
             return p.studio.lsp.messages.BaselineWorkspaceSymbols.empty();
         }
 
@@ -221,11 +236,13 @@ class PrometeuLanguageServerTest {
                 final String text,
                 final int line,
                 final int character) {
-            return new BaselineSignatureHelp(List.of(new BaselineSignature("demo()", List.of(), "")), 0, 0);
+            return new BaselineSignatureHelp(
+                    List.of(new BaselineSignature("demo()", List.of(), "")), 0, 0);
         }
 
         @Override
-        public BaselineSemanticTokens semanticTokens(final LspProjectContext context, final String documentUri, final String text) {
+        public BaselineSemanticTokens semanticTokens(
+                final LspProjectContext context, final String documentUri, final String text) {
             return new BaselineSemanticTokens(List.of(), List.of());
         }
 
@@ -234,7 +251,8 @@ class PrometeuLanguageServerTest {
                 final LspProjectContext context,
                 final String documentUri,
                 final String text,
-                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic> diagnostics) {
+                final java.util.List<p.studio.lsp.messages.BaselineCodeActionDiagnostic>
+                        diagnostics) {
             return p.studio.lsp.messages.BaselineCodeActions.empty();
         }
 
@@ -255,7 +273,8 @@ class PrometeuLanguageServerTest {
         }
 
         @Override
-        public PublishDiagnosticsParams mapDiagnostics(final String uri, final BaselineDocumentAnalysis analysis) {
+        public PublishDiagnosticsParams mapDiagnostics(
+                final String uri, final BaselineDocumentAnalysis analysis) {
             throw new UnsupportedOperationException();
         }
 
@@ -270,7 +289,8 @@ class PrometeuLanguageServerTest {
         }
 
         @Override
-        public java.util.List<org.eclipse.lsp4j.Location> mapDefinition(final BaselineDefinition definition) {
+        public java.util.List<org.eclipse.lsp4j.Location> mapDefinition(
+                final BaselineDefinition definition) {
             throw new UnsupportedOperationException();
         }
 
@@ -294,22 +314,26 @@ class PrometeuLanguageServerTest {
 
         @Override
         public org.eclipse.lsp4j.jsonrpc.messages.Either3<
-                org.eclipse.lsp4j.Range,
-                org.eclipse.lsp4j.PrepareRenameResult,
-                org.eclipse.lsp4j.PrepareRenameDefaultBehavior> mapPrepareRename(
-                final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
+                        org.eclipse.lsp4j.Range,
+                        org.eclipse.lsp4j.PrepareRenameResult,
+                        org.eclipse.lsp4j.PrepareRenameDefaultBehavior>
+                mapPrepareRename(final p.studio.lsp.messages.BaselinePrepareRename prepareRename) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public org.eclipse.lsp4j.WorkspaceEdit mapRename(final p.studio.lsp.messages.BaselineRename rename) {
+        public org.eclipse.lsp4j.WorkspaceEdit mapRename(
+                final p.studio.lsp.messages.BaselineRename rename) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public java.util.List<org.eclipse.lsp4j.jsonrpc.messages.Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>> mapCodeActions(
-                final p.studio.lsp.messages.BaselineCodeActions actions,
-                final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
+        public java.util.List<
+                        org.eclipse.lsp4j.jsonrpc.messages.Either<
+                                org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>>
+                mapCodeActions(
+                        final p.studio.lsp.messages.BaselineCodeActions actions,
+                        final java.util.List<org.eclipse.lsp4j.Diagnostic> contextDiagnostics) {
             throw new UnsupportedOperationException();
         }
 
@@ -352,19 +376,15 @@ class PrometeuLanguageServerTest {
 
     private static final class NoopTextDocumentService implements TextDocumentService {
         @Override
-        public void didOpen(final org.eclipse.lsp4j.DidOpenTextDocumentParams params) {
-        }
+        public void didOpen(final org.eclipse.lsp4j.DidOpenTextDocumentParams params) {}
 
         @Override
-        public void didChange(final org.eclipse.lsp4j.DidChangeTextDocumentParams params) {
-        }
+        public void didChange(final org.eclipse.lsp4j.DidChangeTextDocumentParams params) {}
 
         @Override
-        public void didClose(final org.eclipse.lsp4j.DidCloseTextDocumentParams params) {
-        }
+        public void didClose(final org.eclipse.lsp4j.DidCloseTextDocumentParams params) {}
 
         @Override
-        public void didSave(final org.eclipse.lsp4j.DidSaveTextDocumentParams params) {
-        }
+        public void didSave(final org.eclipse.lsp4j.DidSaveTextDocumentParams params) {}
     }
 }

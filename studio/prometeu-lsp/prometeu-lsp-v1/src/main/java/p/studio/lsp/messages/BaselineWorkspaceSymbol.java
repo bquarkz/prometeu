@@ -20,13 +20,12 @@ public record BaselineWorkspaceSymbol(
         containerName = containerName == null ? "" : containerName;
         uri = requireText(uri, "uri");
         if (startLine < 0 || startCharacter < 0 || endLine < 0 || endCharacter < 0) {
-            throw new IllegalArgumentException("workspace symbol range coordinates must not be negative");
+            throw new IllegalArgumentException(
+                    "workspace symbol range coordinates must not be negative");
         }
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

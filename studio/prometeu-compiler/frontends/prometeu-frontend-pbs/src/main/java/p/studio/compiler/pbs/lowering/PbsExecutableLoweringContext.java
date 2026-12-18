@@ -1,15 +1,27 @@
 package p.studio.compiler.pbs.lowering;
 
-import p.studio.compiler.models.IRBackendExecutableFunction;
-import p.studio.compiler.messages.Addressable;
-import p.studio.compiler.source.diagnostics.DiagnosticSink;
-import p.studio.compiler.source.identifiers.NameId;
-import p.studio.compiler.source.tables.IntrinsicTable;
-import p.studio.compiler.source.tables.NameTable;
+import static p.studio.compiler.pbs.lowering.PbsExecutableLoweringModels.*;
 
 import java.util.*;
-
-import static p.studio.compiler.pbs.lowering.PbsExecutableLoweringModels.*;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import p.studio.compiler.messages.Addressable;
+import p.studio.compiler.models.IRBackendExecutableFunction;
+import p.studio.compiler.models.IRReservedMetadata.BuiltinConstSurface;
+import p.studio.compiler.models.IRReservedMetadata.HostMethodBinding;
+import p.studio.compiler.models.IRReservedMetadata.IntrinsicSurface;
+import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.pbs.ast.PbsAst.ConstDecl;
+import p.studio.compiler.pbs.ast.PbsAst.ReturnKind;
+import p.studio.compiler.pbs.ast.PbsAst.TypeRef;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.identifiers.CallableId;
+import p.studio.compiler.source.identifiers.NameId;
+import p.studio.compiler.source.tables.CallableSignatureRef;
+import p.studio.compiler.source.tables.IntrinsicTable;
+import p.studio.compiler.source.tables.NameTable;
 
 final class PbsExecutableLoweringContext {
     private final DiagnosticSink diagnostics;
@@ -21,17 +33,25 @@ final class PbsExecutableLoweringContext {
     private final Map<NameId, Integer> localSlotByNameId;
     private final Map<NameId, PbsTupleProjection> localTupleProjectionByNameId = new HashMap<>();
     private final Map<NameId, String> localOwnerByNameId;
-    private final ArrayList<IRBackendExecutableFunction.Instruction> instructions = new ArrayList<>();
+    private final ArrayList<IRBackendExecutableFunction.Instruction> instructions =
+            new ArrayList<>();
     private final ArrayDeque<PbsLoopTargets> loopTargets = new ArrayDeque<>();
     final ArrayList<Map<String, Object>> debugLocals = new ArrayList<>();
     final ArrayDeque<Long> debugScopeEnds = new ArrayDeque<>();
-    final Map<String, p.studio.compiler.pbs.ast.PbsAst.TypeRef> localTypes = new HashMap<>();
-    p.studio.compiler.pbs.ast.PbsAst.TypeRef expectedType;
-    p.studio.compiler.pbs.ast.PbsAst.TypeRef returnType;
-    PbsExecutableCallableRegistry callableRegistry() { return callableRegistry; }
-    PbsRuntimeTypes types() { return metadataIndex.types(); }
-    p.studio.compiler.pbs.ast.PbsAst.ReturnKind returnKind;
-    p.studio.compiler.pbs.ast.PbsAst.TypeRef resultErrorType;
+    final Map<String, TypeRef> localTypes = new HashMap<>();
+    TypeRef expectedType;
+    TypeRef returnType;
+
+    PbsExecutableCallableRegistry callableRegistry() {
+        return callableRegistry;
+    }
+
+    PbsRuntimeTypes types() {
+        return metadataIndex.types();
+    }
+
+    ReturnKind returnKind;
+    TypeRef resultErrorType;
     String serviceOwner;
     java.util.Map<String, Object> lastCallFacts = java.util.Map.of();
     private int nextLabelId = 0;
@@ -66,7 +86,7 @@ final class PbsExecutableLoweringContext {
         return nameTable;
     }
 
-    Map<NameId, List<p.studio.compiler.models.IRReservedMetadata.HostMethodBinding>> hostByMethodName() {
+    Map<NameId, List<HostMethodBinding>> hostByMethodName() {
         return metadataIndex.hostByMethodName();
     }
 
@@ -74,7 +94,7 @@ final class PbsExecutableLoweringContext {
         return metadataIndex.builtinConstOwnerByNameId();
     }
 
-    Map<NameId, p.studio.compiler.models.IRReservedMetadata.BuiltinConstSurface> builtinConstByNameId() {
+    Map<NameId, BuiltinConstSurface> builtinConstByNameId() {
         return metadataIndex.builtinConstByNameId();
     }
 
@@ -82,7 +102,7 @@ final class PbsExecutableLoweringContext {
         return metadataIndex.globalSlotByNameId();
     }
 
-    Map<NameId, p.studio.compiler.pbs.ast.PbsAst.ConstDecl> constDeclByNameId() {
+    Map<NameId, ConstDecl> constDeclByNameId() {
         return metadataIndex.constDeclByNameId();
     }
 
@@ -94,7 +114,7 @@ final class PbsExecutableLoweringContext {
         return metadataIndex.builtinCanonicalBySourceType();
     }
 
-    Map<PbsIntrinsicOwnerMethodKey, List<p.studio.compiler.models.IRReservedMetadata.IntrinsicSurface>> intrinsicByOwnerAndMethod() {
+    Map<PbsIntrinsicOwnerMethodKey, List<IntrinsicSurface>> intrinsicByOwnerAndMethod() {
         return metadataIndex.intrinsicByOwnerAndMethod();
     }
 
@@ -102,73 +122,113 @@ final class PbsExecutableLoweringContext {
         return metadataIndex.intrinsicReturnOwnerByCanonical();
     }
 
-    p.studio.compiler.source.identifiers.CallableId exactLocalCallable(String name,
-            java.util.List<p.studio.compiler.pbs.ast.PbsAst.TypeRef> parameterTypes,
-            p.studio.compiler.pbs.ast.PbsAst.TypeRef returnType) {
-        return exactLocalCallable(name, parameterTypes, returnType, p.studio.compiler.pbs.ast.PbsAst.ReturnKind.PLAIN, null);
+    CallableId exactLocalCallable(
+            String name, java.util.List<TypeRef> parameterTypes, TypeRef returnType) {
+        return exactLocalCallable(name, parameterTypes, returnType, PbsAst.ReturnKind.PLAIN, null);
     }
 
-    p.studio.compiler.source.identifiers.CallableId exactLocalCallable(String name,
-            java.util.List<p.studio.compiler.pbs.ast.PbsAst.TypeRef> parameterTypes,
-            p.studio.compiler.pbs.ast.PbsAst.TypeRef returnType,
-            p.studio.compiler.pbs.ast.PbsAst.ReturnKind kind,
-            p.studio.compiler.pbs.ast.PbsAst.TypeRef errorType) {
+    CallableId exactLocalCallable(
+            String name,
+            java.util.List<TypeRef> parameterTypes,
+            TypeRef returnType,
+            ReturnKind kind,
+            TypeRef errorType) {
         for (var callable : callableRegistry.localCallables()) {
             var parameters = callable.functionDecl().parameters();
-            if (!callable.callableName().equals(name) || parameters.size() != parameterTypes.size()) continue;
-            boolean matches = (callable.functionDecl().returnKind() == p.studio.compiler.pbs.ast.PbsAst.ReturnKind.RESULT)
-                    == (kind == p.studio.compiler.pbs.ast.PbsAst.ReturnKind.RESULT)
-                    && types().key(callable.functionDecl().resultErrorType()).equals(types().key(errorType));
+            if (!callable.callableName().equals(name) || parameters.size() != parameterTypes.size())
+                continue;
+            boolean matches =
+                    (callable.functionDecl().returnKind() == PbsAst.ReturnKind.RESULT)
+                                    == (kind == PbsAst.ReturnKind.RESULT)
+                            && types().key(callable.functionDecl().resultErrorType())
+                                    .equals(types().key(errorType));
             for (int i = 0; i < parameters.size(); i++)
-                matches &= types().key(parameters.get(i).typeRef()).equals(types().key(parameterTypes.get(i)));
-            matches &= types().shapeKey(callable.functionDecl().returnType()).equals(types().shapeKey(returnType));
+                matches &=
+                        types().key(parameters.get(i).typeRef())
+                                .equals(types().key(parameterTypes.get(i)));
+            matches &=
+                    types().shapeKey(callable.functionDecl().returnType())
+                            .equals(types().shapeKey(returnType));
             if (matches) return callableRegistry.callableIdByDeclaration().get(callable);
         }
         var formatter = new PbsCallableShapeSurfaceService();
-        var inputs = "(" + parameterTypes.stream().map(formatter::typeSurfaceKey)
-                .collect(java.util.stream.Collectors.joining(",")) + ")->";
-        var output = returnType == null || returnType.kind() == p.studio.compiler.pbs.ast.PbsAst.TypeRefKind.UNIT
-                ? "unit" : formatter.typeSurfaceKey(returnType);
-        if (kind == p.studio.compiler.pbs.ast.PbsAst.ReturnKind.RESULT)
-            output = "result<" + formatter.typeSurfaceKey(errorType) + ">" + formatter.typeSurfaceKey(returnType);
+        var inputs =
+                "("
+                        + parameterTypes.stream()
+                                .map(formatter::typeSurfaceKey)
+                                .collect(Collectors.joining(","))
+                        + ")->";
+        var output =
+                returnType == null || returnType.kind() == PbsAst.TypeRefKind.UNIT
+                        ? "unit"
+                        : formatter.typeSurfaceKey(returnType);
+        if (kind == PbsAst.ReturnKind.RESULT)
+            output =
+                    "result<"
+                            + formatter.typeSurfaceKey(errorType)
+                            + ">"
+                            + formatter.typeSurfaceKey(returnType);
         final var expectedOutput = output;
-        var importedIds = callableIdsByNameAndArity().getOrDefault(new PbsCallableResolutionKey(nameTable().register(name), parameterTypes.size()), java.util.List.of());
+        var importedIds =
+                callableIdsByNameAndArity()
+                        .getOrDefault(
+                                new PbsCallableResolutionKey(
+                                        nameTable().register(name), parameterTypes.size()),
+                                java.util.List.of());
         var separator = name.indexOf('.');
-        var ownerDeclaration = separator < 0 ? null : types().contractTypes.declaration(types().sourceType(name.substring(0,separator)));
-        var candidates = callableSignatureByCallableId().entrySet().stream().filter(entry ->
-                importedIds.contains(entry.getKey()) && entry.getValue().arity() == parameterTypes.size()
-                && (ownerDeclaration == null || callableRegistry.ownerDeclarations().getOrDefault(entry.getKey(), java.util.Set.of()).isEmpty()
-                    || callableRegistry.ownerDeclarations().get(entry.getKey()).contains(ownerDeclaration.span()))
-                && normalizeShape(entry.getValue().typeShape()).equals(normalizeShape(inputs + expectedOutput))).toList();
+        var ownerDeclaration =
+                separator < 0
+                        ? null
+                        : types().contractTypes
+                                .declaration(types().sourceType(name.substring(0, separator)));
+        var candidates =
+                callableSignatureByCallableId().entrySet().stream()
+                        .filter(entry ->
+                                importedIds.contains(entry.getKey())
+                                        && entry.getValue().arity() == parameterTypes.size()
+                                        && (ownerDeclaration == null
+                                                || callableRegistry
+                                                        .ownerDeclarations()
+                                                        .getOrDefault(entry.getKey(), Set.of())
+                                                        .isEmpty()
+                                                || callableRegistry
+                                                        .ownerDeclarations()
+                                                        .get(entry.getKey())
+                                                        .contains(ownerDeclaration.span()))
+                                        && normalizeShape(entry.getValue().typeShape())
+                                                .equals(normalizeShape(inputs + expectedOutput)))
+                        .toList();
         if (candidates.size() == 1) return candidates.getFirst().getKey();
         return null;
     }
 
     private String normalizeShape(String shape) {
         var normalized = shape.replace(" ", "");
-        for (var alias : types().aliases.entrySet()) normalized = normalized.replaceAll(
-                "simple:" + java.util.regex.Pattern.quote(alias.getKey()) + "(?=[<>,()]|$)",
-                java.util.regex.Matcher.quoteReplacement("simple:" + alias.getValue()));
+        for (var alias : types().aliases.entrySet())
+            normalized =
+                    normalized.replaceAll(
+                            "simple:" + Pattern.quote(alias.getKey()) + "(?=[<>,()]|$)",
+                            Matcher.quoteReplacement("simple:" + alias.getValue()));
         return normalized;
     }
 
-    Map<PbsCallableResolutionKey, List<p.studio.compiler.source.identifiers.CallableId>> callableIdsByNameAndArity() {
+    Map<PbsCallableResolutionKey, List<CallableId>> callableIdsByNameAndArity() {
         return callableRegistry.callableIdsByNameAndArity();
     }
 
-    Map<p.studio.compiler.source.identifiers.CallableId, p.studio.compiler.source.tables.CallableSignatureRef> callableSignatureByCallableId() {
+    Map<CallableId, CallableSignatureRef> callableSignatureByCallableId() {
         return callableRegistry.callableSignatureByCallableId();
     }
 
-    Map<p.studio.compiler.source.identifiers.CallableId, Integer> returnSlotsByCallableId() {
+    Map<CallableId, Integer> returnSlotsByCallableId() {
         return callableRegistry.returnSlotsByCallableId();
     }
 
-    Map<p.studio.compiler.source.identifiers.CallableId, String> returnOwnerByCallableId() {
+    Map<CallableId, String> returnOwnerByCallableId() {
         return callableRegistry.returnOwnerByCallableId();
     }
 
-    Map<p.studio.compiler.source.identifiers.CallableId, PbsTupleProjection> tupleProjectionByCallableId() {
+    Map<CallableId, PbsTupleProjection> tupleProjectionByCallableId() {
         return callableRegistry.tupleProjectionByCallableId();
     }
 
@@ -187,9 +247,7 @@ final class PbsExecutableLoweringContext {
         return localOwnerByNameId.getOrDefault(nameTable.register(localName), "");
     }
 
-    void bindLocalOwner(
-            final String localName,
-            final String ownerCanonicalName) {
+    void bindLocalOwner(final String localName, final String ownerCanonicalName) {
         if (localName == null || localName.isBlank()) {
             return;
         }
@@ -222,7 +280,7 @@ final class PbsExecutableLoweringContext {
         return globalSlotByNameId().get(nameTable.register(globalName));
     }
 
-    p.studio.compiler.pbs.ast.PbsAst.ConstDecl resolveConstDecl(final String constName) {
+    ConstDecl resolveConstDecl(final String constName) {
         if (constName == null || constName.isBlank()) {
             return null;
         }
@@ -249,9 +307,7 @@ final class PbsExecutableLoweringContext {
         return declareLocalSlots(localName, 1);
     }
 
-    int declareLocalSlots(
-            final String localName,
-            final int slotCount) {
+    int declareLocalSlots(final String localName, final int slotCount) {
         final var nameId = nameTable.register(localName);
         final var existing = localSlotByNameId.get(nameId);
         if (existing != null) {
@@ -264,8 +320,7 @@ final class PbsExecutableLoweringContext {
     }
 
     void bindLocalTupleProjection(
-            final String localName,
-            final PbsTupleProjection tupleProjection) {
+            final String localName, final PbsTupleProjection tupleProjection) {
         if (localName == null || localName.isBlank()) {
             return;
         }
@@ -277,20 +332,29 @@ final class PbsExecutableLoweringContext {
         localTupleProjectionByNameId.put(nameId, tupleProjection);
     }
 
-    record ScopeSnapshot(Map<NameId, Integer> slots, Map<NameId, String> owners,
+    record ScopeSnapshot(
+            Map<NameId, Integer> slots,
+            Map<NameId, String> owners,
             Map<NameId, PbsTupleProjection> projections,
-            Map<String, p.studio.compiler.pbs.ast.PbsAst.TypeRef> types) {}
+            Map<String, TypeRef> types) {}
 
     ScopeSnapshot snapshotScope() {
-        return new ScopeSnapshot(new HashMap<>(localSlotByNameId), new HashMap<>(localOwnerByNameId),
-                new HashMap<>(localTupleProjectionByNameId), new HashMap<>(localTypes));
+        return new ScopeSnapshot(
+                new HashMap<>(localSlotByNameId),
+                new HashMap<>(localOwnerByNameId),
+                new HashMap<>(localTupleProjectionByNameId),
+                new HashMap<>(localTypes));
     }
 
     void restoreScope(ScopeSnapshot scope) {
-        localSlotByNameId.clear(); localSlotByNameId.putAll(scope.slots());
-        localOwnerByNameId.clear(); localOwnerByNameId.putAll(scope.owners());
-        localTupleProjectionByNameId.clear(); localTupleProjectionByNameId.putAll(scope.projections());
-        localTypes.clear(); localTypes.putAll(scope.types());
+        localSlotByNameId.clear();
+        localSlotByNameId.putAll(scope.slots());
+        localOwnerByNameId.clear();
+        localOwnerByNameId.putAll(scope.owners());
+        localTupleProjectionByNameId.clear();
+        localTupleProjectionByNameId.putAll(scope.projections());
+        localTypes.clear();
+        localTypes.putAll(scope.types());
     }
 
     int nextLocalSlot() {
@@ -305,9 +369,7 @@ final class PbsExecutableLoweringContext {
         return loopTargets;
     }
 
-    void pushLoop(
-            final String continueLabel,
-            final String breakLabel) {
+    void pushLoop(final String continueLabel, final String breakLabel) {
         loopTargets.push(new PbsLoopTargets(continueLabel, breakLabel));
     }
 

@@ -10,12 +10,14 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.event.ActionEvent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -32,11 +34,12 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 final class CodeStructureDialog {
     @FunctionalInterface
     interface Calls {
-        CompletionStage<CallHierarchyResult> query(CallHierarchyItem item, CallDirection direction,
-                                                    BooleanSupplier cancelled);
+        CompletionStage<CallHierarchyResult> query(
+                CallHierarchyItem item, CallDirection direction, BooleanSupplier cancelled);
     }
 
     private record Row(String name, DefinitionTarget target, CallHierarchyItem call) {}
+
     private record Page(String heading, List<Row> rows) {}
 
     private final AppearanceContext appearance;
@@ -53,17 +56,27 @@ final class CodeStructureDialog {
         dialogs = child;
     }
 
-    void links(List<EditorDocumentLink> links, Function<EditorDocumentLink, String> label,
-               BooleanSupplier current, Consumer<DefinitionTarget> picked) {
+    void links(
+            List<EditorDocumentLink> links,
+            Function<EditorDocumentLink, String> label,
+            BooleanSupplier current,
+            Consumer<DefinitionTarget> picked) {
         close();
         var session = new Session(false, current, picked);
         active = session;
         session.show();
-        session.display(links.stream().map(link -> new Row(label.apply(link), link.target(), null)).toList());
+        session.display(
+                links.stream()
+                        .map(link -> new Row(label.apply(link), link.target(), null))
+                        .toList());
     }
 
-    void calls(Executor worker, Function<BooleanSupplier, CompletionStage<CallHierarchyResult>> prepare, Calls query,
-               BooleanSupplier current, Consumer<DefinitionTarget> picked) {
+    void calls(
+            Executor worker,
+            Function<BooleanSupplier, CompletionStage<CallHierarchyResult>> prepare,
+            Calls query,
+            BooleanSupplier current,
+            Consumer<DefinitionTarget> picked) {
         close();
         var session = new Session(true, current, picked);
         active = session;
@@ -106,7 +119,8 @@ final class CodeStructureDialog {
             dialog.initOwner(owner);
             dialog.initModality(Modality.NONE);
             dialog.setResizable(true);
-            dialog.setTitle(appearance.text(calls ? "code.structure.calls" : "code.structure.links"));
+            dialog.setTitle(
+                    appearance.text(calls ? "code.structure.calls" : "code.structure.links"));
             var pane = dialog.getDialogPane();
             pane.setId(calls ? "code-call-hierarchy-dialog" : "code-document-links-dialog");
             var child = dialogs.get();
@@ -114,36 +128,53 @@ final class CodeStructureDialog {
             var open = new ButtonType(appearance.text("code.structure.open"), ButtonData.OK_DONE);
             pane.getButtonTypes().setAll(open, ButtonType.CANCEL);
             pane.lookupButton(open).setId("code-structure-open");
-            pane.lookupButton(open).disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
-            ((Button) pane.lookupButton(ButtonType.CANCEL)).setText(appearance.text("settings.cancel"));
+            pane.lookupButton(open)
+                    .disableProperty()
+                    .bind(list.getSelectionModel().selectedItemProperty().isNull());
+            ((Button) pane.lookupButton(ButtonType.CANCEL))
+                    .setText(appearance.text("settings.cancel"));
             pane.lookupButton(ButtonType.CANCEL).setId("code-structure-cancel");
             if (calls) {
                 incoming = direction(pane, "incoming");
                 outgoing = direction(pane, "outgoing");
                 sites = tool(pane, "sites");
-                sites.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
-                    var row = list.getSelectionModel().getSelectedItem();
-                    return row == null || row.call() == null || row.call().sites().isEmpty();
-                }, list.getSelectionModel().selectedItemProperty()));
-                sites.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-                    event.consume();
-                    var row = list.getSelectionModel().getSelectedItem();
-                    if (row == null || row.call() == null) return;
-                    remember();
-                    pane.setHeaderText(appearance.text("code.structure.sitesFor", row.name()));
-                    display(row.call().sites().stream().map(site -> new Row(row.name(), site, null)).toList());
-                });
+                sites.disableProperty()
+                        .bind(
+                                Bindings.createBooleanBinding(
+                                        () -> {
+                                            var row = list.getSelectionModel().getSelectedItem();
+                                            return row == null
+                                                    || row.call() == null
+                                                    || row.call().sites().isEmpty();
+                                        },
+                                        list.getSelectionModel().selectedItemProperty()));
+                sites.addEventFilter(
+                        ActionEvent.ACTION,
+                        event -> {
+                            event.consume();
+                            var row = list.getSelectionModel().getSelectedItem();
+                            if (row == null || row.call() == null) return;
+                            remember();
+                            pane.setHeaderText(
+                                    appearance.text("code.structure.sitesFor", row.name()));
+                            display(
+                                    row.call().sites().stream()
+                                            .map(site -> new Row(row.name(), site, null))
+                                            .toList());
+                        });
                 back = tool(pane, "back");
                 back.setDisable(true);
-                back.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-                    event.consume();
-                    if (history.isEmpty() || invalid) return;
-                    cancel();
-                    var page = history.removeLast();
-                    pane.setHeaderText(page.heading());
-                    display(page.rows());
-                    back.setDisable(history.isEmpty());
-                });
+                back.addEventFilter(
+                        ActionEvent.ACTION,
+                        event -> {
+                            event.consume();
+                            if (history.isEmpty() || invalid) return;
+                            cancel();
+                            var page = history.removeLast();
+                            pane.setHeaderText(page.heading());
+                            display(page.rows());
+                            back.setDisable(history.isEmpty());
+                        });
                 pane.setHeaderText(appearance.text("code.structure.documentLocal"));
             }
             list.setId("code-structure-results");
@@ -152,26 +183,36 @@ final class CodeStructureDialog {
             status.setWrapText(true);
             list.getStyleClass().add("code-picker-list");
             list.setPlaceholder(status);
-            list.setCellFactory(view -> new ListCell<>() {
-                @Override protected void updateItem(Row row, boolean empty) {
-                    super.updateItem(row, empty);
-                    setText(empty || row == null ? null : appearance.text("code.structure.result", row.name(),
-                            row.target().path(), row.target().start().line() + 1));
-                }
-            });
+            list.setCellFactory(view ->
+                    new ListCell<>() {
+                        @Override
+                        protected void updateItem(Row row, boolean empty) {
+                            super.updateItem(row, empty);
+                            setText(
+                                    empty || row == null
+                                            ? null
+                                            : appearance.text(
+                                                    "code.structure.result",
+                                                    row.name(),
+                                                    row.target().path(),
+                                                    row.target().start().line() + 1));
+                        }
+                    });
             pane.setContent(list);
-            dialog.setResultConverter(choice -> choice == open ? list.getSelectionModel().getSelectedItem() : null);
+            dialog.setResultConverter(
+                    choice -> choice == open ? list.getSelectionModel().getSelectedItem() : null);
             dialog.setOnHidden(event -> {
                 cancel();
                 if (active == this) active = null;
                 child.close();
                 var result = dialog.getResult();
-                if (!invalid && result != null && current.getAsBoolean()) picked.accept(result.target());
+                if (!invalid && result != null && current.getAsBoolean())
+                    picked.accept(result.target());
             });
             dialog.show();
         }
 
-        private Button tool(javafx.scene.control.DialogPane pane, String name) {
+        private Button tool(DialogPane pane, String name) {
             var type = new ButtonType(appearance.text("code.structure." + name), ButtonData.OTHER);
             pane.getButtonTypes().add(type);
             var button = (Button) pane.lookupButton(type);
@@ -179,22 +220,29 @@ final class CodeStructureDialog {
             return button;
         }
 
-        private Button direction(javafx.scene.control.DialogPane pane, String name) {
+        private Button direction(DialogPane pane, String name) {
             var button = tool(pane, name);
-            button.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
-                var row = list.getSelectionModel().getSelectedItem();
-                return row == null || row.call() == null;
-            }, list.getSelectionModel().selectedItemProperty()));
+            button.disableProperty()
+                    .bind(
+                            Bindings.createBooleanBinding(
+                                    () -> {
+                                        var row = list.getSelectionModel().getSelectedItem();
+                                        return row == null || row.call() == null;
+                                    },
+                                    list.getSelectionModel().selectedItemProperty()));
             return button;
         }
 
         private void remember() {
             if (history.size() == 32) history.removeFirst();
-            history.addLast(new Page(dialog.getDialogPane().getHeaderText(), List.copyOf(list.getItems())));
+            history.addLast(
+                    new Page(dialog.getDialogPane().getHeaderText(), List.copyOf(list.getItems())));
             back.setDisable(false);
         }
 
-        void load(Executor worker, Function<BooleanSupplier, CompletionStage<CallHierarchyResult>> operation) {
+        void load(
+                Executor worker,
+                Function<BooleanSupplier, CompletionStage<CallHierarchyResult>> operation) {
             if (invalid || !current.getAsBoolean()) {
                 stale();
                 return;
@@ -205,18 +253,33 @@ final class CodeStructureDialog {
             list.getItems().clear();
             status.setText(appearance.text("code.structure.pending"));
             try {
-                CompletableFuture.supplyAsync(() -> operation.apply(token::get), worker).thenCompose(stage -> stage)
-                        .whenComplete((result, failure) -> Platform.runLater(() -> {
-                            if (active != this || token.get() || request != token) return;
-                            request = null;
-                            if (!current.getAsBoolean() || result != null && result.status() == StructureStatus.STALE) stale();
-                            else if (failure != null || result == null) feedback("unavailable");
-                            else switch (result.status()) {
-                                case READY -> display(result.items().stream().map(item -> new Row(item.name(), item.target(), item)).toList());
-                                case UNSUPPORTED -> feedback("unsupported");
-                                default -> feedback("unavailable");
-                            }
-                        }));
+                CompletableFuture.supplyAsync(() -> operation.apply(token::get), worker)
+                        .thenCompose(stage -> stage)
+                        .whenComplete((result, failure) ->
+                                Platform.runLater(() -> {
+                                    if (active != this || token.get() || request != token) return;
+                                    request = null;
+                                    if (!current.getAsBoolean()
+                                            || result != null
+                                                    && result.status() == StructureStatus.STALE)
+                                        stale();
+                                    else if (failure != null || result == null)
+                                        feedback("unavailable");
+                                    else
+                                        switch (result.status()) {
+                                            case READY ->
+                                                    display(
+                                                            result.items().stream()
+                                                                    .map(item ->
+                                                                            new Row(
+                                                                                    item.name(),
+                                                                                    item.target(),
+                                                                                    item))
+                                                                    .toList());
+                                            case UNSUPPORTED -> feedback("unsupported");
+                                            default -> feedback("unavailable");
+                                        }
+                                }));
             } catch (RuntimeException rejected) {
                 cancel();
                 feedback("unavailable");
@@ -224,15 +287,22 @@ final class CodeStructureDialog {
         }
 
         private void wire(Button button, Executor worker, Calls query, CallDirection direction) {
-            button.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-                event.consume();
-                var selected = list.getSelectionModel().getSelectedItem();
-                if (selected == null || selected.call() == null) return;
-                remember();
-                dialog.getDialogPane().setHeaderText(appearance.text(direction == CallDirection.INCOMING
-                        ? "code.structure.incomingFor" : "code.structure.outgoingFor", selected.name()));
-                load(worker, token -> query.query(selected.call(), direction, token));
-            });
+            button.addEventFilter(
+                    ActionEvent.ACTION,
+                    event -> {
+                        event.consume();
+                        var selected = list.getSelectionModel().getSelectedItem();
+                        if (selected == null || selected.call() == null) return;
+                        remember();
+                        dialog.getDialogPane()
+                                .setHeaderText(
+                                        appearance.text(
+                                                direction == CallDirection.INCOMING
+                                                        ? "code.structure.incomingFor"
+                                                        : "code.structure.outgoingFor",
+                                                selected.name()));
+                        load(worker, token -> query.query(selected.call(), direction, token));
+                    });
         }
 
         void display(List<Row> rows) {

@@ -1,6 +1,15 @@
 package p.studio.app;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static p.studio.app.StudioDesktopEditorSupport.*;
+import static p.studio.app.StudioDesktopTreeSupport.*;
+import static p.studio.app.StudioDesktopUiSupport.*;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
 import javafx.scene.control.Button;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.Tab;
@@ -17,44 +26,76 @@ import p.studio.app.operation.ExecutorOperationExecutor;
 import p.studio.core.project.*;
 import p.studio.core.session.LspLifecyclePort;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.Executors;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static p.studio.app.StudioDesktopEditorSupport.*;
-import static p.studio.app.StudioDesktopTreeSupport.*;
-import static p.studio.app.StudioDesktopUiSupport.*;
-
 @Tag("integration")
 class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
     @TempDir Path temporary;
 
-    @BeforeAll static void start() throws Exception { startFx(); }
-    @AfterAll static void end() { endFx(); }
+    @BeforeAll
+    static void start() throws Exception {
+        startFx();
+    }
 
-    @Test void codeEditsSavesReopensAndGuardsWindowAndTabClosure() throws Exception {
+    @AfterAll
+    static void end() {
+        endFx();
+    }
+
+    @Test
+    void codeEditsSavesReopensAndGuardsWindowAndTabClosure() throws Exception {
         var mapper = new ObjectMapper();
         var setups = new ProjectLocalStudioSetupStore(mapper);
         var catalog = new ProjectCatalogService(temporary.resolve("projects"), mapper, setups);
         var known = new KnownProjectsService(temporary.resolve("known.txt"), catalog);
-        var windows = new p.studio.core.project.preferences.JsonWindowStateStore(temporary.resolve("windows.json"), mapper);
-        var ref = catalog.createProject(new ProjectCreationRequest("Edit and save", catalog.projectsRoot(),
-                "pbs", 1, ProjectTarget.Game, "src", 4, null));
+        var windows =
+                new p.studio.core.project.preferences.JsonWindowStateStore(
+                        temporary.resolve("windows.json"), mapper);
+        var ref =
+                catalog.createProject(
+                        new ProjectCreationRequest(
+                                "Edit and save",
+                                catalog.projectsRoot(),
+                                "pbs",
+                                1,
+                                ProjectTarget.Game,
+                                "src",
+                                4,
+                                null));
         var target = ref.rootPath().resolve("editor.txt");
         Files.writeString(target, "\uFEFFfirst\r\nsecond\r\n");
         Files.writeString(ref.rootPath().resolve("other.txt"), "other");
-        var lsp = new LspLifecyclePort() {
-            @Override public void boot(ProjectReference project) {}
-            @Override public void shutdown(ProjectReference project) {}
-        };
+        var lsp =
+                new LspLifecyclePort() {
+                    @Override
+                    public void boot(ProjectReference project) {}
+
+                    @Override
+                    public void shutdown(ProjectReference project) {}
+                };
         try (var operations = Executors.newSingleThreadExecutor();
-             var sessions = new StudioApplicationConfiguration().projectSessionFactory(
-                     new ProjectLocalStudioStateStore(mapper), setups, lsp, new ProjectAccessRegistry(),
-                     new ExecutorOperationExecutor(operations), p.studio.api.automation.AutomationConnectionLifecycle.none(),
-                     p.studio.api.automation.AgentIntegrationPreparation.unavailable(), null, null, null);
-             var h = launch(catalog, known, setups, windows, noRuntimeSettings(), null, sessions)) {
+                var sessions =
+                        new StudioApplicationConfiguration()
+                                .projectSessionFactory(
+                                        new ProjectLocalStudioStateStore(mapper),
+                                        setups,
+                                        lsp,
+                                        new ProjectAccessRegistry(),
+                                        new ExecutorOperationExecutor(operations),
+                                        p.studio.api.automation.AutomationConnectionLifecycle
+                                                .none(),
+                                        p.studio.api.automation.AgentIntegrationPreparation
+                                                .unavailable(),
+                                        null,
+                                        null,
+                                        null);
+                var h =
+                        launch(
+                                catalog,
+                                known,
+                                setups,
+                                windows,
+                                noRuntimeSettings(),
+                                null,
+                                sessions)) {
             try {
                 openCode(h, ref);
                 var files = showFilesForOpening(h);
@@ -74,13 +115,23 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
                     assertTrue(h.stage().getScene().lookup("#code-command-save").isDisabled());
                     editorCall(editor, "redo");
                     assertTrue(activeDocumentIs(h.stage(), "editor.txt", "Modified"));
-                    editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.S,
-                            false, true, false, false));
+                    editor.fireEvent(
+                            new KeyEvent(
+                                    KeyEvent.KEY_PRESSED,
+                                    "",
+                                    "",
+                                    KeyCode.S,
+                                    false,
+                                    true,
+                                    false,
+                                    false));
                     return null;
                 });
                 await(() -> Files.readString(target).equals("\uFEFFa😀z\r\nsecond\r\n"));
-                await(() -> fx(() -> h.stage().getScene().lookup("#code-command-save").isDisabled()
-                        && !activeDocumentIs(h.stage(), "editor.txt", "Saving")));
+                await(() ->
+                        fx(() ->
+                                h.stage().getScene().lookup("#code-command-save").isDisabled()
+                                        && !activeDocumentIs(h.stage(), "editor.txt", "Saving")));
                 fx(() -> {
                     editorCall(editor, "undo");
                     assertEquals("first\nsecond\n", editorText(editor));
@@ -101,13 +152,16 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
                     replaceEditorText(editor, 0, 7, "kept");
                     return null;
                 });
-                await(() -> fx(() -> !h.stage().getScene().lookup("#code-command-save").isDisabled()
-                        && activeDocumentIs(h.stage(), "editor.txt", "Modified")));
+                await(() ->
+                        fx(() ->
+                                !h.stage().getScene().lookup("#code-command-save").isDisabled()
+                                        && activeDocumentIs(h.stage(), "editor.txt", "Modified")));
                 assertEquals("\uFEFFtoolbar\r\nsecond\r\n", Files.readString(target));
 
                 fx(() -> {
                     var tab = openDocumentTabs(h.stage()).getSelectionModel().getSelectedItem();
-                    javafx.event.Event.fireEvent(tab, new javafx.event.Event(Tab.TAB_CLOSE_REQUEST_EVENT));
+                    javafx.event.Event.fireEvent(
+                            tab, new javafx.event.Event(Tab.TAB_CLOSE_REQUEST_EVENT));
                     assertTrue(openDocumentTabs(h.stage()).getTabs().contains(tab));
                     return null;
                 });
@@ -115,18 +169,30 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
                 fx(() -> {
                     assertSame(editor, activeDocumentEditor(h.stage()));
                     assertEquals("kept\nsecond\n", editorText(editor));
-                    h.stage().fireEvent(new javafx.stage.WindowEvent(h.stage(), javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST));
+                    h.stage()
+                            .fireEvent(
+                                    new javafx.stage.WindowEvent(
+                                            h.stage(),
+                                            javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST));
                     return null;
                 });
 
                 var session = fx(h.window()::projectSession);
                 var request = new ProjectSourceReader.FileEntry("other.txt");
-                var otherSnapshot = (ProjectSourceReader.Snapshot) session.sourceReader().orElseThrow().read(request, () -> false);
+                var otherSnapshot =
+                        (ProjectSourceReader.Snapshot)
+                                session.sourceReader().orElseThrow().read(request, () -> false);
                 var documents = session.documents().orElseThrow();
-                var other = documents.open((ProjectDocuments.Prepared) documents.prepare(request, otherSnapshot, () -> false));
+                var other =
+                        documents.open(
+                                (ProjectDocuments.Prepared)
+                                        documents.prepare(request, otherSnapshot, () -> false));
                 other.replace(other.snapshot().revision(), 0, 5, "now dirty");
                 answerDocumentClose("discard");
-                assertSame(session, fx(h.window()::projectSession), "A target that was initially clean changed during confirmation");
+                assertSame(
+                        session,
+                        fx(h.window()::projectSession),
+                        "A target that was initially clean changed during confirmation");
                 assertEquals("kept\nsecond\n", fx(() -> editorText(editor)));
                 other.replace(other.snapshot().revision(), 0, "now dirty".length(), "other");
 
@@ -136,8 +202,11 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
                 assertSame(session, fx(h.window()::projectSession));
                 fx(() -> {
                     var menu = (MenuBar) h.stage().getScene().lookup("#studio-menus");
-                    menu.getMenus().getFirst().getItems().stream().filter(item -> "studio-quit".equals(item.getId()))
-                            .findFirst().orElseThrow().fire();
+                    menu.getMenus().getFirst().getItems().stream()
+                            .filter(item -> "studio-quit".equals(item.getId()))
+                            .findFirst()
+                            .orElseThrow()
+                            .fire();
                     return null;
                 });
                 answerDocumentClose("cancel");
@@ -149,7 +218,9 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
                     return null;
                 });
                 answerDocumentClose("save");
-                await(() -> fx(() -> activeDocumentIs(h.stage(), "editor.txt", "file changed on disk")));
+                await(() ->
+                        fx(() ->
+                                activeDocumentIs(h.stage(), "editor.txt", "file changed on disk")));
                 assertEquals("kept\nsecond\n", fx(() -> editorText(editor)));
                 assertEquals("\uFEFFexternal\r\n", Files.readString(target));
                 fx(() -> {
@@ -176,6 +247,4 @@ class StudioCodeDocumentDesktopTest extends StudioDesktopWindowSupport {
             }
         }
     }
-
-
 }

@@ -1,13 +1,30 @@
 package p.studio.compiler.services;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
+import p.studio.api.project.ScenePlayComposition;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.messages.FrontendPhaseContext;
+import p.studio.compiler.messages.HostAdmissionContext;
 import p.studio.compiler.models.*;
+import p.studio.compiler.models.registry.IRRegistry.Builtin;
 import p.studio.compiler.pbs.PbsHostAdmissionErrors;
 import p.studio.compiler.pbs.linking.PbsLinkErrors;
 import p.studio.compiler.pbs.semantics.PbsSemanticsErrors;
@@ -15,6 +32,7 @@ import p.studio.compiler.pbs.stdlib.InterfaceModuleLoader;
 import p.studio.compiler.pbs.stdlib.StdlibEnvironment;
 import p.studio.compiler.pbs.stdlib.StdlibEnvironmentResolver;
 import p.studio.compiler.pbs.stdlib.StdlibModuleSource;
+import p.studio.compiler.source.diagnostics.DiagnosticPhase;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ProjectId;
@@ -24,20 +42,9 @@ import p.studio.compiler.utilities.SourceProviderFactory;
 import p.studio.utilities.logs.LogAggregator;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 class PBSFrontendPhaseServiceTest {
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void inheritedContractBindingsAreVisibleToSiblingFiles() throws IOException {
@@ -52,21 +59,43 @@ class PBSFrontendPhaseServiceTest {
         var actorSource = game.resolve("actor.pbs");
         var useSource = game.resolve("use.pbs");
         var gameBarrel = game.resolve("mod.barrel");
-        Files.writeString(baseSource, "declare mixin Root; declare contract Marker {} sealed implements Marker for Root using value {}");
+        Files.writeString(
+                baseSource,
+                "declare mixin Root; declare contract Marker {} sealed implements Marker for Root using value {}");
         Files.writeString(baseBarrel, "pub mixin Root; pub contract Marker;");
-        Files.writeString(actorSource, "import { Root } from @app:base; declare struct Actor with Root;");
-        Files.writeString(useSource, "fn make_actor() -> Actor { return new Actor(); } [Frame] fn frame() -> void { let actor = make_actor(); }");
+        Files.writeString(
+                actorSource, "import { Root } from @app:base; declare struct Actor with Root;");
+        Files.writeString(
+                useSource,
+                "fn make_actor() -> Actor { return new Actor(); } [Frame] fn frame() -> void { let actor = make_actor(); }");
         Files.writeString(gameBarrel, "pub struct Actor; pub fn make_actor() -> Actor;");
         var projects = new ProjectTable();
         var files = new FileTable(1);
-        var project = projects.register(ProjectDescriptor.builder().rootPath(projectRoot).name("app").version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
+        var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
         for (var path : List.of(baseSource, baseBarrel, actorSource, useSource, gameBarrel))
             registerFile(project, projectRoot, path, files);
-        var context = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), AppMode.Game);
+        var context =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        AppMode.Game);
         var diagnostics = DiagnosticSink.empty();
-        new PBSFrontendPhaseService().compile(context, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertFalse(diagnostics.hasErrors(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        new PBSFrontendPhaseService()
+                .compile(context, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
@@ -78,7 +107,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 [Frame]
                 fn frame() -> void {
                   let asset: Addressable = assets.ui.panel;
@@ -91,46 +122,74 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game,
-                p.studio.compiler.messages.HostAdmissionContext.permissiveDefault(),
-                new FESurfaceContext(ReadOnlyList.wrap(List.of(new Addressable("assets.ui.panel", 91),
-                        new Addressable("assets.audio.storm-eagle", 27, null, java.util.Map.of(), java.util.Map.of(),
-                                "sound_bank", true, java.util.Map.of("sound:low-kick", 13))))));
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game,
+                        HostAdmissionContext.permissiveDefault(),
+                        new FESurfaceContext(
+                                ReadOnlyList.wrap(
+                                        List.of(
+                                                new Addressable("assets.ui.panel", 91),
+                                                new Addressable(
+                                                        "assets.audio.storm-eagle",
+                                                        27,
+                                                        null,
+                                                        Map.of(),
+                                                        Map.of(),
+                                                        "sound_bank",
+                                                        true,
+                                                        Map.of("sound:low-kick", 13))))));
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertEquals(0, diagnostics.errorCount(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertEquals(
+                0,
+                diagnostics.errorCount(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
         assertEquals(0, diagnostics.warningCount());
-        final var frameFn = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "frame".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        assertTrue(frameFn.instructions().stream().anyMatch(instruction ->
-                instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.PUSH_I32
-                        && "91".equals(instruction.label())));
-        var constants = frameFn.instructions().stream().filter(instruction ->
-                instruction.kind() == IRBackendExecutableFunction.InstructionKind.PUSH_I32)
-                .map(instruction -> instruction.label()).toList();
+        final var frameFn =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "frame".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(
+                frameFn.instructions().stream()
+                        .anyMatch(instruction ->
+                                instruction.kind()
+                                                == p.studio.compiler.models
+                                                        .IRBackendExecutableFunction.InstructionKind
+                                                        .PUSH_I32
+                                        && "91".equals(instruction.label())));
+        var constants =
+                frameFn.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == IRBackendExecutableFunction.InstructionKind.PUSH_I32)
+                        .map(instruction -> instruction.label())
+                        .toList();
         assertTrue(constants.containsAll(List.of("27", "13")), constants.toString());
     }
 
@@ -143,7 +202,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 fn pure() -> int { return 1; }
 
                 [Frame]
@@ -156,39 +217,48 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
         assertEquals(1, diagnostics.warningCount());
         assertEquals(0, diagnostics.errorCount());
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.W_SEM_IGNORED_VALUE.name())));
-        final var frameFn = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "frame".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        assertTrue(frameFn.instructions().stream().anyMatch(instruction ->
-                instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.POP));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode().equals(PbsSemanticsErrors.W_SEM_IGNORED_VALUE.name())));
+        final var frameFn =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "frame".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(
+                frameFn.instructions().stream()
+                        .anyMatch(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.POP));
     }
 
     @Test
@@ -207,31 +277,39 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
         registerFile(projectId, projectRoot, invalidBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d -> d.getCode().equals(PbsLinkErrors.E_LINK_INVALID_BARREL_FILENAME.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_INVALID_BARREL_FILENAME
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
     }
 
@@ -247,13 +325,17 @@ class PBSFrontendPhaseServiceTest {
         final var validSource = validModulePath.resolve("source.pbs");
         final var validBarrel = validModulePath.resolve("mod.barrel");
         final var invalidSource = invalidModulePath.resolve("source.pbs");
-        Files.writeString(validSource, """
+        Files.writeString(
+                validSource,
+                """
                 fn good(v: int) -> int {
                   return v;
                 }
                 """);
         Files.writeString(validBarrel, "pub fn good(v: int) -> int;");
-        Files.writeString(invalidSource, """
+        Files.writeString(
+                invalidSource,
+                """
                 fn bad(v: int) -> int {
                   return v;
                 }
@@ -261,32 +343,36 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, validSource, fileTable);
         registerFile(projectId, projectRoot, validBarrel, fileTable);
         registerFile(projectId, projectRoot, invalidSource, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_MISSING_BARREL.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode().equals(PbsLinkErrors.E_LINK_MISSING_BARREL.name())));
         assertEquals(1, irBackend.getFunctions().size());
         assertEquals("good", irBackend.getFunctions().getFirst().name());
     }
@@ -302,7 +388,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceA = moduleAPath.resolve("source.pbs");
         final var barrelA = moduleAPath.resolve("mod.barrel");
-        Files.writeString(sourceA, """
+        Files.writeString(
+                sourceA,
+                """
                 fn target() -> int {
                   return 1;
                 }
@@ -311,7 +399,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceB = moduleBPath.resolve("source.pbs");
         final var barrelB = moduleBPath.resolve("mod.barrel");
-        Files.writeString(sourceB, """
+        Files.writeString(
+                sourceB,
+                """
                 import { target } from @app:a;
 
                 fn caller() -> int {
@@ -324,53 +414,69 @@ class PBSFrontendPhaseServiceTest {
                   return;
                 }
                 """);
-        Files.writeString(barrelB, """
+        Files.writeString(
+                barrelB,
+                """
                 pub fn caller() -> int;
                 pub fn frame() -> void;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceA, fileTable);
         registerFile(projectId, projectRoot, barrelA, fileTable);
         registerFile(projectId, projectRoot, sourceB, fileTable);
         registerFile(projectId, projectRoot, barrelB, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertEquals(0, diagnostics.errorCount(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertEquals(
+                0,
+                diagnostics.errorCount(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
         assertEquals(1, diagnostics.warningCount());
 
-        final var targetFn = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "target".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        final var callerFn = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "caller".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        final var callInstruction = callerFn.instructions().stream()
-                .filter(instruction -> instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_FUNC)
-                .findFirst()
-                .orElseThrow();
+        final var targetFn =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "target".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        final var callerFn =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "caller".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        final var callInstruction =
+                callerFn.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.CALL_FUNC)
+                        .findFirst()
+                        .orElseThrow();
 
         assertNotNull(callInstruction.calleeModuleId());
         assertEquals(targetFn.moduleId().getIndex(), callInstruction.calleeModuleId().getIndex());
@@ -386,48 +492,61 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 [Frame]
                 fn frame() -> void { return; }
                 fn sum(a: int, b: int) -> int { return a + b; }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn frame() -> void;
                 pub fn sum(a: int, b: int) -> int;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
         assertTrue(diagnostics.isEmpty());
         assertEquals(2, irBackend.getFunctions().size());
-        assertTrue(irBackend.getExecutableFunctions().stream().anyMatch(function -> "frame".equals(function.callableName())));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .anyMatch(function -> "frame".equals(function.callableName())));
         assertNotNull(irBackend.getLifecycleDeclaration());
-        assertEquals(IRLifecycleCallableRole.FRAME_ROOT, irBackend.getLifecycleDeclaration().frameRoot().role());
-        assertTrue(irBackend.getSyntheticFunctions().stream().noneMatch(function ->
-                function.kind() == IRSyntheticCallableKind.PUBLISHED_FRAME_WRAPPER));
+        assertEquals(
+                IRLifecycleCallableRole.FRAME_ROOT,
+                irBackend.getLifecycleDeclaration().frameRoot().role());
+        assertTrue(
+                irBackend.getSyntheticFunctions().stream()
+                        .noneMatch(function ->
+                                function.kind()
+                                        == IRSyntheticCallableKind.PUBLISHED_FRAME_WRAPPER));
     }
 
     @Test
@@ -438,43 +557,54 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 fn frame() -> void { return; }
                 """);
         Files.writeString(modBarrel, "pub fn frame() -> void;");
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("main")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("main")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        new PBSFrontendPhaseService()
+                .compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                        d.getCode().equals(PbsSemanticsErrors.E_SEM_MISSING_PROJECT_FRAME.name())),
-                diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_MISSING_PROJECT_FRAME
+                                                        .name())),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
-    void shouldPublishSyntheticFrameWrapperAsEntrypointWhenLifecycleMarkersExist() throws IOException {
+    void shouldPublishSyntheticFrameWrapperAsEntrypointWhenLifecycleMarkersExist()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-lifecycle-wrapper");
         final var sourceRoot = projectRoot.resolve("src");
         final var modulePath = sourceRoot.resolve("game");
@@ -482,7 +612,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 declare global SCORE: int = 0;
 
                 [Init]
@@ -491,7 +623,9 @@ class PBSFrontendPhaseServiceTest {
                 [Frame]
                 fn frame() -> void { return; }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn boot() -> void;
                 pub fn frame() -> void;
                 pub global SCORE;
@@ -499,47 +633,66 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.isEmpty(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertTrue(
+                diagnostics.isEmpty(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
         assertNotNull(irBackend.getLifecycleDeclaration());
-        assertEquals(IRLifecycleCallableRole.PROJECT_INIT, irBackend.getLifecycleDeclaration().projectInit().role());
-        assertEquals(IRLifecycleCallableRole.FRAME_ROOT, irBackend.getLifecycleDeclaration().frameRoot().role());
-        final var scoreGlobal = irBackend.getGlobals().stream()
-                .filter(global -> "SCORE".equals(global.name()))
-                .findFirst()
-                .orElseThrow();
+        assertEquals(
+                IRLifecycleCallableRole.PROJECT_INIT,
+                irBackend.getLifecycleDeclaration().projectInit().role());
+        assertEquals(
+                IRLifecycleCallableRole.FRAME_ROOT,
+                irBackend.getLifecycleDeclaration().frameRoot().role());
+        final var scoreGlobal =
+                irBackend.getGlobals().stream()
+                        .filter(global -> "SCORE".equals(global.name()))
+                        .findFirst()
+                        .orElseThrow();
         assertEquals(IRGlobalVisibility.PUBLIC, scoreGlobal.visibility());
-        assertTrue(irBackend.getGlobals().stream().noneMatch(global -> global.hiddenKind() == IRHiddenGlobalKind.BOOT_GUARD));
-        assertTrue(irBackend.getSyntheticFunctions().stream().noneMatch(function ->
-                function.kind() == IRSyntheticCallableKind.MODULE_INIT
-                        || function.kind() == IRSyntheticCallableKind.PROJECT_INIT
-                        || function.kind() == IRSyntheticCallableKind.PUBLISHED_FRAME_WRAPPER));
+        assertTrue(
+                irBackend.getGlobals().stream()
+                        .noneMatch(global -> global.hiddenKind() == IRHiddenGlobalKind.BOOT_GUARD));
+        assertTrue(
+                irBackend.getSyntheticFunctions().stream()
+                        .noneMatch(function ->
+                                function.kind() == IRSyntheticCallableKind.MODULE_INIT
+                                        || function.kind() == IRSyntheticCallableKind.PROJECT_INIT
+                                        || function.kind()
+                                                == IRSyntheticCallableKind
+                                                        .PUBLISHED_FRAME_WRAPPER));
     }
 
     @Test
-    void shouldSynthesizePositiveTopic19FixtureAcrossFileInitProjectInitAndFrame() throws IOException {
+    void shouldSynthesizePositiveTopic19FixtureAcrossFileInitProjectInitAndFrame()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-topic-19-positive");
         final var sourceRoot = projectRoot.resolve("src");
         final var modulePath = sourceRoot.resolve("game");
@@ -548,20 +701,26 @@ class PBSFrontendPhaseServiceTest {
         final var globalsSource = modulePath.resolve("globals.pbs");
         final var mainSource = modulePath.resolve("main.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(globalsSource, """
+        Files.writeString(
+                globalsSource,
+                """
                 declare global SCORE: int = 0;
 
                 [Init]
                 fn warmup() -> void { return; }
                 """);
-        Files.writeString(mainSource, """
+        Files.writeString(
+                mainSource,
+                """
                 [Init]
                 fn boot() -> void { return; }
 
                 [Frame]
                 fn frame() -> void { return; }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn warmup() -> void;
                 pub fn boot() -> void;
                 pub fn frame() -> void;
@@ -570,44 +729,70 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("core")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("core")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, globalsSource, fileTable);
         registerFile(projectId, projectRoot, mainSource, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.isEmpty(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertTrue(
+                diagnostics.isEmpty(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
         assertNotNull(irBackend.getLifecycleDeclaration());
-        assertTrue(irBackend.getExecutableFunctions().stream().anyMatch(function ->
-                function.callableName().startsWith("__pbs.file_init$f")));
-        assertEquals(1, irBackend.getLifecycleDeclaration().modules().getFirst().fileInitFragments().size());
-        assertEquals(IRLifecycleCallableRole.PROJECT_INIT, irBackend.getLifecycleDeclaration().projectInit().role());
-        assertEquals(IRLifecycleCallableRole.FRAME_ROOT, irBackend.getLifecycleDeclaration().frameRoot().role());
-        assertTrue(irBackend.getGlobals().stream().anyMatch(global ->
-                "SCORE".equals(global.name()) && global.visibility() == IRGlobalVisibility.PUBLIC));
-        assertTrue(irBackend.getGlobals().stream().noneMatch(global -> global.hiddenKind() == IRHiddenGlobalKind.BOOT_GUARD));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .anyMatch(function ->
+                                function.callableName().startsWith("__pbs.file_init$f")));
+        assertEquals(
+                1,
+                irBackend
+                        .getLifecycleDeclaration()
+                        .modules()
+                        .getFirst()
+                        .fileInitFragments()
+                        .size());
+        assertEquals(
+                IRLifecycleCallableRole.PROJECT_INIT,
+                irBackend.getLifecycleDeclaration().projectInit().role());
+        assertEquals(
+                IRLifecycleCallableRole.FRAME_ROOT,
+                irBackend.getLifecycleDeclaration().frameRoot().role());
+        assertTrue(
+                irBackend.getGlobals().stream()
+                        .anyMatch(global ->
+                                "SCORE".equals(global.name())
+                                        && global.visibility() == IRGlobalVisibility.PUBLIC));
+        assertTrue(
+                irBackend.getGlobals().stream()
+                        .noneMatch(global -> global.hiddenKind() == IRHiddenGlobalKind.BOOT_GUARD));
     }
 
     @Test
-    void shouldPublishDependencyOrderedLifecycleModulesInsteadOfNameOrFileIdOrder() throws IOException {
+    void shouldPublishDependencyOrderedLifecycleModulesInsteadOfNameOrFileIdOrder()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-lifecycle-dep-order");
         final var sourceRoot = projectRoot.resolve("src");
         final var zzzPath = sourceRoot.resolve("zzz");
@@ -617,20 +802,26 @@ class PBSFrontendPhaseServiceTest {
 
         final var zzzSource = zzzPath.resolve("source.pbs");
         final var zzzBarrel = zzzPath.resolve("mod.barrel");
-        Files.writeString(zzzSource, """
+        Files.writeString(
+                zzzSource,
+                """
                 declare global WARM: int = 1;
 
                 [Init]
                 fn warmup() -> void { return; }
                 """);
-        Files.writeString(zzzBarrel, """
+        Files.writeString(
+                zzzBarrel,
+                """
                 pub fn warmup() -> void;
                 pub global WARM;
                 """);
 
         final var aaaSource = aaaPath.resolve("source.pbs");
         final var aaaBarrel = aaaPath.resolve("mod.barrel");
-        Files.writeString(aaaSource, """
+        Files.writeString(
+                aaaSource,
+                """
                 import { warmup } from @app:zzz;
 
                 [Init]
@@ -642,53 +833,69 @@ class PBSFrontendPhaseServiceTest {
                 [Frame]
                 fn frame() -> void { return; }
                 """);
-        Files.writeString(aaaBarrel, """
+        Files.writeString(
+                aaaBarrel,
+                """
                 pub fn boot() -> void;
                 pub fn frame() -> void;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, aaaSource, fileTable);
         registerFile(projectId, projectRoot, aaaBarrel, fileTable);
         registerFile(projectId, projectRoot, zzzSource, fileTable);
         registerFile(projectId, projectRoot, zzzBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertEquals(0, diagnostics.errorCount(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertEquals(
+                0,
+                diagnostics.errorCount(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
         final var declaration = irBackend.getLifecycleDeclaration();
         assertNotNull(declaration);
         assertEquals(2, declaration.modules().size());
-        final var firstModule = irBackend.getModulePool().get(declaration.modules().get(0).moduleId().getIndex());
-        final var secondModule = irBackend.getModulePool().get(declaration.modules().get(1).moduleId().getIndex());
+        final var firstModule =
+                irBackend.getModulePool().get(declaration.modules().get(0).moduleId().getIndex());
+        final var secondModule =
+                irBackend.getModulePool().get(declaration.modules().get(1).moduleId().getIndex());
         assertEquals("zzz", firstModule.pathSegments().getFirst());
         assertEquals("aaa", secondModule.pathSegments().getFirst());
         assertFalse(declaration.modules().get(0).fileInitFragments().isEmpty());
         assertEquals(IRLifecycleCallableRole.PROJECT_INIT, declaration.projectInit().role());
         assertEquals(IRLifecycleCallableRole.FRAME_ROOT, declaration.frameRoot().role());
-        assertTrue(irBackend.getSyntheticFunctions().stream().noneMatch(function ->
-                function.kind() == IRSyntheticCallableKind.MODULE_INIT
-                        || function.kind() == IRSyntheticCallableKind.PROJECT_INIT
-                        || function.kind() == IRSyntheticCallableKind.PUBLISHED_FRAME_WRAPPER));
+        assertTrue(
+                irBackend.getSyntheticFunctions().stream()
+                        .noneMatch(function ->
+                                function.kind() == IRSyntheticCallableKind.MODULE_INIT
+                                        || function.kind() == IRSyntheticCallableKind.PROJECT_INIT
+                                        || function.kind()
+                                                == IRSyntheticCallableKind
+                                                        .PUBLISHED_FRAME_WRAPPER));
     }
 
     @Test
@@ -705,31 +912,35 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("gfx-sdk")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .sourceKind(SourceKind.SDK_INTERFACE)
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("gfx-sdk")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .sourceKind(SourceKind.SDK_INTERFACE)
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertFalse(diagnostics.hasErrors(), diagnostics.stream().map(d -> d.getMessage()).toList().toString());
+        assertFalse(
+                diagnostics.hasErrors(),
+                diagnostics.stream().map(d -> d.getMessage()).toList().toString());
         assertEquals(0, irBackend.getFunctions().size());
         assertEquals(1, irBackend.getExecutableFunctions().size());
     }
@@ -743,7 +954,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 [BuiltinType(name = "Color", version = 1)]
                 declare builtin type Color(
                   pub r: int,
@@ -763,42 +976,56 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("gfx-sdk")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .sourceKind(SourceKind.SDK_INTERFACE)
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("gfx-sdk")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .sourceKind(SourceKind.SDK_INTERFACE)
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_UNRESOLVED_BARREL_ENTRY.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_MISSING_BARREL.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_UNRESOLVED_BARREL_ENTRY
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode().equals(PbsLinkErrors.E_LINK_MISSING_BARREL.name())));
         assertEquals(0, irBackend.getFunctions().size());
     }
 
     @Test
     void hostSignatureCarriesBothCapabilitiesWithoutComposerImport() throws IOException {
-        final var root = tempDir.resolve("multi-cap-sdk"); final var module = root.resolve("src/lab"); Files.createDirectories(module);
-        final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-        Files.writeString(source, """
+        final var root = tempDir.resolve("multi-cap-sdk");
+        final var module = root.resolve("src/lab");
+        Files.createDirectories(module);
+        final var source = module.resolve("source.pbs");
+        final var barrel = module.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                """
                 declare host Lab {
                     [Host(module = "scene_arena", name = "renderer_emit_world", version = 1)]
                     [Capability(name = "scene")] [Capability(name = "composer")]
@@ -806,16 +1033,48 @@ class PBSFrontendPhaseServiceTest {
                 }
                 """);
         Files.writeString(barrel, "");
-        final var projects = new ProjectTable(); final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("lab").version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(root.resolve("src")))).sourceKind(SourceKind.SDK_INTERFACE).build());
-        registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), AppMode.Game);
+        final var projects = new ProjectTable();
+        final var files = new FileTable(1);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("lab")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(root.resolve("src"))))
+                                .sourceKind(SourceKind.SDK_INTERFACE)
+                                .build());
+        registerFile(project, root, source, files);
+        registerFile(project, root, barrel, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        final var ir = new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        assertEquals(java.util.Set.of("scene", "composer"), new java.util.HashSet<>(ir.getReservedMetadata().requiredCapabilities().asList()));
-        assertEquals(java.util.Set.of("scene", "composer"), new java.util.HashSet<>(ir.getReservedMetadata().hostMethodBindings().get(0).requiredCapabilities().asList()));
+        final var ir =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        assertEquals(
+                Set.of("scene", "composer"),
+                new HashSet<>(ir.getReservedMetadata().requiredCapabilities().asList()));
+        assertEquals(
+                Set.of("scene", "composer"),
+                new HashSet<>(
+                        ir.getReservedMetadata()
+                                .hostMethodBindings()
+                                .get(0)
+                                .requiredCapabilities()
+                                .asList()));
     }
 
     @Test
@@ -827,7 +1086,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Gfx } from @sdk:gfx;
                 fn use() -> int { return 1; }
                 """);
@@ -835,57 +1096,72 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var stdlibModule = new StdlibModuleSource(
-                "sdk",
-                ReadOnlyList.wrap(List.of("gfx")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "gfx.pbs",
-                        """
-                        declare host Gfx {
-                          [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
-                          [Capability(name = "gfx2d")]
-                          fn draw(x: int, y: int) -> void;
-                        }
-                        """))),
-                "pub host Gfx;");
-        final var frontendService = new PBSFrontendPhaseService(
-                resolverForMajor(7, stdlibModule),
-                new InterfaceModuleLoader(2_000_000));
+        final var stdlibModule =
+                new StdlibModuleSource(
+                        "sdk",
+                        ReadOnlyList.wrap(List.of("gfx")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "gfx.pbs",
+                                                """
+                                                declare host Gfx {
+                                                  [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
+                                                  [Capability(name = "gfx2d")]
+                                                  fn draw(x: int, y: int) -> void;
+                                                }
+                                                """))),
+                        "pub host Gfx;");
+        final var frontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(7, stdlibModule), new InterfaceModuleLoader(2_000_000));
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                7,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        7,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = frontendService.compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                frontendService.compile(
+                        ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED
+                                                        .name())));
         assertEquals(1, irBackend.getFunctions().size());
         assertEquals("use", irBackend.getFunctions().getFirst().name());
     }
 
     @Test
-    void shouldReportReservedImportModuleNotFoundWhenStdlibResolverMissesModule() throws IOException {
+    void shouldReportReservedImportModuleNotFoundWhenStdlibResolverMissesModule()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-stdlib-missing");
         final var sourceRoot = projectRoot.resolve("src");
         final var modulePath = sourceRoot.resolve("app");
@@ -893,7 +1169,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { draw } from @sdk:gfx;
                 fn use() -> int { return 1; }
                 """);
@@ -901,35 +1179,41 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var frontendService = new PBSFrontendPhaseService(
-                resolverForMajor(7),
-                new InterfaceModuleLoader(2_100_000));
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                7,
-                AppMode.Game);
+        final var frontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(7), new InterfaceModuleLoader(2_100_000));
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        7,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = frontendService.compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                frontendService.compile(
+                        ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
     }
 
@@ -942,7 +1226,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Color } from @core:color;
                 declare contract Palette {
                   fn pick(base: Color) -> Color;
@@ -952,39 +1238,58 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
-        assertTrue(irBackend.getReservedMetadata().builtinTypeSurfaces().stream()
-                .anyMatch(t -> t.sourceTypeName().equals("Color") && t.fields().size() == 1));
+        assertTrue(
+                irBackend.getReservedMetadata().builtinTypeSurfaces().stream()
+                        .anyMatch(
+                                t -> t.sourceTypeName().equals("Color") && t.fields().size() == 1));
     }
 
     @Test
@@ -996,7 +1301,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Gfx } from @sdk:gfx;
                 declare contract Renderer {
                   fn render(gfx: Gfx) -> void;
@@ -1006,39 +1313,59 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowGfx") && h.sourceMethodName().equals("clear")));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowGfx")
+                                        && h.sourceMethodName().equals("clear")));
     }
 
     @Test
@@ -1050,7 +1377,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Assets } from @sdk:asset;
                 declare contract Loader {
                   fn load(assets: Assets) -> void;
@@ -1060,42 +1389,61 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_MODULE_NOT_FOUND
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_UNRESOLVED
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowAssets")
-                        && h.sourceMethodName().equals("load")
-                        && h.abiModule().equals("asset")
-                        && java.util.Objects.equals(h.assetLoweringParam(), 0)));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowAssets")
+                                        && h.sourceMethodName().equals("load")
+                                        && h.abiModule().equals("asset")
+                                        && Objects.equals(h.assetLoweringParam(), 0)));
     }
 
     @Test
@@ -1107,7 +1455,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Color } from @core:color;
                 import { Gfx } from @sdk:gfx;
 
@@ -1121,33 +1471,43 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())));
-        assertTrue(irBackend.getExecutableFunctions().stream().anyMatch(function -> "frame".equals(function.callableName())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .anyMatch(function -> "frame".equals(function.callableName())));
     }
 
     @Test
@@ -1159,7 +1519,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Color, RED, TRANSPARENT } from @core:color;
                 import { Gfx } from @sdk:gfx;
 
@@ -1178,51 +1540,90 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertFalse(diagnostics.hasErrors(),
-                "diagnostics=" + diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList());
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())),
-                "diagnostics=" + diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList());
-        final var intrinsicNames = irBackend.getExecutableFunctions().stream()
-                .flatMap(function -> function.instructions().stream())
-                .filter(instruction -> instruction.kind() == IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC)
-                .map(instruction -> instruction.intrinsicCall().canonicalName())
-                .toList();
+        assertFalse(
+                diagnostics.hasErrors(),
+                "diagnostics="
+                        + diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList());
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())),
+                "diagnostics="
+                        + diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList());
+        final var intrinsicNames =
+                irBackend.getExecutableFunctions().stream()
+                        .flatMap(function -> function.instructions().stream())
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == IRBackendExecutableFunction.InstructionKind
+                                                .CALL_INTRINSIC)
+                        .map(instruction -> instruction.intrinsicCall().canonicalName())
+                        .toList();
         assertTrue(intrinsicNames.contains("color.rgba"), "intrinsics=" + intrinsicNames);
         assertTrue(intrinsicNames.contains("color.html_rgba"), "intrinsics=" + intrinsicNames);
-        assertTrue(irBackend.getExecutableFunctions().stream().flatMap(f -> f.instructions().stream()).anyMatch(i -> i.kind() == IRBackendExecutableFunction.InstructionKind.BUILTIN_CONST && i.label().equals("color.red@1")));
-        assertTrue(irBackend.getExecutableFunctions().stream().flatMap(f -> f.instructions().stream()).anyMatch(i -> i.kind() == IRBackendExecutableFunction.InstructionKind.BUILTIN_CONST && i.label().equals("color.transparent@1")));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .flatMap(f -> f.instructions().stream())
+                        .anyMatch(i ->
+                                i.kind()
+                                                == IRBackendExecutableFunction.InstructionKind
+                                                        .BUILTIN_CONST
+                                        && i.label().equals("color.red@1")));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .flatMap(f -> f.instructions().stream())
+                        .anyMatch(i ->
+                                i.kind()
+                                                == IRBackendExecutableFunction.InstructionKind
+                                                        .BUILTIN_CONST
+                                        && i.label().equals("color.transparent@1")));
     }
 
     @Test
     void nativeSceneOptInCompilesTransformMethods() throws IOException {
-        final var root = tempDir.resolve("native-scene-opt-in"); final var sourceRoot = root.resolve("src"); final var module = sourceRoot.resolve("app");
-        Files.createDirectories(module); final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-        Files.writeString(source, """
+        final var root = tempDir.resolve("native-scene-opt-in");
+        final var sourceRoot = root.resolve("src");
+        final var module = sourceRoot.resolve("app");
+        Files.createDirectories(module);
+        final var source = module.resolve("source.pbs");
+        final var barrel = module.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                """
                 import { NativeScene } from @core:scene/native;
                 import { Transform2D } from @core:scene/arena;
                 import { Vec2 } from @core:math;
@@ -1234,22 +1635,53 @@ class PBSFrontendPhaseServiceTest {
                 [Frame] fn frame() -> void {}
                 """);
         Files.writeString(barrel, "pub fn frame() -> void;");
-        final var projects = new ProjectTable(); final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
-        registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game);
+        final var projects = new ProjectTable();
+        final var files = new FileTable(1);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
+        registerFile(project, root, source, files);
+        registerFile(project, root, barrel, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        final var ir = new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        assertTrue(ir.getReservedMetadata().hostMethodBindings().stream().anyMatch(h -> h.abiModule().equals("scene_arena")));
+        final var ir =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        assertTrue(
+                ir.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h -> h.abiModule().equals("scene_arena")));
     }
 
     @Test
     void nativeTransformInternalOperationsAndBackingConstructorAreNotPublic() throws IOException {
         final var root = tempDir.resolve("native-scene-private");
-        final var sourceRoot = root.resolve("src"); final var module = sourceRoot.resolve("app");
-        Files.createDirectories(module); final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-        Files.writeString(source, """
+        final var sourceRoot = root.resolve("src");
+        final var module = sourceRoot.resolve("app");
+        Files.createDirectories(module);
+        final var source = module.resolve("source.pbs");
+        final var barrel = module.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                """
                 import { NativeScene } from @core:scene/native;
                 import { GameObject, Transform2D, Arena as ArenaAlias, SpriteRenderer as RendererAlias, LiveBehaviour as SlotAlias } from @core:scene/arena;
                 import { LiveScene as LiveAlias } from @core:scene;
@@ -1297,88 +1729,225 @@ class PBSFrontendPhaseServiceTest {
                 [Frame] fn frame() -> void {}
                 """);
         Files.writeString(barrel, "pub fn frame() -> void;");
-        final var projects = new ProjectTable(); final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
-        registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game);
+        final var projects = new ProjectTable();
+        final var files = new FileTable(1);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
+        registerFile(project, root, source, files);
+        registerFile(project, root, barrel, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertTrue(diagnostics.errorCount() >= 10, () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        assertTrue(diagnostics.stream().filter(d -> d.getCode().equals("E_SEM_STRUCT_CONSTRUCTION_ARITY")).count() >= 1);
-        assertTrue(diagnostics.stream().filter(d -> d.getCode().equals("E_SEM_SDK_PRIVATE_MEMBER")).count() >= 8);
-        assertTrue(diagnostics.stream().filter(d -> d.getCode().equals("E_SEM_FIELD_READ_ACCESS_DENIED")).count() >= 5);
-        assertTrue(diagnostics.stream().filter(d -> d.getCode().equals("E_SEM_FIELD_WRITE_ACCESS_DENIED")).count() >= 5);
+        new PBSFrontendPhaseService()
+                .compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertTrue(
+                diagnostics.errorCount() >= 10,
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        assertTrue(
+                diagnostics.stream()
+                                .filter(d -> d.getCode().equals("E_SEM_STRUCT_CONSTRUCTION_ARITY"))
+                                .count()
+                        >= 1);
+        assertTrue(
+                diagnostics.stream()
+                                .filter(d -> d.getCode().equals("E_SEM_SDK_PRIVATE_MEMBER"))
+                                .count()
+                        >= 8);
+        assertTrue(
+                diagnostics.stream()
+                                .filter(d -> d.getCode().equals("E_SEM_FIELD_READ_ACCESS_DENIED"))
+                                .count()
+                        >= 5);
+        assertTrue(
+                diagnostics.stream()
+                                .filter(d -> d.getCode().equals("E_SEM_FIELD_WRITE_ACCESS_DENIED"))
+                                .count()
+                        >= 5);
         var text = Files.readString(source);
-        for (var expected : java.util.Map.of(
-                "live.__loading_should_stop();", "E_SEM_SDK_PRIVATE_MEMBER",
-                "forged.__snapshot_activation();", "E_SEM_SDK_PRIVATE_MEMBER",
-                "let hiddenBacking = forged.nativeOwners;", "E_SEM_FIELD_READ_ACCESS_DENIED",
-                "forged.nativeOwners = new array<GameObject>(0);", "E_SEM_FIELD_WRITE_ACCESS_DENIED",
-                "let hiddenPainter = slot.nativePainter;", "E_SEM_FIELD_READ_ACCESS_DENIED",
-                "slot.nativePainter = none;", "E_SEM_FIELD_WRITE_ACCESS_DENIED").entrySet()) {
+        for (var expected :
+                Map.of(
+                                "live.__loading_should_stop();", "E_SEM_SDK_PRIVATE_MEMBER",
+                                "forged.__snapshot_activation();", "E_SEM_SDK_PRIVATE_MEMBER",
+                                "let hiddenBacking = forged.nativeOwners;",
+                                        "E_SEM_FIELD_READ_ACCESS_DENIED",
+                                "forged.nativeOwners = new array<GameObject>(0);",
+                                        "E_SEM_FIELD_WRITE_ACCESS_DENIED",
+                                "let hiddenPainter = slot.nativePainter;",
+                                        "E_SEM_FIELD_READ_ACCESS_DENIED",
+                                "slot.nativePainter = none;", "E_SEM_FIELD_WRITE_ACCESS_DENIED")
+                        .entrySet()) {
             int start = text.indexOf(expected.getKey());
             int end = start + expected.getKey().length();
-            assertTrue(diagnostics.stream().anyMatch(d -> d.getCode().equals(expected.getValue())
-                    && d.getSpan().getStart() >= start && d.getSpan().getStart() < end),
-                    () -> expected + " not reported at source line: " + diagnostics.stream().map(Object::toString).toList());
+            assertTrue(
+                    diagnostics.stream()
+                            .anyMatch(d ->
+                                    d.getCode().equals(expected.getValue())
+                                            && d.getSpan().getStart() >= start
+                                            && d.getSpan().getStart() < end),
+                    () ->
+                            expected
+                                    + " not reported at source line: "
+                                    + diagnostics.stream().map(Object::toString).toList());
         }
     }
 
     @Test
     void unusedSourceCannotEnableNativeSceneForRootLifecycle() throws IOException {
-        final var root = tempDir.resolve("native-scene-unused"); final var sourceRoot = root.resolve("src");
-        final var module = sourceRoot.resolve("app"); final var unused = sourceRoot.resolve("unused");
-        Files.createDirectories(module); Files.createDirectories(unused);
-        final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-        final var other = unused.resolve("source.pbs"); final var otherBarrel = unused.resolve("mod.barrel");
-        Files.writeString(source, """
+        final var root = tempDir.resolve("native-scene-unused");
+        final var sourceRoot = root.resolve("src");
+        final var module = sourceRoot.resolve("app");
+        final var unused = sourceRoot.resolve("unused");
+        Files.createDirectories(module);
+        Files.createDirectories(unused);
+        final var source = module.resolve("source.pbs");
+        final var barrel = module.resolve("mod.barrel");
+        final var other = unused.resolve("source.pbs");
+        final var otherBarrel = unused.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                """
                 import { Transform2D } from @core:scene/arena;
                 import { Vec2 } from @core:math;
                 fn move(transform: Transform2D) { transform.position_write(new Vec2(3.0, 4.0)); }
                 [Frame] fn frame() -> void {}
                 """);
         Files.writeString(barrel, "pub fn frame() -> void;");
-        Files.writeString(other, "import { NativeScene } from @core:scene/native;\nfn unused() -> void {}\n");
+        Files.writeString(
+                other, "import { NativeScene } from @core:scene/native;\nfn unused() -> void {}\n");
         Files.writeString(otherBarrel, "pub fn unused() -> void;");
-        final var projects = new ProjectTable(); final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
-        for (var file : List.of(source, barrel, other, otherBarrel)) registerFile(project, root, file, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game);
+        final var projects = new ProjectTable();
+        final var files = new FileTable(1);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
+        for (var file : List.of(source, barrel, other, otherBarrel))
+            registerFile(project, root, file, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        final var ir = new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        var withUnusedImport = ir.getReservedMetadata().hostMethodBindings().stream()
-                .filter(h -> h.abiModule().equals("scene_arena")).map(h -> h.abiMethod()).collect(java.util.stream.Collectors.toSet());
+        final var ir =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        var withUnusedImport =
+                ir.getReservedMetadata().hostMethodBindings().stream()
+                        .filter(h -> h.abiModule().equals("scene_arena"))
+                        .map(h -> h.abiMethod())
+                        .collect(Collectors.toSet());
         assertFalse(withUnusedImport.isEmpty());
         Files.writeString(other, "fn unused() -> void {}\n");
         final var secondDiagnostics = DiagnosticSink.empty();
-        final var withoutImport = new PBSFrontendPhaseService().compile(ctx, secondDiagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        final var withoutImport =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx,
+                                secondDiagnostics,
+                                LogAggregator.empty(),
+                                BuildingIssueSink.empty());
         assertFalse(secondDiagnostics.hasErrors());
-        assertEquals(withUnusedImport, withoutImport.getReservedMetadata().hostMethodBindings().stream()
-                .filter(h -> h.abiModule().equals("scene_arena")).map(h -> h.abiMethod()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(
+                withUnusedImport,
+                withoutImport.getReservedMetadata().hostMethodBindings().stream()
+                        .filter(h -> h.abiModule().equals("scene_arena"))
+                        .map(h -> h.abiMethod())
+                        .collect(Collectors.toSet()));
     }
 
     @Test
     void generatedScenePlaySelectsNativeOnlyForExplicitBuildContext() throws IOException {
         for (int mode : List.of(0, 1, 2)) {
             final var root = tempDir.resolve("generated-native-" + mode);
-            final var module = root.resolve("src/app"); Files.createDirectories(module);
-            final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-            Files.writeString(source, mode == 2 ? "[Frame] fn frame() -> void {}\n" : "fn helper() -> void {}\n");
-            Files.writeString(barrel, mode == 2 ? "pub fn frame() -> void;" : "pub fn helper() -> void;");
-            final var projects = new ProjectTable(); final var files = new FileTable(1);
-            final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(root.resolve("src")))).build());
-            registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-            var composition = new p.studio.api.project.ScenePlayComposition(List.of());
-            var assets = ReadOnlyList.wrap(List.of(new Addressable("assets.generated.scenePlay", 1, "ScenePlayDef", java.util.Map.of("initial", List.of()))));
-            var surface = new FESurfaceContext(assets, ReadOnlyList.empty(), java.util.Map.of(), composition);
+            final var module = root.resolve("src/app");
+            Files.createDirectories(module);
+            final var source = module.resolve("source.pbs");
+            final var barrel = module.resolve("mod.barrel");
+            Files.writeString(
+                    source,
+                    mode == 2 ? "[Frame] fn frame() -> void {}\n" : "fn helper() -> void {}\n");
+            Files.writeString(
+                    barrel, mode == 2 ? "pub fn frame() -> void;" : "pub fn helper() -> void;");
+            final var projects = new ProjectTable();
+            final var files = new FileTable(1);
+            final var project =
+                    projects.register(
+                            ProjectDescriptor.builder()
+                                    .rootPath(root)
+                                    .name("app")
+                                    .version("1.0.0")
+                                    .sourceRoots(ReadOnlyList.wrap(List.of(root.resolve("src"))))
+                                    .build());
+            registerFile(project, root, source, files);
+            registerFile(project, root, barrel, files);
+            var composition = new ScenePlayComposition(List.of());
+            var assets =
+                    ReadOnlyList.wrap(
+                            List.of(
+                                    new Addressable(
+                                            "assets.generated.scenePlay",
+                                            1,
+                                            "ScenePlayDef",
+                                            Map.of("initial", List.of()))));
+            var surface = new FESurfaceContext(assets, ReadOnlyList.empty(), Map.of(), composition);
             if (mode != 0) surface = surface.withExperimentalNativeScene();
-            final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game,
-                    p.studio.compiler.messages.HostAdmissionContext.permissiveDefault(), surface);
+            final var ctx =
+                    new FrontendPhaseContext(
+                            projects,
+                            files,
+                            new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                            1,
+                            AppMode.Game,
+                            HostAdmissionContext.permissiveDefault(),
+                            surface);
             final var diagnostics = DiagnosticSink.empty();
-            final var ir = new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-            assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-            assertTrue(ir.getReservedMetadata().hostMethodBindings().stream().anyMatch(h -> h.abiModule().equals("scene_arena")),
+            final var ir =
+                    new PBSFrontendPhaseService()
+                            .compile(
+                                    ctx,
+                                    diagnostics,
+                                    LogAggregator.empty(),
+                                    BuildingIssueSink.empty());
+            assertFalse(
+                    diagnostics.hasErrors(),
+                    () ->
+                            diagnostics.stream()
+                                    .map(d -> d.getCode() + ":" + d.getMessage())
+                                    .toList()
+                                    .toString());
+            assertTrue(
+                    ir.getReservedMetadata().hostMethodBindings().stream()
+                            .anyMatch(h -> h.abiModule().equals("scene_arena")),
                     "Core scene ABI must be present in mode " + mode);
         }
     }
@@ -1391,7 +1960,9 @@ class PBSFrontendPhaseServiceTest {
         Files.createDirectories(module);
         final var source = module.resolve("source.pbs");
         final var barrel = module.resolve("mod.barrel");
-        Files.writeString(source, """
+        Files.writeString(
+                source,
+                """
                 import { Scene, SceneRef } from @sdk:scene;
                 [Frame] fn frame() -> void {
                     let opened = Scene.open();
@@ -1413,29 +1984,91 @@ class PBSFrontendPhaseServiceTest {
         Files.writeString(barrel, "pub fn frame() -> void;");
         final var projects = new ProjectTable();
         final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
-        registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
+        registerFile(project, root, source, files);
+        registerFile(project, root, barrel, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        final var ir = new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertFalse(diagnostics.hasErrors(), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        assertTrue(ir.getRegistry().types().stream().anyMatch(type -> type.body() instanceof p.studio.compiler.models.registry.IRRegistry.Builtin builtin && builtin.id()==0x1C));
+        final var ir =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        assertTrue(
+                ir.getRegistry().types().stream()
+                        .anyMatch(type ->
+                                type.body() instanceof Builtin builtin && builtin.id() == 0x1C));
     }
 
     @Test
     void shouldRejectConstructionOfSdkSceneReference() throws IOException {
-        final var root = tempDir.resolve("scene-forgery"); final var sourceRoot = root.resolve("src"); final var module = sourceRoot.resolve("app");
-        Files.createDirectories(module); final var source = module.resolve("source.pbs"); final var barrel = module.resolve("mod.barrel");
-        Files.writeString(source, "import { Scene, SceneRef } from @sdk:scene; declare contract Listener { fn run() -> void; } [Frame] fn frame() -> void { let forged = new SceneRef(); let opened = Scene.open(); let bad = opened.arena as Listener; }");
+        final var root = tempDir.resolve("scene-forgery");
+        final var sourceRoot = root.resolve("src");
+        final var module = sourceRoot.resolve("app");
+        Files.createDirectories(module);
+        final var source = module.resolve("source.pbs");
+        final var barrel = module.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                "import { Scene, SceneRef } from @sdk:scene; declare contract Listener { fn run() -> void; } [Frame] fn frame() -> void { let forged = new SceneRef(); let opened = Scene.open(); let bad = opened.arena as Listener; }");
         Files.writeString(barrel, "pub fn frame() -> void;");
-        final var projects = new ProjectTable(); final var files = new FileTable(1);
-        final var project = projects.register(ProjectDescriptor.builder().rootPath(root).name("app").version("1.0.0").sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot))).build());
-        registerFile(project, root, source, files); registerFile(project, root, barrel, files);
-        final var ctx = new FrontendPhaseContext(projects, files, new BuildStack(ReadOnlyList.wrap(List.of(project))), 1, AppMode.Game);
+        final var projects = new ProjectTable();
+        final var files = new FileTable(1);
+        final var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
+        registerFile(project, root, source, files);
+        registerFile(project, root, barrel, files);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projects,
+                        files,
+                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
-        new PBSFrontendPhaseService().compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
-        assertTrue(diagnostics.stream().anyMatch(d -> d.getCode().equals("E_SEM_OPAQUE_BUILTIN_CONSTRUCTION")), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
-        assertTrue(diagnostics.stream().anyMatch(d -> d.getCode().equals("E_SEM_OPAQUE_BUILTIN_TYPE_MISMATCH")), () -> diagnostics.stream().map(d -> d.getCode()+":"+d.getMessage()).toList().toString());
+        new PBSFrontendPhaseService()
+                .compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d -> d.getCode().equals("E_SEM_OPAQUE_BUILTIN_CONSTRUCTION")),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d -> d.getCode().equals("E_SEM_OPAQUE_BUILTIN_TYPE_MISMATCH")),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
     }
 
     @Test
@@ -1447,7 +2080,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Composer } from @sdk:composer;
                 import { Color } from @core:color;
 
@@ -1466,63 +2101,86 @@ class PBSFrontendPhaseServiceTest {
                     return;
                 }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn render() -> int;
                 pub fn frame() -> void;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())));
-        assertTrue(irBackend.getExecutableFunctions().stream().anyMatch(function -> "frame".equals(function.callableName())));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.sourceMethodName().equals("emit_screen_sprite")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("emit_screen_sprite")));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.sourceMethodName().equals("emit_world_sprite")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("emit_world_sprite")));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.sourceMethodName().equals("emit_hud_glyph")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("emit_hud_glyph") && h.abiVersion() == 1));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("set_background") && h.abiVersion() == 1));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .anyMatch(function -> "frame".equals(function.callableName())));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.sourceMethodName().equals("emit_screen_sprite")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("emit_screen_sprite")));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.sourceMethodName().equals("emit_world_sprite")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("emit_world_sprite")));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.sourceMethodName().equals("emit_hud_glyph")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("emit_hud_glyph")
+                                        && h.abiVersion() == 1));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("set_background")
+                                        && h.abiVersion() == 1));
     }
 
     @Test
-    void shouldLowerSdkComposerSceneBindingFacadesUsingCanonicalComposerContract() throws IOException {
+    void shouldLowerSdkComposerSceneBindingFacadesUsingCanonicalComposerContract()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-bootstrap-sdk-composer-scene-binding");
         final var sourceRoot = projectRoot.resolve("src");
         final var modulePath = sourceRoot.resolve("app");
@@ -1530,7 +2188,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Composer } from @sdk:composer;
 
                 fn bind_tilemap_bank_now() -> int
@@ -1551,7 +2211,9 @@ class PBSFrontendPhaseServiceTest {
                     return;
                 }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn bind_tilemap_bank_now() -> int;
                 pub fn unbind_tilemap_bank_now() -> int;
                 pub fn frame() -> void;
@@ -1559,46 +2221,60 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertFalse(diagnostics.hasErrors(), diagnostics.stream()
-                .map(d -> d.getCode() + ":" + d.getMessage())
-                .toList()
-                .toString());
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.sourceMethodName().equals("bind_tilemap_bank")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("bind_tilemap_bank")));
-        assertTrue(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowComposer")
-                        && h.sourceMethodName().equals("unbind_tilemap_bank")
-                        && h.abiModule().equals("composer")
-                        && h.abiMethod().equals("unbind_tilemap_bank")));
+        assertFalse(
+                diagnostics.hasErrors(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.sourceMethodName().equals("bind_tilemap_bank")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("bind_tilemap_bank")));
+        assertTrue(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowComposer")
+                                        && h.sourceMethodName().equals("unbind_tilemap_bank")
+                                        && h.abiModule().equals("composer")
+                                        && h.abiMethod().equals("unbind_tilemap_bank")));
     }
 
     @Test
@@ -1610,7 +2286,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Gfx } from @sdk:gfx;
 
                 fn render() -> int
@@ -1625,42 +2303,59 @@ class PBSFrontendPhaseServiceTest {
                     return;
                 }
                 """);
-        Files.writeString(modBarrel, """
+        Files.writeString(
+                modBarrel,
+                """
                 pub fn render() -> int;
                 pub fn frame() -> void;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_INVALID_MEMBER_ACCESS.name())
-                        || d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())));
-        assertFalse(irBackend.getReservedMetadata().hostMethodBindings().stream()
-                .anyMatch(h -> h.ownerName().equals("LowGfx") && h.sourceMethodName().equals("set_sprite")));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                                .equals(
+                                                        PbsSemanticsErrors
+                                                                .E_SEM_INVALID_MEMBER_ACCESS
+                                                                .name())
+                                        || d.getCode()
+                                                .equals(
+                                                        PbsSemanticsErrors
+                                                                .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                                .name())));
+        assertFalse(
+                irBackend.getReservedMetadata().hostMethodBindings().stream()
+                        .anyMatch(h ->
+                                h.ownerName().equals("LowGfx")
+                                        && h.sourceMethodName().equals("set_sprite")));
     }
 
     @Test
@@ -1672,7 +2367,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Gfx } from @sdk:gfx;
                 fn run() -> int { return 1; }
                 """);
@@ -1680,50 +2377,65 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var inconsistentGfxModule = new StdlibModuleSource(
-                "sdk",
-                ReadOnlyList.wrap(List.of("gfx")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "main.pbs",
-                        """
-                        declare host Gfx {
-                          [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
-                          [Capability(name = "gfx2d")]
-                          fn draw_pixel(x: int, y: int) -> void;
-                        }
-                        """))),
-                "pub host Missing;");
-        final var frontendService = new PBSFrontendPhaseService(
-                resolverForMajor(1, inconsistentGfxModule),
-                new InterfaceModuleLoader(2_500_000));
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var inconsistentGfxModule =
+                new StdlibModuleSource(
+                        "sdk",
+                        ReadOnlyList.wrap(List.of("gfx")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "main.pbs",
+                                                """
+                                                declare host Gfx {
+                                                  [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
+                                                  [Capability(name = "gfx2d")]
+                                                  fn draw_pixel(x: int, y: int) -> void;
+                                                }
+                                                """))),
+                        "pub host Missing;");
+        final var frontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(1, inconsistentGfxModule),
+                        new InterfaceModuleLoader(2_500_000));
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = frontendService.compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                frontendService.compile(
+                        ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_UNRESOLVED_BARREL_ENTRY.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_UNRESOLVED_BARREL_ENTRY
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_IMPORT_SYMBOL_NOT_PUBLIC
+                                                        .name())));
         assertEquals(0, irBackend.getFunctions().size());
     }
 
@@ -1736,7 +2448,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = modulePath.resolve("source.pbs");
         final var modBarrel = modulePath.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Color } from @core:color;
                 fn run() -> int { return 1; }
                 """);
@@ -1744,58 +2458,70 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var invalidColorModule = new StdlibModuleSource(
-                "core",
-                ReadOnlyList.wrap(List.of("color")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "main.pbs",
-                        """
-                        declare struct RGBA(raw: int);
-                        [BuiltinType(name = "Color", version = 1)]
-                        declare builtin type Color(
-                          pub raw: RGBA
-                        ) {
-                        }
-                        """))),
-                "pub struct Color;");
-        final var frontendService = new PBSFrontendPhaseService(
-                resolverForMajor(1, invalidColorModule),
-                new InterfaceModuleLoader(2_700_000));
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var invalidColorModule =
+                new StdlibModuleSource(
+                        "core",
+                        ReadOnlyList.wrap(List.of("color")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "main.pbs",
+                                                """
+                                                declare struct RGBA(raw: int);
+                                                [BuiltinType(name = "Color", version = 1)]
+                                                declare builtin type Color(
+                                                  pub raw: RGBA
+                                                ) {
+                                                }
+                                                """))),
+                        "pub struct Color;");
+        final var frontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(1, invalidColorModule),
+                        new InterfaceModuleLoader(2_700_000));
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = frontendService.compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                frontendService.compile(
+                        ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        final var semanticsDiagnostic = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_BUILTIN_LAYOUT_FIELD_TYPE_NOT_ADMISSIBLE.name()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(p.studio.compiler.source.diagnostics.DiagnosticPhase.STATIC_SEMANTICS, semanticsDiagnostic.getPhase());
+        final var semanticsDiagnostic =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_BUILTIN_LAYOUT_FIELD_TYPE_NOT_ADMISSIBLE
+                                                        .name()))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(DiagnosticPhase.STATIC_SEMANTICS, semanticsDiagnostic.getPhase());
         assertEquals(semanticsDiagnostic.getCode(), semanticsDiagnostic.getTemplateId());
         assertEquals(0, irBackend.getFunctions().size());
     }
 
     @Test
-    void shouldBlockDependentModulesTransitivelyWhenUpstreamModuleFailsLinking() throws IOException {
+    void shouldBlockDependentModulesTransitivelyWhenUpstreamModuleFailsLinking()
+            throws IOException {
         final var projectRoot = tempDir.resolve("project-fail-fast-linking");
         final var sourceRoot = projectRoot.resolve("src");
         final var moduleAPath = sourceRoot.resolve("a");
@@ -1816,7 +2542,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var bSource = moduleBPath.resolve("source.pbs");
         final var bBarrel = moduleBPath.resolve("mod.barrel");
-        Files.writeString(bSource, """
+        Files.writeString(
+                bSource,
+                """
                 import { a_entry } from @app:a;
                 fn b_entry() -> int { return 2; }
                 """);
@@ -1824,7 +2552,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var cSource = moduleCPath.resolve("source.pbs");
         final var cBarrel = moduleCPath.resolve("mod.barrel");
-        Files.writeString(cSource, """
+        Files.writeString(
+                cSource,
+                """
                 import { b_entry } from @app:b;
                 fn c_entry() -> int { return 3; }
                 """);
@@ -1837,12 +2567,14 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, aSource, fileTable);
         registerFile(projectId, projectRoot, aBarrel, fileTable);
@@ -1854,21 +2586,26 @@ class PBSFrontendPhaseServiceTest {
         registerFile(projectId, projectRoot, dSource, fileTable);
         registerFile(projectId, projectRoot, dBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsLinkErrors.E_LINK_INVALID_BARREL_FILENAME.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsLinkErrors.E_LINK_INVALID_BARREL_FILENAME
+                                                        .name())));
         assertEquals(1, irBackend.getFunctions().size());
         assertEquals("d_entry", irBackend.getFunctions().getFirst().name());
     }
@@ -1884,7 +2621,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var dependentSource = dependentModulePath.resolve("source.pbs");
         final var dependentBarrel = dependentModulePath.resolve("mod.barrel");
-        Files.writeString(dependentSource, """
+        Files.writeString(
+                dependentSource,
+                """
                 import { Gfx } from @sdk:gfx;
                 fn dependent() -> int { return 2; }
                 """);
@@ -1897,51 +2636,60 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, dependentSource, fileTable);
         registerFile(projectId, projectRoot, dependentBarrel, fileTable);
         registerFile(projectId, projectRoot, independentSource, fileTable);
         registerFile(projectId, projectRoot, independentBarrel, fileTable);
 
-        final var badSdkModule = new StdlibModuleSource(
-                "sdk",
-                ReadOnlyList.wrap(List.of("gfx")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "main.pbs",
-                        """
-                        declare host Gfx {
-                          [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
-                          [Capability(name = "unknown_capability")]
-                          fn draw_pixel(x: int, y: int) -> void;
-                        }
-                        """))),
-                "pub host Gfx;");
-        final var frontendService = new PBSFrontendPhaseService(
-                resolverForMajor(9, badSdkModule),
-                new InterfaceModuleLoader(3_000_000));
+        final var badSdkModule =
+                new StdlibModuleSource(
+                        "sdk",
+                        ReadOnlyList.wrap(List.of("gfx")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "main.pbs",
+                                                """
+                                                declare host Gfx {
+                                                  [Host(module = "gfx2d", name = "draw_pixel", version = 1)]
+                                                  [Capability(name = "unknown_capability")]
+                                                  fn draw_pixel(x: int, y: int) -> void;
+                                                }
+                                                """))),
+                        "pub host Gfx;");
+        final var frontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(9, badSdkModule), new InterfaceModuleLoader(3_000_000));
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                9,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        9,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = frontendService.compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                frontendService.compile(
+                        ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsHostAdmissionErrors.E_HOST_UNKNOWN_CAPABILITY.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsHostAdmissionErrors.E_HOST_UNKNOWN_CAPABILITY
+                                                        .name())));
         assertEquals(1, irBackend.getFunctions().size());
         assertEquals("independent", irBackend.getFunctions().getFirst().name());
     }
@@ -1954,7 +2702,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Log } from @sdk:log;
                 import { Pad, Button, Touch } from @sdk:input;
 
@@ -1971,41 +2721,59 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("main")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("main")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_INVALID_MEMBER_ACCESS.name())));
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_APPLY_NON_CALLABLE_TARGET.name())));
-        final var frameExecutableOptional = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "frame".equals(function.callableName()))
-                .findFirst();
-        final var executableNames = irBackend.getExecutableFunctions().stream()
-                .map(function -> function.callableName() + "@"
-                        + (function.moduleId().isNone() ? "-" : function.moduleId().getIndex()))
-                .toList();
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_INVALID_MEMBER_ACCESS
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_APPLY_NON_CALLABLE_TARGET
+                                                        .name())));
+        final var frameExecutableOptional =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "frame".equals(function.callableName()))
+                        .findFirst();
+        final var executableNames =
+                irBackend.getExecutableFunctions().stream()
+                        .map(function ->
+                                function.callableName()
+                                        + "@"
+                                        + (function.moduleId().isNone()
+                                                ? "-"
+                                                : function.moduleId().getIndex()))
+                        .toList();
         assertTrue(
                 frameExecutableOptional.isPresent(),
                 "diagnostics="
@@ -2013,22 +2781,37 @@ class PBSFrontendPhaseServiceTest {
                         + " executableNames="
                         + executableNames);
         final var frameExecutable = frameExecutableOptional.orElseThrow();
-        final var callableCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_FUNC)
-                .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
-                .toList();
-        final var intrinsicCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC)
-                .toList();
+        final var callableCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.CALL_FUNC)
+                        .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
+                        .toList();
+        final var intrinsicCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.CALL_INTRINSIC)
+                        .toList();
         assertTrue(callableCalls.contains("Pad.pressed"));
         assertTrue(intrinsicCalls.isEmpty());
-        final var pad = irBackend.getExecutableFunctions().stream().filter(f -> f.callableName().equals("Pad.pressed")).findFirst().orElseThrow();
-        assertEquals(12, pad.instructions().stream().filter(i -> i.intrinsicCall() != null).count());
-        assertTrue(pad.instructions().stream().filter(i -> i.intrinsicCall() != null).allMatch(i -> i.expectedArgSlots() == 0));
+        final var pad =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(f -> f.callableName().equals("Pad.pressed"))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(
+                12, pad.instructions().stream().filter(i -> i.intrinsicCall() != null).count());
         assertTrue(
-                irBackend.getExecutableFunctions().stream().anyMatch(function -> "frame".equals(function.callableName())),
+                pad.instructions().stream()
+                        .filter(i -> i.intrinsicCall() != null)
+                        .allMatch(i -> i.expectedArgSlots() == 0));
+        assertTrue(
+                irBackend.getExecutableFunctions().stream()
+                        .anyMatch(function -> "frame".equals(function.callableName())),
                 "diagnostics="
                         + diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList()
                         + " executableNames="
@@ -2043,7 +2826,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Pad, Button, Touch } from @sdk:input;
 
                 [Frame]
@@ -2057,54 +2842,82 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("main")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("main")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())),
-                diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
-        final var frameExecutable = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "frame".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        final var callableCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_FUNC)
-                .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
-                .toList();
-        final var intrinsicCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC
-                                && instruction.intrinsicCall() != null)
-                .map(instruction -> instruction.intrinsicCall().canonicalName())
-                .toList();
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
+        final var frameExecutable =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "frame".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        final var callableCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.CALL_FUNC)
+                        .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
+                        .toList();
+        final var intrinsicCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                                == p.studio.compiler.models
+                                                        .IRBackendExecutableFunction.InstructionKind
+                                                        .CALL_INTRINSIC
+                                        && instruction.intrinsicCall() != null)
+                        .map(instruction -> instruction.intrinsicCall().canonicalName())
+                        .toList();
         assertTrue(callableCalls.contains("Pad.pressed"));
         assertTrue(intrinsicCalls.contains("input.touch.x"));
         assertFalse(intrinsicCalls.contains("input.pad"));
-        final var pad = irBackend.getExecutableFunctions().stream().filter(f -> f.callableName().equals("Pad.pressed")).findFirst().orElseThrow();
-        assertTrue(pad.instructions().stream().anyMatch(i -> i.intrinsicCall() != null && i.intrinsicCall().canonicalName().equals("input.pad.x.pressed")));
-
+        final var pad =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(f -> f.callableName().equals("Pad.pressed"))
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(
+                pad.instructions().stream()
+                        .anyMatch(i ->
+                                i.intrinsicCall() != null
+                                        && i.intrinsicCall()
+                                                .canonicalName()
+                                                .equals("input.pad.x.pressed")));
     }
 
     @Test
@@ -2115,7 +2928,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 import { Pad, Button, Touch } from @sdk:input;
 
                 [Frame]
@@ -2130,52 +2945,70 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("main")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("main")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                1,
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        1,
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var irBackend = new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        final var irBackend =
+                new PBSFrontendPhaseService()
+                        .compile(
+                                ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(diagnostics.stream().noneMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE.name())),
-                diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
-        final var frameExecutable = irBackend.getExecutableFunctions().stream()
-                .filter(function -> "frame".equals(function.callableName()))
-                .findFirst()
-                .orElseThrow();
-        final var callableCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_FUNC)
-                .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
-                .toList();
-        final var intrinsicCalls = frameExecutable.instructions().stream()
-                .filter(instruction ->
-                        instruction.kind() == p.studio.compiler.models.IRBackendExecutableFunction.InstructionKind.CALL_INTRINSIC
-                                && instruction.intrinsicCall() != null)
-                .map(instruction -> instruction.intrinsicCall().canonicalName())
-                .toList();
+        assertTrue(
+                diagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_EXEC_LOWERING_UNRESOLVED_CALLEE
+                                                        .name())),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
+        final var frameExecutable =
+                irBackend.getExecutableFunctions().stream()
+                        .filter(function -> "frame".equals(function.callableName()))
+                        .findFirst()
+                        .orElseThrow();
+        final var callableCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                        == p.studio.compiler.models.IRBackendExecutableFunction
+                                                .InstructionKind.CALL_FUNC)
+                        .map(IRBackendExecutableFunction.Instruction::calleeCallableName)
+                        .toList();
+        final var intrinsicCalls =
+                frameExecutable.instructions().stream()
+                        .filter(instruction ->
+                                instruction.kind()
+                                                == p.studio.compiler.models
+                                                        .IRBackendExecutableFunction.InstructionKind
+                                                        .CALL_INTRINSIC
+                                        && instruction.intrinsicCall() != null)
+                        .map(instruction -> instruction.intrinsicCall().canonicalName())
+                        .toList();
         assertTrue(callableCalls.contains("Pad.pressed"));
         assertTrue(intrinsicCalls.contains("input.touch.y"));
         assertFalse(intrinsicCalls.contains("input.touch"));
-
     }
 
     @Test
@@ -2189,7 +3022,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceA = moduleAPath.resolve("source.pbs");
         final var barrelA = moduleAPath.resolve("mod.barrel");
-        Files.writeString(sourceA, """
+        Files.writeString(
+                sourceA,
+                """
                 import { B as ImportedB } from @app:b;
 
                 declare global A: int = ImportedB + 1;
@@ -2198,7 +3033,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceB = moduleBPath.resolve("source.pbs");
         final var barrelB = moduleBPath.resolve("mod.barrel");
-        Files.writeString(sourceB, """
+        Files.writeString(
+                sourceB,
+                """
                 import { A } from @app:a;
 
                 declare global B: int = A + 1;
@@ -2207,35 +3044,46 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceA, fileTable);
         registerFile(projectId, projectRoot, barrelA, fileTable);
         registerFile(projectId, projectRoot, sourceB, fileTable);
         registerFile(projectId, projectRoot, barrelB, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        new PBSFrontendPhaseService()
+                .compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        final var cycleCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_GLOBAL_CYCLIC_DEPENDENCY.name()))
-                .count();
-        assertEquals(2, cycleCount, diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        final var cycleCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_GLOBAL_CYCLIC_DEPENDENCY
+                                                        .name()))
+                        .count();
+        assertEquals(
+                2,
+                cycleCount,
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
@@ -2249,7 +3097,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceA = moduleAPath.resolve("source.pbs");
         final var barrelA = moduleAPath.resolve("mod.barrel");
-        Files.writeString(sourceA, """
+        Files.writeString(
+                sourceA,
+                """
                 [Frame]
                 fn frame_a() -> void { return; }
                 """);
@@ -2257,7 +3107,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceB = moduleBPath.resolve("source.pbs");
         final var barrelB = moduleBPath.resolve("mod.barrel");
-        Files.writeString(sourceB, """
+        Files.writeString(
+                sourceB,
+                """
                 [Frame]
                 fn frame_b() -> void { return; }
                 """);
@@ -2265,35 +3117,46 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, sourceA, fileTable);
         registerFile(projectId, projectRoot, barrelA, fileTable);
         registerFile(projectId, projectRoot, sourceB, fileTable);
         registerFile(projectId, projectRoot, barrelB, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        new PBSFrontendPhaseService().compile(
-                ctx,
-                diagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+        new PBSFrontendPhaseService()
+                .compile(ctx, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        final var duplicateFrameCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_DUPLICATE_PROJECT_FRAME.name()))
-                .count();
-        assertEquals(1, duplicateFrameCount, diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        final var duplicateFrameCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_DUPLICATE_PROJECT_FRAME
+                                                        .name()))
+                        .count();
+        assertEquals(
+                1,
+                duplicateFrameCount,
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
@@ -2304,7 +3167,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var deniedSource = sourceRoot.resolve("denied.pbs");
         final var deniedBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(deniedSource, """
+        Files.writeString(
+                deniedSource,
+                """
                 import { Gfx } from @sdk:gfx;
 
                 [Init]
@@ -2315,63 +3180,79 @@ class PBSFrontendPhaseServiceTest {
                 [Frame]
                 fn frame() -> void { return; }
                 """);
-        Files.writeString(deniedBarrel, """
+        Files.writeString(
+                deniedBarrel,
+                """
                 pub fn boot() -> void;
                 pub fn frame() -> void;
                 """);
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         registerFile(projectId, projectRoot, deniedSource, fileTable);
         registerFile(projectId, projectRoot, deniedBarrel, fileTable);
 
-        final var sdkModuleDenied = new StdlibModuleSource(
-                "sdk",
-                ReadOnlyList.wrap(List.of("gfx")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "gfx.pbs",
-                        """
-                        declare host Gfx {
-                          [Host(module = "gfx2d", name = "clear", version = 1)]
-                          fn clear() -> void;
-                        }
-                        """))),
-                "pub host Gfx;");
-        final var deniedFrontendService = new PBSFrontendPhaseService(
-                resolverForMajor(11, sdkModuleDenied),
-                new InterfaceModuleLoader(3_200_000));
+        final var sdkModuleDenied =
+                new StdlibModuleSource(
+                        "sdk",
+                        ReadOnlyList.wrap(List.of("gfx")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "gfx.pbs",
+                                                """
+                                                declare host Gfx {
+                                                  [Host(module = "gfx2d", name = "clear", version = 1)]
+                                                  fn clear() -> void;
+                                                }
+                                                """))),
+                        "pub host Gfx;");
+        final var deniedFrontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(11, sdkModuleDenied),
+                        new InterfaceModuleLoader(3_200_000));
 
-        final var deniedCtx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                11,
-                AppMode.Game);
+        final var deniedCtx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        11,
+                        AppMode.Game);
         final var deniedDiagnostics = DiagnosticSink.empty();
 
         deniedFrontendService.compile(
-                deniedCtx,
-                deniedDiagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+                deniedCtx, deniedDiagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(deniedDiagnostics.stream().anyMatch(d ->
-                        d.getCode().equals(PbsSemanticsErrors.E_SEM_INIT_HOST_CALL_NOT_ALLOWED.name())),
-                deniedDiagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertTrue(
+                deniedDiagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_INIT_HOST_CALL_NOT_ALLOWED
+                                                        .name())),
+                deniedDiagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
 
         final var allowedProjectRoot = tempDir.resolve("project-init-host-calls-allowed");
         final var allowedSourceRoot = allowedProjectRoot.resolve("src");
         Files.createDirectories(allowedSourceRoot);
         final var allowedSource = allowedSourceRoot.resolve("main.pbs");
         final var allowedBarrel = allowedSourceRoot.resolve("mod.barrel");
-        Files.writeString(allowedSource, """
+        Files.writeString(
+                allowedSource,
+                """
                 import { Gfx } from @sdk:gfx;
 
                 [Init]
@@ -2382,56 +3263,70 @@ class PBSFrontendPhaseServiceTest {
                 [Frame]
                 fn frame() -> void { return; }
                 """);
-        Files.writeString(allowedBarrel, """
+        Files.writeString(
+                allowedBarrel,
+                """
                 pub fn boot() -> void;
                 pub fn frame() -> void;
                 """);
 
         final var allowedProjectTable = new ProjectTable();
         final var allowedFileTable = new FileTable(1);
-        final var allowedProjectId = allowedProjectTable.register(ProjectDescriptor.builder()
-                .rootPath(allowedProjectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(allowedSourceRoot)))
-                .build());
+        final var allowedProjectId =
+                allowedProjectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(allowedProjectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(allowedSourceRoot)))
+                                .build());
         registerFile(allowedProjectId, allowedProjectRoot, allowedSource, allowedFileTable);
         registerFile(allowedProjectId, allowedProjectRoot, allowedBarrel, allowedFileTable);
 
-        final var sdkModuleAllowed = new StdlibModuleSource(
-                "sdk",
-                ReadOnlyList.wrap(List.of("gfx")),
-                ReadOnlyList.wrap(List.of(new StdlibModuleSource.SourceFile(
-                        "gfx.pbs",
-                        """
-                        declare host Gfx {
-                          [Host(module = "gfx2d", name = "clear", version = 1)]
-                          [InitAllowed]
-                          fn clear() -> void;
-                        }
-                        """))),
-                "pub host Gfx;");
-        final var allowedFrontendService = new PBSFrontendPhaseService(
-                resolverForMajor(12, sdkModuleAllowed),
-                new InterfaceModuleLoader(3_300_000));
+        final var sdkModuleAllowed =
+                new StdlibModuleSource(
+                        "sdk",
+                        ReadOnlyList.wrap(List.of("gfx")),
+                        ReadOnlyList.wrap(
+                                List.of(
+                                        new StdlibModuleSource.SourceFile(
+                                                "gfx.pbs",
+                                                """
+                                                declare host Gfx {
+                                                  [Host(module = "gfx2d", name = "clear", version = 1)]
+                                                  [InitAllowed]
+                                                  fn clear() -> void;
+                                                }
+                                                """))),
+                        "pub host Gfx;");
+        final var allowedFrontendService =
+                new PBSFrontendPhaseService(
+                        resolverForMajor(12, sdkModuleAllowed),
+                        new InterfaceModuleLoader(3_300_000));
 
-        final var allowedCtx = new FrontendPhaseContext(
-                allowedProjectTable,
-                allowedFileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(allowedProjectId))),
-                12,
-                AppMode.Game);
+        final var allowedCtx =
+                new FrontendPhaseContext(
+                        allowedProjectTable,
+                        allowedFileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(allowedProjectId))),
+                        12,
+                        AppMode.Game);
         final var allowedDiagnostics = DiagnosticSink.empty();
 
         allowedFrontendService.compile(
-                allowedCtx,
-                allowedDiagnostics,
-                LogAggregator.empty(),
-                BuildingIssueSink.empty());
+                allowedCtx, allowedDiagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
-        assertTrue(allowedDiagnostics.stream().noneMatch(d ->
-                        d.getCode().equals(PbsSemanticsErrors.E_SEM_INIT_HOST_CALL_NOT_ALLOWED.name())),
-                allowedDiagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertTrue(
+                allowedDiagnostics.stream()
+                        .noneMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_INIT_HOST_CALL_NOT_ALLOWED
+                                                        .name())),
+                allowedDiagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
@@ -2442,7 +3337,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 declare struct Player(score: int);
                 declare error Failure {
                   Boom;
@@ -2465,43 +3362,56 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         final var sourceFileId = registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var inlineHintsByFile = PBSFrontendPhaseService.inlineHintsByFile(
-                ctx,
-                diagnostics,
-                BuildingIssueSink.empty());
+        final var inlineHintsByFile =
+                PBSFrontendPhaseService.inlineHintsByFile(
+                        ctx, diagnostics, BuildingIssueSink.empty());
         final var sourceHints = inlineHintsByFile.get(sourceFileId);
-        assertNotNull(sourceHints, () -> "diagnostics="
-                + diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList()
-                + ", keys=" + inlineHintsByFile.keySet());
-        final var labels = sourceHints.asList().stream()
-                .map(PbsInlineHintSurface::label)
-                .toList();
+        assertNotNull(
+                sourceHints,
+                () ->
+                        "diagnostics="
+                                + diagnostics.stream()
+                                        .map(d -> d.getCode() + ":" + d.getMessage())
+                                        .toList()
+                                + ", keys="
+                                + inlineHintsByFile.keySet());
+        final var labels = sourceHints.asList().stream().map(PbsInlineHintSurface::label).toList();
 
-        assertEquals(List.of(
+        assertEquals(
+                List.of(
                         "int",
                         "Player",
                         "optional int",
                         "(left: int, right: int)",
                         "result<Failure> (left: int, right: int)"),
                 labels);
-        assertEquals(0, diagnostics.errorCount(), diagnostics.stream().map(d -> d.getCode() + ":" + d.getMessage()).toList().toString());
+        assertEquals(
+                0,
+                diagnostics.errorCount(),
+                diagnostics.stream()
+                        .map(d -> d.getCode() + ":" + d.getMessage())
+                        .toList()
+                        .toString());
     }
 
     @Test
@@ -2512,7 +3422,9 @@ class PBSFrontendPhaseServiceTest {
 
         final var sourceFile = sourceRoot.resolve("main.pbs");
         final var modBarrel = sourceRoot.resolve("mod.barrel");
-        Files.writeString(sourceFile, """
+        Files.writeString(
+                sourceFile,
+                """
                 fn main() -> void {
                   let inferred = 1;
                   let explicit: int = 2;
@@ -2523,27 +3435,30 @@ class PBSFrontendPhaseServiceTest {
 
         final var projectTable = new ProjectTable();
         final var fileTable = new FileTable(1);
-        final var projectId = projectTable.register(ProjectDescriptor.builder()
-                .rootPath(projectRoot)
-                .name("app")
-                .version("1.0.0")
-                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
-                .build());
+        final var projectId =
+                projectTable.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(projectRoot)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(sourceRoot)))
+                                .build());
 
         final var sourceFileId = registerFile(projectId, projectRoot, sourceFile, fileTable);
         registerFile(projectId, projectRoot, modBarrel, fileTable);
 
-        final var ctx = new FrontendPhaseContext(
-                projectTable,
-                fileTable,
-                new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
-                AppMode.Game);
+        final var ctx =
+                new FrontendPhaseContext(
+                        projectTable,
+                        fileTable,
+                        new BuildStack(ReadOnlyList.wrap(List.of(projectId))),
+                        AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        final var inlineHints = PBSFrontendPhaseService.inlineHintsByFile(
-                ctx,
-                diagnostics,
-                BuildingIssueSink.empty()).get(sourceFileId);
+        final var inlineHints =
+                PBSFrontendPhaseService.inlineHintsByFile(
+                                ctx, diagnostics, BuildingIssueSink.empty())
+                        .get(sourceFileId);
 
         assertEquals(1, inlineHints.size());
         assertEquals("int", inlineHints.getFirst().label());
@@ -2554,20 +3469,22 @@ class PBSFrontendPhaseServiceTest {
             final ProjectId projectId,
             final Path projectRoot,
             final Path file,
-            final FileTable fileTable) throws IOException {
-        final BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
-        return fileTable.register(new SourceHandle(
-                projectId,
-                projectRoot.relativize(file),
-                file,
-                attributes.size(),
-                attributes.lastModifiedTime().toMillis(),
-                SourceProviderFactory.filesystem()));
+            final FileTable fileTable)
+            throws IOException {
+        final BasicFileAttributes attributes =
+                Files.readAttributes(file, BasicFileAttributes.class);
+        return fileTable.register(
+                new SourceHandle(
+                        projectId,
+                        projectRoot.relativize(file),
+                        file,
+                        attributes.size(),
+                        attributes.lastModifiedTime().toMillis(),
+                        SourceProviderFactory.filesystem()));
     }
 
     private StdlibEnvironmentResolver resolverForMajor(
-            final int acceptedStdlib,
-            final StdlibModuleSource... modules) {
+            final int acceptedStdlib, final StdlibModuleSource... modules) {
         final var byModuleKey = new HashMap<String, StdlibModuleSource>();
         for (final var module : modules) {
             byModuleKey.put(moduleKey(module.project(), module.pathSegments()), module);
@@ -2579,18 +3496,14 @@ class PBSFrontendPhaseServiceTest {
             return new StdlibEnvironment() {
                 @Override
                 public Optional<StdlibModuleSource> resolveModule(
-                        final String project,
-                        final ReadOnlyList<String> pathSegments) {
+                        final String project, final ReadOnlyList<String> pathSegments) {
                     return Optional.ofNullable(byModuleKey.get(moduleKey(project, pathSegments)));
                 }
             };
         };
     }
 
-    private String moduleKey(
-            final String project,
-            final ReadOnlyList<String> pathSegments) {
+    private String moduleKey(final String project, final ReadOnlyList<String> pathSegments) {
         return project + ":" + String.join("/", pathSegments.asList());
     }
-
 }

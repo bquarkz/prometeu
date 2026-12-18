@@ -77,7 +77,8 @@ public final class DependencyGraphAnaliser<N> {
                 traversalOrder.size() == canonicalGraph.size());
     }
 
-    private LinkedHashMap<N, LinkedHashSet<N>> canonicalize(final Map<N, ? extends Collection<N>> dependenciesByNode) {
+    private LinkedHashMap<N, LinkedHashSet<N>> canonicalize(
+            final Map<N, ? extends Collection<N>> dependenciesByNode) {
         final var graph = new LinkedHashMap<N, LinkedHashSet<N>>();
         for (final var entry : dependenciesByNode.entrySet()) {
             graph.computeIfAbsent(entry.getKey(), ignored -> new LinkedHashSet<>());
@@ -95,11 +96,19 @@ public final class DependencyGraphAnaliser<N> {
         final var inStack = new HashSet<N>();
         final var stack = new ArrayDeque<N>();
         final var components = new ArrayList<ReadOnlyList<N>>();
-        final var indexRef = new int[]{0};
+        final var indexRef = new int[] {0};
 
         for (final var node : graph.keySet()) {
             if (!indexByNode.containsKey(node)) {
-                strongConnect(node, graph, indexByNode, lowLinkByNode, inStack, stack, components, indexRef);
+                strongConnect(
+                        node,
+                        graph,
+                        indexByNode,
+                        lowLinkByNode,
+                        inStack,
+                        stack,
+                        components,
+                        indexRef);
             }
         }
 
@@ -123,10 +132,20 @@ public final class DependencyGraphAnaliser<N> {
 
         for (final var dependency : graph.getOrDefault(node, new LinkedHashSet<>())) {
             if (!indexByNode.containsKey(dependency)) {
-                strongConnect(dependency, graph, indexByNode, lowLinkByNode, inStack, stack, components, indexRef);
-                lowLinkByNode.put(node, Math.min(lowLinkByNode.get(node), lowLinkByNode.get(dependency)));
+                strongConnect(
+                        dependency,
+                        graph,
+                        indexByNode,
+                        lowLinkByNode,
+                        inStack,
+                        stack,
+                        components,
+                        indexRef);
+                lowLinkByNode.put(
+                        node, Math.min(lowLinkByNode.get(node), lowLinkByNode.get(dependency)));
             } else if (inStack.contains(dependency)) {
-                lowLinkByNode.put(node, Math.min(lowLinkByNode.get(node), indexByNode.get(dependency)));
+                lowLinkByNode.put(
+                        node, Math.min(lowLinkByNode.get(node), indexByNode.get(dependency)));
             }
         }
 
@@ -149,6 +168,5 @@ public final class DependencyGraphAnaliser<N> {
             ReadOnlyList<N> traversalOrder,
             ReadOnlyList<ReadOnlyList<N>> stronglyConnectedComponents,
             ReadOnlyList<ReadOnlyList<N>> cycleComponents,
-            boolean acyclic) {
-    }
+            boolean acyclic) {}
 }

@@ -15,10 +15,15 @@ public record GameplayFrameTiming(long total, long preparation, long blit, Audio
     }
 
     public GameplayFrameTiming {
-        if (total <= 0 || preparation < 0 || blit < 0 || preparation > total - blit
+        if (total <= 0
+                || preparation < 0
+                || blit < 0
+                || preparation > total - blit
                 || (audio != null && audio.overlap() > total))
             throw new IllegalArgumentException("Invalid Game2D frame durations");
     }
 
-    public long remaining() { return total - preparation - blit; }
+    public long remaining() {
+        return total - preparation - blit;
+    }
 }

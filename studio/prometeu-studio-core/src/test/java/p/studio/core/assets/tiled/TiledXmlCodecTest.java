@@ -1,23 +1,24 @@
 package p.studio.core.assets.tiled;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class TiledXmlCodecTest {
     private final TiledXmlCodec codec = new TiledXmlCodec();
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void readsFixtureTmxAndPreservesWaveOneSurfaces() throws Exception {
         var path = tempDir.resolve("workshop.tmx");
-        Files.writeString(path, """
+        Files.writeString(
+                path,
+                """
                 <map orientation="orthogonal" width="2" height="2" tilewidth="32" tileheight="32">
                   <tileset firstgid="1" source="workshop tiles.tsx"/>
                   <layer id="1" name="Floor" width="2" height="2"><data encoding="csv">1,0,2,1</data></layer>
@@ -28,14 +29,16 @@ final class TiledXmlCodecTest {
         assertEquals(2, map.width());
         assertEquals(2, map.height());
         assertEquals("workshop tiles.tsx", map.tilesets().getFirst().source());
-        assertEquals(java.util.List.of(1L, 0L, 2L, 1L), map.tileLayers().getFirst().gids());
+        assertEquals(List.of(1L, 0L, 2L, 1L), map.tileLayers().getFirst().gids());
         assertEquals("Beacon", map.objectLayers().getFirst().objects().getFirst().name());
     }
 
     @Test
     void readsFixtureTsxWithPropertiesAndCollisionObjects() throws Exception {
         var path = tempDir.resolve("workshop tiles.tsx");
-        Files.writeString(path, """
+        Files.writeString(
+                path,
+                """
                 <tileset name="Workshop" tilewidth="32" tileheight="32" tilecount="1" columns="0">
                   <tile id="0">
                     <properties><property name="glyph_id" type="int" value="9"/></properties>
@@ -56,7 +59,9 @@ final class TiledXmlCodecTest {
     @Test
     void rejectsUnsupportedInfiniteMaps() throws Exception {
         final Path path = tempDir.resolve("infinite.tmx");
-        Files.writeString(path, """
+        Files.writeString(
+                path,
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <map version="1.10" tiledversion="1.12.1" orientation="orthogonal" renderorder="right-down"
                      width="10" height="10" tilewidth="16" tileheight="16" infinite="1"/>

@@ -1,11 +1,11 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 final class PbsExprPrimaryParser {
     private static final int MAX_TUPLE_LITERAL_ARITY = 6;
@@ -41,10 +41,14 @@ final class PbsExprPrimaryParser {
         var expression = parsePrimary();
 
         while (true) {
-            if (expression instanceof PbsAst.IdentifierExpr identifier && !identifier.applied()
+            if (expression instanceof PbsAst.IdentifierExpr identifier
+                    && !identifier.applied()
                     && cursor.check(PbsTokenKind.LESS)) {
                 var applied = parseFunctionApplication(identifier);
-                if (applied != null) { expression = applied; continue; }
+                if (applied != null) {
+                    expression = applied;
+                    continue;
+                }
             }
             if (cursor.match(PbsTokenKind.LEFT_PAREN)) {
                 final var arguments = new ArrayList<PbsAst.Expression>();
@@ -53,36 +57,52 @@ final class PbsExprPrimaryParser {
                         arguments.add(expressionParserDelegate.parse());
                     } while (cursor.match(PbsTokenKind.COMMA));
                 }
-                final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after call arguments");
-                expression = new PbsAst.CallExpr(expression, ReadOnlyList.wrap(arguments),
-                        context.span(expression.span().getStart(), close.end()));
+                final var close =
+                        context.consume(
+                                PbsTokenKind.RIGHT_PAREN, "Expected ')' after call arguments");
+                expression =
+                        new PbsAst.CallExpr(
+                                expression,
+                                ReadOnlyList.wrap(arguments),
+                                context.span(expression.span().getStart(), close.end()));
                 continue;
             }
 
             if (cursor.match(PbsTokenKind.LEFT_BRACKET)) {
                 final var index = expressionParserDelegate.parse();
-                final var close = context.consume(PbsTokenKind.RIGHT_BRACKET, "Expected ']' after array index");
-                expression = new PbsAst.IndexExpr(expression, index, context.span(expression.span().getStart(), close.end()));
+                final var close =
+                        context.consume(
+                                PbsTokenKind.RIGHT_BRACKET, "Expected ']' after array index");
+                expression =
+                        new PbsAst.IndexExpr(
+                                expression,
+                                index,
+                                context.span(expression.span().getStart(), close.end()));
                 continue;
             }
             if (cursor.match(PbsTokenKind.DOT)) {
                 final var member = context.consumeMemberName("Expected member name after '.'");
-                expression = new PbsAst.MemberExpr(
-                        expression,
-                        member.lexeme(),
-                        context.span(expression.span().getStart(), member.end()));
+                expression =
+                        new PbsAst.MemberExpr(
+                                expression,
+                                member.lexeme(),
+                                context.span(expression.span().getStart(), member.end()));
                 continue;
             }
 
             if (cursor.match(PbsTokenKind.BANG)) {
                 final var bang = cursor.previous();
-                expression = new PbsAst.PropagateExpr(expression, context.span(expression.span().getStart(), bang.end()));
+                expression =
+                        new PbsAst.PropagateExpr(
+                                expression, context.span(expression.span().getStart(), bang.end()));
                 continue;
             }
 
             if (cursor.match(PbsTokenKind.QUESTION)) {
                 final var question = cursor.previous();
-                context.report(question, ParseErrors.E_PARSE_INVALID_PROPAGATE_OPERATOR,
+                context.report(
+                        question,
+                        ParseErrors.E_PARSE_INVALID_PROPAGATE_OPERATOR,
                         "Use '!' as propagation operator; '?' is not valid PBS syntax");
                 continue;
             }
@@ -97,11 +117,14 @@ final class PbsExprPrimaryParser {
             final var open = cursor.previous();
             final var elements = new ArrayList<PbsAst.Expression>();
             if (!cursor.check(PbsTokenKind.RIGHT_BRACKET)) {
-                do { elements.add(expressionParserDelegate.parse()); }
-                while (cursor.match(PbsTokenKind.COMMA));
+                do {
+                    elements.add(expressionParserDelegate.parse());
+                } while (cursor.match(PbsTokenKind.COMMA));
             }
-            final var close = context.consume(PbsTokenKind.RIGHT_BRACKET, "Expected ']' after array literal");
-            return new PbsAst.ArrayLiteralExpr(ReadOnlyList.wrap(elements), context.span(open.start(), close.end()));
+            final var close =
+                    context.consume(PbsTokenKind.RIGHT_BRACKET, "Expected ']' after array literal");
+            return new PbsAst.ArrayLiteralExpr(
+                    ReadOnlyList.wrap(elements), context.span(open.start(), close.end()));
         }
         final var literal = literalSupport.parseLiteralExpression();
         if (literal != null) {
@@ -110,7 +133,8 @@ final class PbsExprPrimaryParser {
         if (cursor.match(PbsTokenKind.ASSET_ROUTE)) {
             var token = cursor.previous();
             int end = token.start() + "@@assets".length();
-            PbsAst.Expression route = new PbsAst.IdentifierExpr("assets", context.span(token.start(), end));
+            PbsAst.Expression route =
+                    new PbsAst.IdentifierExpr("assets", context.span(token.start(), end));
             for (String segment : token.lexeme().substring("@@assets.".length()).split("\\.")) {
                 end += 1 + segment.length();
                 route = new PbsAst.MemberExpr(route, segment, context.span(token.start(), end));
@@ -140,7 +164,8 @@ final class PbsExprPrimaryParser {
         }
         if (cursor.match(PbsTokenKind.IDENTIFIER)) {
             final var token = cursor.previous();
-            return new PbsAst.IdentifierExpr(token.lexeme(), context.span(token.start(), token.end()));
+            return new PbsAst.IdentifierExpr(
+                    token.lexeme(), context.span(token.start(), token.end()));
         }
         if (cursor.match(PbsTokenKind.LEFT_PAREN)) {
             return parseParenthesizedPrimary(cursor.previous());
@@ -151,7 +176,10 @@ final class PbsExprPrimaryParser {
         }
 
         final var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_UNEXPECTED_TOKEN, "Unexpected token in expression: " + token.kind());
+        context.report(
+                token,
+                ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+                "Unexpected token in expression: " + token.kind());
         cursor.advance();
         return new PbsAst.IntLiteralExpr(0L, context.span(token.start(), token.end()));
     }
@@ -164,21 +192,29 @@ final class PbsExprPrimaryParser {
 
         if (cursor.check(PbsTokenKind.IDENTIFIER) && cursor.checkNext(PbsTokenKind.COLON)) {
             final var items = parseTupleItems(true);
-            final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after tuple literal");
+            final var close =
+                    context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after tuple literal");
             if (items.size() < 2) {
-                context.report(close, ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+                context.report(
+                        close,
+                        ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                         "Single-slot tuple literal is not allowed in PBS core syntax");
             }
             if (items.size() > MAX_TUPLE_LITERAL_ARITY) {
-                context.report(close, ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+                context.report(
+                        close,
+                        ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                         "Tuple literal arity must be between 2 and 6 items");
             }
-            return new PbsAst.TupleExpr(ReadOnlyList.wrap(items), context.span(open.start(), close.end()));
+            return new PbsAst.TupleExpr(
+                    ReadOnlyList.wrap(items), context.span(open.start(), close.end()));
         }
 
         final var first = expressionParserDelegate.parse();
         if (!cursor.match(PbsTokenKind.COMMA)) {
-            final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after grouped expression");
+            final var close =
+                    context.consume(
+                            PbsTokenKind.RIGHT_PAREN, "Expected ')' after grouped expression");
             return new PbsAst.GroupExpr(first, context.span(open.start(), close.end()));
         }
 
@@ -197,26 +233,34 @@ final class PbsExprPrimaryParser {
         }
 
         if (items.size() < 2) {
-            context.report(cursor.peek(), ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+            context.report(
+                    cursor.peek(),
+                    ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                     "Tuple literals require at least two items");
         }
 
-        final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after tuple literal");
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after tuple literal");
         if (items.size() > MAX_TUPLE_LITERAL_ARITY) {
-            context.report(close, ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+            context.report(
+                    close,
+                    ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                     "Tuple literal arity must be between 2 and 6 items");
         }
         if (hasLabels) {
             for (final var item : items) {
                 if (item.label() == null) {
-                    context.report(close, ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+                    context.report(
+                            close,
+                            ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                             "Mixed labeled/unlabeled tuple items are not allowed");
                     break;
                 }
             }
         }
 
-        return new PbsAst.TupleExpr(ReadOnlyList.wrap(items), context.span(open.start(), close.end()));
+        return new PbsAst.TupleExpr(
+                ReadOnlyList.wrap(items), context.span(open.start(), close.end()));
     }
 
     private ArrayList<PbsAst.TupleItem> parseTupleItems(final boolean labeledOnly) {
@@ -225,7 +269,9 @@ final class PbsExprPrimaryParser {
             final var item = parseTupleItem();
             items.add(item);
             if (labeledOnly && item.label() == null) {
-                context.report(cursor.previous(), ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
+                context.report(
+                        cursor.previous(),
+                        ParseErrors.E_PARSE_INVALID_TUPLE_LITERAL,
                         "Named tuple literal items must use labels");
             }
         } while (cursor.match(PbsTokenKind.COMMA) && !cursor.check(PbsTokenKind.RIGHT_PAREN));
@@ -237,7 +283,8 @@ final class PbsExprPrimaryParser {
             final var label = cursor.advance();
             context.consume(PbsTokenKind.COLON, "Expected ':' after tuple label");
             final var value = expressionParserDelegate.parse();
-            return new PbsAst.TupleItem(label.lexeme(), value, context.span(label.start(), value.span().getEnd()));
+            return new PbsAst.TupleItem(
+                    label.lexeme(), value, context.span(label.start(), value.span().getEnd()));
         }
 
         final var value = expressionParserDelegate.parse();
@@ -245,7 +292,8 @@ final class PbsExprPrimaryParser {
     }
 
     private PbsAst.Expression parseNewExpression(final PbsToken newToken) {
-        final var typeName = context.consume(PbsTokenKind.IDENTIFIER, "Expected type name after 'new'");
+        final var typeName =
+                context.consume(PbsTokenKind.IDENTIFIER, "Expected type name after 'new'");
         PbsAst.TypeRef explicitType = null;
         boolean diamond = false;
         if (cursor.match(PbsTokenKind.LESS)) {
@@ -255,20 +303,34 @@ final class PbsExprPrimaryParser {
                 types.consumeTypeClose();
             } else {
                 var arguments = new ArrayList<PbsAst.TypeRef>();
-                do { arguments.add(typeName.lexeme().equals("array") ? types.parseArrayElementType() : types.parseTypeRef()); }
-                while (cursor.match(PbsTokenKind.COMMA));
+                do {
+                    arguments.add(
+                            typeName.lexeme().equals("array")
+                                    ? types.parseArrayElementType()
+                                    : types.parseTypeRef());
+                } while (cursor.match(PbsTokenKind.COMMA));
                 var closeType = types.consumeTypeClose();
                 var typeSpan = context.span(typeName.start(), closeType.end());
                 if (typeName.lexeme().equals("array")) {
-                    if (arguments.size() != 1) context.report(typeName, ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
-                            "Array construction requires exactly one type argument");
+                    if (arguments.size() != 1)
+                        context.report(
+                                typeName,
+                                ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                                "Array construction requires exactly one type argument");
                     explicitType = PbsAst.TypeRef.array(arguments.getFirst(), typeSpan);
-                } else explicitType = PbsAst.TypeRef.applied(typeName.lexeme(), ReadOnlyList.wrap(arguments), typeSpan);
+                } else
+                    explicitType =
+                            PbsAst.TypeRef.applied(
+                                    typeName.lexeme(), ReadOnlyList.wrap(arguments), typeSpan);
             }
         }
         String ctorName = null;
         if (cursor.match(PbsTokenKind.DOT)) {
-            ctorName = context.consume(PbsTokenKind.IDENTIFIER, "Expected constructor name after '.' in new target").lexeme();
+            ctorName =
+                    context.consume(
+                                    PbsTokenKind.IDENTIFIER,
+                                    "Expected constructor name after '.' in new target")
+                            .lexeme();
         }
 
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after new target");
@@ -278,7 +340,8 @@ final class PbsExprPrimaryParser {
                 arguments.add(expressionParserDelegate.parse());
             } while (cursor.match(PbsTokenKind.COMMA));
         }
-        final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after new arguments");
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after new arguments");
         return new PbsAst.NewExpr(
                 typeName.lexeme(),
                 ctorName,
@@ -288,36 +351,55 @@ final class PbsExprPrimaryParser {
                 context.span(newToken.start(), close.end()));
     }
 
-    /** A complete type-argument expression is recognized without consuming comparison tokens on failure. */
+    /**
+     * A complete type-argument expression is recognized without consuming comparison tokens on
+     * failure.
+     */
     private PbsAst.IdentifierExpr parseFunctionApplication(PbsAst.IdentifierExpr identifier) {
         var trial = cursor.fork();
-        var diagnostics = p.studio.compiler.source.diagnostics.DiagnosticSink.empty();
-        var types = new PbsTypeParser(new PbsParserContext(trial, identifier.span().getFileId(), diagnostics,
-                PbsParser.ParseMode.ORDINARY));
+        var diagnostics = DiagnosticSink.empty();
+        var types =
+                new PbsTypeParser(
+                        new PbsParserContext(
+                                trial,
+                                identifier.span().getFileId(),
+                                diagnostics,
+                                PbsParser.ParseMode.ORDINARY));
         trial.advance();
         var arguments = new ArrayList<PbsAst.TypeRef>();
         if (!trial.check(PbsTokenKind.GREATER)) {
-            do { arguments.add(types.parseTypeRef()); } while (trial.match(PbsTokenKind.COMMA));
+            do {
+                arguments.add(types.parseTypeRef());
+            } while (trial.match(PbsTokenKind.COMMA));
         }
         var close = types.consumeTypeClose();
         if (diagnostics.hasErrors() || close.lexeme().isEmpty()) return null;
         // A following primary continues an ordinary comparison, rather than a type application.
         if (switch (trial.peek().kind()) {
-            case IDENTIFIER, ASSET_ROUTE, INT_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE, FALSE -> true;
+            case IDENTIFIER, ASSET_ROUTE, INT_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE, FALSE ->
+                    true;
             default -> false;
         }) return null;
         cursor.commit(trial);
-        return new PbsAst.IdentifierExpr(identifier.name(), ReadOnlyList.wrap(arguments), true,
+        return new PbsAst.IdentifierExpr(
+                identifier.name(),
+                ReadOnlyList.wrap(arguments),
+                true,
                 context.span(identifier.span().getStart(), close.end()));
     }
 
     private PbsAst.Expression parseLambda(PbsToken start) {
-        context.consume(PbsTokenKind.LEFT_BRACKET, "Lambda requires explicit capture list, including []");
+        context.consume(
+                PbsTokenKind.LEFT_BRACKET, "Lambda requires explicit capture list, including []");
         var captures = new ArrayList<PbsAst.IdentifierExpr>();
-        if (!cursor.check(PbsTokenKind.RIGHT_BRACKET)) do {
-            var name = context.consume(PbsTokenKind.IDENTIFIER, "Expected captured binding name");
-            captures.add(new PbsAst.IdentifierExpr(name.lexeme(), context.span(name.start(), name.end())));
-        } while (cursor.match(PbsTokenKind.COMMA));
+        if (!cursor.check(PbsTokenKind.RIGHT_BRACKET))
+            do {
+                var name =
+                        context.consume(PbsTokenKind.IDENTIFIER, "Expected captured binding name");
+                captures.add(
+                        new PbsAst.IdentifierExpr(
+                                name.lexeme(), context.span(name.start(), name.end())));
+            } while (cursor.match(PbsTokenKind.COMMA));
         context.consume(PbsTokenKind.RIGHT_BRACKET, "Expected ']' after captures");
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after captures");
         var types = context.typeParser();
@@ -326,31 +408,35 @@ final class PbsExprPrimaryParser {
         context.consume(PbsTokenKind.ARROW, "Lambda requires explicit result type");
         var result = types.parseTypeRef();
         var body = context.parseSurfaceBlock("Lambda requires a block body");
-        return new PbsAst.LambdaExpr(ReadOnlyList.wrap(captures), ReadOnlyList.wrap(parameters), result, body,
+        return new PbsAst.LambdaExpr(
+                ReadOnlyList.wrap(captures),
+                ReadOnlyList.wrap(parameters),
+                result,
+                body,
                 context.span(start.start(), body.span().getEnd()));
     }
-
-
 
     private PbsAst.Expression parseSomeExpression(final PbsToken someToken) {
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after 'some'");
         final var value = expressionParserDelegate.parse();
-        final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after some(payload)");
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after some(payload)");
         return new PbsAst.SomeExpr(value, context.span(someToken.start(), close.end()));
     }
 
     private PbsAst.Expression parseOkExpression(final PbsToken okToken) {
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after 'ok'");
         final var value = expressionParserDelegate.parse();
-        final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after ok(payload)");
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after ok(payload)");
         return new PbsAst.OkExpr(value, context.span(okToken.start(), close.end()));
     }
 
     private PbsAst.Expression parseErrExpression(final PbsToken errToken) {
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after 'err'");
         final var errorPath = errorPathParserDelegate.parse();
-        final var close = context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after err(Error.case)");
+        final var close =
+                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after err(Error.case)");
         return new PbsAst.ErrExpr(errorPath, context.span(errToken.start(), close.end()));
     }
-
 }

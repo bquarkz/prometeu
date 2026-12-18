@@ -1,16 +1,15 @@
 package p.studio.ui.javafx.code;
 
+import static org.fxmisc.richtext.model.TwoDimensional.Bias.Backward;
+import static org.fxmisc.richtext.model.TwoDimensional.Bias.Forward;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.StyleSpans;
 import org.fxmisc.richtext.model.StyleSpansBuilder;
 import org.fxmisc.richtext.model.TwoDimensional.Position;
-
-import static org.fxmisc.richtext.model.TwoDimensional.Bias.Backward;
-import static org.fxmisc.richtext.model.TwoDimensional.Bias.Forward;
 
 /** Applies presentation-only UTF-16 ranges to the displayed editor text. */
 final class CodeVisualSpans {
@@ -20,19 +19,33 @@ final class CodeVisualSpans {
         apply(area, highlights, List.of());
     }
 
-    static void apply(CodeArea area, List<CodeMarkup.Span> highlights, List<CodeMarkup.Span> diagnostics) {
+    static void apply(
+            CodeArea area, List<CodeMarkup.Span> highlights, List<CodeMarkup.Span> diagnostics) {
         apply(area, highlights, diagnostics, null);
     }
 
-    static void apply(CodeArea area, List<CodeMarkup.Span> highlights, List<CodeMarkup.Span> diagnostics,
-                      Runnable updateStylesheet) {
+    static void apply(
+            CodeArea area,
+            List<CodeMarkup.Span> highlights,
+            List<CodeMarkup.Span> diagnostics,
+            Runnable updateStylesheet) {
         var updates = new ArrayList<StyleUpdate>();
         int length = area.getLength();
         if (length > 0) {
             var color = build(length, highlights);
-            var desired = diagnostics.isEmpty() ? color : color.overlay(build(length, diagnostics),
-                    (token, issue) -> token.isEmpty() ? issue : issue.isEmpty() ? token
-                            : List.of(token.iterator().next(), issue.iterator().next()));
+            var desired =
+                    diagnostics.isEmpty()
+                            ? color
+                            : color.overlay(
+                                    build(length, diagnostics),
+                                    (token, issue) ->
+                                            token.isEmpty()
+                                                    ? issue
+                                                    : issue.isEmpty()
+                                                            ? token
+                                                            : List.of(
+                                                                    token.iterator().next(),
+                                                                    issue.iterator().next()));
             var position = desired.offsetToPosition(0, Forward);
             Position changedStart = null;
             Position changedEnd = null;
@@ -41,8 +54,10 @@ final class CodeVisualSpans {
             for (int line = 0; line < area.getParagraphs().size(); line++) {
                 int width = area.getParagraph(line).length();
                 var end = position.offsetBy(width, Backward);
-                boolean changed = width > 0
-                        && !desired.subView(position, end).equals(area.getStyleSpans(line, 0, width));
+                boolean changed =
+                        width > 0
+                                && !desired.subView(position, end)
+                                        .equals(area.getStyleSpans(line, 0, width));
                 if (changed) {
                     if (changedStart == null) {
                         changedStart = position;
@@ -50,7 +65,9 @@ final class CodeVisualSpans {
                     }
                     changedEnd = end;
                 } else if (changedStart != null) {
-                    updates.add(new StyleUpdate(updateOffset, desired.subView(changedStart, changedEnd)));
+                    updates.add(
+                            new StyleUpdate(
+                                    updateOffset, desired.subView(changedStart, changedEnd)));
                     changedStart = null;
                 }
                 if (line + 1 < area.getParagraphs().size()) {
@@ -59,26 +76,32 @@ final class CodeVisualSpans {
                 }
             }
             if (changedStart != null) {
-                updates.add(new StyleUpdate(updateOffset, desired.subView(changedStart, changedEnd)));
+                updates.add(
+                        new StyleUpdate(updateOffset, desired.subView(changedStart, changedEnd)));
             }
         }
         if (updateStylesheet != null || !updates.isEmpty()) {
-            preserveViewport(area, () -> {
-                if (updateStylesheet != null) {
-                    updateStylesheet.run();
-                }
-                for (var update : updates) {
-                    area.setStyleSpans(update.offset(), update.spans());
-                }
-            });
+            preserveViewport(
+                    area,
+                    () -> {
+                        if (updateStylesheet != null) {
+                            updateStylesheet.run();
+                        }
+                        for (var update : updates) {
+                            area.setStyleSpans(update.offset(), update.spans());
+                        }
+                    });
         }
     }
 
     private record StyleUpdate(int offset, StyleSpans<Collection<String>> spans) {}
 
     static void preserveViewport(CodeArea area, Runnable apply) {
-        if (area.getScene() == null || area.getScene().getWindow() == null
-                || !area.getScene().getWindow().isShowing() || area.getWidth() <= 0 || area.getHeight() <= 0) {
+        if (area.getScene() == null
+                || area.getScene().getWindow() == null
+                || !area.getScene().getWindow().isShowing()
+                || area.getWidth() <= 0
+                || area.getHeight() <= 0) {
             apply.run();
             return;
         }
@@ -95,13 +118,15 @@ final class CodeVisualSpans {
         apply.run();
         area.applyCss();
         area.layout();
-        if (!area.getVisibleParagraphs().isEmpty() && area.firstVisibleParToAllParIndex() != first) {
+        if (!area.getVisibleParagraphs().isEmpty()
+                && area.firstVisibleParToAllParIndex() != first) {
             area.scrollYToPixel(y);
             if (area.firstVisibleParToAllParIndex() != first) {
                 area.showParagraphAtTop(first);
             }
         }
-        if (!area.getVisibleParagraphs().isEmpty() && area.firstVisibleParToAllParIndex() == first) {
+        if (!area.getVisibleParagraphs().isEmpty()
+                && area.firstVisibleParToAllParIndex() == first) {
             double movement = paragraphTop(area, first) - top;
             if (Math.abs(movement) >= 1) {
                 area.scrollYBy(movement);

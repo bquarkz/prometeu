@@ -1,12 +1,11 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.ArrayList;
 import p.studio.compiler.pbs.PbsContractTypes;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.TypeView;
 import p.studio.compiler.source.Span;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 /** Source presentation only: resolution, substitution and nominal identity stay in the model. */
 final class PbsSourceTypeFormatter {
@@ -25,7 +24,10 @@ final class PbsSourceTypeFormatter {
         return types == null ? (type == null ? "void" : type.surface()) : types.display(type);
     }
 
-    String formatReturn(final PbsAst.ReturnKind kind, final PbsAst.TypeRef payload, final PbsAst.TypeRef error) {
+    String formatReturn(
+            final PbsAst.ReturnKind kind,
+            final PbsAst.TypeRef payload,
+            final PbsAst.TypeRef error) {
         if (kind == null) {
             return format(payload);
         }
@@ -55,8 +57,11 @@ final class PbsSourceTypeFormatter {
         while (ungrouped != null && ungrouped.kind() == PbsAst.TypeRefKind.GROUP) {
             ungrouped = ungrouped.inner();
         }
-        final boolean empty = ungrouped == null || ungrouped.kind() == PbsAst.TypeRefKind.UNIT
-                || ungrouped.kind() == PbsAst.TypeRefKind.NAMED_TUPLE && ungrouped.fields().isEmpty();
+        final boolean empty =
+                ungrouped == null
+                        || ungrouped.kind() == PbsAst.TypeRefKind.UNIT
+                        || ungrouped.kind() == PbsAst.TypeRefKind.NAMED_TUPLE
+                                && ungrouped.fields().isEmpty();
         return "result<" + error + ">" + (empty ? "" : " " + format(payload));
     }
 
@@ -68,16 +73,32 @@ final class PbsSourceTypeFormatter {
         return switch (type.kind()) {
             case UNKNOWN, ASSET_NAMESPACE, RESULT -> null;
             case UNIT -> PbsAst.TypeRef.unit(span);
-            case INT, LONG, FLOAT, BOOL, STR, STRUCT, SERVICE, CONTRACT, ENUM, ERROR, TYPE_REF, ROM, ADDRESSABLE ->
-                    type.sourceType() != null ? type.sourceType()
+            case INT,
+                    LONG,
+                    FLOAT,
+                    BOOL,
+                    STR,
+                    STRUCT,
+                    SERVICE,
+                    CONTRACT,
+                    ENUM,
+                    ERROR,
+                    TYPE_REF,
+                    ROM,
+                    ADDRESSABLE ->
+                    type.sourceType() != null
+                            ? type.sourceType()
                             : type.name() == null ? null : PbsAst.TypeRef.simple(type.name(), span);
             case ROM_ARRAY -> PbsAst.TypeRef.romArray(sourceType(type.inner()), span);
             case ROM_TABLE -> PbsAst.TypeRef.romTable(span);
             case ROM_MAP -> PbsAst.TypeRef.romMap(sourceType(type.inner()), span);
             case ARRAY, OPTIONAL -> {
                 final var inner = sourceType(type.inner());
-                yield inner == null ? null : type.kind() == PbsFlowSemanticSupport.Kind.ARRAY
-                        ? PbsAst.TypeRef.array(inner, span) : PbsAst.TypeRef.optional(inner, span);
+                yield inner == null
+                        ? null
+                        : type.kind() == PbsFlowSemanticSupport.Kind.ARRAY
+                                ? PbsAst.TypeRef.array(inner, span)
+                                : PbsAst.TypeRef.optional(inner, span);
             }
             case FN -> {
                 final var inputs = new ArrayList<PbsAst.NamedTypeField>();
@@ -89,7 +110,9 @@ final class PbsSourceTypeFormatter {
                     inputs.add(new PbsAst.NamedTypeField(null, source, span));
                 }
                 final var output = sourceType(type.functionOutput());
-                yield output == null ? null : PbsAst.TypeRef.function(ReadOnlyList.wrap(inputs), output, span);
+                yield output == null
+                        ? null
+                        : PbsAst.TypeRef.function(ReadOnlyList.wrap(inputs), output, span);
             }
             case TUPLE -> {
                 final var fields = new ArrayList<PbsAst.NamedTypeField>();

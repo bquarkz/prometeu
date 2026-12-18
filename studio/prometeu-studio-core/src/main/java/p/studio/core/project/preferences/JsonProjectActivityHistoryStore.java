@@ -1,10 +1,6 @@
 package p.studio.core.project.preferences;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import p.studio.api.preferences.ProjectActivityHistoryStore;
-import p.studio.api.preferences.ProjectActivityRecord;
-import p.studio.api.project.ProjectReference;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -12,6 +8,9 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import p.studio.api.preferences.ProjectActivityHistoryStore;
+import p.studio.api.preferences.ProjectActivityRecord;
+import p.studio.api.project.ProjectReference;
 
 public final class JsonProjectActivityHistoryStore implements ProjectActivityHistoryStore {
     private final ObjectMapper mapper;
@@ -27,7 +26,8 @@ public final class JsonProjectActivityHistoryStore implements ProjectActivityHis
             return List.of();
         }
         try {
-            final ProjectActivityRecord[] entries = mapper.readValue(path.toFile(), ProjectActivityRecord[].class);
+            final ProjectActivityRecord[] entries =
+                    mapper.readValue(path.toFile(), ProjectActivityRecord[].class);
             return entries == null ? List.of() : List.copyOf(Arrays.asList(entries));
         } catch (IOException | RuntimeException ignored) {
             return List.of();

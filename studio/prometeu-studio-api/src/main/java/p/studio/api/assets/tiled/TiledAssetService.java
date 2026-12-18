@@ -14,6 +14,5 @@ public interface TiledAssetService {
             SceneTmxExportDisposition disposition);
 
     TiledAssetGenerationResult importSceneBankTmx(
-            ProjectReference projectReference,
-            AssetWorkspaceAssetDetails details);
+            ProjectReference projectReference, AssetWorkspaceAssetDetails details);
 }

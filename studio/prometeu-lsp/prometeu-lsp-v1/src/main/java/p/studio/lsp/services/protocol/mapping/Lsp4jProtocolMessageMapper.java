@@ -1,15 +1,14 @@
 package p.studio.lsp.services.protocol.mapping;
 
-import org.eclipse.lsp4j.*;
-import org.eclipse.lsp4j.jsonrpc.messages.Either;
-import org.eclipse.lsp4j.jsonrpc.messages.Either3;
-import p.studio.lsp.messages.*;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.eclipse.lsp4j.*;
+import org.eclipse.lsp4j.jsonrpc.messages.Either;
+import org.eclipse.lsp4j.jsonrpc.messages.Either3;
+import p.studio.lsp.messages.*;
 
 public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
     @Override
@@ -35,7 +34,8 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         if (description.signatureHelpSupported()) {
             final SignatureHelpOptions signatureHelpOptions = new SignatureHelpOptions();
             signatureHelpOptions.setTriggerCharacters(description.signatureHelpTriggerCharacters());
-            signatureHelpOptions.setRetriggerCharacters(description.signatureHelpRetriggerCharacters());
+            signatureHelpOptions.setRetriggerCharacters(
+                    description.signatureHelpRetriggerCharacters());
             capabilities.setSignatureHelpProvider(signatureHelpOptions);
         }
         capabilities.setDefinitionProvider(description.definitionSupported());
@@ -70,21 +70,30 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         if (description.callHierarchySupported()) {
             capabilities.setCallHierarchyProvider(true);
         }
-        final SemanticTokensWithRegistrationOptions semanticTokens = new SemanticTokensWithRegistrationOptions();
-        semanticTokens.setLegend(new SemanticTokensLegend(description.semanticTokenTypes(), List.of()));
+        final SemanticTokensWithRegistrationOptions semanticTokens =
+                new SemanticTokensWithRegistrationOptions();
+        semanticTokens.setLegend(
+                new SemanticTokensLegend(description.semanticTokenTypes(), List.of()));
         semanticTokens.setFull(true);
         capabilities.setSemanticTokensProvider(semanticTokens);
-        capabilities.setExperimental(Map.of(
-                "prometeuVisualThemes",
+        capabilities.setExperimental(
                 Map.of(
-                        "frontendLanguageId", description.frontendLanguageId(),
-                        "activeVisualThemeId", description.activeVisualThemeId(),
-                        "visualThemes", description.visualThemes().stream().map(this::mapVisualThemePayload).toList()),
-                "prometeuSemanticHostProjections",
-                Map.of(
-                        "frontendLanguageId", description.frontendLanguageId(),
-                        "semanticKeys", description.semanticTokenTypes(),
-                        "hostProjections", description.semanticHostProjections().stream().map(this::mapSemanticHostProjectionPayload).toList())));
+                        "prometeuVisualThemes",
+                        Map.of(
+                                "frontendLanguageId", description.frontendLanguageId(),
+                                "activeVisualThemeId", description.activeVisualThemeId(),
+                                "visualThemes",
+                                        description.visualThemes().stream()
+                                                .map(this::mapVisualThemePayload)
+                                                .toList()),
+                        "prometeuSemanticHostProjections",
+                        Map.of(
+                                "frontendLanguageId", description.frontendLanguageId(),
+                                "semanticKeys", description.semanticTokenTypes(),
+                                "hostProjections",
+                                        description.semanticHostProjections().stream()
+                                                .map(this::mapSemanticHostProjectionPayload)
+                                                .toList())));
 
         final InitializeResult result = new InitializeResult(capabilities);
         final ServerInfo serverInfo = new ServerInfo();
@@ -96,9 +105,9 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
 
     @Override
     public PublishDiagnosticsParams mapDiagnostics(
-            final String uri,
-            final BaselineDocumentAnalysis analysis) {
-        return new PublishDiagnosticsParams(uri, analysis.issues().stream().map(this::mapDiagnostic).toList());
+            final String uri, final BaselineDocumentAnalysis analysis) {
+        return new PublishDiagnosticsParams(
+                uri, analysis.issues().stream().map(this::mapDiagnostic).toList());
     }
 
     @Override
@@ -152,9 +161,10 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             return null;
         }
         final BaselineDefinitionLocation location = prepareRename.placeholder().orElseThrow();
-        return Either3.forFirst(new Range(
-                new Position(location.startLine(), location.startCharacter()),
-                new Position(location.endLine(), location.endCharacter())));
+        return Either3.forFirst(
+                new Range(
+                        new Position(location.startLine(), location.startCharacter()),
+                        new Position(location.endLine(), location.endCharacter())));
     }
 
     @Override
@@ -166,11 +176,17 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         }
         final LinkedHashMap<String, List<TextEdit>> changes = new LinkedHashMap<>();
         for (final BaselineRenameEdit renameEdit : rename.edits()) {
-            changes.computeIfAbsent(renameEdit.uri(), ignored -> new ArrayList<>()).add(new TextEdit(
-                    new Range(
-                            new Position(renameEdit.startLine(), renameEdit.startCharacter()),
-                            new Position(renameEdit.endLine(), renameEdit.endCharacter())),
-                    renameEdit.newText()));
+            changes.computeIfAbsent(renameEdit.uri(), ignored -> new ArrayList<>())
+                    .add(
+                            new TextEdit(
+                                    new Range(
+                                            new Position(
+                                                    renameEdit.startLine(),
+                                                    renameEdit.startCharacter()),
+                                            new Position(
+                                                    renameEdit.endLine(),
+                                                    renameEdit.endCharacter())),
+                                    renameEdit.newText()));
         }
         edit.setChanges(changes);
         return edit;
@@ -184,9 +200,10 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         final ArrayList<DocumentLink> mapped = new ArrayList<>();
         for (final BaselineDocumentLink link : links.links()) {
             final DocumentLink documentLink = new DocumentLink();
-            documentLink.setRange(new Range(
-                    new Position(link.startLine(), link.startCharacter()),
-                    new Position(link.endLine(), link.endCharacter())));
+            documentLink.setRange(
+                    new Range(
+                            new Position(link.startLine(), link.startCharacter()),
+                            new Position(link.endLine(), link.endCharacter())));
             documentLink.setTarget(link.targetUri());
             mapped.add(documentLink);
         }
@@ -194,7 +211,8 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
     }
 
     @Override
-    public List<CallHierarchyItem> mapCallHierarchyItems(final List<BaselineCallHierarchyItem> items) {
+    public List<CallHierarchyItem> mapCallHierarchyItems(
+            final List<BaselineCallHierarchyItem> items) {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
@@ -206,9 +224,11 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         if (calls == null || calls.isEmpty()) {
             return List.of();
         }
-        return calls.stream().map(call -> new CallHierarchyIncomingCall(
-                mapCallHierarchyItem(call.item()),
-                List.of(callRange(call)))).toList();
+        return calls.stream()
+                .map(call ->
+                        new CallHierarchyIncomingCall(
+                                mapCallHierarchyItem(call.item()), List.of(callRange(call))))
+                .toList();
     }
 
     @Override
@@ -216,9 +236,11 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         if (calls == null || calls.isEmpty()) {
             return List.of();
         }
-        return calls.stream().map(call -> new CallHierarchyOutgoingCall(
-                mapCallHierarchyItem(call.item()),
-                List.of(callRange(call)))).toList();
+        return calls.stream()
+                .map(call ->
+                        new CallHierarchyOutgoingCall(
+                                mapCallHierarchyItem(call.item()), List.of(callRange(call))))
+                .toList();
     }
 
     private CallHierarchyItem mapCallHierarchyItem(final BaselineCallHierarchyItem item) {
@@ -226,9 +248,10 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         mapped.setName(item.name());
         mapped.setKind(item.method() ? SymbolKind.Method : SymbolKind.Function);
         mapped.setUri(item.uri());
-        final Range range = new Range(
-                new Position(item.startLine(), item.startCharacter()),
-                new Position(item.endLine(), item.endCharacter()));
+        final Range range =
+                new Range(
+                        new Position(item.startLine(), item.startCharacter()),
+                        new Position(item.endLine(), item.endCharacter()));
         mapped.setRange(range);
         mapped.setSelectionRange(range);
         return mapped;
@@ -247,11 +270,12 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         }
         final ArrayList<TextEdit> mapped = new ArrayList<>();
         for (final BaselineTextEdit edit : formatting.edits()) {
-            mapped.add(new TextEdit(
-                    new Range(
-                            new Position(edit.startLine(), edit.startCharacter()),
-                            new Position(edit.endLine(), edit.endCharacter())),
-                    edit.newText()));
+            mapped.add(
+                    new TextEdit(
+                            new Range(
+                                    new Position(edit.startLine(), edit.startCharacter()),
+                                    new Position(edit.endLine(), edit.endCharacter())),
+                            edit.newText()));
         }
         return List.copyOf(mapped);
     }
@@ -290,25 +314,26 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             return null;
         }
         final SelectionRange selectionRange = new SelectionRange();
-        selectionRange.setRange(new Range(
-                new Position(range.startLine(), range.startCharacter()),
-                new Position(range.endLine(), range.endCharacter())));
+        selectionRange.setRange(
+                new Range(
+                        new Position(range.startLine(), range.startCharacter()),
+                        new Position(range.endLine(), range.endCharacter())));
         selectionRange.setParent(mapSelectionRange(range.parent()));
         return selectionRange;
     }
 
     @Override
     public List<Either<Command, CodeAction>> mapCodeActions(
-            final BaselineCodeActions actions,
-            final List<Diagnostic> contextDiagnostics) {
+            final BaselineCodeActions actions, final List<Diagnostic> contextDiagnostics) {
         if (actions == null || actions.actions().isEmpty()) {
             return List.of();
         }
         final ArrayList<Either<Command, CodeAction>> mapped = new ArrayList<>();
         for (final BaselineCodeAction action : actions.actions()) {
-            final Range range = new Range(
-                    new Position(action.startLine(), action.startCharacter()),
-                    new Position(action.endLine(), action.endCharacter()));
+            final Range range =
+                    new Range(
+                            new Position(action.startLine(), action.startCharacter()),
+                            new Position(action.endLine(), action.endCharacter()));
             final TextEdit textEdit = new TextEdit(range, action.newText());
             final WorkspaceEdit edit = new WorkspaceEdit();
             edit.setChanges(Map.of(action.uri(), List.of(textEdit)));
@@ -316,7 +341,8 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             codeAction.setTitle(action.title());
             codeAction.setKind(CodeActionKind.QuickFix);
             codeAction.setEdit(edit);
-            codeAction.setDiagnostics(matchingDiagnostics(contextDiagnostics, action.diagnosticCode(), range));
+            codeAction.setDiagnostics(
+                    matchingDiagnostics(contextDiagnostics, action.diagnosticCode(), range));
             mapped.add(Either.forRight(codeAction));
         }
         return List.copyOf(mapped);
@@ -333,29 +359,31 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             information.setName(symbol.name());
             information.setKind(toLspWorkspaceSymbolKind(symbol.kind(), symbol.containerName()));
             information.setContainerName(symbol.containerName());
-            information.setLocation(new Location(
-                    symbol.uri(),
-                    new Range(
-                            new Position(symbol.startLine(), symbol.startCharacter()),
-                            new Position(symbol.endLine(), symbol.endCharacter()))));
+            information.setLocation(
+                    new Location(
+                            symbol.uri(),
+                            new Range(
+                                    new Position(symbol.startLine(), symbol.startCharacter()),
+                                    new Position(symbol.endLine(), symbol.endCharacter()))));
             mapped.add(information);
         }
         return List.copyOf(mapped);
     }
 
     private DocumentSymbol mapDocumentSymbol(
-            final BaselineDocumentSymbol symbol,
-            final BaselineDocumentSymbolKind parentKind) {
+            final BaselineDocumentSymbol symbol, final BaselineDocumentSymbolKind parentKind) {
         final DocumentSymbol mapped = new DocumentSymbol();
         mapped.setName(symbol.name());
         mapped.setDetail(symbol.detail());
         mapped.setKind(toLspSymbolKind(symbol.kind(), parentKind));
-        mapped.setRange(new Range(
-                new Position(symbol.startLine(), symbol.startCharacter()),
-                new Position(symbol.endLine(), symbol.endCharacter())));
-        mapped.setSelectionRange(new Range(
-                new Position(symbol.selectionStartLine(), symbol.selectionStartCharacter()),
-                new Position(symbol.selectionEndLine(), symbol.selectionEndCharacter())));
+        mapped.setRange(
+                new Range(
+                        new Position(symbol.startLine(), symbol.startCharacter()),
+                        new Position(symbol.endLine(), symbol.endCharacter())));
+        mapped.setSelectionRange(
+                new Range(
+                        new Position(symbol.selectionStartLine(), symbol.selectionStartCharacter()),
+                        new Position(symbol.selectionEndLine(), symbol.selectionEndCharacter())));
         final ArrayList<DocumentSymbol> children = new ArrayList<>();
         for (final BaselineDocumentSymbol child : symbol.children()) {
             children.add(mapDocumentSymbol(child, symbol.kind()));
@@ -365,21 +393,22 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
     }
 
     private SymbolKind toLspWorkspaceSymbolKind(
-            final BaselineDocumentSymbolKind kind,
-            final String containerName) {
+            final BaselineDocumentSymbolKind kind, final String containerName) {
         if (containerName != null
                 && !containerName.isBlank()
-                && (kind == BaselineDocumentSymbolKind.ENUM || kind == BaselineDocumentSymbolKind.ERROR)) {
+                && (kind == BaselineDocumentSymbolKind.ENUM
+                        || kind == BaselineDocumentSymbolKind.ERROR)) {
             return SymbolKind.EnumMember;
         }
         return toLspSymbolKind(kind, null);
     }
 
     private SymbolKind toLspSymbolKind(
-            final BaselineDocumentSymbolKind kind,
-            final BaselineDocumentSymbolKind parentKind) {
-        if (parentKind == BaselineDocumentSymbolKind.ENUM || parentKind == BaselineDocumentSymbolKind.ERROR) {
-            if (kind == BaselineDocumentSymbolKind.ENUM || kind == BaselineDocumentSymbolKind.ERROR) {
+            final BaselineDocumentSymbolKind kind, final BaselineDocumentSymbolKind parentKind) {
+        if (parentKind == BaselineDocumentSymbolKind.ENUM
+                || parentKind == BaselineDocumentSymbolKind.ERROR) {
+            if (kind == BaselineDocumentSymbolKind.ENUM
+                    || kind == BaselineDocumentSymbolKind.ERROR) {
                 return SymbolKind.EnumMember;
             }
         }
@@ -400,11 +429,13 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
 
     private List<Location> mapLocations(final List<BaselineDefinitionLocation> locations) {
         return locations.stream()
-                .map(location -> new Location(
-                        location.uri(),
-                        new Range(
-                                new Position(location.startLine(), location.startCharacter()),
-                                new Position(location.endLine(), location.endCharacter()))))
+                .map(location ->
+                        new Location(
+                                location.uri(),
+                                new Range(
+                                        new Position(
+                                                location.startLine(), location.startCharacter()),
+                                        new Position(location.endLine(), location.endCharacter()))))
                 .toList();
     }
 
@@ -421,40 +452,48 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         final SignatureHelp result = new SignatureHelp();
         result.setActiveSignature(signatureHelp.activeSignature());
         result.setActiveParameter(signatureHelp.activeParameter());
-        result.setSignatures(signatureHelp.signatures().stream().map(signature -> {
-            final SignatureInformation information = new SignatureInformation();
-            information.setLabel(signature.label());
-            if (!signature.documentation().isBlank()) {
-                final MarkupContent content = new MarkupContent();
-                content.setKind(MarkupKind.MARKDOWN);
-                content.setValue(signature.documentation());
-                information.setDocumentation(content);
-            }
-            information.setParameters(signature.parameters().stream().map(parameter -> {
-                final ParameterInformation parameterInformation = new ParameterInformation();
-                parameterInformation.setLabel(parameter);
-                return parameterInformation;
-            }).toList());
-            return information;
-        }).toList());
+        result.setSignatures(
+                signatureHelp.signatures().stream()
+                        .map(signature -> {
+                            final SignatureInformation information = new SignatureInformation();
+                            information.setLabel(signature.label());
+                            if (!signature.documentation().isBlank()) {
+                                final MarkupContent content = new MarkupContent();
+                                content.setKind(MarkupKind.MARKDOWN);
+                                content.setValue(signature.documentation());
+                                information.setDocumentation(content);
+                            }
+                            information.setParameters(
+                                    signature.parameters().stream()
+                                            .map(parameter -> {
+                                                final ParameterInformation parameterInformation =
+                                                        new ParameterInformation();
+                                                parameterInformation.setLabel(parameter);
+                                                return parameterInformation;
+                                            })
+                                            .toList());
+                            return information;
+                        })
+                        .toList());
         return result;
     }
 
     @Override
     public SemanticTokens mapSemanticTokens(final BaselineSemanticTokens semanticTokens) {
         final List<BaselineSemanticToken> orderedTokens = new ArrayList<>(semanticTokens.tokens());
-        orderedTokens.sort(Comparator
-                .comparingInt(BaselineSemanticToken::line)
-                .thenComparingInt(BaselineSemanticToken::startCharacter));
+        orderedTokens.sort(
+                Comparator.comparingInt(BaselineSemanticToken::line)
+                        .thenComparingInt(BaselineSemanticToken::startCharacter));
 
         final List<Integer> data = new ArrayList<>();
         int previousLine = 0;
         int previousCharacter = 0;
         for (final BaselineSemanticToken token : orderedTokens) {
             final int deltaLine = token.line() - previousLine;
-            final int deltaStart = deltaLine == 0
-                    ? token.startCharacter() - previousCharacter
-                    : token.startCharacter();
+            final int deltaStart =
+                    deltaLine == 0
+                            ? token.startCharacter() - previousCharacter
+                            : token.startCharacter();
             final int tokenType = semanticTokens.legend().indexOf(token.semanticKey());
             if (tokenType < 0) {
                 continue;
@@ -487,9 +526,10 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
 
     private Diagnostic mapDiagnostic(final BaselineDocumentIssue issue) {
         final Diagnostic diagnostic = new Diagnostic();
-        diagnostic.setRange(new Range(
-                new Position(issue.startLine(), issue.startCharacter()),
-                new Position(issue.endLine(), issue.endCharacter())));
+        diagnostic.setRange(
+                new Range(
+                        new Position(issue.startLine(), issue.startCharacter()),
+                        new Position(issue.endLine(), issue.endCharacter())));
         diagnostic.setSeverity(mapSeverity(issue.severity()));
         diagnostic.setSource(issue.source());
         diagnostic.setMessage(issue.message());
@@ -513,10 +553,19 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             content.setValue(item.documentation());
             completionItem.setDocumentation(content);
         }
-        item.textEdit().ifPresent(edit -> completionItem.setTextEdit(Either.forLeft(new TextEdit(
-                new Range(new Position(edit.startLine(), edit.startCharacter()),
-                        new Position(edit.endLine(), edit.endCharacter())),
-                edit.newText()))));
+        item.textEdit()
+                .ifPresent(edit ->
+                        completionItem.setTextEdit(
+                                Either.forLeft(
+                                        new TextEdit(
+                                                new Range(
+                                                        new Position(
+                                                                edit.startLine(),
+                                                                edit.startCharacter()),
+                                                        new Position(
+                                                                edit.endLine(),
+                                                                edit.endCharacter())),
+                                                edit.newText()))));
         return completionItem;
     }
 
@@ -538,7 +587,6 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         };
     }
 
-
     private List<Diagnostic> matchingDiagnostics(
             final List<Diagnostic> contextDiagnostics,
             final String diagnosticCode,
@@ -551,7 +599,8 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             if (diagnostic == null || diagnostic.getRange() == null) {
                 continue;
             }
-            if (!diagnosticCode.equals(diagnosticCodeOf(diagnostic)) || !sameRange(diagnostic.getRange(), range)) {
+            if (!diagnosticCode.equals(diagnosticCodeOf(diagnostic))
+                    || !sameRange(diagnostic.getRange(), range)) {
                 continue;
             }
             matched.add(diagnostic);
@@ -564,7 +613,9 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
             return "";
         }
         if (diagnostic.getCode().isLeft()) {
-            return diagnostic.getCode().getLeft() == null ? "" : diagnostic.getCode().getLeft().trim();
+            return diagnostic.getCode().getLeft() == null
+                    ? ""
+                    : diagnostic.getCode().getLeft().trim();
         }
         if (diagnostic.getCode().isRight() && diagnostic.getCode().getRight() != null) {
             return diagnostic.getCode().getRight().toString();
@@ -592,32 +643,47 @@ public final class Lsp4jProtocolMessageMapper implements ProtocolMessageMapper {
         payload.put("themeId", theme.themeId());
         payload.put("displayName", theme.displayName());
         payload.put("tone", theme.tone().name());
-        payload.put("editorPalette", Map.of(
-                "baseForeground", theme.editorPalette().baseForeground(),
-                "selectionBackground", theme.editorPalette().selectionBackground(),
-                "activeHighlightBackground", theme.editorPalette().activeHighlightBackground(),
-                "lineNumberForeground", theme.editorPalette().lineNumberForeground(),
-                "statusChipBackground", theme.editorPalette().statusChipBackground(),
-                "statusChipBorder", theme.editorPalette().statusChipBorder(),
-                "statusChipForeground", theme.editorPalette().statusChipForeground()));
-        payload.put("tokenStyles", theme.tokenStyles().stream().map(tokenStyle -> Map.of(
-                "semanticKey", tokenStyle.semanticKey(),
-                "foreground", tokenStyle.foreground(),
-                "italic", tokenStyle.italic(),
-                "bold", tokenStyle.bold(),
-                "underline", tokenStyle.underline())).toList());
+        payload.put(
+                "editorPalette",
+                Map.of(
+                        "baseForeground", theme.editorPalette().baseForeground(),
+                        "selectionBackground", theme.editorPalette().selectionBackground(),
+                        "activeHighlightBackground",
+                                theme.editorPalette().activeHighlightBackground(),
+                        "lineNumberForeground", theme.editorPalette().lineNumberForeground(),
+                        "statusChipBackground", theme.editorPalette().statusChipBackground(),
+                        "statusChipBorder", theme.editorPalette().statusChipBorder(),
+                        "statusChipForeground", theme.editorPalette().statusChipForeground()));
+        payload.put(
+                "tokenStyles",
+                theme.tokenStyles().stream()
+                        .map(tokenStyle ->
+                                Map.of(
+                                        "semanticKey", tokenStyle.semanticKey(),
+                                        "foreground", tokenStyle.foreground(),
+                                        "italic", tokenStyle.italic(),
+                                        "bold", tokenStyle.bold(),
+                                        "underline", tokenStyle.underline()))
+                        .toList());
         return payload;
     }
 
-    private Map<String, Object> mapSemanticHostProjectionPayload(final BaselineSemanticHostProjection hostProjection) {
+    private Map<String, Object> mapSemanticHostProjectionPayload(
+            final BaselineSemanticHostProjection hostProjection) {
         final Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("hostId", hostProjection.hostId());
-        payload.put("tokenProjections", hostProjection.tokenProjections().stream().map(tokenProjection -> Map.of(
-                "semanticKey", tokenProjection.semanticKey(),
-                "hostTokenType", tokenProjection.hostTokenType(),
-                "hostTokenModifiers", tokenProjection.hostTokenModifiers(),
-                "fallbackTokenType", tokenProjection.fallbackTokenType(),
-                "fallbackTokenModifiers", tokenProjection.fallbackTokenModifiers())).toList());
+        payload.put(
+                "tokenProjections",
+                hostProjection.tokenProjections().stream()
+                        .map(tokenProjection ->
+                                Map.of(
+                                        "semanticKey", tokenProjection.semanticKey(),
+                                        "hostTokenType", tokenProjection.hostTokenType(),
+                                        "hostTokenModifiers", tokenProjection.hostTokenModifiers(),
+                                        "fallbackTokenType", tokenProjection.fallbackTokenType(),
+                                        "fallbackTokenModifiers",
+                                                tokenProjection.fallbackTokenModifiers()))
+                        .toList());
         return payload;
     }
 }

@@ -1,11 +1,10 @@
 package p.packer.models;
 
+import java.util.Objects;
 import p.packer.messages.AssetReference;
 import p.packer.messages.assets.AssetFamilyCatalog;
 import p.packer.messages.assets.PackerAssetState;
 import p.packer.messages.assets.PackerBuildParticipation;
-
-import java.util.Objects;
 
 public record PackerAssetSummary(
         AssetReference assetReference,
@@ -25,8 +24,10 @@ public record PackerAssetSummary(
         if (state == PackerAssetState.REGISTERED && identity.assetId() == null) {
             throw new IllegalArgumentException("registered asset must expose assetId");
         }
-        if (state == PackerAssetState.UNREGISTERED && buildParticipation != PackerBuildParticipation.EXCLUDED) {
-            throw new IllegalArgumentException("unregistered asset must stay excluded from build participation");
+        if (state == PackerAssetState.UNREGISTERED
+                && buildParticipation != PackerBuildParticipation.EXCLUDED) {
+            throw new IllegalArgumentException(
+                    "unregistered asset must stay excluded from build participation");
         }
     }
 }

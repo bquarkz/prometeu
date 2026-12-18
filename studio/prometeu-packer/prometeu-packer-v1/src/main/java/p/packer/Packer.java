@@ -1,6 +1,8 @@
 package p.packer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.Closeable;
+import java.util.Objects;
 import p.packer.events.PackerEventSink;
 import p.packer.repositories.FileSystemPackerCacheRepository;
 import p.packer.repositories.PackerAssetWalker;
@@ -8,9 +10,6 @@ import p.packer.repositories.PackerRuntimeAssetMaterializer;
 import p.packer.repositories.PackerRuntimeLoader;
 import p.packer.repositories.PackerRuntimeRegistry;
 import p.packer.services.*;
-
-import java.io.Closeable;
-import java.util.Objects;
 
 public final class Packer implements Closeable {
     private final PackerWorkspaceService workspaceService;
@@ -33,30 +32,33 @@ public final class Packer implements Closeable {
         final var assetWalker = new PackerAssetWalker(mapper);
         final var cacheRepository = new FileSystemPackerCacheRepository(mapper);
         final var assetMaterializer = new PackerRuntimeAssetMaterializer(assetWalker);
-        final var runtimeLoader = new PackerRuntimeLoader(
-                workspaceFoundation,
-                declarationParser,
-                cacheRepository,
-                assetMaterializer);
+        final var runtimeLoader =
+                new PackerRuntimeLoader(
+                        workspaceFoundation, declarationParser, cacheRepository, assetMaterializer);
         final var runtimeRegistry = new PackerRuntimeRegistry(runtimeLoader);
-        final var assetReferenceResolver = new PackerAssetReferenceResolver(workspaceFoundation.lookup());
-        final var assetDetailsService = new PackerAssetDetailsService(runtimeRegistry, assetReferenceResolver);
-        final var assetActionReadService = new PackerAssetActionReadService(
-                runtimeRegistry,
-                assetReferenceResolver,
-                workspaceFoundation.lookup());
-        final var runtimePatchService = new PackerRuntimePatchService(declarationParser, assetMaterializer);
+        final var assetReferenceResolver =
+                new PackerAssetReferenceResolver(workspaceFoundation.lookup());
+        final var assetDetailsService =
+                new PackerAssetDetailsService(runtimeRegistry, assetReferenceResolver);
+        final var assetActionReadService =
+                new PackerAssetActionReadService(
+                        runtimeRegistry, assetReferenceResolver, workspaceFoundation.lookup());
+        final var runtimePatchService =
+                new PackerRuntimePatchService(declarationParser, assetMaterializer);
         final var writeCoordinator = new PackerProjectWriteCoordinator();
-        return new Packer(new FileSystemPackerWorkspaceService(
-                mapper,
-                workspaceFoundation,
-                assetDetailsService,
-                assetActionReadService,
-                runtimePatchService,
+        return new Packer(
+                new FileSystemPackerWorkspaceService(
+                        mapper,
+                        workspaceFoundation,
+                        assetDetailsService,
+                        assetActionReadService,
+                        runtimePatchService,
+                        runtimeRegistry,
+                        cacheRepository,
+                        writeCoordinator,
+                        resolvedEventSink),
                 runtimeRegistry,
-                cacheRepository,
-                writeCoordinator,
-                resolvedEventSink), runtimeRegistry, writeCoordinator);
+                writeCoordinator);
     }
 
     public PackerWorkspaceService workspaceService() {

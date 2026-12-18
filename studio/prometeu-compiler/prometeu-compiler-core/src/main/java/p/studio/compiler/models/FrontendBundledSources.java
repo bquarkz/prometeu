@@ -1,21 +1,28 @@
 package p.studio.compiler.models;
 
-import p.studio.AppMode;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import p.studio.AppMode;
 
 /** Catalogue of sources installed with a frontend, selected by major version and target. */
 @FunctionalInterface
 public interface FrontendBundledSources {
     /** Lists source metadata without opening the members for reading. */
-    List<Module> modules(int stdlibVersion, AppMode target, Runnable checkCancelled) throws IOException;
+    List<Module> modules(int stdlibVersion, AppMode target, Runnable checkCancelled)
+            throws IOException;
 
-    enum Family { SDK, CORE }
-    enum Role { SOURCE, MODULE_SURFACE }
+    enum Family {
+        SDK,
+        CORE
+    }
+
+    enum Role {
+        SOURCE,
+        MODULE_SURFACE
+    }
 
     record Module(Family family, List<String> pathSegments, List<Source> sources) {
         public Module {
@@ -37,7 +44,9 @@ public interface FrontendBundledSources {
         // A fresh capability does not change the member's catalogue metadata.
         @Override
         public boolean equals(Object other) {
-            return other instanceof Source source && Objects.equals(name, source.name) && role == source.role;
+            return other instanceof Source source
+                    && Objects.equals(name, source.name)
+                    && role == source.role;
         }
 
         @Override

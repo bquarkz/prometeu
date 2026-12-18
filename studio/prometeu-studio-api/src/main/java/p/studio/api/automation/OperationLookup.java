@@ -6,6 +6,7 @@ public record OperationLookup(String operationId, String clientRequestId) {
         if ((operationId == null) == (clientRequestId == null)
                 || (operationId != null && operationId.isBlank())
                 || (clientRequestId != null && clientRequestId.isBlank()))
-            throw new IllegalArgumentException("Supply exactly one nonblank operationId or clientRequestId");
+            throw new IllegalArgumentException(
+                    "Supply exactly one nonblank operationId or clientRequestId");
     }
 }

@@ -1,8 +1,7 @@
 package p.studio.api.project;
 
-import p.studio.api.project.EditorScene.Prefab;
-
 import java.util.List;
+import p.studio.api.project.EditorScene.Prefab;
 
 /** Project prefabs available independently of the Arena catalogue. */
 public interface ProjectPrefabLibrary {

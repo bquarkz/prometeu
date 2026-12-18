@@ -1,13 +1,14 @@
 package p.studio.compiler.pbs.lexer;
 
-import p.studio.compiler.source.Span;
-import p.studio.compiler.source.diagnostics.DiagnosticSink;
-import p.studio.compiler.source.identifiers.FileId;
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import p.studio.compiler.source.Span;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
+import p.studio.compiler.source.identifiers.FileId;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsLexer {
     private static final Map<String, PbsTokenKind> KEYWORDS = buildKeywords();
@@ -38,8 +39,12 @@ public final class PbsLexer {
     private int currentByte;
     private LexerState state = LexerState.DEFAULT;
 
-    private PbsLexer(final String source, final FileId fileId, final DiagnosticSink diagnostics,
-            Runnable checkCancelled, boolean layout) {
+    private PbsLexer(
+            final String source,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            Runnable checkCancelled,
+            boolean layout) {
         this.layoutTokens = layout ? new ArrayList<>() : null;
         this.source = source == null ? "" : source;
         this.fileId = fileId;
@@ -48,15 +53,17 @@ public final class PbsLexer {
     }
 
     public static ReadOnlyList<PbsToken> lex(
-            final String source,
-            final FileId fileId,
-            final DiagnosticSink diagnostics) {
+            final String source, final FileId fileId, final DiagnosticSink diagnostics) {
         return lex(source, fileId, diagnostics, Integer.MAX_VALUE, NO_CANCELLATION);
     }
 
     /** Reads a bounded prefix of whole tokens, followed by the EOF sentinel. */
-    public static ReadOnlyList<PbsToken> lex(final String source, final FileId fileId,
-            final DiagnosticSink diagnostics, int limit, Runnable checkCancelled) {
+    public static ReadOnlyList<PbsToken> lex(
+            final String source,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            int limit,
+            Runnable checkCancelled) {
         checkCancelled.run();
         final var lexer = new PbsLexer(source, fileId, diagnostics, checkCancelled, false);
         final var tokens = lexer.lexInternal(limit);
@@ -66,15 +73,19 @@ public final class PbsLexer {
 
     public record LayoutToken(PbsTokenKind kind, int start, int end) {}
 
-    public record LayoutLexing(java.util.List<LayoutToken> tokens, boolean openLiteralAtEnd) {}
+    public record LayoutLexing(List<LayoutToken> tokens, boolean openLiteralAtEnd) {}
 
-    /** Layout uses UTF-16 offsets and includes unfinished opaque tokens. Compiler tokens retain byte offsets. */
+    /**
+     * Layout uses UTF-16 offsets and includes unfinished opaque tokens. Compiler tokens retain byte
+     * offsets.
+     */
     public static LayoutLexing layoutTokens(String source, Runnable checkCancelled) {
         checkCancelled.run();
-        var lexer = new PbsLexer(source, FileId.none(), DiagnosticSink.empty(), checkCancelled, true);
+        var lexer =
+                new PbsLexer(source, FileId.none(), DiagnosticSink.empty(), checkCancelled, true);
         lexer.lexInternal(Integer.MAX_VALUE);
         checkCancelled.run();
-        return new LayoutLexing(java.util.List.copyOf(lexer.layoutTokens), lexer.openLiteralAtEnd);
+        return new LayoutLexing(List.copyOf(lexer.layoutTokens), lexer.openLiteralAtEnd);
     }
 
     public static boolean isKeyword(final String text) {
@@ -204,7 +215,9 @@ public final class PbsLexer {
                     state = LexerState.IDENTIFIER;
                     return;
                 }
-                report(LexErrors.E_LEX_INVALID_CHAR, "Invalid character: '%s'".formatted(Character.toString(c)));
+                report(
+                        LexErrors.E_LEX_INVALID_CHAR,
+                        "Invalid character: '%s'".formatted(Character.toString(c)));
             }
         }
     }
@@ -239,7 +252,9 @@ public final class PbsLexer {
             if (colon > current + 1 && colon < source.length() && source.charAt(colon) == ':') {
                 while (current <= colon) advance();
                 if (!routeCharacter(peek())) {
-                    report(LexErrors.E_LEX_INVALID_ASSET_ROUTE, "Expected a public member name after ':'");
+                    report(
+                            LexErrors.E_LEX_INVALID_ASSET_ROUTE,
+                            "Expected a public member name after ':'");
                     return;
                 }
                 scanRouteSegment();
@@ -294,7 +309,8 @@ public final class PbsLexer {
                     if (!isValidStringEscape(escaped)) {
                         report(
                                 LexErrors.E_LEX_INVALID_STRING_ESCAPE,
-                                "Invalid string escape '\\%s'".formatted(Character.toString(escaped)),
+                                "Invalid string escape '\\%s'"
+                                        .formatted(Character.toString(escaped)),
                                 escapeStart,
                                 currentByte);
                     }
@@ -331,7 +347,9 @@ public final class PbsLexer {
         }
 
         addOpenLiteralForLayout(PbsTokenKind.DOC_TEXT_BLOCK);
-        report(LexErrors.E_LEX_UNTERMINATED_DOC_TEXT_BLOCK, "Unterminated documentation text block");
+        report(
+                LexErrors.E_LEX_UNTERMINATED_DOC_TEXT_BLOCK,
+                "Unterminated documentation text block");
         state = LexerState.DEFAULT;
     }
 
@@ -439,7 +457,8 @@ public final class PbsLexer {
             final int spanStart,
             final int spanEnd) {
         if (layoutTokens != null) return;
-        p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics, lexErrors.name(), message, new Span(fileId, spanStart, spanEnd));
+        Diagnostics.error(
+                diagnostics, lexErrors.name(), message, new Span(fileId, spanStart, spanEnd));
     }
 
     private int utf8Bytes(final int codePoint) {

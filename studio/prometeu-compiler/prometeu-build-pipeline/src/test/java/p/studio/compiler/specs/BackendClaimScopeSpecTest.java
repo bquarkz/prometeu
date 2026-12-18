@@ -1,13 +1,12 @@
 package p.studio.compiler.specs;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import org.junit.jupiter.api.Test;
 
 class BackendClaimScopeSpecTest {
     private static final String LOWERING_SPEC_RELATIVE_PATH =
@@ -17,7 +16,9 @@ class BackendClaimScopeSpecTest {
     void loweringSpecMustDeclareSpawnYieldOutsideCoreV1ClaimScope() throws IOException {
         final var content = Files.readString(locateRepoRoot().resolve(LOWERING_SPEC_RELATIVE_PATH));
 
-        assertTrue(content.contains("`SPAWN` and `YIELD` are outside the executable `core-v1` claim scope"),
+        assertTrue(
+                content.contains(
+                        "`SPAWN` and `YIELD` are outside the executable `core-v1` claim scope"),
                 "lowering spec must declare SPAWN/YIELD as out-of-scope for core-v1 claim");
     }
 

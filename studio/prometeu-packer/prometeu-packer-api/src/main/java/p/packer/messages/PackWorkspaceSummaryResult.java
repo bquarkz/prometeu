@@ -1,13 +1,10 @@
 package p.packer.messages;
 
+import java.util.Objects;
 import p.packer.dtos.PackerPackSummaryDTO;
 
-import java.util.Objects;
-
 public record PackWorkspaceSummaryResult(
-        PackerOperationStatus status,
-        String summary,
-        PackerPackSummaryDTO packSummary) {
+        PackerOperationStatus status, String summary, PackerPackSummaryDTO packSummary) {
 
     public PackWorkspaceSummaryResult {
         Objects.requireNonNull(status, "status");

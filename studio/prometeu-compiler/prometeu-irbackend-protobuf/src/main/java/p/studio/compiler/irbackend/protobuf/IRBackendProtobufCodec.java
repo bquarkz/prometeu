@@ -3,19 +3,22 @@ package p.studio.compiler.irbackend.protobuf;
 import static p.studio.compiler.irbackend.protobuf.WireSupport.require;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Descriptors;
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
-
-import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
-import p.studio.compiler.models.IRBackend;
-
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Properties;
+import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
+import p.studio.compiler.models.IRBackend;
 
-/** Structural wire codec; executable semantics must be admitted by the backend.
- * No serialized contract is promised stable. */
+/**
+ * Structural wire codec; executable semantics must be admitted by the backend. No serialized
+ * contract is promised stable.
+ */
 public final class IRBackendProtobufCodec {
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final String CATALOG = "/runtime-catalog/compiler/";
@@ -71,7 +74,7 @@ public final class IRBackendProtobufCodec {
                     "catalog fingerprint mismatch");
             var graph = GraphCodec.decode(envelope.getBackend());
             return graph;
-        } catch (com.google.protobuf.InvalidProtocolBufferException e) {
+        } catch (InvalidProtocolBufferException e) {
             throw new IllegalArgumentException("malformed protobuf envelope", e);
         }
     }
@@ -118,18 +121,14 @@ public final class IRBackendProtobufCodec {
     private static void rejectUnknown(Message message) {
         require(message.getUnknownFields().asMap().isEmpty(), "unknown protobuf fields");
         for (var entry : message.getAllFields().entrySet()) {
-            if (entry.getKey().getJavaType()
-                    == com.google.protobuf.Descriptors.FieldDescriptor.JavaType.STRING) {
+            if (entry.getKey().getJavaType() == Descriptors.FieldDescriptor.JavaType.STRING) {
                 if (entry.getKey().isRepeated())
-                    for (var value : (java.util.List<?>) entry.getValue())
-                        validString((String) value);
+                    for (var value : (List<?>) entry.getValue()) validString((String) value);
                 else validString((String) entry.getValue());
             }
-            if (entry.getKey().getJavaType()
-                    == com.google.protobuf.Descriptors.FieldDescriptor.JavaType.MESSAGE) {
+            if (entry.getKey().getJavaType() == Descriptors.FieldDescriptor.JavaType.MESSAGE) {
                 if (entry.getKey().isRepeated())
-                    for (var item : (java.util.List<?>) entry.getValue())
-                        rejectUnknown((Message) item);
+                    for (var item : (List<?>) entry.getValue()) rejectUnknown((Message) item);
                 else rejectUnknown((Message) entry.getValue());
             }
         }

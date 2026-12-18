@@ -5,23 +5,32 @@ public record ProjectLocalStudioSetup(
         EditorIndentationSetup editorIndentation,
         AgentIntegrationSetup agentIntegration,
         String memcardPath) {
-    public ProjectLocalStudioSetup(String runtimePath, EditorIndentationSetup indentation, AgentIntegrationSetup integration) {
+    public ProjectLocalStudioSetup(
+            String runtimePath,
+            EditorIndentationSetup indentation,
+            AgentIntegrationSetup integration) {
         this(runtimePath, indentation, integration, null);
     }
+
     public ProjectLocalStudioSetup(String runtimePath, EditorIndentationSetup indentation) {
         this(runtimePath, indentation, AgentIntegrationSetup.defaults());
     }
+
     public ProjectLocalStudioSetup {
-        agentIntegration = agentIntegration == null ? AgentIntegrationSetup.defaults() : agentIntegration;
+        agentIntegration =
+                agentIntegration == null ? AgentIntegrationSetup.defaults() : agentIntegration;
         prometeuRuntimePath = normalizeText(prometeuRuntimePath);
         memcardPath = normalizeText(memcardPath);
-        editorIndentation = editorIndentation == null
-                ? EditorIndentationSetup.defaults()
-                : editorIndentation.normalize();
+        editorIndentation =
+                editorIndentation == null
+                        ? EditorIndentationSetup.defaults()
+                        : editorIndentation.normalize();
     }
 
     public record AgentIntegrationSetup(int schemaVersion, boolean enabled, String clientProfile) {
-        public static AgentIntegrationSetup defaults() { return new AgentIntegrationSetup(1, true, "codex"); }
+        public static AgentIntegrationSetup defaults() {
+            return new AgentIntegrationSetup(1, true, "codex");
+        }
     }
 
     public static ProjectLocalStudioSetup defaults() {

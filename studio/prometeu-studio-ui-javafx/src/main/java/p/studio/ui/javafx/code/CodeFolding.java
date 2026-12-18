@@ -1,6 +1,7 @@
 package p.studio.ui.javafx.code;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -13,9 +14,15 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeFolding {
     private static final String COLLAPSE_STYLE = "collapse";
+
     private record Fold(int first, int last) {
-        boolean contains(int line) { return line >= first && line <= last; }
-        boolean hides(int line) { return line > first && line <= last; }
+        boolean contains(int line) {
+            return line >= first && line <= last;
+        }
+
+        boolean hides(int line) {
+            return line > first && line <= last;
+        }
     }
 
     private final CodeAuthoringArea area;
@@ -32,11 +39,17 @@ final class CodeFolding {
     }
 
     void publish(List<SourceRange> folds) {
-        var next = folds.stream().map(range -> {
-            int last = range.end().line() - (range.end().character() == 0 ? 1 : 0);
-            return new Fold(range.start().line(), last);
-        }).filter(fold -> fold.last() > fold.first() && fold.last() < area.getParagraphs().size())
-                .distinct().toList();
+        var next =
+                folds.stream()
+                        .map(range -> {
+                            int last = range.end().line() - (range.end().character() == 0 ? 1 : 0);
+                            return new Fold(range.start().line(), last);
+                        })
+                        .filter(fold ->
+                                fold.last() > fold.first()
+                                        && fold.last() < area.getParagraphs().size())
+                        .distinct()
+                        .toList();
         if (next.equals(ranges)) return;
         ranges = next;
         collapsed.retainAll(next);
@@ -56,13 +69,19 @@ final class CodeFolding {
         area.refreshFoldGraphics();
     }
 
-    boolean available() { return !ranges.isEmpty(); }
-    boolean hasCollapsed() { return !collapsed.isEmpty(); }
+    boolean available() {
+        return !ranges.isEmpty();
+    }
+
+    boolean hasCollapsed() {
+        return !collapsed.isEmpty();
+    }
 
     void current(boolean collapse) {
         int line = area.getCurrentParagraph();
-        ranges.stream().filter(fold -> fold.contains(line) && collapse != collapsed.contains(fold))
-                .min(java.util.Comparator.comparingInt(fold -> fold.last() - fold.first()))
+        ranges.stream()
+                .filter(fold -> fold.contains(line) && collapse != collapsed.contains(fold))
+                .min(Comparator.comparingInt(fold -> fold.last() - fold.first()))
                 .ifPresent(fold -> set(fold, collapse));
     }
 
@@ -76,24 +95,29 @@ final class CodeFolding {
     void reveal(int anchor, int caret) {
         int first = area.offsetToPosition(Math.min(anchor, caret), Bias.Forward).getMajor();
         int last = area.offsetToPosition(Math.max(anchor, caret), Bias.Forward).getMajor();
-        if (collapsed.removeIf(fold -> fold.last() >= first && fold.first() < last
-                || fold.hides(first))) {
+        if (collapsed.removeIf(
+                fold -> fold.last() >= first && fold.first() < last || fold.hides(first))) {
             apply();
             area.refreshFoldGraphics();
         }
     }
 
     private Node control(int paragraph) {
-        var found = ranges.stream().filter(fold -> fold.first() == paragraph)
-                .max(java.util.Comparator.comparingInt(Fold::last));
+        var found =
+                ranges.stream()
+                        .filter(fold -> fold.first() == paragraph)
+                        .max(Comparator.comparingInt(Fold::last));
         if (found.isEmpty()) return null;
         var fold = found.get();
         boolean closed = collapsed.contains(fold);
         var button = new Button();
         button.setId("code-fold-line-" + (paragraph + 1));
         button.getStyleClass().add("code-fold-button");
-        button.setGraphic((closed ? CodeIcon.DISCLOSURE : CodeIcon.DISCLOSURE_EXPANDED).glyph(appearance));
-        var label = appearance.text(closed ? "code.structure.unfold" : "code.structure.fold", paragraph + 1);
+        button.setGraphic(
+                (closed ? CodeIcon.DISCLOSURE : CodeIcon.DISCLOSURE_EXPANDED).glyph(appearance));
+        var label =
+                appearance.text(
+                        closed ? "code.structure.unfold" : "code.structure.fold", paragraph + 1);
         button.setAccessibleText(label);
         button.setTooltip(new Tooltip(label));
         button.setFocusTraversable(false);
@@ -142,5 +166,4 @@ final class CodeFolding {
         }
         styled = next;
     }
-
 }

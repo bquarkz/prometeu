@@ -8,5 +8,4 @@ public record AssetPackSummaryItem(
         AssetFamily assetFamily,
         int artifactCount,
         Map<String, String> outputMetadata,
-        Map<String, Object> outputPipeline) {
-}
+        Map<String, Object> outputPipeline) {}

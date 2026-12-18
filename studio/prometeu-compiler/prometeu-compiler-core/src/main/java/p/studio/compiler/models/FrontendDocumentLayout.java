@@ -11,7 +11,8 @@ public interface FrontendDocumentLayout {
 
     record Indentation(boolean tabs, int width) {
         public Indentation {
-            if (width <= 0) throw new IllegalArgumentException("Expected a positive indentation width");
+            if (width <= 0)
+                throw new IllegalArgumentException("Expected a positive indentation width");
         }
 
         public char character() {

@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
@@ -21,9 +20,9 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.input.InputMethodEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
-import javafx.scene.input.InputMethodEvent;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
@@ -59,7 +58,12 @@ final class CodeSymbolPicker {
         return owner != null && owner.isShowing();
     }
 
-    void open(boolean project, Executor executor, Search search, BooleanSupplier current, Consumer<EditorSymbol> picked) {
+    void open(
+            boolean project,
+            Executor executor,
+            Search search,
+            BooleanSupplier current,
+            Consumer<EditorSymbol> picked) {
         close();
         var session = new Session(project, executor, search, current, picked);
         active = session;
@@ -95,7 +99,12 @@ final class CodeSymbolPicker {
         private boolean stale;
         private boolean composing;
 
-        Session(boolean project, Executor executor, Search search, BooleanSupplier current, Consumer<EditorSymbol> picked) {
+        Session(
+                boolean project,
+                Executor executor,
+                Search search,
+                BooleanSupplier current,
+                Consumer<EditorSymbol> picked) {
             this.project = project;
             this.executor = executor;
             this.search = search;
@@ -107,7 +116,9 @@ final class CodeSymbolPicker {
             dialog.initOwner(owner);
             dialog.initModality(Modality.NONE);
             dialog.setResizable(true);
-            var title = appearance.text(project ? "code.commands.projectSymbols" : "code.commands.fileSymbols");
+            var title =
+                    appearance.text(
+                            project ? "code.commands.projectSymbols" : "code.commands.fileSymbols");
             dialog.setTitle(title);
             var pane = dialog.getDialogPane();
             pane.setId("code-symbol-picker");
@@ -117,25 +128,32 @@ final class CodeSymbolPicker {
             pane.getButtonTypes().setAll(open, ButtonType.CANCEL);
             var openButton = (Button) pane.lookupButton(open);
             openButton.setId("code-symbol-open");
-            openButton.disableProperty().bind(results.getSelectionModel().selectedItemProperty().isNull());
-            ((Button) pane.lookupButton(ButtonType.CANCEL)).setText(appearance.text("settings.cancel"));
+            openButton
+                    .disableProperty()
+                    .bind(results.getSelectionModel().selectedItemProperty().isNull());
+            ((Button) pane.lookupButton(ButtonType.CANCEL))
+                    .setText(appearance.text("settings.cancel"));
             pane.lookupButton(ButtonType.CANCEL).setId("code-symbol-cancel");
             query.setId("code-symbol-query");
             query.getStyleClass().add("studio-field");
             query.setPromptText(appearance.text("code.symbols.query"));
             query.setAccessibleText(query.getPromptText());
             query.textProperty().addListener((observable, before, after) -> changed());
-            query.addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, event -> {
-                composing = !event.getComposed().isEmpty();
-                if (composing) {
-                    if (project) cancelRequest();
-                    results.getItems().clear();
-                } else {
-                    Platform.runLater(this::changed);
-                }
-            });
+            query.addEventFilter(
+                    InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                    event -> {
+                        composing = !event.getComposed().isEmpty();
+                        if (composing) {
+                            if (project) cancelRequest();
+                            results.getItems().clear();
+                        } else {
+                            Platform.runLater(this::changed);
+                        }
+                    });
             query.setOnKeyPressed(event -> {
-                if (event.getCode() == KeyCode.DOWN && !composing && !results.getItems().isEmpty()) {
+                if (event.getCode() == KeyCode.DOWN
+                        && !composing
+                        && !results.getItems().isEmpty()) {
                     results.requestFocus();
                     event.consume();
                 }
@@ -158,7 +176,10 @@ final class CodeSymbolPicker {
             body.setPrefSize(580, 360);
             pane.setContent(body);
             debounce.setOnFinished(event -> lookup());
-            dialog.setResultConverter(choice -> choice == open && !composing ? results.getSelectionModel().getSelectedItem() : null);
+            dialog.setResultConverter(choice ->
+                    choice == open && !composing
+                            ? results.getSelectionModel().getSelectedItem()
+                            : null);
             dialog.setOnShown(event -> query.requestFocus());
             dialog.setOnHidden(event -> {
                 cancelRequest();
@@ -185,7 +206,10 @@ final class CodeSymbolPicker {
                 }
             } else if (fileReady) {
                 var filter = query.getText().strip().toLowerCase(Locale.ROOT);
-                display(fileRows.stream().filter(row -> filter.isEmpty() || contains(row, filter)).toList());
+                display(
+                        fileRows.stream()
+                                .filter(row -> filter.isEmpty() || contains(row, filter))
+                                .toList());
             }
         }
 
@@ -206,7 +230,8 @@ final class CodeSymbolPicker {
             try {
                 CompletableFuture.supplyAsync(() -> search.query(text, token::get), executor)
                         .thenCompose(stage -> stage)
-                        .whenComplete((result, failure) -> Platform.runLater(() -> complete(token, result, failure)));
+                        .whenComplete((result, failure) ->
+                                Platform.runLater(() -> complete(token, result, failure)));
             } catch (RuntimeException unavailable) {
                 complete(token, null, unavailable);
             }
@@ -273,11 +298,14 @@ final class CodeSymbolPicker {
             SymbolCell(Button open) {
                 details.getStyleClass().add("code-problems-location");
                 setOnMouseClicked(event -> {
-                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !isEmpty()) open.fire();
+                    if (event.getButton() == MouseButton.PRIMARY
+                            && event.getClickCount() == 2
+                            && !isEmpty()) open.fire();
                 });
             }
 
-            @Override protected void updateItem(Row item, boolean empty) {
+            @Override
+            protected void updateItem(Row item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setGraphic(null);
@@ -286,7 +314,10 @@ final class CodeSymbolPicker {
                 }
                 var symbol = item.symbol();
                 name.setText("  ".repeat(Math.min(item.depth(), 8)) + symbol.name());
-                var kind = appearance.text("code.symbols.kind." + symbol.kind().name().toLowerCase(Locale.ROOT));
+                var kind =
+                        appearance.text(
+                                "code.symbols.kind."
+                                        + symbol.kind().name().toLowerCase(Locale.ROOT));
                 var location = symbol.target().path() + ":" + (symbol.target().start().line() + 1);
                 var information = new ArrayList<>(List.of(kind, location));
                 if (!item.parents().isBlank()) information.add(item.parents());
@@ -298,7 +329,8 @@ final class CodeSymbolPicker {
         }
     }
 
-    private static void flatten(List<EditorSymbol> symbols, String parents, int depth, List<Row> rows) {
+    private static void flatten(
+            List<EditorSymbol> symbols, String parents, int depth, List<Row> rows) {
         for (var symbol : symbols) {
             String context = parents.isBlank() ? symbol.containerName() : parents;
             rows.add(new Row(symbol, context, depth));

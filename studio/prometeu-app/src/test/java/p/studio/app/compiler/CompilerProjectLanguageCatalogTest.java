@@ -1,9 +1,9 @@
 package p.studio.app.compiler;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.FrontendRegistryService;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CompilerProjectLanguageCatalogTest {
     @Test

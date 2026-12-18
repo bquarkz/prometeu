@@ -1,6 +1,12 @@
 package p.studio.compiler.pbs;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.pbs.ast.PbsLambdaTraversal;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
@@ -12,28 +18,22 @@ import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
-import java.util.List;
-
 public final class PbsStructureRanges {
-    private PbsStructureRanges() {
-    }
+    private PbsStructureRanges() {}
 
     public static List<FrontendFoldingRange> foldingRanges(final String documentText) {
         final String text = documentText == null ? "" : documentText;
-        final ReadOnlyList<PbsToken> tokens = PbsLexer.lex(text, FileId.none(), DiagnosticSink.empty());
+        final ReadOnlyList<PbsToken> tokens =
+                PbsLexer.lex(text, FileId.none(), DiagnosticSink.empty());
         final PbsAst.File ast = PbsParser.parse(tokens, FileId.none(), DiagnosticSink.empty());
         return foldingRanges(text, ast, tokens);
     }
 
     public static List<FrontendSelectionRange> selectionRanges(
-            final String documentText,
-            final List<Integer> offsets) {
+            final String documentText, final List<Integer> offsets) {
         final String text = documentText == null ? "" : documentText;
-        final ReadOnlyList<PbsToken> tokens = PbsLexer.lex(text, FileId.none(), DiagnosticSink.empty());
+        final ReadOnlyList<PbsToken> tokens =
+                PbsLexer.lex(text, FileId.none(), DiagnosticSink.empty());
         final PbsAst.File ast = PbsParser.parse(tokens, FileId.none(), DiagnosticSink.empty());
         if (offsets == null || offsets.isEmpty()) {
             return List.of();
@@ -54,9 +54,7 @@ public final class PbsStructureRanges {
     }
 
     private static List<FrontendFoldingRange> foldingRanges(
-            final String text,
-            final PbsAst.File ast,
-            final ReadOnlyList<PbsToken> tokens) {
+            final String text, final PbsAst.File ast, final ReadOnlyList<PbsToken> tokens) {
         final Collected collected = collect(ast);
         final LinkedHashSet<String> emitted = new LinkedHashSet<>();
         final ArrayList<SpanPair> ranges = new ArrayList<>();
@@ -90,7 +88,9 @@ public final class PbsStructureRanges {
             if (layer == null) {
                 continue;
             }
-            if (previous != null && previous.start() == layer.start() && previous.end() == layer.end()) {
+            if (previous != null
+                    && previous.start() == layer.start()
+                    && previous.end() == layer.end()) {
                 continue;
             }
             node = new FrontendSelectionRange(layer.start(), layer.end(), node);
@@ -111,9 +111,7 @@ public final class PbsStructureRanges {
     }
 
     private static void visitTop(
-            final PbsAst.TopDecl topDecl,
-            final boolean topLevel,
-            final Collected collected) {
+            final PbsAst.TopDecl topDecl, final boolean topLevel, final Collected collected) {
         if (topDecl == null) {
             return;
         }
@@ -146,26 +144,23 @@ public final class PbsStructureRanges {
                     }
                 }
             }
-            case PbsAst.ContractDecl contractDecl -> visitAttributes(contractDecl.attributes(), collected);
+            case PbsAst.ContractDecl contractDecl ->
+                    visitAttributes(contractDecl.attributes(), collected);
             case PbsAst.HostDecl hostDecl -> visitAttributes(hostDecl.attributes(), collected);
             case PbsAst.EnumDecl enumDecl -> visitAttributes(enumDecl.attributes(), collected);
             case PbsAst.ErrorDecl errorDecl -> visitAttributes(errorDecl.attributes(), collected);
 
-            default -> {
-            }
+            default -> {}
         }
     }
 
     private static void visitFunction(
-            final PbsAst.FunctionDecl functionDecl,
-            final Collected collected) {
+            final PbsAst.FunctionDecl functionDecl, final Collected collected) {
         visitAttributes(functionDecl.attributes(), collected);
         coverBlock(functionDecl.body(), true, collected);
     }
 
-    private static void visitCtor(
-            final PbsAst.CtorDecl ctor,
-            final Collected collected) {
+    private static void visitCtor(final PbsAst.CtorDecl ctor, final Collected collected) {
         if (ctor == null) {
             return;
         }
@@ -174,8 +169,7 @@ public final class PbsStructureRanges {
     }
 
     private static void visitAttributes(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final Collected collected) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final Collected collected) {
         if (attributes == null) {
             return;
         }
@@ -184,7 +178,8 @@ public final class PbsStructureRanges {
                 continue;
             }
             for (final PbsAst.AttributeArgument argument : attribute.arguments()) {
-                if (argument != null && argument.value() instanceof PbsAst.AttributeDocTextBlockValue doc) {
+                if (argument != null
+                        && argument.value() instanceof PbsAst.AttributeDocTextBlockValue doc) {
                     addSpan(collected.folding(), doc.span());
                     addSpan(collected.blocks(), doc.span());
                     collected.cover(doc.span());
@@ -194,9 +189,7 @@ public final class PbsStructureRanges {
     }
 
     private static void coverBlock(
-            final PbsAst.Block block,
-            final boolean emit,
-            final Collected collected) {
+            final PbsAst.Block block, final boolean emit, final Collected collected) {
         if (block == null) {
             return;
         }
@@ -214,22 +207,23 @@ public final class PbsStructureRanges {
     }
 
     private static void coverStatement(
-            final PbsAst.Statement statement,
-            final Collected collected) {
-        if (statement != null) for (var expression : p.studio.compiler.pbs.ast.PbsLambdaTraversal.expressions(statement))
-            p.studio.compiler.pbs.ast.PbsLambdaTraversal.visit(expression, lambda -> coverBlock(lambda.body(), true, collected));
+            final PbsAst.Statement statement, final Collected collected) {
+        if (statement != null)
+            for (var expression : PbsLambdaTraversal.expressions(statement))
+                PbsLambdaTraversal.visit(
+                        expression, lambda -> coverBlock(lambda.body(), true, collected));
         switch (statement) {
-            case null -> {
-            }
+            case null -> {}
             case PbsAst.IfStatement ifStatement -> {
                 coverBlock(ifStatement.thenBlock(), false, collected);
                 coverBlock(ifStatement.elseBlock(), false, collected);
                 coverStatement(ifStatement.elseIf(), collected);
             }
-            case PbsAst.ForStatement forStatement -> coverBlock(forStatement.body(), false, collected);
-            case PbsAst.WhileStatement whileStatement -> coverBlock(whileStatement.body(), false, collected);
-            default -> {
-            }
+            case PbsAst.ForStatement forStatement ->
+                    coverBlock(forStatement.body(), false, collected);
+            case PbsAst.WhileStatement whileStatement ->
+                    coverBlock(whileStatement.body(), false, collected);
+            default -> {}
         }
     }
 
@@ -240,13 +234,11 @@ public final class PbsStructureRanges {
                 || topDecl instanceof PbsAst.ContractDecl
                 || topDecl instanceof PbsAst.HostDecl
                 || topDecl instanceof PbsAst.EnumDecl
-                || topDecl instanceof PbsAst.ErrorDecl
-;
+                || topDecl instanceof PbsAst.ErrorDecl;
     }
 
     private static List<SpanPair> delimiters(
-            final ReadOnlyList<PbsToken> tokens,
-            final int textEnd) {
+            final ReadOnlyList<PbsToken> tokens, final int textEnd) {
         final ArrayList<PbsToken> stack = new ArrayList<>();
         final ArrayList<SpanPair> pairs = new ArrayList<>();
         if (tokens == null) {
@@ -256,7 +248,8 @@ public final class PbsStructureRanges {
             if (token == null) {
                 continue;
             }
-            if (token.kind() == PbsTokenKind.LEFT_BRACE || token.kind() == PbsTokenKind.LEFT_PAREN) {
+            if (token.kind() == PbsTokenKind.LEFT_BRACE
+                    || token.kind() == PbsTokenKind.LEFT_PAREN) {
                 stack.add(token);
                 continue;
             }
@@ -264,10 +257,12 @@ public final class PbsStructureRanges {
                 addPair(pairs, token.start(), token.end());
                 continue;
             }
-            if (token.kind() == PbsTokenKind.RIGHT_BRACE || token.kind() == PbsTokenKind.RIGHT_PAREN) {
-                final PbsTokenKind openKind = token.kind() == PbsTokenKind.RIGHT_BRACE
-                        ? PbsTokenKind.LEFT_BRACE
-                        : PbsTokenKind.LEFT_PAREN;
+            if (token.kind() == PbsTokenKind.RIGHT_BRACE
+                    || token.kind() == PbsTokenKind.RIGHT_PAREN) {
+                final PbsTokenKind openKind =
+                        token.kind() == PbsTokenKind.RIGHT_BRACE
+                                ? PbsTokenKind.LEFT_BRACE
+                                : PbsTokenKind.LEFT_PAREN;
                 if (!stack.isEmpty() && stack.getLast().kind() == openKind) {
                     final PbsToken open = stack.removeLast();
                     addPair(pairs, open.start(), token.end());
@@ -301,7 +296,8 @@ public final class PbsStructureRanges {
             }
             if (best == null
                     || span.end() - span.start() < best.end() - best.start()
-                    || (span.end() - span.start() == best.end() - best.start() && span.start() > best.start())) {
+                    || (span.end() - span.start() == best.end() - best.start()
+                            && span.start() > best.start())) {
                 best = span;
             }
         }
@@ -323,9 +319,7 @@ public final class PbsStructureRanges {
     }
 
     private static void addRange(
-            final List<SpanPair> ranges,
-            final LinkedHashSet<String> emitted,
-            final SpanPair span) {
+            final List<SpanPair> ranges, final LinkedHashSet<String> emitted, final SpanPair span) {
         if (span == null || !emitted.add(span.key())) {
             return;
         }

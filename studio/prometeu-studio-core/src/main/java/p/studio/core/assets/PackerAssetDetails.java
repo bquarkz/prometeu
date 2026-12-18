@@ -1,5 +1,9 @@
 package p.studio.core.assets;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import p.packer.PackerWorkspaceService;
 import p.packer.dtos.PackerBankCompositionDetailsDTO;
 import p.packer.dtos.PackerBankCompositionFileDTO;
@@ -12,56 +16,73 @@ import p.studio.api.assets.*;
 import p.studio.api.assets.AssetReference;
 import p.studio.api.project.ProjectReference;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
-
 public final class PackerAssetDetails implements AssetDetails {
     private final PackerWorkspaceService packer;
     private final boolean initializeIdentity;
 
     public PackerAssetDetails(PackerWorkspaceService packer) {
-        this(packer,true);
+        this(packer, true);
     }
-    public PackerAssetDetails(PackerWorkspaceService packer,boolean initializeIdentity) {
+
+    public PackerAssetDetails(PackerWorkspaceService packer, boolean initializeIdentity) {
         this.packer = Objects.requireNonNull(packer, "packer");
-        this.initializeIdentity=initializeIdentity;
+        this.initializeIdentity = initializeIdentity;
     }
 
     @Override
     public AssetDetailsSnapshot get(ProjectReference project, AssetReference assetReference) {
-        return packer.withProject(new PackerProjectContext(project.name(),project.rootPath()),()->getInLane(project,assetReference,false));
+        return packer.withProject(
+                new PackerProjectContext(project.name(), project.rootPath()),
+                () -> getInLane(project, assetReference, false));
     }
 
     /** Caller holds the project lane and has refreshed the Packer snapshot. */
-    public AssetDetailsSnapshot getFromCurrentSnapshot(ProjectReference project,AssetReference assetReference) {
-        return getInLane(project,assetReference,true);
+    public AssetDetailsSnapshot getFromCurrentSnapshot(
+            ProjectReference project, AssetReference assetReference) {
+        return getInLane(project, assetReference, true);
     }
 
-    private AssetDetailsSnapshot getInLane(ProjectReference project,AssetReference assetReference,boolean snapshot) {
+    private AssetDetailsSnapshot getInLane(
+            ProjectReference project, AssetReference assetReference, boolean snapshot) {
         final var context = new PackerProjectContext(project.name(), project.rootPath());
         final var reference = p.packer.messages.AssetReference.of(assetReference.value());
-        final var request = new GetAssetDetailsRequest(context, reference,snapshot ? false : initializeIdentity);
-        final var detailsResult = snapshot ? packer.getAssetDetailsFromSnapshot(request) : packer.getAssetDetails(request);
-        final var actionsResult = packer.getAssetActions(new GetAssetActionsRequest(context, reference));
+        final var request =
+                new GetAssetDetailsRequest(
+                        context, reference, snapshot ? false : initializeIdentity);
+        final var detailsResult =
+                snapshot
+                        ? packer.getAssetDetailsFromSnapshot(request)
+                        : packer.getAssetDetails(request);
+        final var actionsResult =
+                packer.getAssetActions(new GetAssetActionsRequest(context, reference));
         final var details = detailsResult.details();
-        final var codecFields = details.codecConfigurationFieldsByCodec().entrySet().stream()
-                .collect(Collectors.toMap(
-                        entry -> entry.getKey().name(),
-                        entry -> entry.getValue().stream().map(PackerAssetDetails::field).toList(),
-                        (left, right) -> left,
-                        LinkedHashMap::new));
-        final List<AssetDiagnostic> diagnostics = java.util.stream.Stream
-                .concat(details.diagnostics().stream(), detailsResult.diagnostics().stream())
-                .distinct()
-                .map(PackerAssetDetails::diagnostic)
-                .toList();
+        final var codecFields =
+                details.codecConfigurationFieldsByCodec().entrySet().stream()
+                        .collect(
+                                Collectors.toMap(
+                                        entry -> entry.getKey().name(),
+                                        entry ->
+                                                entry.getValue().stream()
+                                                        .map(PackerAssetDetails::field)
+                                                        .toList(),
+                                        (left, right) -> left,
+                                        LinkedHashMap::new));
+        final List<AssetDiagnostic> diagnostics =
+                java.util.stream.Stream.concat(
+                                details.diagnostics().stream(),
+                                detailsResult.diagnostics().stream())
+                        .distinct()
+                        .map(PackerAssetDetails::diagnostic)
+                        .toList();
         return new AssetDetailsSnapshot(
                 summary(details.summary()),
                 actionsResult.actions().stream()
-                        .map(action -> new AssetActionAvailability(
-                                action.action().name(), action.enabled(), action.visible(), action.reason()))
+                        .map(action ->
+                                new AssetActionAvailability(
+                                        action.action().name(),
+                                        action.enabled(),
+                                        action.visible(),
+                                        action.reason()))
                         .toList(),
                 details.outputFormat().name(),
                 details.outputCodec().name(),
@@ -86,18 +107,30 @@ public final class PackerAssetDetails implements AssetDetails {
                 AssetFamily.valueOf(summary.assetFamily().name()),
                 summary.identity().assetRoot(),
                 summary.preloadEnabled(),
-                summary.hasDiagnostics(), summary.identity().assetUuid());
+                summary.hasDiagnostics(),
+                summary.identity().assetUuid());
     }
 
     private static AssetConfigurationField field(PackerCodecConfigurationFieldDTO field) {
         return new AssetConfigurationField(
-                field.key(), field.label(), field.fieldType().name(), field.value(), field.required(), field.options());
+                field.key(),
+                field.label(),
+                field.fieldType().name(),
+                field.value(),
+                field.required(),
+                field.options());
     }
 
     private static AssetDiagnostic diagnostic(PackerDiagnosticDTO diagnostic) {
         return new AssetDiagnostic(
-                diagnostic.severity().name(), diagnostic.category().name(), diagnostic.message(),
-                diagnostic.evidencePath(), diagnostic.blocking(),"packer",diagnostic.code(),diagnostic.context());
+                diagnostic.severity().name(),
+                diagnostic.category().name(),
+                diagnostic.message(),
+                diagnostic.evidencePath(),
+                diagnostic.blocking(),
+                "packer",
+                diagnostic.code(),
+                diagnostic.context());
     }
 
     private static AssetBankComposition bank(PackerBankCompositionDetailsDTO bank) {
@@ -109,6 +142,11 @@ public final class PackerAssetDetails implements AssetDetails {
 
     private static AssetBankFile bankFile(PackerBankCompositionFileDTO file) {
         return new AssetBankFile(
-                file.path(), file.displayName(), file.size(), file.lastModified(), file.fingerprint(), file.metadata());
+                file.path(),
+                file.displayName(),
+                file.size(),
+                file.lastModified(),
+                file.fingerprint(),
+                file.metadata());
     }
 }

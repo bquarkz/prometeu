@@ -2,6 +2,8 @@ package p.studio.compiler.irbackend.protobuf;
 
 import static p.studio.compiler.irbackend.protobuf.WireSupport.*;
 
+import java.util.EnumSet;
+import java.util.Set;
 import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
 import p.studio.compiler.models.IRBackendExecutableFunction.*;
 import p.studio.compiler.models.registry.IRRegistry;
@@ -11,8 +13,8 @@ import p.studio.compiler.source.identifiers.*;
 final class InstructionCodec {
     private InstructionCodec() {}
 
-    private static final java.util.Set<InstructionKind> SIMPLE =
-            java.util.EnumSet.of(
+    private static final Set<InstructionKind> SIMPLE =
+            EnumSet.of(
                     InstructionKind.PUSH_NULL,
                     InstructionKind.POP,
                     InstructionKind.ADD,
@@ -38,8 +40,8 @@ final class InstructionCodec {
                     InstructionKind.ROM_ARRAY_GET_REF,
                     InstructionKind.ROM_MAP_FIND_I32,
                     InstructionKind.ROM_MAP_FIND_REF);
-    private static final java.util.Set<InstructionKind> INDEXED =
-            java.util.EnumSet.of(
+    private static final Set<InstructionKind> INDEXED =
+            EnumSet.of(
                     InstructionKind.GET_LOCAL,
                     InstructionKind.SET_LOCAL,
                     InstructionKind.GET_GLOBAL,
@@ -53,8 +55,8 @@ final class InstructionCodec {
                     InstructionKind.ROM_ARRAY_REF,
                     InstructionKind.ROM_MAP_STR_I32,
                     InstructionKind.ROM_MAP_STR_REF);
-    private static final java.util.Set<InstructionKind> BRANCH =
-            java.util.EnumSet.of(
+    private static final Set<InstructionKind> BRANCH =
+            EnumSet.of(
                     InstructionKind.LABEL,
                     InstructionKind.JMP,
                     InstructionKind.JMP_IF_TRUE,

@@ -1,13 +1,12 @@
 package p.studio.compiler.source.diagnostics;
 
-import org.junit.jupiter.api.Test;
-import p.studio.compiler.source.Span;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import p.studio.compiler.source.Span;
 
 class DiagnosticSinkTest {
 
@@ -27,10 +26,11 @@ class DiagnosticSinkTest {
 
     @Test
     void shouldMergeDiagnostics() {
-        final var a = DiagnosticSink.empty()
-                .warning("W010", "W010", Map.of(), "Unused import", Span.none());
-        final var b = DiagnosticSink.empty()
-                .error("E999", "E999", Map.of(), "Invalid type", Span.none());
+        final var a =
+                DiagnosticSink.empty()
+                        .warning("W010", "W010", Map.of(), "Unused import", Span.none());
+        final var b =
+                DiagnosticSink.empty().error("E999", "E999", Map.of(), "Invalid type", Span.none());
 
         a.merge(b);
 
@@ -47,7 +47,12 @@ class DiagnosticSinkTest {
     void shouldPopulateContractFieldsForLegacyEmission() {
         final var sink = DiagnosticSink.empty();
 
-        sink.error("E_PARSE_EXPECTED_TOKEN", "E_PARSE_EXPECTED_TOKEN", Map.of(), "Expected token", Span.none());
+        sink.error(
+                "E_PARSE_EXPECTED_TOKEN",
+                "E_PARSE_EXPECTED_TOKEN",
+                Map.of(),
+                "Expected token",
+                Span.none());
 
         final var diagnostic = sink.stream().findFirst().orElseThrow();
         assertEquals("E_PARSE_EXPECTED_TOKEN", diagnostic.getCode());

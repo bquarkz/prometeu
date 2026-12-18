@@ -8,7 +8,7 @@ import p.studio.api.project.ProjectFiles.Kind;
 final class ProjectFileOwnership {
     private static final Set<String> STUDIO_DIRECTORIES = Set.of("assets", "scenes", "prefabs");
 
-    private ProjectFileOwnership() { }
+    private ProjectFileOwnership() {}
 
     static boolean isStudioManaged(Path relative, Kind kind) {
         String first = relative.getName(0).toString().toLowerCase(Locale.ROOT);

@@ -6,6 +6,7 @@ import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.identifiers.FileId;
 
 final class PbsParserContext {
@@ -24,7 +25,11 @@ final class PbsParserContext {
         this(cursor, fileId, diagnostics, parseMode, null);
     }
 
-    PbsParserContext(PbsTokenCursor cursor, FileId fileId, DiagnosticSink diagnostics, PbsParser.ParseMode parseMode,
+    PbsParserContext(
+            PbsTokenCursor cursor,
+            FileId fileId,
+            DiagnosticSink diagnostics,
+            PbsParser.ParseMode parseMode,
             Map<Integer, PbsSemanticKind> presentation) {
         this.cursor = cursor;
         this.fileId = fileId;
@@ -35,7 +40,9 @@ final class PbsParserContext {
 
     /** Records the exact identifier consumed when building a syntax node. */
     void presentName(PbsToken token, PbsSemanticKind kind) {
-        if (presentation != null && token.kind() == PbsTokenKind.IDENTIFIER && token.end() > token.start()) {
+        if (presentation != null
+                && token.kind() == PbsTokenKind.IDENTIFIER
+                && token.end() > token.start()) {
             presentation.put(token.start(), kind);
         }
     }
@@ -69,10 +76,7 @@ final class PbsParserContext {
     }
 
     void report(final PbsToken token, final ParseErrors parseErrors, final String message) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
-                diagnostics,
-                parseErrors.name(),
-                message,
-                span(token.start(), token.end()));
+        Diagnostics.error(
+                diagnostics, parseErrors.name(), message, span(token.start(), token.end()));
     }
 }

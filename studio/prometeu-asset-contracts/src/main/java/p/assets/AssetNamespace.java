@@ -1,6 +1,8 @@
 package p.assets;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 public enum AssetNamespace {
     ROM("rom", "data"),
@@ -11,7 +13,7 @@ public enum AssetNamespace {
     MUSIC_BANK("music_bank"),
     UNKNOWN("unknown");
 
-    private static final java.util.regex.Pattern SEGMENT = java.util.regex.Pattern.compile("[A-Za-z0-9_]++(?:-[A-Za-z0-9_]++)*+");
+    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_]++(?:-[A-Za-z0-9_]++)*+");
     private final String manifestType;
 
     private final String namespace;
@@ -30,8 +32,10 @@ public enum AssetNamespace {
     }
 
     private String relativeName(String dotted) {
-        if (!namespace.isEmpty() && dotted.startsWith(namespace + ".")) return dotted.substring(namespace.length() + 1);
-        if (this == GLYPH_BANK && dotted.startsWith("glyphs.")) return dotted.substring("glyphs.".length());
+        if (!namespace.isEmpty() && dotted.startsWith(namespace + "."))
+            return dotted.substring(namespace.length() + 1);
+        if (this == GLYPH_BANK && dotted.startsWith("glyphs."))
+            return dotted.substring("glyphs.".length());
         return dotted;
     }
 
@@ -48,25 +52,34 @@ public enum AssetNamespace {
     }
 
     /** Bank folders that can project the same public name in existing projects. */
-    public java.util.List<String> candidateRoots(String relativeRoot) {
-        String name = relativeName(relativeRoot.replace('\\', '.').replace('/', '.')).replace('.', '/');
-        return this == GLYPH_BANK ? java.util.List.of(name, "glyph/" + name, "glyphs/" + name)
-                : java.util.List.of(name, namespace + "/" + name);
+    public List<String> candidateRoots(String relativeRoot) {
+        String name =
+                relativeName(relativeRoot.replace('\\', '.').replace('/', '.')).replace('.', '/');
+        return this == GLYPH_BANK
+                ? List.of(name, "glyph/" + name, "glyphs/" + name)
+                : List.of(name, namespace + "/" + name);
     }
 
     /** A published address cannot also be a namespace for another terminal. */
     public static boolean overlaps(String first, String second) {
-        return first.equals(second) || first.startsWith(second + ".") || second.startsWith(first + ".");
+        return first.equals(second)
+                || first.startsWith(second + ".")
+                || second.startsWith(first + ".");
     }
 
     private static boolean reservedFamily(String dotted) {
         for (var family : values()) {
-            if (!family.namespace.isEmpty() && (dotted.equals(family.namespace) || dotted.startsWith(family.namespace + "."))) return true;
+            if (!family.namespace.isEmpty()
+                    && (dotted.equals(family.namespace)
+                            || dotted.startsWith(family.namespace + "."))) return true;
         }
         return false;
     }
 
-    /** Physical destination for a new authored asset. Accepts a developer path or its qualified address. */
+    /**
+     * Physical destination for a new authored asset. Accepts a developer path or its qualified
+     * address.
+     */
     public String authoringFolder(String input) {
         String name = input.strip();
         if (name.startsWith("assets.")) {
@@ -77,7 +90,8 @@ public enum AssetNamespace {
         }
         name = relativeName(name);
         for (String segment : name.split("\\.", -1)) {
-            if (!SEGMENT.matcher(segment).matches()) throw new IllegalArgumentException("Invalid asset name: " + input);
+            if (!SEGMENT.matcher(segment).matches())
+                throw new IllegalArgumentException("Invalid asset name: " + input);
         }
         String folder = this == GLYPH_BANK ? "glyphs" : namespace;
         return folder + "/" + name.replace('.', '/');

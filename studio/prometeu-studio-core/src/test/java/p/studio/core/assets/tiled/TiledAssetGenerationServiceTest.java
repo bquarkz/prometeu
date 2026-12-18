@@ -1,34 +1,32 @@
 package p.studio.core.assets.tiled;
 
-import p.studio.api.assets.tiled.SceneTmxExportDisposition;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import p.studio.api.assets.AssetConfigurationField;
-import p.studio.api.assets.AssetReference;
-import p.studio.api.assets.AssetFamily;
-import p.studio.api.project.ProjectTarget;
-import p.studio.api.project.ProjectReference;
-import p.studio.api.assets.workspace.*;
-import p.studio.api.assets.metadata.*;
-import p.studio.api.assets.tiled.TiledAssetGenerationResult;
-import p.studio.core.assets.metadata.AssetStudioMetadataService;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.assets.AssetConfigurationField;
+import p.studio.api.assets.AssetFamily;
+import p.studio.api.assets.AssetReference;
+import p.studio.api.assets.metadata.*;
+import p.studio.api.assets.tiled.SceneTmxExportDisposition;
+import p.studio.api.assets.tiled.TiledAssetGenerationResult;
+import p.studio.api.assets.workspace.*;
+import p.studio.api.project.ProjectReference;
+import p.studio.api.project.ProjectTarget;
+import p.studio.core.assets.metadata.AssetStudioMetadataService;
 
 final class TiledAssetGenerationServiceTest {
     private final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
-    private final TiledAssetGenerationService service = new TiledAssetGenerationService(metadataService);
+    private final TiledAssetGenerationService service =
+            new TiledAssetGenerationService(metadataService);
     private final TiledXmlCodec codec = new TiledXmlCodec();
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void exportsTsxForTilesetSpecializedGlyphBank() throws Exception {
@@ -37,7 +35,8 @@ final class TiledAssetGenerationServiceTest {
         Files.writeString(assetRoot.resolve("a.png"), "fixture");
         Files.writeString(assetRoot.resolve("b.png"), "fixture");
 
-        final TiledAssetGenerationResult result = service.exportTilesetTsx(tilesetDetails(assetRoot));
+        final TiledAssetGenerationResult result =
+                service.exportTilesetTsx(tilesetDetails(assetRoot));
 
         assertTrue(result.success());
         final Path tsxPath = assetRoot.resolve(TiledAssetGenerationService.GENERATED_TSX_FILE);
@@ -55,7 +54,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -66,15 +67,20 @@ final class TiledAssetGenerationServiceTest {
                 """);
         assertTrue(service.exportTilesetTsx(tilesetDetails(tilesetRoot, 7)).success());
 
-        var tiles = codec.readTileset(tilesetRoot.resolve(TiledAssetGenerationService.GENERATED_TSX_FILE)).tiles();
+        var tiles =
+                codec.readTileset(
+                                tilesetRoot.resolve(TiledAssetGenerationService.GENERATED_TSX_FILE))
+                        .tiles();
         assertEquals("7", tiles.getFirst().properties().getFirst().value());
 
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot, 7);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
 
-        final TiledAssetGenerationResult result = service.exportSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.exportSceneBankTmx(projectReference, details);
 
         assertTrue(result.success());
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
@@ -93,7 +99,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -107,15 +115,15 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
         Files.writeString(tmxPath, "legacy");
 
-        final TiledAssetGenerationResult result = service.exportSceneBankTmx(
-                projectReference,
-                details,
-                SceneTmxExportDisposition.KEEP_BOTH);
+        final TiledAssetGenerationResult result =
+                service.exportSceneBankTmx(
+                        projectReference, details, SceneTmxExportDisposition.KEEP_BOTH);
 
         assertTrue(result.success());
         final Path backupPath = sceneRoot.resolve("scene.bkp-1.tmx");
@@ -133,7 +141,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -147,21 +157,38 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
         assertTrue(service.exportSceneBankTmx(projectReference, details).success());
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
-        Files.writeString(tmxPath, Files.readString(tmxPath).replaceFirst("1,0,0,0", "2147483650,0,0,0"));
+        Files.writeString(
+                tmxPath, Files.readString(tmxPath).replaceFirst("1,0,0,0", "2147483650,0,0,0"));
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertTrue(result.success());
         final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
         final var snapshot = metadataService.read(sceneRoot, AssetFamily.SCENE_BANK);
         assertNotNull(snapshot.sceneBankMetadata());
-        assertTrue(snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().getFirst().active());
-        assertEquals(1, snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().getFirst().glyphId());
-        assertTrue(snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().getFirst().flipX());
+        assertTrue(
+                snapshot.sceneBankMetadata()
+                        .layerBindings()
+                        .getFirst()
+                        .tiles()
+                        .getFirst()
+                        .active());
+        assertEquals(
+                1,
+                snapshot.sceneBankMetadata()
+                        .layerBindings()
+                        .getFirst()
+                        .tiles()
+                        .getFirst()
+                        .glyphId());
+        assertTrue(
+                snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().getFirst().flipX());
     }
 
     @Test
@@ -171,7 +198,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -185,24 +214,35 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
         assertTrue(service.exportSceneBankTmx(projectReference, details).success());
 
         final Path tsxPath = tilesetRoot.resolve(TiledAssetGenerationService.GENERATED_TSX_FILE);
-        Files.writeString(tsxPath, Files.readString(tsxPath)
-                .replace("value=\"0\"", "value=\"7\"")
-                .replace("value=\"1\"", "value=\"3\""));
+        Files.writeString(
+                tsxPath,
+                Files.readString(tsxPath)
+                        .replace("value=\"0\"", "value=\"7\"")
+                        .replace("value=\"1\"", "value=\"3\""));
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
         Files.writeString(tmxPath, Files.readString(tmxPath).replaceFirst("1,0,0,0", "2,0,0,0"));
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertTrue(result.success());
         final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
         final var snapshot = metadataService.read(sceneRoot, AssetFamily.SCENE_BANK);
         assertNotNull(snapshot.sceneBankMetadata());
-        assertEquals(3, snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().getFirst().glyphId());
+        assertEquals(
+                3,
+                snapshot.sceneBankMetadata()
+                        .layerBindings()
+                        .getFirst()
+                        .tiles()
+                        .getFirst()
+                        .glyphId());
     }
 
     @Test
@@ -210,20 +250,35 @@ final class TiledAssetGenerationServiceTest {
         final Path bank = Files.createDirectories(tempDir.resolve("assets/tilesets/overworld"));
         Files.writeString(bank.resolve("a.png"), "fixture");
         Files.writeString(bank.resolve("b.png"), "fixture");
-        Files.writeString(bank.resolve("asset.json"), """
+        Files.writeString(
+                bank.resolve("asset.json"),
+                """
                 {"schema_version":2, "output":{"metadata":{"tile_size":"16x16"}},
                  "artifacts":[{"index":0,"artifact_id":"arrow"},{"index":1,"artifact_id":"diamond"}]}
                 """);
         assertTrue(service.exportTilesetTsx(tilesetDetails(bank)).success());
         final Path scene = Files.createDirectories(tempDir.resolve("assets/scenes/overworld"));
         final var details = sceneDetails(scene, 1);
-        final var project = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, tempDir);
+        final var project =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, tempDir);
         assertTrue(service.exportSceneBankTmx(project, details).success());
         assertTrue(service.importSceneBankTmx(project, details).success());
-        final var metadata = new AssetStudioMetadataService().read(scene, AssetFamily.SCENE_BANK).sceneBankMetadata();
-        assertEquals("diamond", metadata.layerBindings().getFirst().tiles().getFirst().artifactId());
-        assertTrue(service.exportSceneBankTmx(project, details.withSceneBankMetadata(metadata)).success());
-        assertEquals(2L, codec.readMap(scene.resolve("scene.tmx")).tileLayers().getFirst().gids().getFirst());
+        final var metadata =
+                new AssetStudioMetadataService()
+                        .read(scene, AssetFamily.SCENE_BANK)
+                        .sceneBankMetadata();
+        assertEquals(
+                "diamond", metadata.layerBindings().getFirst().tiles().getFirst().artifactId());
+        assertTrue(
+                service.exportSceneBankTmx(project, details.withSceneBankMetadata(metadata))
+                        .success());
+        assertEquals(
+                2L,
+                codec.readMap(scene.resolve("scene.tmx"))
+                        .tileLayers()
+                        .getFirst()
+                        .gids()
+                        .getFirst());
     }
 
     @Test
@@ -233,7 +288,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -247,11 +304,13 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
         assertTrue(service.exportSceneBankTmx(projectReference, details).success());
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
-        final String resizedTmx = """
+        final String resizedTmx =
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <map version="1.10" tiledversion="1.12.1" orientation="orthogonal" renderorder="right-down" width="6" height="5" tilewidth="16" tileheight="16" infinite="0" nextlayerid="3" nextobjectid="1">
                  <tileset firstgid="1" source="../../tilesets/overworld/tileset.tsx"/>
@@ -274,7 +333,8 @@ final class TiledAssetGenerationServiceTest {
                 """;
         Files.writeString(tmxPath, resizedTmx);
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertTrue(result.success());
         final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
@@ -299,7 +359,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -313,11 +375,13 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
         assertTrue(service.exportSceneBankTmx(projectReference, details).success());
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
-        final String expandedTmx = """
+        final String expandedTmx =
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <map version="1.10" tiledversion="1.12.1" orientation="orthogonal" renderorder="right-down" width="4" height="4" tilewidth="16" tileheight="16" infinite="0" nextlayerid="4" nextobjectid="1">
                  <tileset firstgid="1" source="../../tilesets/overworld/tileset.tsx"/>
@@ -347,7 +411,8 @@ final class TiledAssetGenerationServiceTest {
                 """;
         Files.writeString(tmxPath, expandedTmx);
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertTrue(result.success());
         final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
@@ -356,10 +421,14 @@ final class TiledAssetGenerationServiceTest {
         assertEquals(3, snapshot.sceneBankMetadata().enabledLayerCount());
         assertTrue(snapshot.sceneBankMetadata().layerBindings().get(2).enabled());
         assertEquals("Layer 3", snapshot.sceneBankMetadata().layerBindings().get(2).layerName());
-        assertEquals("tilesets/overworld", snapshot.sceneBankMetadata().layerBindings().get(2).tilesetAssetRoot());
+        assertEquals(
+                "tilesets/overworld",
+                snapshot.sceneBankMetadata().layerBindings().get(2).tilesetAssetRoot());
         assertEquals(2, snapshot.sceneBankMetadata().layerBindings().get(2).width());
         assertEquals(2, snapshot.sceneBankMetadata().layerBindings().get(2).height());
-        assertEquals(0, snapshot.sceneBankMetadata().layerBindings().get(2).tiles().getFirst().glyphId());
+        assertEquals(
+                0,
+                snapshot.sceneBankMetadata().layerBindings().get(2).tiles().getFirst().glyphId());
         assertFalse(snapshot.sceneBankMetadata().layerBindings().get(3).enabled());
     }
 
@@ -370,7 +439,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -384,17 +455,21 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
-        Files.writeString(tmxPath, """
+        Files.writeString(
+                tmxPath,
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <map version="1.10" tiledversion="1.12.1" orientation="orthogonal" renderorder="right-down" width="4" height="4" tilewidth="16" tileheight="16" infinite="0" nextlayerid="1" nextobjectid="1">
                  <tileset firstgid="1" source="../../tilesets/overworld/tileset.tsx"/>
                 </map>
                 """);
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertFalse(result.success());
         assertEquals("TMX import rejected: at least one tile layer is required.", result.message());
@@ -407,7 +482,9 @@ final class TiledAssetGenerationServiceTest {
         Files.createDirectories(tilesetRoot);
         Files.writeString(tilesetRoot.resolve("a.png"), "fixture");
         Files.writeString(tilesetRoot.resolve("b.png"), "fixture");
-        Files.writeString(tilesetRoot.resolve("asset.json"), """
+        Files.writeString(
+                tilesetRoot.resolve("asset.json"),
+                """
                 {
                   "output": {
                     "metadata": {
@@ -421,10 +498,13 @@ final class TiledAssetGenerationServiceTest {
         final Path sceneRoot = projectRoot.resolve("assets/scenes/overworld");
         Files.createDirectories(sceneRoot);
         final AssetWorkspaceAssetDetails details = sceneDetails(sceneRoot);
-        final ProjectReference projectReference = new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
+        final ProjectReference projectReference =
+                new ProjectReference("main", "1", "pbs", 1, ProjectTarget.Game, projectRoot);
 
         final Path tmxPath = sceneRoot.resolve("scene.tmx");
-        Files.writeString(tmxPath, """
+        Files.writeString(
+                tmxPath,
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <map version="1.10" tiledversion="1.12.1" orientation="orthogonal" renderorder="right-down" width="4" height="4" tilewidth="16" tileheight="16" infinite="0" nextlayerid="6" nextobjectid="1">
                  <tileset firstgid="1" source="../../tilesets/overworld/tileset.tsx"/>
@@ -436,10 +516,13 @@ final class TiledAssetGenerationServiceTest {
                 </map>
                 """);
 
-        final TiledAssetGenerationResult result = service.importSceneBankTmx(projectReference, details);
+        final TiledAssetGenerationResult result =
+                service.importSceneBankTmx(projectReference, details);
 
         assertFalse(result.success());
-        assertEquals("TMX import rejected: more than four tile layers are not supported.", result.message());
+        assertEquals(
+                "TMX import rejected: more than four tile layers are not supported.",
+                result.message());
     }
 
     private AssetWorkspaceAssetDetails tilesetDetails(Path assetRoot) {
@@ -464,19 +547,27 @@ final class TiledAssetGenerationServiceTest {
                 "NONE",
                 List.of("NONE"),
                 Map.of("NONE", List.of()),
-                List.of(new AssetConfigurationField(
-                        "tile_size",
-                        "Tile Size",
-                        "ENUM",
-                        "16x16",
-                        true,
-                        List.of("8x8", "16x16", "32x32"))),
+                List.of(
+                        new AssetConfigurationField(
+                                "tile_size",
+                                "Tile Size",
+                                "ENUM",
+                                "16x16",
+                                true,
+                                List.of("8x8", "16x16", "32x32"))),
                 Map.of(),
                 new AssetWorkspaceBankCompositionDetails(
                         List.of(),
                         List.of(
-                                new AssetWorkspaceBankCompositionFile("a.png", "a.png", 1L, 1L, null, Map.of("artifactIndex", firstGlyph)),
-                                new AssetWorkspaceBankCompositionFile("b.png", "b.png", 1L, 1L, null, Map.of())),
+                                new AssetWorkspaceBankCompositionFile(
+                                        "a.png",
+                                        "a.png",
+                                        1L,
+                                        1L,
+                                        null,
+                                        Map.of("artifactIndex", firstGlyph)),
+                                new AssetWorkspaceBankCompositionFile(
+                                        "b.png", "b.png", 1L, 1L, null, Map.of())),
                         0L),
                 List.of(),
                 null,
@@ -517,10 +608,34 @@ final class TiledAssetGenerationServiceTest {
                         4,
                         4,
                         List.of(
-                                new AssetStudioSceneLayerBinding(true, 1, "Ground", 4, 4, "scene.tmx", "tilesets/overworld", 1.0f, 1.0f, 0, canonicalTiles(4, 4, firstGlyph)),
-                                new AssetStudioSceneLayerBinding(true, 2, "Decor", 4, 4, "scene.tmx", "tilesets/overworld", 1.0f, 1.0f, 0, canonicalTiles(4, 4, 1)),
-                                new AssetStudioSceneLayerBinding(false, 3, "Layer 3", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0),
-                                new AssetStudioSceneLayerBinding(false, 4, "Layer 4", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0)),
+                                new AssetStudioSceneLayerBinding(
+                                        true,
+                                        1,
+                                        "Ground",
+                                        4,
+                                        4,
+                                        "scene.tmx",
+                                        "tilesets/overworld",
+                                        1.0f,
+                                        1.0f,
+                                        0,
+                                        canonicalTiles(4, 4, firstGlyph)),
+                                new AssetStudioSceneLayerBinding(
+                                        true,
+                                        2,
+                                        "Decor",
+                                        4,
+                                        4,
+                                        "scene.tmx",
+                                        "tilesets/overworld",
+                                        1.0f,
+                                        1.0f,
+                                        0,
+                                        canonicalTiles(4, 4, 1)),
+                                new AssetStudioSceneLayerBinding(
+                                        false, 3, "Layer 3", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0),
+                                new AssetStudioSceneLayerBinding(
+                                        false, 4, "Layer 4", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0)),
                         assetRoot.resolve("scene-bank.studio.json")),
                 AssetWorkspaceSceneBankValidation.NOT_APPLICABLE,
                 List.of());

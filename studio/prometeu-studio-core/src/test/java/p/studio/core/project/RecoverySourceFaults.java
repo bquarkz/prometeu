@@ -6,6 +6,7 @@ public final class RecoverySourceFaults {
     private RecoverySourceFaults() {}
 
     public static ProjectSourceFileReader beforeDirectoryForce(Path root, Runnable action) {
-        return new ProjectSourceFileReader(root, (directory, dot) -> action.run(), SourceFileMetadata.nativeProbe());
+        return new ProjectSourceFileReader(
+                root, (directory, dot) -> action.run(), SourceFileMetadata.nativeProbe());
     }
 }

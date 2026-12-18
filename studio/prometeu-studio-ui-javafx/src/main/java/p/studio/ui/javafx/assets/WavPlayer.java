@@ -1,5 +1,9 @@
 package p.studio.ui.javafx.assets;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -13,11 +17,6 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.code.CodeIcon;
 import p.studio.ui.javafx.components.StudioIconButton;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
 final class WavPlayer extends BorderPane {
     private final WaveView wave = new WaveView();
     private final Button listen = new Button();
@@ -28,18 +27,23 @@ final class WavPlayer extends BorderPane {
     private final Consumer<Throwable> report;
     private final AppearanceContext context;
     private final javafx.scene.Node playIcon, pauseIcon;
-    private final AnimationTimer clock = new AnimationTimer() {
-        @Override public void handle(long now) {
-            if (scrubbing || audition == null) return;
-            try {
-                int frame = audition.frame();
-                if (!audition.running()) {
-                    release();
-                    position(wave.data.frames());
-                } else position(frame);
-            } catch (RuntimeException error) { stop(); report.accept(error); }
-        }
-    };
+    private final AnimationTimer clock =
+            new AnimationTimer() {
+                @Override
+                public void handle(long now) {
+                    if (scrubbing || audition == null) return;
+                    try {
+                        int frame = audition.frame();
+                        if (!audition.running()) {
+                            release();
+                            position(wave.data.frames());
+                        } else position(frame);
+                    } catch (RuntimeException error) {
+                        stop();
+                        report.accept(error);
+                    }
+                }
+            };
     private WavLibrary.Audition audition;
     private Supplier<WavLibrary.Audition> open;
     private long generation;
@@ -57,7 +61,8 @@ final class WavPlayer extends BorderPane {
         listen.setTooltip(new Tooltip());
         listen.getTooltip().textProperty().bind(listen.accessibleTextProperty());
         listen.setOnAction(e -> {
-            if (playing) pause(); else play();
+            if (playing) pause();
+            else play();
         });
         var stop = new Button();
         stop.setId("assets-wav-stop");
@@ -65,15 +70,18 @@ final class WavPlayer extends BorderPane {
         stop.setOnAction(e -> stop());
         loop.setId("assets-wav-loop");
         StudioIconButton.configure(loop, CodeIcon.LOOP, context, "assets.wav.loop");
-        loop.setOnAction(e -> { if (playing && audition != null) startPlayback(); });
+        loop.setOnAction(e -> {
+            if (playing && audition != null) startPlayback();
+        });
         seek.setId("assets-wav-seek");
         seek.setMinWidth(32);
         seek.setBlockIncrement(1);
-        seek.valueProperty().addListener((o, old, frame) -> {
-            if (updating || wave.data == null) return;
-            display(frame.intValue());
-            if (!scrubbing && playing && audition != null) startPlayback();
-        });
+        seek.valueProperty()
+                .addListener((o, old, frame) -> {
+                    if (updating || wave.data == null) return;
+                    display(frame.intValue());
+                    if (!scrubbing && playing && audition != null) startPlayback();
+                });
         seek.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> scrubbing = true);
         seek.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> finishScrub());
         wave.setOnMousePressed(e -> {
@@ -81,8 +89,15 @@ final class WavPlayer extends BorderPane {
             scrubbing = true;
             seekAt(e.getX());
         });
-        wave.setOnMouseDragged(e -> { if (scrubbing) seekAt(e.getX()); });
-        wave.setOnMouseReleased(e -> { if (scrubbing) { seekAt(e.getX()); finishScrub(); } });
+        wave.setOnMouseDragged(e -> {
+            if (scrubbing) seekAt(e.getX());
+        });
+        wave.setOnMouseReleased(e -> {
+            if (scrubbing) {
+                seekAt(e.getX());
+                finishScrub();
+            }
+        });
         time.setId("assets-wav-time");
         time.setMinWidth(Region.USE_PREF_SIZE);
         var buttons = new HBox(listen, stop, loop);
@@ -129,7 +144,10 @@ final class WavPlayer extends BorderPane {
         generation++;
         clock.stop();
         playing = false;
-        if (audition != null) { audition.close(); audition = null; }
+        if (audition != null) {
+            audition.close();
+            audition = null;
+        }
         playbackLabel();
     }
 
@@ -149,22 +167,29 @@ final class WavPlayer extends BorderPane {
         if (seek.getValue() >= seek.getMax()) position(0);
         playing = true;
         playbackLabel();
-        if (audition != null) { startPlayback(); return; }
+        if (audition != null) {
+            startPlayback();
+            return;
+        }
         long request = ++generation;
         try {
-            CompletableFuture.supplyAsync(open, worker).whenComplete((audio, failure) ->
-                    Platform.runLater(() -> {
-                        if (request != generation) {
-                            if (audio != null) audio.close();
-                        } else if (failure != null) {
-                            stop();
-                            report.accept(failure);
-                        } else {
-                            audition = audio;
-                            startPlayback();
-                        }
-                    }));
-        } catch (RuntimeException error) { stop(); report.accept(error); }
+            CompletableFuture.supplyAsync(open, worker)
+                    .whenComplete((audio, failure) ->
+                            Platform.runLater(() -> {
+                                if (request != generation) {
+                                    if (audio != null) audio.close();
+                                } else if (failure != null) {
+                                    stop();
+                                    report.accept(failure);
+                                } else {
+                                    audition = audio;
+                                    startPlayback();
+                                }
+                            }));
+        } catch (RuntimeException error) {
+            stop();
+            report.accept(error);
+        }
     }
 
     private void startPlayback() {
@@ -175,7 +200,10 @@ final class WavPlayer extends BorderPane {
             }
             audition.play((int) seek.getValue(), loop.isSelected());
             clock.start();
-        } catch (RuntimeException error) { stop(); report.accept(error); }
+        } catch (RuntimeException error) {
+            stop();
+            report.accept(error);
+        }
     }
 
     private void playbackLabel() {
@@ -194,7 +222,11 @@ final class WavPlayer extends BorderPane {
 
     private void position(int frame) {
         updating = true;
-        try { seek.setValue(frame); } finally { updating = false; }
+        try {
+            seek.setValue(frame);
+        } finally {
+            updating = false;
+        }
         display(frame);
     }
 
@@ -208,6 +240,7 @@ final class WavPlayer extends BorderPane {
         long ms = Math.round(frame * 1000.0 / rate);
         return "%d:%02d.%03d".formatted(ms / 60000, ms / 1000 % 60, ms % 1000);
     }
+
     private final class WaveView extends Region {
         private final Path shape = new Path();
         private final Path grid = new Path();
@@ -227,7 +260,8 @@ final class WavPlayer extends BorderPane {
             getChildren().addAll(grid, shape, cursor);
         }
 
-        @Override protected void layoutChildren() {
+        @Override
+        protected void layoutChildren() {
             cursor.setEndY(getHeight());
             cursor.setTranslateX(getWidth() * seek.getValue() / Math.max(1, seek.getMax()));
             grid.getElements().clear();

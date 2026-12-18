@@ -20,11 +20,16 @@ public final class PaletteSwatch extends Canvas {
         draw(getGraphicsContext2D(), color, 0, 0, getWidth());
     }
 
-    public static double heightFor(double size) { return size + GAP + BAR_HEIGHT; }
+    public static double heightFor(double size) {
+        return size + GAP + BAR_HEIGHT;
+    }
 
     public static void draw(GraphicsContext g, Color color, double x, double y, double size) {
         boolean transparent = color.getOpacity() == 0;
-        g.setFill(transparent ? Color.BLACK : Color.color(color.getRed(), color.getGreen(), color.getBlue()));
+        g.setFill(
+                transparent
+                        ? Color.BLACK
+                        : Color.color(color.getRed(), color.getGreen(), color.getBlue()));
         g.fillRect(x, y, size, size);
         g.setStroke(Color.GRAY);
         g.setLineWidth(1);
@@ -43,6 +48,7 @@ public final class PaletteSwatch extends Canvas {
     }
 
     public static Color argb(int value) {
-        return Color.rgb((value >>> 16) & 255, (value >>> 8) & 255, value & 255, (value >>> 24) / 255.0);
+        return Color.rgb(
+                (value >>> 16) & 255, (value >>> 8) & 255, value & 255, (value >>> 24) / 255.0);
     }
 }

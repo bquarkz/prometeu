@@ -15,5 +15,7 @@ public final class AutomationException extends IllegalStateException {
         this.failure = failure;
     }
 
-    public AutomationFailure failure() { return failure; }
+    public AutomationFailure failure() {
+        return failure;
+    }
 }

@@ -1,11 +1,11 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
 import p.studio.compiler.pbs.PbsSemanticKind;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
-
-import java.util.ArrayList;
+import p.studio.utilities.structures.ReadOnlyList;
 
 final class PbsTypeParser {
     private static final int MAX_NAMED_TUPLE_ARITY = 6;
@@ -30,12 +30,14 @@ final class PbsTypeParser {
             final var parameterStart = cursor.peek();
             final var parameterName = consume(PbsTokenKind.IDENTIFIER, "Expected parameter name");
             final var colon = consume(PbsTokenKind.COLON, "Expected ':' after parameter name");
-            if (colon.kind() == PbsTokenKind.COLON) context.presentName(parameterName, PbsSemanticKind.PARAMETER);
+            if (colon.kind() == PbsTokenKind.COLON)
+                context.presentName(parameterName, PbsSemanticKind.PARAMETER);
             final var typeRef = parseTypeRef();
-            parameters.add(new PbsAst.Parameter(
-                    parameterName.lexeme(),
-                    typeRef,
-                    context.span(parameterStart.start(), typeRef.span().getEnd())));
+            parameters.add(
+                    new PbsAst.Parameter(
+                            parameterName.lexeme(),
+                            typeRef,
+                            context.span(parameterStart.start(), typeRef.span().getEnd())));
         } while (cursor.match(PbsTokenKind.COMMA));
 
         return parameters;
@@ -47,28 +49,34 @@ final class PbsTypeParser {
         }
 
         if (cursor.match(PbsTokenKind.COLON)) {
-            context.report(cursor.previous(), ParseErrors.E_PARSE_INVALID_RETURN_ANNOTATION,
+            context.report(
+                    cursor.previous(),
+                    ParseErrors.E_PARSE_INVALID_RETURN_ANNOTATION,
                     "Return annotations must use '->' syntax");
             return parseReturnSpecFromMarker();
         }
 
         final var inferredSpan = context.span(anchorToken.end(), anchorToken.end());
         return new ParsedReturnSpec(
-                PbsAst.ReturnKind.INFERRED_UNIT,
-                PbsAst.TypeRef.unit(inferredSpan),
-                null);
+                PbsAst.ReturnKind.INFERRED_UNIT, PbsAst.TypeRef.unit(inferredSpan), null);
     }
 
     PbsAst.TypeRef parseTypeRef() {
         if (typeDepth >= MAX_TYPE_DEPTH) {
             var token = cursor.peek();
-            context.report(token, ParseErrors.E_PARSE_INVALID_TYPE_SURFACE, "Type nesting exceeds compiler limit of " + MAX_TYPE_DEPTH);
+            context.report(
+                    token,
+                    ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                    "Type nesting exceeds compiler limit of " + MAX_TYPE_DEPTH);
             if (!cursor.isAtEnd()) cursor.advance();
             return PbsAst.TypeRef.error(context.span(token.start(), token.end()));
         }
         typeDepth++;
-        try { return parseTypeRefBody(); }
-        finally { typeDepth--; }
+        try {
+            return parseTypeRefBody();
+        } finally {
+            typeDepth--;
+        }
     }
 
     private PbsAst.TypeRef parseTypeRefBody() {
@@ -76,14 +84,17 @@ final class PbsTypeParser {
             var start = cursor.advance();
             consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after Fn");
             var inputs = new ArrayList<PbsAst.NamedTypeField>();
-            if (!cursor.check(PbsTokenKind.RIGHT_PAREN)) do {
-                var type = parseTypeRef();
-                inputs.add(new PbsAst.NamedTypeField(null, type, type.span()));
-            } while (cursor.match(PbsTokenKind.COMMA));
+            if (!cursor.check(PbsTokenKind.RIGHT_PAREN))
+                do {
+                    var type = parseTypeRef();
+                    inputs.add(new PbsAst.NamedTypeField(null, type, type.span()));
+                } while (cursor.match(PbsTokenKind.COMMA));
             consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after Fn parameter types");
             consume(PbsTokenKind.ARROW, "Fn requires an explicit result type");
             var output = parseTypeRef();
-            return PbsAst.TypeRef.function(p.studio.utilities.structures.ReadOnlyList.wrap(inputs), output,
+            return PbsAst.TypeRef.function(
+                    ReadOnlyList.wrap(inputs),
+                    output,
                     context.span(start.start(), output.span().getEnd()));
         }
         if (cursor.check(PbsTokenKind.IDENTIFIER) && cursor.peek().lexeme().equals("rom_array")) {
@@ -105,21 +116,28 @@ final class PbsTypeParser {
             var element = parseTypeRef();
             var close = consumeTypeClose();
             if (!"str".equals(key.surface())) {
-                context.report(start, ParseErrors.E_PARSE_INVALID_TYPE_SURFACE, "ROM maps require str keys");
+                context.report(
+                        start,
+                        ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                        "ROM maps require str keys");
             }
             return PbsAst.TypeRef.romMap(element, context.span(start.start(), close.end()));
         }
         if (cursor.check(PbsTokenKind.IDENTIFIER) && cursor.peek().lexeme().equals("array")) {
             final var start = cursor.advance();
             if (!cursor.match(PbsTokenKind.LESS)) {
-                context.report(cursor.peek(), ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                context.report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
                         "Array types use array<T>; legacy array T and array[N] T are not supported");
                 return PbsAst.TypeRef.error(context.span(start.start(), start.end()));
             }
             var inner = parseTypeRef();
             var close = consumeTypeClose();
             if (cursor.check(PbsTokenKind.LEFT_BRACKET)) {
-                context.report(cursor.peek(), ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                context.report(
+                        cursor.peek(),
+                        ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
                         "Nested arrays use array<array<T>>, not array<T>[N]");
             }
             return PbsAst.TypeRef.array(inner, context.span(start.start(), close.end()));
@@ -129,10 +147,13 @@ final class PbsTypeParser {
             final var optionalToken = cursor.previous();
             final var inner = parseTypeRef();
             if (inner.kind() == PbsAst.TypeRefKind.UNIT) {
-                context.report(optionalToken, ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                context.report(
+                        optionalToken,
+                        ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
                         "'optional void' is not a valid type surface");
             }
-            return PbsAst.TypeRef.optional(inner, context.span(optionalToken.start(), inner.span().getEnd()));
+            return PbsAst.TypeRef.optional(
+                    inner, context.span(optionalToken.start(), inner.span().getEnd()));
         }
 
         if (cursor.match(PbsTokenKind.VOID)) {
@@ -149,11 +170,20 @@ final class PbsTypeParser {
             final var token = cursor.previous();
             if (cursor.match(PbsTokenKind.LESS)) {
                 var arguments = new ArrayList<PbsAst.TypeRef>();
-                if (!cursor.check(PbsTokenKind.GREATER) && !cursor.check(PbsTokenKind.GREATER_EQUAL)) {
-                    do { arguments.add(parseTypeRef()); } while (cursor.match(PbsTokenKind.COMMA));
-                } else context.report(cursor.peek(), ParseErrors.E_PARSE_INVALID_TYPE_SURFACE, "Contract type arguments must be explicit and nonempty");
+                if (!cursor.check(PbsTokenKind.GREATER)
+                        && !cursor.check(PbsTokenKind.GREATER_EQUAL)) {
+                    do {
+                        arguments.add(parseTypeRef());
+                    } while (cursor.match(PbsTokenKind.COMMA));
+                } else
+                    context.report(
+                            cursor.peek(),
+                            ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                            "Contract type arguments must be explicit and nonempty");
                 var close = consumeTypeClose();
-                return PbsAst.TypeRef.applied(token.lexeme(), p.studio.utilities.structures.ReadOnlyList.wrap(arguments),
+                return PbsAst.TypeRef.applied(
+                        token.lexeme(),
+                        ReadOnlyList.wrap(arguments),
                         context.span(token.start(), close.end()));
             }
             return PbsAst.TypeRef.simple(token.lexeme(), context.span(token.start(), token.end()));
@@ -167,10 +197,10 @@ final class PbsTypeParser {
 
             if (cursor.check(PbsTokenKind.IDENTIFIER) && cursor.checkNext(PbsTokenKind.COLON)) {
                 final var fields = parseNamedTupleTypeFields();
-                final var close = consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after named tuple type");
+                final var close =
+                        consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after named tuple type");
                 return PbsAst.TypeRef.namedTuple(
-                        p.studio.utilities.structures.ReadOnlyList.wrap(fields),
-                        context.span(open.start(), close.end()));
+                        ReadOnlyList.wrap(fields), context.span(open.start(), close.end()));
             }
 
             final var inner = parseTypeRef();
@@ -197,13 +227,11 @@ final class PbsTypeParser {
             if (isTypeStart(cursor.peek().kind())) {
                 payloadType = parseTypeRef();
             } else {
-                payloadType = PbsAst.TypeRef.unit(context.span(resultToken.end(), resultToken.end()));
+                payloadType =
+                        PbsAst.TypeRef.unit(context.span(resultToken.end(), resultToken.end()));
             }
 
-            return new ParsedReturnSpec(
-                    PbsAst.ReturnKind.RESULT,
-                    payloadType,
-                    errorType);
+            return new ParsedReturnSpec(PbsAst.ReturnKind.RESULT, payloadType, errorType);
         }
 
         final var typeRef = parseTypeRef();
@@ -219,12 +247,15 @@ final class PbsTypeParser {
             final var label = consume(PbsTokenKind.IDENTIFIER, "Expected tuple field label");
             consume(PbsTokenKind.COLON, "Expected ':' after tuple field label");
             final var typeRef = parseTypeRef();
-            fields.add(new PbsAst.NamedTypeField(
-                    label.lexeme(),
-                    typeRef,
-                    context.span(label.start(), typeRef.span().getEnd())));
+            fields.add(
+                    new PbsAst.NamedTypeField(
+                            label.lexeme(),
+                            typeRef,
+                            context.span(label.start(), typeRef.span().getEnd())));
             if (fields.size() == MAX_NAMED_TUPLE_ARITY + 1) {
-                context.report(label, ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
+                context.report(
+                        label,
+                        ParseErrors.E_PARSE_INVALID_TYPE_SURFACE,
                         "Named tuple type arity must be between 1 and 6 fields");
             }
         } while (cursor.match(PbsTokenKind.COMMA) && !cursor.check(PbsTokenKind.RIGHT_PAREN));
@@ -242,27 +273,33 @@ final class PbsTypeParser {
     PbsAst.TypeRef parseArrayElementType() {
         // Count the constructor's outer array just as an annotated array type.
         typeDepth++;
-        try { return parseTypeRef(); }
-        finally { typeDepth--; }
+        try {
+            return parseTypeRef();
+        } finally {
+            typeDepth--;
+        }
     }
 
     PbsToken consumeTypeClose() {
         var close = cursor.consumeTypeClose();
         if (close != null) return close;
         var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected '>' after type argument");
+        context.report(
+                token, ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected '>' after type argument");
         return new PbsToken(PbsTokenKind.GREATER, "", token.start(), token.start());
     }
 
-    p.studio.utilities.structures.ReadOnlyList<PbsAst.TypeParameter> parseTypeParameters() {
+    ReadOnlyList<PbsAst.TypeParameter> parseTypeParameters() {
         var parameters = new ArrayList<PbsAst.TypeParameter>();
-        if (!cursor.match(PbsTokenKind.LESS)) return p.studio.utilities.structures.ReadOnlyList.empty();
+        if (!cursor.match(PbsTokenKind.LESS)) return ReadOnlyList.empty();
         do {
             var token = consume(PbsTokenKind.IDENTIFIER, "Expected type parameter name");
-            parameters.add(new PbsAst.TypeParameter(token.lexeme(), context.span(token.start(), token.end())));
+            parameters.add(
+                    new PbsAst.TypeParameter(
+                            token.lexeme(), context.span(token.start(), token.end())));
         } while (cursor.match(PbsTokenKind.COMMA));
         consumeTypeClose();
-        return p.studio.utilities.structures.ReadOnlyList.wrap(parameters);
+        return ReadOnlyList.wrap(parameters);
     }
 
     private PbsToken consume(final PbsTokenKind kind, final String message) {
@@ -270,7 +307,8 @@ final class PbsTypeParser {
             return cursor.advance();
         }
         final var token = cursor.peek();
-        context.report(token, ParseErrors.E_PARSE_EXPECTED_TOKEN, message + ", found " + token.kind());
+        context.report(
+                token, ParseErrors.E_PARSE_EXPECTED_TOKEN, message + ", found " + token.kind());
         if (!cursor.isAtEnd()) {
             return cursor.advance();
         }
@@ -278,8 +316,5 @@ final class PbsTypeParser {
     }
 
     record ParsedReturnSpec(
-            PbsAst.ReturnKind kind,
-            PbsAst.TypeRef returnType,
-            PbsAst.TypeRef resultErrorType) {
-    }
+            PbsAst.ReturnKind kind, PbsAst.TypeRef returnType, PbsAst.TypeRef resultErrorType) {}
 }

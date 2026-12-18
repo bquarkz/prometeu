@@ -1,18 +1,19 @@
 package p.studio.compiler.pbs.semantics;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-
 class PbsSemanticsAssignmentTest {
 
     @Test
     void shouldAllowLocalAndNestedFieldAssignments() {
-        final var source = """
+        final var source =
+                """
                 declare struct Inner(pub mut value: int);
                 declare struct Outer(pub mut inner: Inner) {
                   fn reset(v: int) -> void {
@@ -32,19 +33,41 @@ class PbsSemanticsAssignmentTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_FIELD_WRITE_ACCESS_DENIED.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_FIELD_WRITE_ACCESS_DENIED
+                                                        .name())));
     }
 
     @Test
     void shouldAllowGlobalAssignments() {
-        final var source = """
+        final var source =
+                """
                 declare global tile_id: int = 0;
 
                 fn tick(next: int) -> int {
@@ -56,17 +79,34 @@ class PbsSemanticsAssignmentTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH
+                                                        .name())));
     }
 
     @Test
     void shouldRejectUnresolvedImmutableAndTypeMismatchedAssignments() {
-        final var source = """
+        final var source =
+                """
                 fn bad(v: int) -> int {
                   let const fixed: int = 1;
                   fixed = v;
@@ -80,15 +120,31 @@ class PbsSemanticsAssignmentTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        final var unresolvedCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED.name()))
-                .count();
-        final var immutableCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE.name()))
-                .count();
-        final var mismatchCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH.name()))
-                .count();
+        final var unresolvedCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TARGET_UNRESOLVED
+                                                        .name()))
+                        .count();
+        final var immutableCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_ASSIGN_TARGET_NOT_ASSIGNABLE
+                                                        .name()))
+                        .count();
+        final var mismatchCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ASSIGN_TYPE_MISMATCH
+                                                        .name()))
+                        .count();
 
         assertEquals(1, unresolvedCount);
         assertEquals(1, immutableCount);
@@ -97,7 +153,8 @@ class PbsSemanticsAssignmentTest {
 
     @Test
     void shouldEnforceFieldReadAndWriteAccessRules() {
-        final var source = """
+        final var source =
+                """
                 declare struct Data(pub mut open: int, pub ro: int, hidden: int) {
                   fn own(v: int) -> int {
                     this.hidden = v;
@@ -120,12 +177,22 @@ class PbsSemanticsAssignmentTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        final var readDeniedCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_FIELD_READ_ACCESS_DENIED.name()))
-                .count();
-        final var writeDeniedCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_FIELD_WRITE_ACCESS_DENIED.name()))
-                .count();
+        final var readDeniedCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_FIELD_READ_ACCESS_DENIED
+                                                        .name()))
+                        .count();
+        final var writeDeniedCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_FIELD_WRITE_ACCESS_DENIED
+                                                        .name()))
+                        .count();
 
         assertEquals(1, readDeniedCount);
         assertEquals(2, writeDeniedCount);

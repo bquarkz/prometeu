@@ -1,8 +1,5 @@
 package p.studio.compiler.pbs.stdlib;
 
-import p.studio.AppMode;
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,10 +13,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-
+import p.studio.AppMode;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmentResolver {
     private static final String STDLIB_ROOT = "stdlib";
@@ -36,8 +34,12 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
         this.loader = loader;
     }
 
-    public record ModuleLocation(String project, List<String> pathSegments, List<String> sourceNames, String barrelName,
-                                 URL resourceRoot) {
+    public record ModuleLocation(
+            String project,
+            List<String> pathSegments,
+            List<String> sourceNames,
+            String barrelName,
+            URL resourceRoot) {
         public ModuleLocation {
             pathSegments = List.copyOf(pathSegments);
             sourceNames = List.copyOf(sourceNames);
@@ -65,7 +67,9 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                     yield Files.newInputStream(member);
                 }
                 case "jar" -> openJarMember(resourceRoot, String.join("/", path));
-                default -> throw new IOException("Unsupported installed standard library resource format");
+                default ->
+                        throw new IOException(
+                                "Unsupported installed standard library resource format");
             };
         }
     }
@@ -106,8 +110,10 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
     }
 
     /** Lists installed interface pairs without loading their text. */
-    public List<ModuleLocation> moduleLocations(int stdlibVersion, AppMode target, Runnable checkCancelled) throws IOException {
-        return new ResourceStdlibEnvironment(stdlibVersion, target, loader).moduleLocations(checkCancelled);
+    public List<ModuleLocation> moduleLocations(
+            int stdlibVersion, AppMode target, Runnable checkCancelled) throws IOException {
+        return new ResourceStdlibEnvironment(stdlibVersion, target, loader)
+                .moduleLocations(checkCancelled);
     }
 
     @Override
@@ -132,8 +138,13 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             if (roots == null) {
                 final var found = new ArrayList<URL>();
                 if (loader != null) {
-                    final var resources = loader.getResources(target.exportReferenceName().toLowerCase()
-                            + "/" + STDLIB_ROOT + "/" + stdlibVersion);
+                    final var resources =
+                            loader.getResources(
+                                    target.exportReferenceName().toLowerCase()
+                                            + "/"
+                                            + STDLIB_ROOT
+                                            + "/"
+                                            + stdlibVersion);
                     while (resources.hasMoreElements()) found.add(resources.nextElement());
                 }
                 roots = List.copyOf(found);
@@ -143,8 +154,7 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
 
         @Override
         public Optional<StdlibModuleSource> resolveModule(
-                final String project,
-                final ReadOnlyList<String> pathSegments) {
+                final String project, final ReadOnlyList<String> pathSegments) {
             try {
                 final var path = new ArrayList<String>();
                 path.add(project);
@@ -152,8 +162,13 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                 ModuleLocation location = null;
                 for (final var root : roots()) {
                     if (hasModule(root, path)) {
-                        location = new ModuleLocation(project, toList(pathSegments),
-                                sourceNames(root, path, () -> {}), BARREL_SOURCE, root);
+                        location =
+                                new ModuleLocation(
+                                        project,
+                                        toList(pathSegments),
+                                        sourceNames(root, path, () -> {}),
+                                        BARREL_SOURCE,
+                                        root);
                         break;
                     }
                 }
@@ -162,13 +177,19 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                 final var sources = new ArrayList<StdlibModuleSource.SourceFile>();
                 for (final var name : names) {
                     try (var stream = location.openSource(name)) {
-                        sources.add(new StdlibModuleSource.SourceFile(name,
-                                new String(stream.readAllBytes(), StandardCharsets.UTF_8)));
+                        sources.add(
+                                new StdlibModuleSource.SourceFile(
+                                        name,
+                                        new String(stream.readAllBytes(), StandardCharsets.UTF_8)));
                     }
                 }
                 try (var barrel = location.openBarrel()) {
-                    return Optional.of(new StdlibModuleSource(project, pathSegments, ReadOnlyList.wrap(sources),
-                            new String(barrel.readAllBytes(), StandardCharsets.UTF_8)));
+                    return Optional.of(
+                            new StdlibModuleSource(
+                                    project,
+                                    pathSegments,
+                                    ReadOnlyList.wrap(sources),
+                                    new String(barrel.readAllBytes(), StandardCharsets.UTF_8)));
                 }
             } catch (IOException ignored) {
                 return Optional.empty();
@@ -186,7 +207,8 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             try {
                 final var modules = new ArrayList<StdlibModuleSource>();
                 for (final var location : moduleLocations(() -> {})) {
-                    resolveModule(location.project(), ReadOnlyList.wrap(location.pathSegments())).ifPresent(modules::add);
+                    resolveModule(location.project(), ReadOnlyList.wrap(location.pathSegments()))
+                            .ifPresent(modules::add);
                 }
                 return ReadOnlyList.wrap(modules);
             } catch (Exception ignored) {
@@ -196,31 +218,50 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
 
         private List<ModuleLocation> moduleLocations(Runnable checkCancelled) throws IOException {
             checkCancelled.run();
-            final String root = target.exportReferenceName().toLowerCase()
-                    + "/" + STDLIB_ROOT + "/" + stdlibVersion;
+            final String root =
+                    target.exportReferenceName().toLowerCase()
+                            + "/"
+                            + STDLIB_ROOT
+                            + "/"
+                            + stdlibVersion;
             final var resourceRoots = roots();
             if (resourceRoots.isEmpty()) {
-                throw new IOException("Standard library resources are unavailable for " + target + " " + stdlibVersion);
+                throw new IOException(
+                        "Standard library resources are unavailable for "
+                                + target
+                                + " "
+                                + stdlibVersion);
             }
             final var byPath = new LinkedHashMap<List<String>, ModuleLocation>();
             for (final var url : resourceRoots) {
                 checkCancelled.run();
-                final var modulePaths = switch (url.getProtocol()) {
-                    case "jar" -> jarModulePaths(url, root, checkCancelled);
-                    case "file" -> fileModulePaths(url, checkCancelled);
-                    default -> throw new IOException("Unsupported installed standard library resource format: " + url.getProtocol());
-                };
+                final var modulePaths =
+                        switch (url.getProtocol()) {
+                            case "jar" -> jarModulePaths(url, root, checkCancelled);
+                            case "file" -> fileModulePaths(url, checkCancelled);
+                            default ->
+                                    throw new IOException(
+                                            "Unsupported installed standard library resource format: "
+                                                    + url.getProtocol());
+                        };
                 for (final var path : modulePaths) {
                     checkCancelled.run();
                     if (!path.isEmpty() && !byPath.containsKey(path)) {
-                        byPath.put(path, new ModuleLocation(path.getFirst(), path.subList(1, path.size()),
-                                sourceNames(url, path, checkCancelled), BARREL_SOURCE, url));
+                        byPath.put(
+                                path,
+                                new ModuleLocation(
+                                        path.getFirst(),
+                                        path.subList(1, path.size()),
+                                        sourceNames(url, path, checkCancelled),
+                                        BARREL_SOURCE,
+                                        url));
                     }
                 }
             }
             final var locations = new ArrayList<>(byPath.values());
-            locations.sort(Comparator.comparing(location ->
-                    location.project() + "/" + String.join("/", location.pathSegments())));
+            locations.sort(
+                    Comparator.comparing(location ->
+                            location.project() + "/" + String.join("/", location.pathSegments())));
             checkCancelled.run();
             return List.copyOf(locations);
         }
@@ -239,18 +280,27 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                 try (var jar = connection.getJarFile()) {
                     final var main = jar.getJarEntry(prefix + MAIN_SOURCE);
                     final var barrel = jar.getJarEntry(prefix + BARREL_SOURCE);
-                    return main != null && !main.isDirectory() && barrel != null && !barrel.isDirectory();
+                    return main != null
+                            && !main.isDirectory()
+                            && barrel != null
+                            && !barrel.isDirectory();
                 }
             }
-            throw new IOException("Unsupported installed standard library resource format: " + root.getProtocol());
+            throw new IOException(
+                    "Unsupported installed standard library resource format: "
+                            + root.getProtocol());
         }
 
-        private List<String> sourceNames(URL root, List<String> path, Runnable checkCancelled) throws IOException {
+        private List<String> sourceNames(URL root, List<String> path, Runnable checkCancelled)
+                throws IOException {
             if (root.getProtocol().equals("jar")) {
-                return jarSourceNames(root, checkCancelled).getOrDefault(String.join("/", path), List.of());
+                return jarSourceNames(root, checkCancelled)
+                        .getOrDefault(String.join("/", path), List.of());
             }
             if (!root.getProtocol().equals("file")) {
-                throw new IOException("Unsupported installed standard library resource format: " + root.getProtocol());
+                throw new IOException(
+                        "Unsupported installed standard library resource format: "
+                                + root.getProtocol());
             }
             final var names = new ArrayList<String>();
             var directory = resourcePath(root);
@@ -260,7 +310,8 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                 while (iterator.hasNext()) {
                     checkCancelled.run();
                     final var entry = iterator.next();
-                    if (Files.isRegularFile(entry) && entry.getFileName().toString().endsWith(".pbs")) {
+                    if (Files.isRegularFile(entry)
+                            && entry.getFileName().toString().endsWith(".pbs")) {
                         names.add(entry.getFileName().toString());
                     }
                 }
@@ -268,7 +319,8 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             return sortedNames(names);
         }
 
-        private synchronized Map<String, List<String>> jarSourceNames(URL root, Runnable checkCancelled) throws IOException {
+        private synchronized Map<String, List<String>> jarSourceNames(
+                URL root, Runnable checkCancelled) throws IOException {
             final var cached = jarSources.get(root);
             if (cached != null) return cached;
             final var connection = (JarURLConnection) root.openConnection();
@@ -285,7 +337,10 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                         final var relative = name.substring(prefix.length());
                         final var slash = relative.lastIndexOf('/');
                         if (slash > 0) {
-                            namesByModule.computeIfAbsent(relative.substring(0, slash), ignored -> new ArrayList<>())
+                            namesByModule
+                                    .computeIfAbsent(
+                                            relative.substring(0, slash),
+                                            ignored -> new ArrayList<>())
                                     .add(relative.substring(slash + 1));
                         }
                     }
@@ -298,11 +353,14 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
         }
 
         private static List<String> sortedNames(List<String> names) {
-            names.sort(Comparator.comparing((String name) -> !name.equals(MAIN_SOURCE)).thenComparing(name -> name));
+            names.sort(
+                    Comparator.comparing((String name) -> !name.equals(MAIN_SOURCE))
+                            .thenComparing(name -> name));
             return List.copyOf(names);
         }
 
-        private List<List<String>> fileModulePaths(URL url, Runnable checkCancelled) throws IOException {
+        private List<List<String>> fileModulePaths(URL url, Runnable checkCancelled)
+                throws IOException {
             final var rootPath = resourcePath(url);
             final var modulePaths = new ArrayList<List<String>>();
             try (var walk = Files.walk(rootPath)) {
@@ -310,7 +368,8 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                 while (paths.hasNext()) {
                     checkCancelled.run();
                     final var path = paths.next();
-                    if (MAIN_SOURCE.equals(String.valueOf(path.getFileName())) && Files.isRegularFile(path)
+                    if (MAIN_SOURCE.equals(String.valueOf(path.getFileName()))
+                            && Files.isRegularFile(path)
                             && Files.isRegularFile(path.getParent().resolve(BARREL_SOURCE))) {
                         modulePaths.add(segments(rootPath.relativize(path.getParent())));
                     }
@@ -319,7 +378,8 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             return modulePaths;
         }
 
-        private List<List<String>> jarModulePaths(URL url, String root, Runnable checkCancelled) throws IOException {
+        private List<List<String>> jarModulePaths(URL url, String root, Runnable checkCancelled)
+                throws IOException {
             final var connection = (JarURLConnection) url.openConnection();
             connection.setUseCaches(false);
             final var prefix = root + "/";
@@ -331,11 +391,14 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
                     checkCancelled.run();
                     final var entry = entries.nextElement();
                     final var name = entry.getName();
-                    if (entry.isDirectory() || !name.startsWith(prefix) || !name.endsWith(sourceSuffix)
+                    if (entry.isDirectory()
+                            || !name.startsWith(prefix)
+                            || !name.endsWith(sourceSuffix)
                             || name.length() <= prefix.length() + sourceSuffix.length()) {
                         continue;
                     }
-                    final var directory = name.substring(prefix.length(), name.length() - sourceSuffix.length());
+                    final var directory =
+                            name.substring(prefix.length(), name.length() - sourceSuffix.length());
                     final var barrel = jar.getJarEntry(prefix + directory + "/" + BARREL_SOURCE);
                     if (!directory.isBlank() && barrel != null && !barrel.isDirectory()) {
                         modulePaths.add(List.of(directory.split("/")));
@@ -352,6 +415,5 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             }
             return segments;
         }
-
     }
 }

@@ -1,5 +1,6 @@
 package p.packer.messages.assets;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -46,7 +47,7 @@ public enum OutputFormatCatalog {
         if (assetFamily == null || assetFamily == AssetFamilyCatalog.UNKNOWN) {
             return List.of();
         }
-        return java.util.Arrays.stream(values())
+        return Arrays.stream(values())
                 .filter(candidate -> candidate != UNKNOWN)
                 .filter(candidate -> candidate.assetFamily == assetFamily)
                 .toList();

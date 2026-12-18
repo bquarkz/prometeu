@@ -18,12 +18,19 @@ public record PackerRuntimeAsset(
             Path manifestPath,
             Optional<PackerRegistryEntry> registryEntry,
             PackerAssetDeclarationParseResult parsedDeclaration) {
-        this(assetRoot, manifestPath, registryEntry, parsedDeclaration, PackerRuntimeWalkProjection.EMPTY, List.of());
+        this(
+                assetRoot,
+                manifestPath,
+                registryEntry,
+                parsedDeclaration,
+                PackerRuntimeWalkProjection.EMPTY,
+                List.of());
     }
 
     public PackerRuntimeAsset {
         assetRoot = Objects.requireNonNull(assetRoot, "assetRoot").toAbsolutePath().normalize();
-        manifestPath = Objects.requireNonNull(manifestPath, "manifestPath").toAbsolutePath().normalize();
+        manifestPath =
+                Objects.requireNonNull(manifestPath, "manifestPath").toAbsolutePath().normalize();
         registryEntry = Objects.requireNonNull(registryEntry, "registryEntry");
         parsedDeclaration = Objects.requireNonNull(parsedDeclaration, "parsedDeclaration");
         walkProjection = Objects.requireNonNull(walkProjection, "walkProjection");

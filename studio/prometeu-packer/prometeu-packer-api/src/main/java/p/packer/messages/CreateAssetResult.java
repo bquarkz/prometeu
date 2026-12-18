@@ -7,5 +7,4 @@ public record CreateAssetResult(
         String summary,
         AssetReference assetReference,
         Path assetRoot,
-        Path manifestPath) {
-}
+        Path manifestPath) {}

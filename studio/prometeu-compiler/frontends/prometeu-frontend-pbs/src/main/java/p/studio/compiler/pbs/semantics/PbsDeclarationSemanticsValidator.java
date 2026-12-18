@@ -1,16 +1,18 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.*;
 import p.studio.compiler.models.SourceKind;
 import p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
+import p.studio.compiler.pbs.PbsGenericDiagnostics;
+import p.studio.compiler.pbs.PbsSourceNames;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.identifiers.ModuleId;
 import p.studio.compiler.source.tables.NameTable;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.*;
 
 public final class PbsDeclarationSemanticsValidator {
     private static final String ATTR_HOST = "Host";
@@ -22,19 +24,22 @@ public final class PbsDeclarationSemanticsValidator {
     private static final String ATTR_ASSET_LOWERING = "AssetLowering";
     private static final String ATTR_DOC = "Doc";
 
-    private static final Set<String> RESERVED_ATTRIBUTES = Set.of(
-            ATTR_HOST,
-            ATTR_CAPABILITY,
-            ATTR_BUILTIN_TYPE,
-            ATTR_BUILTIN_CONST,
-            ATTR_INTRINSIC_CALL,
-            ATTR_INIT_ALLOWED,
-            ATTR_ASSET_LOWERING,
-            ATTR_DOC);
+    private static final Set<String> RESERVED_ATTRIBUTES =
+            Set.of(
+                    ATTR_HOST,
+                    ATTR_CAPABILITY,
+                    ATTR_BUILTIN_TYPE,
+                    ATTR_BUILTIN_CONST,
+                    ATTR_INTRINSIC_CALL,
+                    ATTR_INIT_ALLOWED,
+                    ATTR_ASSET_LOWERING,
+                    ATTR_DOC);
 
     private final NameTable nameTable;
-    private final PbsConstSemanticsValidator constSemanticsValidator = new PbsConstSemanticsValidator();
-    private final PbsGlobalSemanticsValidator globalSemanticsValidator = new PbsGlobalSemanticsValidator();
+    private final PbsConstSemanticsValidator constSemanticsValidator =
+            new PbsConstSemanticsValidator();
+    private final PbsGlobalSemanticsValidator globalSemanticsValidator =
+            new PbsGlobalSemanticsValidator();
 
     public PbsDeclarationSemanticsValidator(final NameTable nameTable) {
         this.nameTable = nameTable == null ? new NameTable() : nameTable;
@@ -45,9 +50,7 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     public void validate(
-            final PbsAst.File ast,
-            final SourceKind sourceKind,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.File ast, final SourceKind sourceKind, final DiagnosticSink diagnostics) {
         validate(ast, sourceKind, ModuleId.none(), ReadOnlyList.empty(), diagnostics);
     }
 
@@ -61,10 +64,12 @@ public final class PbsDeclarationSemanticsValidator {
         final var interfaceModule = sourceKind == SourceKind.SDK_INTERFACE;
 
         for (final var topDecl : ast.topDecls()) {
-            final var declarationDiagnostics = p.studio.compiler.pbs.PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics);
+            final var declarationDiagnostics =
+                    PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics);
             final var rules = new PbsDeclarationRuleValidator(nameTable, declarationDiagnostics);
             if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
-                validateDocAttributes(functionDecl.attributes(), "function declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        functionDecl.attributes(), "function declarations", declarationDiagnostics);
                 validateCallable(
                         PbsCallableScope.topLevelFunctions(),
                         functionDecl.name(),
@@ -76,33 +81,45 @@ public final class PbsDeclarationSemanticsValidator {
                         false,
                         binder,
                         rules);
-                binder.registerVisibleTopLevelSurface(functionDecl.name(), functionDecl.span(), "function");
+                binder.registerVisibleTopLevelSurface(
+                        functionDecl.name(), functionDecl.span(), "function");
                 continue;
             }
 
             if (topDecl instanceof PbsAst.StructDecl structDecl) {
-                validateDocAttributes(structDecl.attributes(), "struct declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        structDecl.attributes(), "struct declarations", declarationDiagnostics);
                 binder.registerType(structDecl.name(), structDecl.span(), "struct");
                 validateStructDeclaration(structDecl, binder, rules, declarationDiagnostics);
                 continue;
             }
 
             if (topDecl instanceof PbsAst.ServiceDecl serviceDecl) {
-                validateDocAttributes(serviceDecl.attributes(), "service declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        serviceDecl.attributes(), "service declarations", declarationDiagnostics);
                 binder.registerType(serviceDecl.name(), serviceDecl.span(), "service");
                 binder.registerValue(serviceDecl.name(), serviceDecl.span(), "service singleton");
-                binder.registerVisibleTopLevelSurface(serviceDecl.name(), serviceDecl.span(), "service");
-                validateServiceDeclaration(serviceDecl, binder, rules, interfaceModule, declarationDiagnostics);
+                binder.registerVisibleTopLevelSurface(
+                        serviceDecl.name(), serviceDecl.span(), "service");
+                validateServiceDeclaration(
+                        serviceDecl, binder, rules, interfaceModule, declarationDiagnostics);
                 continue;
             }
 
             if (topDecl instanceof PbsAst.ContractDecl contractDecl) {
-                validateDocAttributes(contractDecl.attributes(), "contract declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        contractDecl.attributes(), "contract declarations", declarationDiagnostics);
                 binder.registerType(contractDecl.name(), contractDecl.span(), "contract");
                 if (interfaceModule) {
                     for (final var signature : contractDecl.signatures()) {
-                        validateDocAttributes(signature.attributes(), "contract signatures", declarationDiagnostics);
-                        validateReservedAttributeTargetExceptDoc(signature.attributes(), "contract signature", declarationDiagnostics);
+                        validateDocAttributes(
+                                signature.attributes(),
+                                "contract signatures",
+                                declarationDiagnostics);
+                        validateReservedAttributeTargetExceptDoc(
+                                signature.attributes(),
+                                "contract signature",
+                                declarationDiagnostics);
                     }
                 }
                 validateContractDeclaration(contractDecl, binder, rules);
@@ -110,37 +127,41 @@ public final class PbsDeclarationSemanticsValidator {
             }
 
             if (topDecl instanceof PbsAst.HostDecl hostDecl) {
-                validateDocAttributes(hostDecl.attributes(), "host declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        hostDecl.attributes(), "host declarations", declarationDiagnostics);
                 binder.registerHostOwner(hostDecl.name(), hostDecl.span(), "host owner");
-                validateHostDeclaration(hostDecl, binder, rules, interfaceModule, declarationDiagnostics);
+                validateHostDeclaration(
+                        hostDecl, binder, rules, interfaceModule, declarationDiagnostics);
                 continue;
             }
 
             if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
                 binder.registerType(builtinTypeDecl.name(), builtinTypeDecl.span(), "builtin type");
-                validateBuiltinTypeDeclaration(builtinTypeDecl, binder, rules, interfaceModule, declarationDiagnostics);
+                validateBuiltinTypeDeclaration(
+                        builtinTypeDecl, binder, rules, interfaceModule, declarationDiagnostics);
                 continue;
             }
 
             if (topDecl instanceof PbsAst.ErrorDecl errorDecl) {
-                validateDocAttributes(errorDecl.attributes(), "error declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        errorDecl.attributes(), "error declarations", declarationDiagnostics);
                 binder.registerType(errorDecl.name(), errorDecl.span(), "error");
                 rules.validateErrorDeclaration(errorDecl);
                 continue;
             }
 
             if (topDecl instanceof PbsAst.EnumDecl enumDecl) {
-                validateDocAttributes(enumDecl.attributes(), "enum declarations", declarationDiagnostics);
+                validateDocAttributes(
+                        enumDecl.attributes(), "enum declarations", declarationDiagnostics);
                 binder.registerType(enumDecl.name(), enumDecl.span(), "enum");
                 rules.validateEnumDeclaration(enumDecl);
                 continue;
             }
 
-
-
             if (topDecl instanceof PbsAst.GlobalDecl globalDecl) {
                 binder.registerValue(globalDecl.name(), globalDecl.span(), "global");
-                binder.registerVisibleTopLevelSurface(globalDecl.name(), globalDecl.span(), "global");
+                binder.registerVisibleTopLevelSurface(
+                        globalDecl.name(), globalDecl.span(), "global");
                 rules.validateGlobalDeclaration(globalDecl);
                 continue;
             }
@@ -148,7 +169,9 @@ public final class PbsDeclarationSemanticsValidator {
             if (topDecl instanceof PbsAst.ConstDecl constDecl) {
                 binder.registerValue(constDecl.name(), constDecl.span(), "const");
                 binder.registerVisibleTopLevelSurface(constDecl.name(), constDecl.span(), "const");
-                final var allowMissingInitializer = validateConstDeclarationAttributes(constDecl, interfaceModule, declarationDiagnostics);
+                final var allowMissingInitializer =
+                        validateConstDeclarationAttributes(
+                                constDecl, interfaceModule, declarationDiagnostics);
                 rules.validateConstDeclaration(constDecl, !allowMissingInitializer);
                 continue;
             }
@@ -199,9 +222,17 @@ public final class PbsDeclarationSemanticsValidator {
                     "ctor '%s'".formatted(ctor.name()),
                     true);
 
-            binder.registerCtor(ctorScope, ctor.name(), PbsCallableShape.ctorShapeKey(ctor.parameters()), ctor.span());
+            binder.registerCtor(
+                    ctorScope,
+                    ctor.name(),
+                    PbsCallableShape.ctorShapeKey(ctor.parameters()),
+                    ctor.span());
             if (PbsCtorReturnScanner.containsReturnStatement(ctor.body())) {
-                diagnostics.error(PbsSemanticsErrors.E_SEM_INVALID_RETURN_INSIDE_CTOR.name(), "pbs.E_SEM_INVALID_RETURN_INSIDE_CTOR", java.util.Map.of(), "Constructors cannot contain 'return' statements",
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_INVALID_RETURN_INSIDE_CTOR.name(),
+                        "pbs.E_SEM_INVALID_RETURN_INSIDE_CTOR",
+                        java.util.Map.of(),
+                        "Constructors cannot contain 'return' statements",
                         ctor.span());
             }
         }
@@ -216,20 +247,38 @@ public final class PbsDeclarationSemanticsValidator {
         final var members = new java.util.HashSet<String>();
         for (var constant : serviceDecl.constants()) {
             validateDocAttributes(constant.attributes(), "service constants", diagnostics);
-            var missingAllowed = validateConstDeclarationAttributes(constant, interfaceModule, diagnostics);
+            var missingAllowed =
+                    validateConstDeclarationAttributes(constant, interfaceModule, diagnostics);
             rules.validateConstDeclaration(constant, !missingAllowed);
-            if (!members.add(constant.name()) || serviceDecl.methods().stream().anyMatch(m -> m.name().equals(constant.name())))
-                p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
-                        "E_SEM_DUPLICATE_SERVICE_MEMBER", "Duplicate service member: " + constant.name(), constant.span());
+            if (!members.add(constant.name())
+                    || serviceDecl.methods().stream()
+                            .anyMatch(m -> m.name().equals(constant.name())))
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_DUPLICATE_SERVICE_MEMBER",
+                        "Duplicate service member: " + constant.name(),
+                        constant.span());
         }
-        final var methodScope = PbsCallableScope.serviceMethods(nameTable.register(serviceDecl.name()));
+        final var methodScope =
+                PbsCallableScope.serviceMethods(nameTable.register(serviceDecl.name()));
         for (final var method : serviceDecl.methods()) {
             validateDocAttributes(method.attributes(), "service methods", diagnostics);
             if (method.attributes().stream().anyMatch(a -> ATTR_INTRINSIC_CALL.equals(a.name()))) {
-                if (!interfaceModule) reportInterfaceNonDeclarativeDecl(method.span(),
-                        "Intrinsic service signatures are valid only in SDK interfaces", diagnostics);
-                validateIntrinsicCallAttributes(new PbsAst.FunctionSignature(method.name(), method.parameters(),
-                        method.returnKind(), method.returnType(), method.resultErrorType(), method.attributes(), method.span()), diagnostics);
+                if (!interfaceModule)
+                    reportInterfaceNonDeclarativeDecl(
+                            method.span(),
+                            "Intrinsic service signatures are valid only in SDK interfaces",
+                            diagnostics);
+                validateIntrinsicCallAttributes(
+                        new PbsAst.FunctionSignature(
+                                method.name(),
+                                method.parameters(),
+                                method.returnKind(),
+                                method.returnType(),
+                                method.resultErrorType(),
+                                method.attributes(),
+                                method.span()),
+                        diagnostics);
             }
             validateCallable(
                     methodScope,
@@ -249,14 +298,12 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateSdkExecutableServiceMethodBody(
-            final PbsAst.FunctionDecl method,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.FunctionDecl method, final DiagnosticSink diagnostics) {
         validateSdkExecutableBlock(method.body(), diagnostics);
     }
 
     private void validateSdkExecutableBlock(
-            final PbsAst.Block block,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.Block block, final DiagnosticSink diagnostics) {
         if (block == null) {
             return;
         }
@@ -272,8 +319,7 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateSdkExecutableStatement(
-            final PbsAst.Statement statement,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.Statement statement, final DiagnosticSink diagnostics) {
         switch (statement) {
             case PbsAst.LetStatement letStatement ->
                     validateSdkExecutableExpression(letStatement.initializer(), diagnostics);
@@ -312,30 +358,20 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateSdkExecutableExpression(
-            final PbsAst.Expression expression,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.Expression expression, final DiagnosticSink diagnostics) {
         if (expression == null) {
             return;
         }
         switch (expression) {
-            case PbsAst.IdentifierExpr ignored -> {
-            }
-            case PbsAst.IntLiteralExpr ignored -> {
-            }
-            case PbsAst.FloatLiteralExpr ignored -> {
-            }
-            case PbsAst.BoundedLiteralExpr ignored -> {
-            }
-            case PbsAst.StringLiteralExpr ignored -> {
-            }
-            case PbsAst.BoolLiteralExpr ignored -> {
-            }
-            case PbsAst.ThisExpr ignored -> {
-            }
-            case PbsAst.UnitExpr ignored -> {
-            }
-            case PbsAst.NoneExpr ignored -> {
-            }
+            case PbsAst.IdentifierExpr ignored -> {}
+            case PbsAst.IntLiteralExpr ignored -> {}
+            case PbsAst.FloatLiteralExpr ignored -> {}
+            case PbsAst.BoundedLiteralExpr ignored -> {}
+            case PbsAst.StringLiteralExpr ignored -> {}
+            case PbsAst.BoolLiteralExpr ignored -> {}
+            case PbsAst.ThisExpr ignored -> {}
+            case PbsAst.UnitExpr ignored -> {}
+            case PbsAst.NoneExpr ignored -> {}
             case PbsAst.UnaryExpr unaryExpr ->
                     validateSdkExecutableExpression(unaryExpr.expression(), diagnostics);
             case PbsAst.BinaryExpr binaryExpr -> {
@@ -352,11 +388,13 @@ public final class PbsDeclarationSemanticsValidator {
                 validateSdkExecutableExpression(apply.callee(), diagnostics);
                 validateSdkExecutableExpression(apply.argument(), diagnostics);
             }
-            case PbsAst.AsExpr conversion -> validateSdkExecutableExpression(conversion.expression(), diagnostics);
+            case PbsAst.AsExpr conversion ->
+                    validateSdkExecutableExpression(conversion.expression(), diagnostics);
             case PbsAst.SwitchExpr switchExpr -> {
                 validateSdkExecutableExpression(switchExpr.selector(), diagnostics);
                 for (var arm : switchExpr.arms()) {
-                    for (var statement : arm.block().statements()) validateSdkExecutableStatement(statement, diagnostics);
+                    for (var statement : arm.block().statements())
+                        validateSdkExecutableStatement(statement, diagnostics);
                     validateSdkExecutableExpression(arm.block().tailExpression(), diagnostics);
                 }
             }
@@ -369,7 +407,8 @@ public final class PbsDeclarationSemanticsValidator {
                 validateSdkExecutableExpression(value.fallbackExpression(), diagnostics);
             }
             case PbsAst.ArrayLiteralExpr literal -> {
-                for (var value : literal.elements()) validateSdkExecutableExpression(value, diagnostics);
+                for (var value : literal.elements())
+                    validateSdkExecutableExpression(value, diagnostics);
             }
             case PbsAst.IndexExpr index -> {
                 validateSdkExecutableExpression(index.receiver(), diagnostics);
@@ -385,18 +424,17 @@ public final class PbsDeclarationSemanticsValidator {
                     validateSdkExecutableExpression(item.expression(), diagnostics);
                 }
             }
-            default -> reportUnsupportedSdkExecutableConstruct(
-                    expression.span(),
-                    "SDK executable service bodies use an unsupported expression form in the initial restricted subset",
-                    diagnostics);
+            default ->
+                    reportUnsupportedSdkExecutableConstruct(
+                            expression.span(),
+                            "SDK executable service bodies use an unsupported expression form in the initial restricted subset",
+                            diagnostics);
         }
     }
 
     private void reportUnsupportedSdkExecutableConstruct(
-            final Span span,
-            final String message,
-            final DiagnosticSink diagnostics) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(
+            final Span span, final String message, final DiagnosticSink diagnostics) {
+        Diagnostics.error(
                 diagnostics,
                 PbsSemanticsErrors.E_SEM_SDK_EXEC_SERVICE_UNSUPPORTED_CONSTRUCT.name(),
                 message,
@@ -407,7 +445,8 @@ public final class PbsDeclarationSemanticsValidator {
             final PbsAst.ContractDecl contractDecl,
             final PbsNamespaceBinder binder,
             final PbsDeclarationRuleValidator rules) {
-        final var signatureScope = PbsCallableScope.contractSignatures(nameTable.register(contractDecl.name()));
+        final var signatureScope =
+                PbsCallableScope.contractSignatures(nameTable.register(contractDecl.name()));
         for (final var signature : contractDecl.signatures()) {
             validateCallable(
                     signatureScope,
@@ -437,7 +476,8 @@ public final class PbsDeclarationSemanticsValidator {
             return;
         }
 
-        final var signatureScope = PbsCallableScope.hostMethods(nameTable.register(hostDecl.name()));
+        final var signatureScope =
+                PbsCallableScope.hostMethods(nameTable.register(hostDecl.name()));
         for (final var signature : hostDecl.signatures()) {
             validateCallable(
                     signatureScope,
@@ -476,11 +516,10 @@ public final class PbsDeclarationSemanticsValidator {
             validateBuiltinFieldAttributes(field, diagnostics);
         }
         rules.validateTypeSurfaces(
-                fieldTypes,
-                "builtin type '%s'".formatted(builtinTypeDecl.name()),
-                false);
+                fieldTypes, "builtin type '%s'".formatted(builtinTypeDecl.name()), false);
 
-        final var methodScope = PbsCallableScope.builtinMethods(nameTable.register(builtinTypeDecl.name()));
+        final var methodScope =
+                PbsCallableScope.builtinMethods(nameTable.register(builtinTypeDecl.name()));
         for (final var signature : builtinTypeDecl.signatures()) {
             validateCallable(
                     methodScope,
@@ -501,7 +540,9 @@ public final class PbsDeclarationSemanticsValidator {
             final PbsAst.ImplementsDecl implementsDecl,
             final PbsNamespaceBinder binder,
             final PbsDeclarationRuleValidator rules) {
-        final var ownerNameId = nameTable.register(implementsDecl.ownerName() + ":" + implementsDecl.contractName());
+        final var ownerNameId =
+                nameTable.register(
+                        implementsDecl.ownerName() + ":" + implementsDecl.contractName());
         final var scope = PbsCallableScope.implementsMethods(ownerNameId);
         for (final var method : implementsDecl.methods()) {
             validateCallable(
@@ -523,7 +564,8 @@ public final class PbsDeclarationSemanticsValidator {
             final boolean interfaceModule,
             final DiagnosticSink diagnostics) {
         validateDocAttributes(constDecl.attributes(), "const declarations", diagnostics);
-        final var builtinConstAttributes = attributesNamed(constDecl.attributes(), ATTR_BUILTIN_CONST);
+        final var builtinConstAttributes =
+                attributesNamed(constDecl.attributes(), ATTR_BUILTIN_CONST);
         for (final var attribute : constDecl.attributes()) {
             if (!isReservedAttribute(attribute.name())) {
                 continue;
@@ -548,7 +590,8 @@ public final class PbsDeclarationSemanticsValidator {
 
         if (builtinConstAttributes.size() > 1) {
             for (int i = 1; i < builtinConstAttributes.size(); i++) {
-                reportDuplicateReservedAttribute(builtinConstAttributes.get(i), ATTR_BUILTIN_CONST, diagnostics);
+                reportDuplicateReservedAttribute(
+                        builtinConstAttributes.get(i), ATTR_BUILTIN_CONST, diagnostics);
             }
         }
 
@@ -558,21 +601,24 @@ public final class PbsDeclarationSemanticsValidator {
 
         validateBuiltinConstAttributeShape(builtinConstAttributes.getFirst(), diagnostics);
         if (constDecl.initializer() != null) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "Const declaration '%s' with BuiltinConst metadata must omit initializer".formatted(constDecl.name()),
+                    "Const declaration '%s' with BuiltinConst metadata must omit initializer"
+                            .formatted(constDecl.name()),
                     constDecl.span());
         }
         return interfaceModule;
     }
 
     private void validateHostSignatureAttributes(
-            final PbsAst.FunctionSignature signature,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.FunctionSignature signature, final DiagnosticSink diagnostics) {
         validateDocAttributes(signature.attributes(), "host signatures", diagnostics);
         final var hostAttributes = attributesNamed(signature.attributes(), ATTR_HOST);
-        final var initAllowedAttributes = attributesNamed(signature.attributes(), ATTR_INIT_ALLOWED);
-        final var assetLoweringAttributes = attributesNamed(signature.attributes(), ATTR_ASSET_LOWERING);
+        final var initAllowedAttributes =
+                attributesNamed(signature.attributes(), ATTR_INIT_ALLOWED);
+        final var assetLoweringAttributes =
+                attributesNamed(signature.attributes(), ATTR_ASSET_LOWERING);
         for (final var attribute : signature.attributes()) {
             if (!isReservedAttribute(attribute.name())) {
                 continue;
@@ -591,9 +637,11 @@ public final class PbsDeclarationSemanticsValidator {
         }
 
         if (hostAttributes.isEmpty()) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_REQUIRED_RESERVED_ATTRIBUTE.name(),
-                    "Host signature '%s' must carry exactly one Host attribute".formatted(signature.name()),
+                    "Host signature '%s' must carry exactly one Host attribute"
+                            .formatted(signature.name()),
                     signature.span());
             return;
         }
@@ -606,13 +654,15 @@ public final class PbsDeclarationSemanticsValidator {
 
         if (initAllowedAttributes.size() > 1) {
             for (int i = 1; i < initAllowedAttributes.size(); i++) {
-                reportDuplicateReservedAttribute(initAllowedAttributes.get(i), ATTR_INIT_ALLOWED, diagnostics);
+                reportDuplicateReservedAttribute(
+                        initAllowedAttributes.get(i), ATTR_INIT_ALLOWED, diagnostics);
             }
         }
 
         if (assetLoweringAttributes.size() > 1) {
             for (int i = 1; i < assetLoweringAttributes.size(); i++) {
-                reportDuplicateReservedAttribute(assetLoweringAttributes.get(i), ATTR_ASSET_LOWERING, diagnostics);
+                reportDuplicateReservedAttribute(
+                        assetLoweringAttributes.get(i), ATTR_ASSET_LOWERING, diagnostics);
             }
         }
 
@@ -621,15 +671,17 @@ public final class PbsDeclarationSemanticsValidator {
             validateInitAllowedAttributeShape(initAllowedAttributes.getFirst(), diagnostics);
         }
         if (!assetLoweringAttributes.isEmpty()) {
-            validateAssetLoweringAttributeShape(assetLoweringAttributes.getFirst(), signature, diagnostics);
+            validateAssetLoweringAttributeShape(
+                    assetLoweringAttributes.getFirst(), signature, diagnostics);
         }
     }
 
     private void validateBuiltinTypeAttribute(
-            final PbsAst.BuiltinTypeDecl builtinTypeDecl,
-            final DiagnosticSink diagnostics) {
-        validateDocAttributes(builtinTypeDecl.attributes(), "builtin type declarations", diagnostics);
-        final var builtinTypeAttributes = attributesNamed(builtinTypeDecl.attributes(), ATTR_BUILTIN_TYPE);
+            final PbsAst.BuiltinTypeDecl builtinTypeDecl, final DiagnosticSink diagnostics) {
+        validateDocAttributes(
+                builtinTypeDecl.attributes(), "builtin type declarations", diagnostics);
+        final var builtinTypeAttributes =
+                attributesNamed(builtinTypeDecl.attributes(), ATTR_BUILTIN_TYPE);
         for (final var attribute : builtinTypeDecl.attributes()) {
             if (!isReservedAttribute(attribute.name())) {
                 continue;
@@ -639,21 +691,25 @@ public final class PbsDeclarationSemanticsValidator {
             }
             reportInvalidReservedAttributeTarget(
                     attribute,
-                    "Attribute '%s' is not valid on builtin type declarations".formatted(attribute.name()),
+                    "Attribute '%s' is not valid on builtin type declarations"
+                            .formatted(attribute.name()),
                     diagnostics);
         }
 
         if (builtinTypeAttributes.isEmpty()) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MISSING_REQUIRED_RESERVED_ATTRIBUTE.name(),
-                    "Builtin type '%s' must carry exactly one BuiltinType attribute".formatted(builtinTypeDecl.name()),
+                    "Builtin type '%s' must carry exactly one BuiltinType attribute"
+                            .formatted(builtinTypeDecl.name()),
                     builtinTypeDecl.span());
             return;
         }
 
         if (builtinTypeAttributes.size() > 1) {
             for (int i = 1; i < builtinTypeAttributes.size(); i++) {
-                reportDuplicateReservedAttribute(builtinTypeAttributes.get(i), ATTR_BUILTIN_TYPE, diagnostics);
+                reportDuplicateReservedAttribute(
+                        builtinTypeAttributes.get(i), ATTR_BUILTIN_TYPE, diagnostics);
             }
         }
 
@@ -661,8 +717,7 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateBuiltinFieldAttributes(
-            final PbsAst.BuiltinFieldDecl field,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.BuiltinFieldDecl field, final DiagnosticSink diagnostics) {
         for (final var attribute : field.attributes()) {
             if (!isReservedAttribute(attribute.name())) {
                 continue;
@@ -675,10 +730,10 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateIntrinsicCallAttributes(
-            final PbsAst.FunctionSignature signature,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.FunctionSignature signature, final DiagnosticSink diagnostics) {
         validateDocAttributes(signature.attributes(), "builtin method signatures", diagnostics);
-        final var intrinsicAttributes = attributesNamed(signature.attributes(), ATTR_INTRINSIC_CALL);
+        final var intrinsicAttributes =
+                attributesNamed(signature.attributes(), ATTR_INTRINSIC_CALL);
         for (final var attribute : signature.attributes()) {
             if (!isReservedAttribute(attribute.name())) {
                 continue;
@@ -688,13 +743,15 @@ public final class PbsDeclarationSemanticsValidator {
             }
             reportInvalidReservedAttributeTarget(
                     attribute,
-                    "Attribute '%s' is not valid on builtin method signatures".formatted(attribute.name()),
+                    "Attribute '%s' is not valid on builtin method signatures"
+                            .formatted(attribute.name()),
                     diagnostics);
         }
 
         if (intrinsicAttributes.size() > 1) {
             for (int i = 1; i < intrinsicAttributes.size(); i++) {
-                reportDuplicateReservedAttribute(intrinsicAttributes.get(i), ATTR_INTRINSIC_CALL, diagnostics);
+                reportDuplicateReservedAttribute(
+                        intrinsicAttributes.get(i), ATTR_INTRINSIC_CALL, diagnostics);
             }
         }
 
@@ -704,9 +761,10 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateHostAttributeShape(
-            final PbsAst.Attribute attribute,
-            final DiagnosticSink diagnostics) {
-        final var args = validateNamedArguments(attribute, Set.of("module", "name", "version"), Set.of(), diagnostics);
+            final PbsAst.Attribute attribute, final DiagnosticSink diagnostics) {
+        final var args =
+                validateNamedArguments(
+                        attribute, Set.of("module", "name", "version"), Set.of(), diagnostics);
         if (args == null) {
             return;
         }
@@ -717,9 +775,9 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateBuiltinTypeAttributeShape(
-            final PbsAst.Attribute attribute,
-            final DiagnosticSink diagnostics) {
-        final var args = validateNamedArguments(attribute, Set.of("name", "version"), Set.of(), diagnostics);
+            final PbsAst.Attribute attribute, final DiagnosticSink diagnostics) {
+        final var args =
+                validateNamedArguments(attribute, Set.of("name", "version"), Set.of(), diagnostics);
         if (args == null) {
             return;
         }
@@ -729,9 +787,10 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateBuiltinConstAttributeShape(
-            final PbsAst.Attribute attribute,
-            final DiagnosticSink diagnostics) {
-        final var args = validateNamedArguments(attribute, Set.of("target", "name", "version"), Set.of(), diagnostics);
+            final PbsAst.Attribute attribute, final DiagnosticSink diagnostics) {
+        final var args =
+                validateNamedArguments(
+                        attribute, Set.of("target", "name", "version"), Set.of(), diagnostics);
         if (args == null) {
             return;
         }
@@ -742,9 +801,9 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateIntrinsicCallAttributeShape(
-            final PbsAst.Attribute attribute,
-            final DiagnosticSink diagnostics) {
-        final var args = validateNamedArguments(attribute, Set.of("name"), Set.of("version"), diagnostics);
+            final PbsAst.Attribute attribute, final DiagnosticSink diagnostics) {
+        final var args =
+                validateNamedArguments(attribute, Set.of("name"), Set.of("version"), diagnostics);
         if (args == null) {
             return;
         }
@@ -756,14 +815,17 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private void validateInitAllowedAttributeShape(
-            final PbsAst.Attribute attribute,
-            final DiagnosticSink diagnostics) {
+            final PbsAst.Attribute attribute, final DiagnosticSink diagnostics) {
         final var args = validateNamedArguments(attribute, Set.of(), Set.of(), diagnostics);
         if (args == null) {
             return;
         }
         if (!args.isEmpty()) {
-            diagnostics.error(PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(), "pbs.semantic.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.21", java.util.Map.of(), "InitAllowed does not accept arguments",
+            diagnostics.error(
+                    PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
+                    "pbs.semantic.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.21",
+                    java.util.Map.of(),
+                    "InitAllowed does not accept arguments",
                     attribute.span());
         }
     }
@@ -783,9 +845,11 @@ public final class PbsDeclarationSemanticsValidator {
         }
         final var paramIndex = intValue.value();
         if (paramIndex < 0 || paramIndex >= signature.parameters().size()) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "AssetLowering param index %d is out of range for host signature '%s'".formatted(paramIndex, signature.name()),
+                    "AssetLowering param index %d is out of range for host signature '%s'"
+                            .formatted(paramIndex, signature.name()),
                     attribute.span());
             return;
         }
@@ -794,9 +858,11 @@ public final class PbsDeclarationSemanticsValidator {
         if (parameterType == null
                 || parameterType.kind() != PbsAst.TypeRefKind.SIMPLE
                 || !"Addressable".equals(parameterType.name())) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "AssetLowering target parameter '%s' must have Addressable type".formatted(parameter.name()),
+                    "AssetLowering target parameter '%s' must have Addressable type"
+                            .formatted(parameter.name()),
                     attribute.span());
         }
     }
@@ -821,28 +887,38 @@ public final class PbsDeclarationSemanticsValidator {
             final PbsAst.Attribute attribute,
             final String targetSurface,
             final DiagnosticSink diagnostics) {
-        final var args = validateNamedArguments(attribute, Set.of("markdown"), Set.of("code"), diagnostics);
+        final var args =
+                validateNamedArguments(attribute, Set.of("markdown"), Set.of("code"), diagnostics);
         if (args == null) {
             return;
         }
         if (args.containsKey("code")) {
             validateRequiredStringArgument(attribute, args, "code", false, diagnostics);
             if (args.get("code") instanceof PbsAst.AttributeStringValue code
-                    && !p.studio.compiler.pbs.PbsSourceNames.decodeString(code.value()).isEmpty()
-                    && p.studio.compiler.pbs.PbsSourceNames.decodeString(code.value()).isBlank())
-                diagnostics.error(PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(), "pbs.semantic.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.20", java.util.Map.of(), "Doc.code must not be blank", attribute.span());
+                    && !PbsSourceNames.decodeString(code.value()).isEmpty()
+                    && PbsSourceNames.decodeString(code.value()).isBlank())
+                diagnostics.error(
+                        PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
+                        "pbs.semantic.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.20",
+                        java.util.Map.of(),
+                        "Doc.code must not be blank",
+                        attribute.span());
         }
         final var value = args.get("markdown");
         if (!(value instanceof PbsAst.AttributeDocTextBlockValue docValue)) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "Doc.markdown on %s must be a documentation text block".formatted(targetSurface),
+                    "Doc.markdown on %s must be a documentation text block"
+                            .formatted(targetSurface),
                     attribute.span());
             return;
         }
-        final var normalized = PbsDocumentationTextBlockNormalizer.normalizeLexeme(docValue.value());
+        final var normalized =
+                PbsDocumentationTextBlockNormalizer.normalizeLexeme(docValue.value());
         if (normalized.isBlank()) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
                     "Doc.markdown on %s must not be empty".formatted(targetSurface),
                     attribute.span());
@@ -877,7 +953,8 @@ public final class PbsDeclarationSemanticsValidator {
         }
 
         if (malformed) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
                     "Malformed %s attribute argument set".formatted(attribute.name()),
                     attribute.span());
@@ -894,7 +971,8 @@ public final class PbsDeclarationSemanticsValidator {
             final DiagnosticSink diagnostics) {
         final var value = arguments.get(argumentName);
         if (!(value instanceof PbsAst.AttributeStringValue stringValue)) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
                     "Malformed %s.%s attribute argument".formatted(attribute.name(), argumentName),
                     attribute.span());
@@ -902,16 +980,20 @@ public final class PbsDeclarationSemanticsValidator {
         }
 
         if (isStringLiteralEmpty(stringValue.value())) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "Attribute %s.%s must be a non-empty string".formatted(attribute.name(), argumentName),
+                    "Attribute %s.%s must be a non-empty string"
+                            .formatted(attribute.name(), argumentName),
                     attribute.span());
         }
 
         if (positiveOnly && stringValue.value().isBlank()) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "Attribute %s.%s must be a positive string literal".formatted(attribute.name(), argumentName),
+                    "Attribute %s.%s must be a positive string literal"
+                            .formatted(attribute.name(), argumentName),
                     attribute.span());
         }
     }
@@ -924,7 +1006,8 @@ public final class PbsDeclarationSemanticsValidator {
             final DiagnosticSink diagnostics) {
         final var value = arguments.get(argumentName);
         if (!(value instanceof PbsAst.AttributeIntValue intValue)) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
                     "Malformed %s.%s attribute argument".formatted(attribute.name(), argumentName),
                     attribute.span());
@@ -934,9 +1017,11 @@ public final class PbsDeclarationSemanticsValidator {
         final var numericValue = intValue.value();
         final boolean invalid = positive ? numericValue <= 0 : numericValue < 0;
         if (invalid) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            Diagnostics.error(
+                    diagnostics,
                     PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    "Attribute %s.%s has invalid numeric value".formatted(attribute.name(), argumentName),
+                    "Attribute %s.%s has invalid numeric value"
+                            .formatted(attribute.name(), argumentName),
                     attribute.span());
         }
     }
@@ -960,8 +1045,7 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private List<PbsAst.Attribute> attributesNamed(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String name) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String name) {
         final var matches = new ArrayList<PbsAst.Attribute>();
         for (final var attribute : attributes) {
             if (name.equals(attribute.name())) {
@@ -972,7 +1056,8 @@ public final class PbsDeclarationSemanticsValidator {
     }
 
     private boolean isReservedAttribute(final String name) {
-        return RESERVED_ATTRIBUTES.contains(name) || PbsAst.LifecycleMarker.forAttribute(name) != PbsAst.LifecycleMarker.NONE;
+        return RESERVED_ATTRIBUTES.contains(name)
+                || PbsAst.LifecycleMarker.forAttribute(name) != PbsAst.LifecycleMarker.NONE;
     }
 
     private void validateReservedAttributeTarget(
@@ -1009,7 +1094,8 @@ public final class PbsDeclarationSemanticsValidator {
             final PbsAst.Attribute attribute,
             final String message,
             final DiagnosticSink diagnostics) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+        Diagnostics.error(
+                diagnostics,
                 PbsSemanticsErrors.E_SEM_INVALID_RESERVED_ATTRIBUTE_TARGET.name(),
                 message,
                 attribute.span());
@@ -1019,17 +1105,17 @@ public final class PbsDeclarationSemanticsValidator {
             final PbsAst.Attribute attribute,
             final String attributeName,
             final DiagnosticSink diagnostics) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+        Diagnostics.error(
+                diagnostics,
                 PbsSemanticsErrors.E_SEM_DUPLICATE_RESERVED_ATTRIBUTE.name(),
                 "Duplicate %s attribute on the same declaration surface".formatted(attributeName),
                 attribute.span());
     }
 
     private void reportInterfaceNonDeclarativeDecl(
-            final Span span,
-            final String message,
-            final DiagnosticSink diagnostics) {
-        p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,
+            final Span span, final String message, final DiagnosticSink diagnostics) {
+        Diagnostics.error(
+                diagnostics,
                 PbsSemanticsErrors.E_SEM_INTERFACE_NON_DECLARATIVE_DECLARATION.name(),
                 message,
                 span);
@@ -1046,11 +1132,13 @@ public final class PbsDeclarationSemanticsValidator {
             final boolean allowSelf,
             final PbsNamespaceBinder binder,
             final PbsDeclarationRuleValidator rules) {
-        rules.validateCallableHeader(callableName, parameters, returnKind, returnType, resultErrorType, span, allowSelf);
+        rules.validateCallableHeader(
+                callableName, parameters, returnKind, returnType, resultErrorType, span, allowSelf);
         binder.registerCallable(
                 scope,
                 callableName,
-                PbsCallableShape.callableShapeKey(parameters, returnKind, returnType, resultErrorType),
+                PbsCallableShape.callableShapeKey(
+                        parameters, returnKind, returnType, resultErrorType),
                 span);
     }
 }

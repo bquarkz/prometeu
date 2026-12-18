@@ -1,7 +1,7 @@
 package p.studio.api.session;
 
+import java.util.Optional;
 import p.studio.api.execution.ExecutionSession;
-import p.studio.api.project.ScenePlayComposition;
 import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectFiles;
 import p.studio.api.project.ProjectLocalStudioSetup;
@@ -9,10 +9,9 @@ import p.studio.api.project.ProjectLocalStudioState;
 import p.studio.api.project.ProjectPrefabLibrary;
 import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectSolution;
-import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.ProjectSourceCreation;
-
-import java.util.Optional;
+import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.project.ScenePlayComposition;
 
 public interface ProjectSession extends AutoCloseable {
     ProjectReference projectReference();
@@ -23,8 +22,13 @@ public interface ProjectSession extends AutoCloseable {
 
     ExecutionSession executionSession();
 
-    default java.util.List<p.studio.api.project.EditorScene> listScenes() { return java.util.List.of(); }
-    default p.studio.api.project.EditorScene createScene(String name) { throw new UnsupportedOperationException(); }
+    default java.util.List<p.studio.api.project.EditorScene> listScenes() {
+        return java.util.List.of();
+    }
+
+    default p.studio.api.project.EditorScene createScene(String name) {
+        throw new UnsupportedOperationException();
+    }
 
     /** Returns the saved Play composition, if the project explicitly configured one. */
     Optional<ScenePlayComposition> configuredScenePlay();
@@ -34,29 +38,74 @@ public interface ProjectSession extends AutoCloseable {
     ProjectPrefabLibrary prefabs();
 
     p.studio.api.automation.AutomationSession automation();
-    default ProjectLanguageService language() { return ProjectLanguageService.unavailable(); }
-    default Optional<ProjectDocuments> documents() { return Optional.empty(); }
-    default Optional<ProjectFiles> files() { return Optional.empty(); }
-    default Optional<ProjectSolution> solution() { return Optional.empty(); }
-    default Optional<ProjectSourceReader> sourceReader() { return Optional.empty(); }
-    default Optional<ProjectSourceCreation> sourceCreation() { return Optional.empty(); }
-    default Optional<ProjectBundledSources> bundledSources() { return Optional.empty(); }
-    default java.util.Optional<p.studio.api.automation.EvidenceTools> evidenceTools() { return java.util.Optional.empty(); }
-    default java.util.Optional<p.studio.api.automation.GuestTestTools> guestTestTools() { return java.util.Optional.empty(); }
-    default java.util.Optional<p.studio.api.assets.AssetAuthoringService> assetAuthoring() { return java.util.Optional.empty(); }
+
+    default ProjectLanguageService language() {
+        return ProjectLanguageService.unavailable();
+    }
+
+    default Optional<ProjectDocuments> documents() {
+        return Optional.empty();
+    }
+
+    default Optional<ProjectFiles> files() {
+        return Optional.empty();
+    }
+
+    default Optional<ProjectSolution> solution() {
+        return Optional.empty();
+    }
+
+    default Optional<ProjectSourceReader> sourceReader() {
+        return Optional.empty();
+    }
+
+    default Optional<ProjectSourceCreation> sourceCreation() {
+        return Optional.empty();
+    }
+
+    default Optional<ProjectBundledSources> bundledSources() {
+        return Optional.empty();
+    }
+
+    default java.util.Optional<p.studio.api.automation.EvidenceTools> evidenceTools() {
+        return java.util.Optional.empty();
+    }
+
+    default java.util.Optional<p.studio.api.automation.GuestTestTools> guestTestTools() {
+        return java.util.Optional.empty();
+    }
+
+    default java.util.Optional<p.studio.api.assets.AssetAuthoringService> assetAuthoring() {
+        return java.util.Optional.empty();
+    }
+
     default p.studio.api.diagnostic.DiagnosticSources diagnosticSources() {
         return p.studio.api.diagnostic.DiagnosticSources.unavailable();
     }
 
-    default Optional<p.studio.api.assets.WavLibrary> waves() { return Optional.empty(); }
+    default Optional<p.studio.api.assets.WavLibrary> waves() {
+        return Optional.empty();
+    }
 
-    default Optional<p.studio.api.assets.ImageLibrary> images() { return Optional.empty(); }
-    default Optional<p.studio.api.assets.ImageDrafts> imageDrafts() { return Optional.empty(); }
+    default Optional<p.studio.api.assets.ImageLibrary> images() {
+        return Optional.empty();
+    }
 
-    default Optional<p.studio.api.assets.SoundBanks> soundBanks() { return Optional.empty(); }
-    default Optional<p.studio.api.assets.ProjectData> data() { return Optional.empty(); }
+    default Optional<p.studio.api.assets.ImageDrafts> imageDrafts() {
+        return Optional.empty();
+    }
 
-    default Optional<p.studio.api.assets.GlyphBanks> glyphBanks() { return Optional.empty(); }
+    default Optional<p.studio.api.assets.SoundBanks> soundBanks() {
+        return Optional.empty();
+    }
+
+    default Optional<p.studio.api.assets.ProjectData> data() {
+        return Optional.empty();
+    }
+
+    default Optional<p.studio.api.assets.GlyphBanks> glyphBanks() {
+        return Optional.empty();
+    }
 
     void replaceProjectLocalStudioState(ProjectLocalStudioState state);
 

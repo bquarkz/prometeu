@@ -1,9 +1,7 @@
 package p.studio.compiler.services;
 
 public record FrontendSelectionRange(
-        int startOffset,
-        int endOffset,
-        FrontendSelectionRange parent) {
+        int startOffset, int endOffset, FrontendSelectionRange parent) {
 
     public FrontendSelectionRange {
         if (startOffset < 0) {

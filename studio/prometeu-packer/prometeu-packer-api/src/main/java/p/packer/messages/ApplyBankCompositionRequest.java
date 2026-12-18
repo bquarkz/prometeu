@@ -4,9 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record ApplyBankCompositionRequest(
-        PackerProjectContext project,
-        AssetReference assetReference,
-        List<String> selectedFiles) {
+        PackerProjectContext project, AssetReference assetReference, List<String> selectedFiles) {
 
     public ApplyBankCompositionRequest {
         Objects.requireNonNull(project, "project");

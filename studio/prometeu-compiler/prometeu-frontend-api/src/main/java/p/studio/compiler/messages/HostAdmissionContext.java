@@ -1,37 +1,40 @@
 package p.studio.compiler.messages;
 
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public record HostAdmissionContext(
         ReadOnlyList<String> knownCapabilities,
         ReadOnlyList<String> declaredCapabilities,
         boolean enforceDeclaredCapabilities) {
 
-    private static final ReadOnlyList<String> DEFAULT_KNOWN_CAPABILITIES = ReadOnlyList.wrap(List.of(
-            "system",
-            "gfx2d",
-            "composer",
-            "input",
-            "audio",
-            "fs",
-            "log",
-            "asset",
-            "bank",
-            "memcard",
-            "scene"));
+    private static final ReadOnlyList<String> DEFAULT_KNOWN_CAPABILITIES =
+            ReadOnlyList.wrap(
+                    List.of(
+                            "system",
+                            "gfx2d",
+                            "composer",
+                            "input",
+                            "audio",
+                            "fs",
+                            "log",
+                            "asset",
+                            "bank",
+                            "memcard",
+                            "scene"));
 
     public HostAdmissionContext {
-        knownCapabilities = knownCapabilities == null || knownCapabilities.isEmpty()
-                ? DEFAULT_KNOWN_CAPABILITIES
-                : normalize(knownCapabilities);
-        declaredCapabilities = declaredCapabilities == null
-                ? ReadOnlyList.empty()
-                : normalize(declaredCapabilities);
+        knownCapabilities =
+                knownCapabilities == null || knownCapabilities.isEmpty()
+                        ? DEFAULT_KNOWN_CAPABILITIES
+                        : normalize(knownCapabilities);
+        declaredCapabilities =
+                declaredCapabilities == null
+                        ? ReadOnlyList.empty()
+                        : normalize(declaredCapabilities);
     }
 
     public static HostAdmissionContext permissiveDefault() {

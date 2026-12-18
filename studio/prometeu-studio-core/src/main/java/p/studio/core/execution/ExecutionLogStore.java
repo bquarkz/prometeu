@@ -1,21 +1,26 @@
 package p.studio.core.execution;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import p.studio.api.execution.*;
-
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.UUID;
+import p.studio.api.execution.*;
 
 /** Single-session retention, accessed under the execution session monitor. */
 final class ExecutionLogStore {
     private static final int MAX_RECORDS = 2048;
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final ObjectMapper JSON = new ObjectMapper();
-    private record Stored(ExecutionLogEntry entry, int bytes) { }
+
+    private record Stored(ExecutionLogEntry entry, int bytes) {}
+
     private final ArrayDeque<Stored> records = new ArrayDeque<>();
     private final HashMap<NativeLogContext.Identity, ExecutionLogEntry> retained = new HashMap<>();
-    private final String storeId = java.util.UUID.randomUUID().toString();
+    private final String storeId = UUID.randomUUID().toString();
     private long nextSequence = 1, generation, localEviction;
     private int bytes;
     private List<ExecutionLogEntry> snapshot = List.of();
@@ -40,13 +45,28 @@ final class ExecutionLogStore {
         if (health.admittedCursor() != null) {
             cursor = cursor == null ? health.admittedCursor() : cursor.max(health.admittedCursor());
         }
-        health = new LogHealth(update.filtered().max(health.filtered()), update.rejectedPayload().max(health.rejectedPayload()),
-                update.quota().max(health.quota()), update.eviction().max(health.eviction()),
-                update.transport().max(health.transport()), 0, update.gap() || health.gap(), update.overflow() || health.overflow(),
-                update.tail(), update.finalWatermark() == null ? health.finalWatermark() : update.finalWatermark(), cursor);
+        health =
+                new LogHealth(
+                        update.filtered().max(health.filtered()),
+                        update.rejectedPayload().max(health.rejectedPayload()),
+                        update.quota().max(health.quota()),
+                        update.eviction().max(health.eviction()),
+                        update.transport().max(health.transport()),
+                        0,
+                        update.gap() || health.gap(),
+                        update.overflow() || health.overflow(),
+                        update.tail(),
+                        update.finalWatermark() == null
+                                ? health.finalWatermark()
+                                : update.finalWatermark(),
+                        cursor);
     }
 
-    boolean add(ExecutionLogSource source, ExecutionLogSeverity severity, java.time.Instant time, StructuredLogEvent event) {
+    boolean add(
+            ExecutionLogSource source,
+            ExecutionLogSeverity severity,
+            Instant time,
+            StructuredLogEvent event) {
         var nativeContext = event.nativeContext();
         if (nativeContext != null) {
             var prior = retained.get(nativeContext.identity());
@@ -56,16 +76,26 @@ final class ExecutionLogStore {
                 return false;
             }
             if (latest != null) {
-                if (!latest.sessionId().equals(nativeContext.sessionId()) || !latest.logEpoch().equals(nativeContext.logEpoch()))
-                    throw new IllegalArgumentException("Native log stream changed within the execution attempt");
+                if (!latest.sessionId().equals(nativeContext.sessionId())
+                        || !latest.logEpoch().equals(nativeContext.logEpoch()))
+                    throw new IllegalArgumentException(
+                            "Native log stream changed within the execution attempt");
                 if (nativeContext.sequence().compareTo(latest.sequence()) <= 0) return false;
             }
         }
-        var entry = new ExecutionLogEntry(nextSequence++, time, source, severity, event.message(), event);
+        var entry =
+                new ExecutionLogEntry(
+                        nextSequence++, time, source, severity, event.message(), event);
         int size;
-        try { size = JSON.writeValueAsBytes(exportEntry(entry, generation)).length; }
-        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalArgumentException("Log entry is not serializable", e); }
-        if (size > MAX_BYTES) { localEviction++; return true; }
+        try {
+            size = JSON.writeValueAsBytes(exportEntry(entry, generation)).length;
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Log entry is not serializable", e);
+        }
+        if (size > MAX_BYTES) {
+            localEviction++;
+            return true;
+        }
         while (records.size() >= MAX_RECORDS || bytes + size > MAX_BYTES) {
             var discarded = records.removeFirst();
             bytes -= discarded.bytes();
@@ -89,7 +119,8 @@ final class ExecutionLogStore {
     }
 
     ExecutionLogPage query(ExecutionLogQuery query) {
-        return ExecutionLogPage.query(entries(), query, health.withLocalEviction(localEviction), generation);
+        return ExecutionLogPage.query(
+                entries(), query, health.withLocalEviction(localEviction), generation);
     }
 
     String export(ExecutionLogPage page) {
@@ -104,7 +135,7 @@ final class ExecutionLogStore {
         return response.toString();
     }
 
-    private com.fasterxml.jackson.databind.node.ObjectNode exportEntry(ExecutionLogEntry entry, long generation) {
+    private ObjectNode exportEntry(ExecutionLogEntry entry, long generation) {
         var row = JSON.createObjectNode();
         var event = entry.event();
         row.put("sequence", entry.sequence());
@@ -117,11 +148,12 @@ final class ExecutionLogStore {
         row.put("message", event.message());
         if (event.tag() != null) row.put("tag", event.tag());
         var properties = row.putObject("properties");
-        event.properties().forEach((key, scalar) -> {
-            var value = properties.putObject(key);
-            value.put("type", scalar.type());
-            value.set("value", JSON.valueToTree(scalar.wireValue()));
-        });
+        event.properties()
+                .forEach((key, scalar) -> {
+                    var value = properties.putObject(key);
+                    value.put("type", scalar.type());
+                    value.set("value", JSON.valueToTree(scalar.wireValue()));
+                });
         if (!event.context().isEmpty()) row.set("context", JSON.valueToTree(event.context()));
         var context = event.nativeContext();
         if (context == null) {

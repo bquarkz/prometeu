@@ -17,20 +17,27 @@ final class PaletteSlotAllocation {
         var allocation = new PaletteSlotAllocation();
         var ledger = manifest.path("palette_slots");
         if (!ledger.isArray())
-            throw new IllegalArgumentException("palette_slots must be an array of Studio palette identities");
+            throw new IllegalArgumentException(
+                    "palette_slots must be an array of Studio palette identities");
         var seen = new HashSet<String>();
         for (var entry : ledger) {
             String id = entry.textValue();
             if (!entry.isNull() && (id == null || id.isBlank() || !seen.add(id)))
-                throw new IllegalArgumentException("Invalid or duplicate identity in palette_slots");
+                throw new IllegalArgumentException(
+                        "Invalid or duplicate identity in palette_slots");
             allocation.slots.add(id);
         }
         var published = new HashSet<String>();
         for (var row : manifest.path("output").path("pipeline").path("palettes")) {
             int index = row.path("index").asInt(-1);
             String id = row.path("palette_id").textValue();
-            if (id == null || index < 0 || index >= ledger.size() || !id.equals(allocation.slots.get(index)) || !published.add(id))
-                throw new IllegalArgumentException("Published palette identity does not match palette_slots at " + index);
+            if (id == null
+                    || index < 0
+                    || index >= ledger.size()
+                    || !id.equals(allocation.slots.get(index))
+                    || !published.add(id))
+                throw new IllegalArgumentException(
+                        "Published palette identity does not match palette_slots at " + index);
         }
         return allocation;
     }
@@ -45,14 +52,17 @@ final class PaletteSlotAllocation {
     String identity(Map<String, Object> palette) {
         if (palette.get("palette_id") instanceof String id && !id.isBlank()) return id;
         // Low-level numeric edits can address an existing reservation.
-        if (palette.get("index") instanceof Integer i && i >= 0 && i < slots.size() && slots.get(i) != null)
-            return slots.get(i);
+        if (palette.get("index") instanceof Integer i
+                && i >= 0
+                && i < slots.size()
+                && slots.get(i) != null) return slots.get(i);
         // Numeric callers can append the next authoring slot without supplying a UUID.
         if (palette.get("index") instanceof Integer i && i == slots.size()) {
             String id = "index:" + i;
             if (!slots.contains(id)) return id;
         }
-        throw new IllegalArgumentException("A new palette requires a palette_id or the next authoring index");
+        throw new IllegalArgumentException(
+                "A new palette requires a palette_id or the next authoring index");
     }
 
     int allocate(String id) {

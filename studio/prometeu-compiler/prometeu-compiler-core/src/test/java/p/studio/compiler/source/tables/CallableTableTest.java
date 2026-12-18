@@ -1,9 +1,9 @@
 package p.studio.compiler.source.tables;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
 
 class CallableTableTest {
 
@@ -22,7 +22,11 @@ class CallableTableTest {
 
     @Test
     void shouldRejectInvalidCallableSignatureReferenceContract() {
-        assertThrows(IllegalArgumentException.class, () -> new CallableSignatureRef("", 1, "(unit)->unit"));
-        assertThrows(IllegalArgumentException.class, () -> new CallableSignatureRef("draw", -1, "(unit)->unit"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new CallableSignatureRef("", 1, "(unit)->unit"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new CallableSignatureRef("draw", -1, "(unit)->unit"));
     }
 }

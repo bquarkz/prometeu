@@ -27,6 +27,7 @@ import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.layout.StackPane;
+import javafx.stage.Modality;
 import javafx.stage.Window;
 import p.studio.api.project.ProjectFiles;
 import p.studio.api.project.ProjectSourceCreation;
@@ -55,11 +56,21 @@ final class CodeFileActions {
     private boolean busy;
     private Dialog<?> activeDialog;
 
-    CodeFileActions(AppearanceContext appearance, Supplier<AppearanceContext> dialogs, Window owner,
-                    Executor executor, ProjectFiles files, ProjectDocuments documents, ProjectSourceCreation templates,
-                    String projectName, BooleanSupplier writable, Consumer<String> feedback,
-                    Consumer<ProjectDocuments.FileResult> changed, Function<String, List<String>> solutionImpact,
-                    Consumer<Boolean> relocationFence, BooleanSupplier canRelocate) {
+    CodeFileActions(
+            AppearanceContext appearance,
+            Supplier<AppearanceContext> dialogs,
+            Window owner,
+            Executor executor,
+            ProjectFiles files,
+            ProjectDocuments documents,
+            ProjectSourceCreation templates,
+            String projectName,
+            BooleanSupplier writable,
+            Consumer<String> feedback,
+            Consumer<ProjectDocuments.FileResult> changed,
+            Function<String, List<String>> solutionImpact,
+            Consumer<Boolean> relocationFence,
+            BooleanSupplier canRelocate) {
         this.appearance = appearance;
         this.dialogs = dialogs;
         this.owner = owner;
@@ -87,8 +98,13 @@ final class CodeFileActions {
         menu.getStyleClass().add("code-document-context-menu");
         boolean enabled = available();
         boolean projectRow = item == null || item.fileActionsAllowed();
-        if (templates != null && !templates.kinds().isEmpty() && projectRow
-                && (solution || item == null || item.fileKind() != null && item.fileKind() != ProjectFiles.Kind.UNKNOWN)) {
+        if (templates != null
+                && !templates.kinds().isEmpty()
+                && projectRow
+                && (solution
+                        || item == null
+                        || item.fileKind() != null
+                                && item.fileKind() != ProjectFiles.Kind.UNKNOWN)) {
             var create = new Menu(appearance.text("code.fileActions.create"));
             create.setId("code-file-create");
             create.setDisable(!enabled || solution && files == null);
@@ -103,8 +119,14 @@ final class CodeFileActions {
         var request = projectRow ? request(item) : null;
         if (request != null) {
             if (item.path() != null && !item.path().isBlank()) {
-                menu.getItems().add(action("move", enabled && files != null, () -> move(request, item.path(), false)));
-                menu.getItems().add(action("rename", enabled, () -> move(request, item.path(), true)));
+                menu.getItems()
+                        .add(
+                                action(
+                                        "move",
+                                        enabled && files != null,
+                                        () -> move(request, item.path(), false)));
+                menu.getItems()
+                        .add(action("rename", enabled, () -> move(request, item.path(), true)));
             }
             menu.getItems().add(action("delete", enabled, () -> delete(request)));
         }
@@ -125,14 +147,17 @@ final class CodeFileActions {
         return menu;
     }
 
-    private record UndoAction(ProjectDocuments.FileUndo receipt, ProjectDocuments.FileEffect effect, String path) {}
+    private record UndoAction(
+            ProjectDocuments.FileUndo receipt, ProjectDocuments.FileEffect effect, String path) {}
 
     private String undoLabel(UndoAction action) {
-        return appearance.text(switch (action.effect()) {
-            case DELETED -> "code.fileActions.undoDelete";
-            case MOVED -> "code.fileActions.undoMove";
-            default -> "code.fileActions.undoCreate";
-        }, action.path());
+        return appearance.text(
+                switch (action.effect()) {
+                    case DELETED -> "code.fileActions.undoDelete";
+                    case MOVED -> "code.fileActions.undoMove";
+                    default -> "code.fileActions.undoCreate";
+                },
+                action.path());
     }
 
     private MenuItem action(String action, boolean enabled, Runnable run) {
@@ -166,23 +191,29 @@ final class CodeFileActions {
         if (!available()) return;
         busy = true;
         if (solution) {
-            background(() -> {
-                try {
-                    return files.scan(closed::get);
-                } catch (IOException failure) {
-                    throw new UncheckedIOException(failure);
-                }
-            }, entries -> {
-                if (entries == null) {
-                    busy = false;
-                    feedback.accept(appearance.text("code.fileActions.folderFailed"));
-                } else {
-                    finishCreate(kind, chooseFolder(entries));
-                }
-            });
+            background(
+                    () -> {
+                        try {
+                            return files.scan(closed::get);
+                        } catch (IOException failure) {
+                            throw new UncheckedIOException(failure);
+                        }
+                    },
+                    entries -> {
+                        if (entries == null) {
+                            busy = false;
+                            feedback.accept(appearance.text("code.fileActions.folderFailed"));
+                        } else {
+                            finishCreate(kind, chooseFolder(entries));
+                        }
+                    });
         } else {
-            var directory = item == null ? "" : item.fileKind() == ProjectFiles.Kind.DIRECTORY
-                    ? item.path() : parent(item.path());
+            var directory =
+                    item == null
+                            ? ""
+                            : item.fileKind() == ProjectFiles.Kind.DIRECTORY
+                                    ? item.path()
+                                    : parent(item.path());
             finishCreate(kind, Optional.of(directory));
         }
     }
@@ -193,7 +224,10 @@ final class CodeFileActions {
     }
 
     private void finishCreate(ProjectSourceCreation.Kind kind, Optional<String> directory) {
-        var name = directory.filter(ignored -> writable.getAsBoolean()).flatMap(path -> chooseName(kind, path));
+        var name =
+                directory
+                        .filter(ignored -> writable.getAsBoolean())
+                        .flatMap(path -> chooseName(kind, path));
         if (name.isEmpty() || !writable.getAsBoolean() || closed.get()) {
             busy = false;
             return;
@@ -202,7 +236,8 @@ final class CodeFileActions {
         var filename = basename + "." + kind.extension();
         var folder = directory.orElseThrow();
         var path = folder.isEmpty() ? filename : folder + "/" + filename;
-        background(() -> documents.create(path, templates.render(kind.id(), basename), closed::get),
+        background(
+                () -> documents.create(path, templates.render(kind.id(), basename), closed::get),
                 result -> finishMutation(result, null));
     }
 
@@ -212,29 +247,40 @@ final class CodeFileActions {
         if (closed.get() || !writable.getAsBoolean()) return Optional.empty();
         var dialog = new Dialog<String>();
         var root = new TreeItem<>(new Folder(projectName, ""));
-        entries.stream().filter(CodeFileActions::writableFolder).map(CodeFileActions::folder)
+        entries.stream()
+                .filter(CodeFileActions::writableFolder)
+                .map(CodeFileActions::folder)
                 .forEach(root.getChildren()::add);
         root.setExpanded(true);
         var tree = new TreeView<>(root);
         tree.setId("code-file-destination-tree");
         tree.setPrefSize(400, 290);
-        tree.setCellFactory(view -> new TreeCell<>() {
-            @Override
-            protected void updateItem(Folder entry, boolean empty) {
-                super.updateItem(entry, empty);
-                setText(empty || entry == null ? null : entry.name());
-            }
-        });
+        tree.setCellFactory(view ->
+                new TreeCell<>() {
+                    @Override
+                    protected void updateItem(Folder entry, boolean empty) {
+                        super.updateItem(entry, empty);
+                        setText(empty || entry == null ? null : entry.name());
+                    }
+                });
         tree.getSelectionModel().select(root);
         var navigation = new StackPane(tree);
         navigation.getStyleClass().add("code-navigation");
         dialog.getDialogPane().setContent(navigation);
         dialog.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
         var selected = tree.getSelectionModel().selectedItemProperty();
-        dialog.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(selected.isNull());
-        dialog.setResultConverter(button -> button == ButtonType.OK && selected.get() != null
-                ? selected.get().getValue().path() : null);
-        return show(dialog, "folder", "folderConfirm",
+        dialog.getDialogPane()
+                .lookupButton(ButtonType.OK)
+                .disableProperty()
+                .bind(selected.isNull());
+        dialog.setResultConverter(button ->
+                button == ButtonType.OK && selected.get() != null
+                        ? selected.get().getValue().path()
+                        : null);
+        return show(
+                dialog,
+                "folder",
+                "folderConfirm",
                 appearance.text("code.fileActions.folderPrompt"));
     }
 
@@ -244,35 +290,50 @@ final class CodeFileActions {
 
     private static TreeItem<Folder> folder(ProjectFiles.Entry directory) {
         var result = new TreeItem<>(new Folder(directory.name(), directory.relativePath()));
-        directory.children().stream().filter(CodeFileActions::writableFolder).map(CodeFileActions::folder)
+        directory.children().stream()
+                .filter(CodeFileActions::writableFolder)
+                .map(CodeFileActions::folder)
                 .forEach(result.getChildren()::add);
         return result;
     }
 
     private Optional<String> chooseName(ProjectSourceCreation.Kind kind, String directory) {
         var dialog = new TextInputDialog(kind.suggestedBasename());
-        dialog.setContentText(appearance.text("code.fileActions.namePrompt", "." + kind.extension()));
+        dialog.setContentText(
+                appearance.text("code.fileActions.namePrompt", "." + kind.extension()));
         dialog.getEditor().setEditable(!kind.fixedBasename());
         dialog.getEditor().getStyleClass().add("studio-field");
         var confirm = dialog.getDialogPane().lookupButton(ButtonType.OK);
-        confirm.disableProperty().bind(Bindings.createBooleanBinding(
-                () -> !validBasename(dialog.getEditor().getText()), dialog.getEditor().textProperty()));
-        return show(dialog, "name", "create",
-                appearance.text("code.fileActions.nameLocation", kind.label(),
+        confirm.disableProperty()
+                .bind(
+                        Bindings.createBooleanBinding(
+                                () -> !validBasename(dialog.getEditor().getText()),
+                                dialog.getEditor().textProperty()));
+        return show(
+                dialog,
+                "name",
+                "create",
+                appearance.text(
+                        "code.fileActions.nameLocation",
+                        kind.label(),
                         directory.isEmpty() ? projectName : directory));
     }
 
     private static boolean validBasename(String name) {
-        return !name.isBlank() && name.equals(name.strip()) && !name.endsWith(".")
-                && name.chars().noneMatch(character -> Character.isISOControl(character)
-                        || "/\\:*?\"<>|".indexOf(character) >= 0);
+        return !name.isBlank()
+                && name.equals(name.strip())
+                && !name.endsWith(".")
+                && name.chars()
+                        .noneMatch(character ->
+                                Character.isISOControl(character)
+                                        || "/\\:*?\"<>|".indexOf(character) >= 0);
     }
 
     private List<ProjectFiles.Entry> scanFolders() {
         try {
             return files.scan(closed::get);
         } catch (IOException failure) {
-            throw new java.io.UncheckedIOException(failure);
+            throw new UncheckedIOException(failure);
         }
     }
 
@@ -287,20 +348,33 @@ final class CodeFileActions {
             else previewMove(request, joined(parent, name.orElseThrow()));
             return;
         }
-        background(this::scanFolders, entries -> {
-            var directory = entries == null ? Optional.<String>empty() : chooseFolder(entries);
-            if (directory.isEmpty()) busy = false;
-            else previewMove(request, joined(directory.orElseThrow(), filename(source)));
-        });
+        background(
+                this::scanFolders,
+                entries -> {
+                    var directory =
+                            entries == null ? Optional.<String>empty() : chooseFolder(entries);
+                    if (directory.isEmpty()) busy = false;
+                    else previewMove(request, joined(directory.orElseThrow(), filename(source)));
+                });
     }
 
     private Optional<String> chooseFilename(String previous, String directory) {
         var dialog = new TextInputDialog(previous);
         dialog.getEditor().getStyleClass().add("studio-field");
-        dialog.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(Bindings.createBooleanBinding(
-                () -> !validBasename(dialog.getEditor().getText()), dialog.getEditor().textProperty()));
-        return show(dialog, "filename", "filenameConfirm",
-                appearance.text("code.fileActions.filenamePrompt", directory.isEmpty() ? projectName : directory));
+        dialog.getDialogPane()
+                .lookupButton(ButtonType.OK)
+                .disableProperty()
+                .bind(
+                        Bindings.createBooleanBinding(
+                                () -> !validBasename(dialog.getEditor().getText()),
+                                dialog.getEditor().textProperty()));
+        return show(
+                dialog,
+                "filename",
+                "filenameConfirm",
+                appearance.text(
+                        "code.fileActions.filenamePrompt",
+                        directory.isEmpty() ? projectName : directory));
     }
 
     private void previewMove(ProjectSourceReader.Request request, String destination) {
@@ -308,26 +382,45 @@ final class CodeFileActions {
             busy = false;
             return;
         }
-        background(() -> documents.prepareMove(request, destination, closed::get), prepared -> {
-            if (!(prepared instanceof ProjectDocuments.MovePreview preview)) {
-                busy = false;
-                feedback.accept(prepared instanceof ProjectDocuments.MoveProblem problem
-                        ? appearance.text("code.fileActions.rejected", problem.message()) : appearance.text("code.fileActions.failed"));
-                return;
-            }
-            var alert = new Alert(Alert.AlertType.CONFIRMATION);
-            alert.initModality(javafx.stage.Modality.NONE);
-            String impact = appearance.text("code.fileActions.moveImpact", preview.path(), preview.destinationPath());
-            if (preview.dirty()) impact += "\n\n" + appearance.text("code.fileActions.moveDirty");
-            alert.setContentText(impact);
-            alert.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            if (show(alert, "move", "move", appearance.text("code.fileActions.destination", preview.destinationPath()))
-                    .filter(ButtonType.OK::equals).isEmpty() || !writable.getAsBoolean() || closed.get()) {
-                busy = false;
-                return;
-            }
-            relocate(() -> documents.move(preview, closed::get), null);
-        });
+        background(
+                () -> documents.prepareMove(request, destination, closed::get),
+                prepared -> {
+                    if (!(prepared instanceof ProjectDocuments.MovePreview preview)) {
+                        busy = false;
+                        feedback.accept(
+                                prepared instanceof ProjectDocuments.MoveProblem problem
+                                        ? appearance.text(
+                                                "code.fileActions.rejected", problem.message())
+                                        : appearance.text("code.fileActions.failed"));
+                        return;
+                    }
+                    var alert = new Alert(Alert.AlertType.CONFIRMATION);
+                    alert.initModality(Modality.NONE);
+                    String impact =
+                            appearance.text(
+                                    "code.fileActions.moveImpact",
+                                    preview.path(),
+                                    preview.destinationPath());
+                    if (preview.dirty())
+                        impact += "\n\n" + appearance.text("code.fileActions.moveDirty");
+                    alert.setContentText(impact);
+                    alert.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+                    if (show(
+                                            alert,
+                                            "move",
+                                            "move",
+                                            appearance.text(
+                                                    "code.fileActions.destination",
+                                                    preview.destinationPath()))
+                                    .filter(ButtonType.OK::equals)
+                                    .isEmpty()
+                            || !writable.getAsBoolean()
+                            || closed.get()) {
+                        busy = false;
+                        return;
+                    }
+                    relocate(() -> documents.move(preview, closed::get), null);
+                });
     }
 
     private static String filename(String path) {
@@ -345,53 +438,75 @@ final class CodeFileActions {
             return;
         }
         relocationFence.accept(true);
-        background(operation, result -> {
-            try {
-                finishMutation(result, attempted);
-            } finally {
-                relocationFence.accept(false);
-            }
-        });
+        background(
+                operation,
+                result -> {
+                    try {
+                        finishMutation(result, attempted);
+                    } finally {
+                        relocationFence.accept(false);
+                    }
+                });
     }
 
     private void delete(ProjectSourceReader.Request request) {
         if (!available()) return;
         busy = true;
-        background(() -> documents.prepareDelete(request, closed::get), prepared -> {
-            if (!(prepared instanceof ProjectDocuments.DeletePreview preview)) {
-                busy = false;
-                feedback.accept(prepared instanceof ProjectDocuments.DeleteProblem problem
-                        ? appearance.text("code.fileActions.rejected", problem.message())
-                        : appearance.text("code.fileActions.failed"));
-                return;
-            }
-            if (preview.dirty()) {
-                busy = false;
-                feedback.accept(appearance.text("code.fileActions.dirty", preview.path()));
-                return;
-            }
-            if (!writable.getAsBoolean()) {
-                busy = false;
-                return;
-            }
-            var alert = new Alert(Alert.AlertType.CONFIRMATION);
-            var impact = new StringBuilder(appearance.text("code.fileActions.deleteImpact"));
-            var known = solutionImpact.apply(preview.path());
-            if (!known.isEmpty()) {
-                impact.append("\n\n").append(appearance.text("code.fileActions.deleteTargets", String.join(", ", known)));
-            }
-            if (preview.openRevision().isPresent()) {
-                impact.append("\n\n").append(appearance.text("code.fileActions.deleteOpen"));
-            }
-            alert.setContentText(impact.toString());
-            alert.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            if (show(alert, "delete", "delete", appearance.text("code.fileActions.deletePath", preview.path()))
-                    .filter(ButtonType.OK::equals).isEmpty() || closed.get() || !writable.getAsBoolean()) {
-                busy = false;
-                return;
-            }
-            background(() -> documents.delete(preview, closed::get), result -> finishMutation(result, null));
-        });
+        background(
+                () -> documents.prepareDelete(request, closed::get),
+                prepared -> {
+                    if (!(prepared instanceof ProjectDocuments.DeletePreview preview)) {
+                        busy = false;
+                        feedback.accept(
+                                prepared instanceof ProjectDocuments.DeleteProblem problem
+                                        ? appearance.text(
+                                                "code.fileActions.rejected", problem.message())
+                                        : appearance.text("code.fileActions.failed"));
+                        return;
+                    }
+                    if (preview.dirty()) {
+                        busy = false;
+                        feedback.accept(appearance.text("code.fileActions.dirty", preview.path()));
+                        return;
+                    }
+                    if (!writable.getAsBoolean()) {
+                        busy = false;
+                        return;
+                    }
+                    var alert = new Alert(Alert.AlertType.CONFIRMATION);
+                    var impact =
+                            new StringBuilder(appearance.text("code.fileActions.deleteImpact"));
+                    var known = solutionImpact.apply(preview.path());
+                    if (!known.isEmpty()) {
+                        impact.append("\n\n")
+                                .append(
+                                        appearance.text(
+                                                "code.fileActions.deleteTargets",
+                                                String.join(", ", known)));
+                    }
+                    if (preview.openRevision().isPresent()) {
+                        impact.append("\n\n")
+                                .append(appearance.text("code.fileActions.deleteOpen"));
+                    }
+                    alert.setContentText(impact.toString());
+                    alert.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+                    if (show(
+                                            alert,
+                                            "delete",
+                                            "delete",
+                                            appearance.text(
+                                                    "code.fileActions.deletePath", preview.path()))
+                                    .filter(ButtonType.OK::equals)
+                                    .isEmpty()
+                            || closed.get()
+                            || !writable.getAsBoolean()) {
+                        busy = false;
+                        return;
+                    }
+                    background(
+                            () -> documents.delete(preview, closed::get),
+                            result -> finishMutation(result, null));
+                });
     }
 
     private void undo(UndoAction action) {
@@ -400,7 +515,9 @@ final class CodeFileActions {
         if (action.effect() == ProjectDocuments.FileEffect.MOVED) {
             relocate(() -> documents.undo(action.receipt(), closed::get), action);
         } else {
-            background(() -> documents.undo(action.receipt(), closed::get), result -> finishMutation(result, action));
+            background(
+                    () -> documents.undo(action.receipt(), closed::get),
+                    result -> finishMutation(result, action));
         }
     }
 
@@ -410,14 +527,17 @@ final class CodeFileActions {
             feedback.accept(appearance.text("code.fileActions.failed"));
             return;
         }
-        if (attempted != null && (result.effect() != ProjectDocuments.FileEffect.NONE || result.undo().isPresent())) {
+        if (attempted != null
+                && (result.effect() != ProjectDocuments.FileEffect.NONE
+                        || result.undo().isPresent())) {
             undo.remove(attempted);
         }
-        result.undo().ifPresent(receipt -> {
-            var effect = attempted == null ? result.effect() : attempted.effect();
-            var path = attempted == null ? result.path() : attempted.path();
-            undo.addFirst(new UndoAction(receipt, effect, path));
-        });
+        result.undo()
+                .ifPresent(receipt -> {
+                    var effect = attempted == null ? result.effect() : attempted.effect();
+                    var path = attempted == null ? result.path() : attempted.path();
+                    undo.addFirst(new UndoAction(receipt, effect, path));
+                });
         if (result.effect() != ProjectDocuments.FileEffect.NONE) changed.accept(result);
         if (result.status() != ProjectDocuments.SaveStatus.SAVED) {
             feedback.accept(appearance.text("code.fileActions.rejected", result.message()));
@@ -453,10 +573,11 @@ final class CodeFileActions {
 
     private <T> void background(Supplier<T> work, Consumer<T> complete) {
         try {
-            CompletableFuture.supplyAsync(work, executor).whenComplete((value, failure) ->
-                    Platform.runLater(() -> {
-                        if (!closed.get()) complete.accept(value);
-                    }));
+            CompletableFuture.supplyAsync(work, executor)
+                    .whenComplete((value, failure) ->
+                            Platform.runLater(() -> {
+                                if (!closed.get()) complete.accept(value);
+                            }));
         } catch (RuntimeException rejected) {
             complete.accept(null);
         }

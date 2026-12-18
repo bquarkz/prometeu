@@ -1,13 +1,5 @@
 package p.studio.core.session;
 
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
-import p.studio.api.project.ProjectSourceReader.Format;
-import p.studio.api.project.ProjectSourceReader.LineEndings;
-import p.studio.api.session.ProjectDocumentRecovery.Layout;
-import p.studio.api.session.ProjectDocumentRecovery.Tab;
-import p.studio.core.project.ProjectSourceFileReader.LocalSource;
-import p.studio.core.project.ProjectSourceFileReader.Publication;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -17,14 +9,25 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
+import p.studio.api.project.ProjectSourceReader.Format;
+import p.studio.api.project.ProjectSourceReader.LineEndings;
+import p.studio.api.session.ProjectDocumentRecovery.Layout;
+import p.studio.api.session.ProjectDocumentRecovery.Tab;
+import p.studio.core.project.ProjectSourceFileReader.LocalSource;
+import p.studio.core.project.ProjectSourceFileReader.Publication;
 
-record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCheckpoint.Draft> drafts,
-                          Map<String, String> cleanHashes) {
+record DocumentCheckpoint(
+        long generation,
+        Layout layout,
+        Map<String, DocumentCheckpoint.Draft> drafts,
+        Map<String, String> cleanHashes) {
     private static final int MAGIC = 0x5044524a;
     private static final int VERSION = 2;
     private static final int CHECKSUM_BYTES = 32;
@@ -36,26 +39,51 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
 
     record Identity(String fileKey, List<String> directories, String sha256) {
         static Identity of(LocalSource source) {
-            return of(new Publication(source.fileKey(), source.snapshot().format().sha256(), source.directoryKeys()));
+            return of(
+                    new Publication(
+                            source.fileKey(),
+                            source.snapshot().format().sha256(),
+                            source.directoryKeys()));
         }
 
         static Identity of(Publication publication) {
-            return new Identity(publication.fileKey().toString(),
-                    publication.directoryKeys().stream().map(Object::toString).toList(), publication.sha256());
+            return new Identity(
+                    publication.fileKey().toString(),
+                    publication.directoryKeys().stream().map(Object::toString).toList(),
+                    publication.sha256());
         }
     }
 
-    record Origin(String path, String sourceId, String language, Format format, Identity identity,
-                  String baseText) {}
+    record Origin(
+            String path,
+            String sourceId,
+            String language,
+            Format format,
+            Identity identity,
+            String baseText) {}
 
-    enum PendingKind { IN_PLACE, FIRST_COPY, BOUND_COPY, MOVE }
+    enum PendingKind {
+        IN_PLACE,
+        FIRST_COPY,
+        BOUND_COPY,
+        MOVE
+    }
 
-    record Pending(String path, String sourceId, Identity identity, String text, int revision,
-                   PendingKind kind, boolean published) {
+    record Pending(
+            String path,
+            String sourceId,
+            Identity identity,
+            String text,
+            int revision,
+            PendingKind kind,
+            boolean published) {
         Pending(String path, String sourceId, Identity identity, String text, int revision) {
             this(path, sourceId, identity, text, revision, PendingKind.IN_PLACE, true);
         }
-        boolean relocates() { return kind == PendingKind.BOUND_COPY || kind == PendingKind.MOVE; }
+
+        boolean relocates() {
+            return kind == PendingKind.BOUND_COPY || kind == PendingKind.MOVE;
+        }
     }
 
     record Draft(String text, int revision, Origin origin, Pending publication, boolean detached) {}
@@ -65,13 +93,15 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
         cleanHashes = Map.copyOf(cleanHashes);
     }
 
-    static void validate(Layout layout, Map<String, Draft> drafts, Map<String, String> cleanHashes) throws IOException {
+    static void validate(Layout layout, Map<String, Draft> drafts, Map<String, String> cleanHashes)
+            throws IOException {
         if (layout.tabs().size() > MAX_TABS) throw bad();
         final var ids = new HashSet<String>();
         final var sources = new HashSet<CodeDocumentRef>();
         for (final var tab : layout.tabs()) {
             final var source = tab.source();
-            if (!ids.add(tab.id()) || source != null && !sources.add(source)
+            if (!ids.add(tab.id())
+                    || source != null && !sources.add(source)
                     || source == null && !drafts.containsKey(tab.id())
                     || tab.revision() == Integer.MAX_VALUE) throw bad();
             final var draft = drafts.get(tab.id());
@@ -79,12 +109,15 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
             if (draft != null) {
                 validateDraft(tab, draft);
                 if (hash != null) throw bad();
-            } else if (hash != null && (!hash.matches("[a-f0-9]{64}") || source == null
-                    || source.kind() == CodeDocumentRef.Kind.INSTALLED)) {
+            } else if (hash != null
+                    && (!hash.matches("[a-f0-9]{64}")
+                            || source == null
+                            || source.kind() == CodeDocumentRef.Kind.INSTALLED)) {
                 throw bad();
             }
         }
-        if (!ids.containsAll(drafts.keySet()) || !ids.containsAll(cleanHashes.keySet())
+        if (!ids.containsAll(drafts.keySet())
+                || !ids.containsAll(cleanHashes.keySet())
                 || layout.activeId() != null && !ids.contains(layout.activeId())) throw bad();
     }
 
@@ -92,28 +125,43 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
         final var source = tab.source();
         final var origin = draft.origin();
         final var pending = draft.publication();
-        if (tab.revision() != draft.revision() || draft.revision() <= 0
-                || tab.caret() > draft.text().length() || tab.anchor() > draft.text().length()
+        if (tab.revision() != draft.revision()
+                || draft.revision() <= 0
+                || tab.caret() > draft.text().length()
+                || tab.anchor() > draft.text().length()
                 || draft.text().indexOf('\r') >= 0
                 || draft.detached() && (origin == null || source != null)
                 || !draft.detached() && (origin == null) != (source == null)
                 || source != null && source.kind() == CodeDocumentRef.Kind.INSTALLED) throw bad();
-        if (origin != null && (origin.baseText().indexOf('\r') >= 0 || !safeRelativePath(origin.path())
-                || source != null && source.kind() == CodeDocumentRef.Kind.FILE
-                && !source.value().equals(origin.path()))) throw bad();
-        if (pending != null && (pending.revision() <= 0 || pending.revision() > draft.revision()
-                || pending.text().indexOf('\r') >= 0 || !safeRelativePath(pending.path())
-                || pending.relocates() && (origin == null || origin.path().equals(pending.path())
-                    || origin.sourceId().equals(pending.sourceId()))
-                || !pending.relocates() && !draft.detached() && origin != null
-                    && (!origin.path().equals(pending.path()) || !origin.sourceId().equals(pending.sourceId())))) {
+        if (origin != null
+                && (origin.baseText().indexOf('\r') >= 0
+                        || !safeRelativePath(origin.path())
+                        || source != null
+                                && source.kind() == CodeDocumentRef.Kind.FILE
+                                && !source.value().equals(origin.path()))) throw bad();
+        if (pending != null
+                && (pending.revision() <= 0
+                        || pending.revision() > draft.revision()
+                        || pending.text().indexOf('\r') >= 0
+                        || !safeRelativePath(pending.path())
+                        || pending.relocates()
+                                && (origin == null
+                                        || origin.path().equals(pending.path())
+                                        || origin.sourceId().equals(pending.sourceId()))
+                        || !pending.relocates()
+                                && !draft.detached()
+                                && origin != null
+                                && (!origin.path().equals(pending.path())
+                                        || !origin.sourceId().equals(pending.sourceId())))) {
             throw bad();
         }
     }
 
     private static boolean safeRelativePath(String path) {
         for (final var component : path.split("/", -1)) {
-            if (component.isEmpty() || component.equals(".") || component.equals("..")
+            if (component.isEmpty()
+                    || component.equals(".")
+                    || component.equals("..")
                     || component.indexOf(0) >= 0) return false;
         }
         return true;
@@ -154,14 +202,15 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
     static DocumentCheckpoint decode(byte[] bytes, String projectIdentity) throws IOException {
         if (bytes.length <= CHECKSUM_BYTES || bytes.length > MAX_BYTES) throw bad();
         final int size = bytes.length - CHECKSUM_BYTES;
-        final var checksum = java.util.Arrays.copyOfRange(bytes, size, bytes.length);
+        final var checksum = Arrays.copyOfRange(bytes, size, bytes.length);
         if (!MessageDigest.isEqual(checksum, digest(bytes, size))) throw bad();
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes, 0, size))) {
             if (in.readInt() != MAGIC) throw bad();
             final int version = in.readInt();
             if (version < 1 || version > VERSION) throw bad();
             final long generation = in.readLong();
-            if (generation <= 0 || generation == Long.MAX_VALUE
+            if (generation <= 0
+                    || generation == Long.MAX_VALUE
                     || !projectIdentity.equals(readString(in, MAX_FIELD))) throw bad();
             final var active = readNullable(in);
             final int count = in.readInt();
@@ -172,10 +221,22 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
             for (int i = 0; i < count; i++) {
                 final var id = readString(in, MAX_FIELD);
                 final var kind = readNullable(in);
-                final var source = kind == null ? null : new CodeDocumentRef(CodeDocumentRef.Kind.valueOf(kind),
-                        readString(in, MAX_FIELD));
-                final var tab = new Tab(id, source, in.readInt(), in.readBoolean(), in.readInt(), in.readInt(),
-                        in.readDouble(), in.readDouble());
+                final var source =
+                        kind == null
+                                ? null
+                                : new CodeDocumentRef(
+                                        CodeDocumentRef.Kind.valueOf(kind),
+                                        readString(in, MAX_FIELD));
+                final var tab =
+                        new Tab(
+                                id,
+                                source,
+                                in.readInt(),
+                                in.readBoolean(),
+                                in.readInt(),
+                                in.readInt(),
+                                in.readDouble(),
+                                in.readDouble());
                 tabs.add(tab);
                 if (in.readBoolean()) drafts.put(id, readDraft(in, version));
                 final var hash = readNullable(in);
@@ -235,8 +296,14 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
             final var length = in.readInt();
             final var identity = readIdentity(in);
             if (length < 0) throw bad();
-            origin = new Origin(path, sourceId, language, new Format(bom, endings, terminated,
-                    identity.sha256(), length), identity, readString(in, MAX_TEXT));
+            origin =
+                    new Origin(
+                            path,
+                            sourceId,
+                            language,
+                            new Format(bom, endings, terminated, identity.sha256(), length),
+                            identity,
+                            readString(in, MAX_TEXT));
         }
         Pending pending = null;
         if (in.readBoolean()) {
@@ -245,9 +312,17 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
             final var identity = readIdentity(in);
             final var saved = readString(in, MAX_TEXT);
             final var savedRevision = in.readInt();
-            pending = version == 1 ? new Pending(path, sourceId, identity, saved, savedRevision)
-                    : new Pending(path, sourceId, identity, saved, savedRevision,
-                            PendingKind.valueOf(readString(in, MAX_FIELD)), in.readBoolean());
+            pending =
+                    version == 1
+                            ? new Pending(path, sourceId, identity, saved, savedRevision)
+                            : new Pending(
+                                    path,
+                                    sourceId,
+                                    identity,
+                                    saved,
+                                    savedRevision,
+                                    PendingKind.valueOf(readString(in, MAX_FIELD)),
+                                    in.readBoolean());
         }
         return new Draft(text, revision, origin, pending, detached);
     }
@@ -280,7 +355,8 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
     }
 
     // Preserve Java editor coordinates and even a draft with an unpaired UTF-16 surrogate.
-    private static void writeString(DataOutputStream out, String value, int limit) throws IOException {
+    private static void writeString(DataOutputStream out, String value, int limit)
+            throws IOException {
         if (value.length() > limit) throw bad();
         out.writeInt(value.length());
         out.writeChars(value);
@@ -315,12 +391,14 @@ record DocumentCheckpoint(long generation, Layout layout, Map<String, DocumentCh
             this.bytes = bytes;
         }
 
-        @Override public void write(int value) throws IOException {
+        @Override
+        public void write(int value) throws IOException {
             reserve(1);
             bytes.write(value);
         }
 
-        @Override public void write(byte[] values, int start, int count) throws IOException {
+        @Override
+        public void write(byte[] values, int start, int count) throws IOException {
             Objects.checkFromIndexSize(start, count, values.length);
             reserve(count);
             bytes.write(values, start, count);

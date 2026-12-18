@@ -10,9 +10,7 @@ public record PackerRuntimeSnapshot(
         PackerWorkspaceCacheState cacheState) {
 
     public PackerRuntimeSnapshot(
-            long generation,
-            PackerRegistryState registry,
-            List<PackerRuntimeAsset> assets) {
+            long generation, PackerRegistryState registry, List<PackerRuntimeAsset> assets) {
         this(generation, registry, assets, PackerWorkspaceCacheState.EMPTY);
     }
 

@@ -12,8 +12,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import javafx.beans.value.ChangeListener;
-import javafx.event.EventTarget;
 import javafx.beans.value.ObservableValue;
+import javafx.event.EventTarget;
 import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
@@ -35,18 +35,49 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeSources extends BorderPane {
     /** Branch identity stays distinct from the optional document identity. */
-    record Item(String id, String label, String labelKey, String path, String origin,
-                boolean readOnly, String error, CodeDocuments.Document document, List<Item> children,
-                ProjectFiles.Kind fileKind, SolutionRow solution, boolean fileActionsAllowed) {
-        Item(String id, String label, String labelKey, String path, String origin,
-             boolean readOnly, String error, CodeDocuments.Document document, List<Item> children,
-             ProjectFiles.Kind fileKind, SolutionRow solution) {
-            this(id, label, labelKey, path, origin, readOnly, error, document, children, fileKind, solution, true);
+    record Item(
+            String id,
+            String label,
+            String labelKey,
+            String path,
+            String origin,
+            boolean readOnly,
+            String error,
+            CodeDocuments.Document document,
+            List<Item> children,
+            ProjectFiles.Kind fileKind,
+            SolutionRow solution,
+            boolean fileActionsAllowed) {
+        Item(
+                String id,
+                String label,
+                String labelKey,
+                String path,
+                String origin,
+                boolean readOnly,
+                String error,
+                CodeDocuments.Document document,
+                List<Item> children,
+                ProjectFiles.Kind fileKind,
+                SolutionRow solution) {
+            this(
+                    id, label, labelKey, path, origin, readOnly, error, document, children,
+                    fileKind, solution, true);
         }
 
-        Item(String id, String label, String labelKey, String path, String origin,
-             boolean readOnly, String error, CodeDocuments.Document document, List<Item> children) {
-            this(id, label, labelKey, path, origin, readOnly, error, document, children, null, null, false);
+        Item(
+                String id,
+                String label,
+                String labelKey,
+                String path,
+                String origin,
+                boolean readOnly,
+                String error,
+                CodeDocuments.Document document,
+                List<Item> children) {
+            this(
+                    id, label, labelKey, path, origin, readOnly, error, document, children, null,
+                    null, false);
         }
 
         Item {
@@ -58,10 +89,15 @@ final class CodeSources extends BorderPane {
         }
     }
 
-    record SolutionRow(ProjectSolution.GroupKind groupKind, List<String> groups,
-                       List<ProjectSolution.Participation> contexts, String sourceId) {
-        SolutionRow(ProjectSolution.GroupKind groupKind, List<String> groups,
-                    List<ProjectSolution.Participation> contexts) {
+    record SolutionRow(
+            ProjectSolution.GroupKind groupKind,
+            List<String> groups,
+            List<ProjectSolution.Participation> contexts,
+            String sourceId) {
+        SolutionRow(
+                ProjectSolution.GroupKind groupKind,
+                List<String> groups,
+                List<ProjectSolution.Participation> contexts) {
             this(groupKind, groups, contexts, null);
         }
 
@@ -94,36 +130,57 @@ final class CodeSources extends BorderPane {
     private Function<Item, ContextMenu> contextMenu;
     private ContextMenu openMenu;
 
-    CodeSources(AppearanceContext appearance, Consumer<CodeDocuments.Document> open, Predicate<String> modifiedDocument,
-                CodeDocumentDiagnostics documentDiagnostics, String navigator, List<String> initialExpansion,
-                Consumer<List<String>> onExpansionChanged) {
+    CodeSources(
+            AppearanceContext appearance,
+            Consumer<CodeDocuments.Document> open,
+            Predicate<String> modifiedDocument,
+            CodeDocumentDiagnostics documentDiagnostics,
+            String navigator,
+            List<String> initialExpansion,
+            Consumer<List<String>> onExpansionChanged) {
         this.appearance = appearance;
         this.modifiedDocument = modifiedDocument;
         this.documentDiagnostics = documentDiagnostics;
-        expansion = new CodeTreeExpansion<>(appearance, tree, navigator, Item::id, initialExpansion, onExpansionChanged);
+        expansion =
+                new CodeTreeExpansion<>(
+                        appearance,
+                        tree,
+                        navigator,
+                        Item::id,
+                        initialExpansion,
+                        onExpansionChanged);
         setId("code-sources");
         getStyleClass().add("code-navigation");
         setMinSize(0, 0);
 
         filter.setId("code-sources-filter");
-        filter.addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+        filter.addEventFilter(
+                InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
                 event -> composing = !event.getComposed().isEmpty());
-        filter.focusedProperty().addListener((observable, before, focused) -> {
-            if (!focused) {
-                composing = false;
-            }
-        });
+        filter.focusedProperty()
+                .addListener((observable, before, focused) -> {
+                    if (!focused) {
+                        composing = false;
+                    }
+                });
         tree.setId("code-sources-tree");
         tree.setShowRoot(false);
         tree.setMinSize(0, 0);
         tree.setCellFactory(view -> new SourceCell(item -> open(item, open)));
-        tree.setOnContextMenuRequested(event -> showContextMenu(event, tree, event.isKeyboardTrigger()
-                && tree.getSelectionModel().getSelectedItem() != null
-                ? tree.getSelectionModel().getSelectedItem().getValue() : null));
+        tree.setOnContextMenuRequested(event ->
+                showContextMenu(
+                        event,
+                        tree,
+                        event.isKeyboardTrigger()
+                                        && tree.getSelectionModel().getSelectedItem() != null
+                                ? tree.getSelectionModel().getSelectedItem().getValue()
+                                : null));
         status.setOnContextMenuRequested(event -> showContextMenu(event, status, null));
         tree.setOnKeyPressed(event -> {
             var selected = tree.getSelectionModel().getSelectedItem();
-            if (event.getCode() == KeyCode.ENTER && selected != null && openable(selected.getValue())) {
+            if (event.getCode() == KeyCode.ENTER
+                    && selected != null
+                    && openable(selected.getValue())) {
                 open(selected.getValue(), open);
                 event.consume();
             }
@@ -136,18 +193,19 @@ final class CodeSources extends BorderPane {
         header.getStyleClass().add("code-navigation-header");
         setTop(header);
         setCenter(tree);
-        ChangeListener<String> changeFilter = (observable, before, after) -> {
-            boolean nextFiltering = !after.isBlank();
-            if (!filtering && !nextFiltering) {
-                return;
-            }
-            if (!filtering) {
-                selectedId = selectedBranchId();
-            }
-            String selection = nextFiltering && filtering ? selectedBranchId() : selectedId;
-            filtering = nextFiltering;
-            rebuild(selection);
-        };
+        ChangeListener<String> changeFilter =
+                (observable, before, after) -> {
+                    boolean nextFiltering = !after.isBlank();
+                    if (!filtering && !nextFiltering) {
+                        return;
+                    }
+                    if (!filtering) {
+                        selectedId = selectedBranchId();
+                    }
+                    String selection = nextFiltering && filtering ? selectedBranchId() : selectedId;
+                    filtering = nextFiltering;
+                    rebuild(selection);
+                };
         filter.textProperty().addListener(changeFilter);
         appearance.onClose(() -> {
             filter.textProperty().removeListener(changeFilter);
@@ -189,12 +247,15 @@ final class CodeSources extends BorderPane {
     }
 
     private void indexDiagnostics() {
-        descendantDiagnostics = documentDiagnostics.descendants(items, Item::id, Item::children, this::diagnostics);
+        descendantDiagnostics =
+                documentDiagnostics.descendants(items, Item::id, Item::children, this::diagnostics);
     }
 
     private CodeDocumentDiagnostics.Observation diagnostics(Item item) {
-        return item.fileKind() == ProjectFiles.Kind.FILE || item.solution() != null && item.solution().sourceId() != null
-                ? documentDiagnostics.project(item.path()) : null;
+        return item.fileKind() == ProjectFiles.Kind.FILE
+                        || item.solution() != null && item.solution().sourceId() != null
+                ? documentDiagnostics.project(item.path())
+                : null;
     }
 
     void showFiles(List<ProjectFiles.Entry> entries) {
@@ -216,11 +277,14 @@ final class CodeSources extends BorderPane {
         solutionRefreshing = false;
         final var groups = new HashMap<String, List<ProjectSolution.Group>>();
         for (final var group : snapshot.groups()) {
-            groups.computeIfAbsent(group.parentId().orElse(""), ignored -> new ArrayList<>()).add(group);
+            groups.computeIfAbsent(group.parentId().orElse(""), ignored -> new ArrayList<>())
+                    .add(group);
         }
         final var occurrences = new HashMap<String, List<ProjectSolution.Occurrence>>();
         for (final var occurrence : snapshot.occurrences()) {
-            occurrences.computeIfAbsent(occurrence.groupId().orElse(""), ignored -> new ArrayList<>()).add(occurrence);
+            occurrences
+                    .computeIfAbsent(occurrence.groupId().orElse(""), ignored -> new ArrayList<>())
+                    .add(occurrence);
         }
         show(solutionChildren("", List.of(), groups, occurrences));
     }
@@ -232,9 +296,11 @@ final class CodeSources extends BorderPane {
         }
     }
 
-    private static List<Item> solutionChildren(String parent, List<String> groupNames,
-                                               Map<String, List<ProjectSolution.Group>> groups,
-                                               Map<String, List<ProjectSolution.Occurrence>> occurrences) {
+    private static List<Item> solutionChildren(
+            String parent,
+            List<String> groupNames,
+            Map<String, List<ProjectSolution.Group>> groups,
+            Map<String, List<ProjectSolution.Occurrence>> occurrences) {
         final var children = new ArrayList<Item>();
         final var rootFiles = new ArrayList<Item>();
         for (final var group : groups.getOrDefault(parent, List.of())) {
@@ -250,12 +316,25 @@ final class CodeSources extends BorderPane {
                     }
                 }
             } else {
-                children.add(new Item(group.id(), group.name(), null, null, null, false, null, null,
-                        members, null, new SolutionRow(group.kind(), path, List.of())));
+                children.add(
+                        new Item(
+                                group.id(),
+                                group.name(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                null,
+                                null,
+                                members,
+                                null,
+                                new SolutionRow(group.kind(), path, List.of())));
             }
         }
         if (parent.isEmpty()) {
-            children.sort(Comparator.comparing(Item::label, String.CASE_INSENSITIVE_ORDER).thenComparing(Item::id));
+            children.sort(
+                    Comparator.comparing(Item::label, String.CASE_INSENSITIVE_ORDER)
+                            .thenComparing(Item::id));
         }
         final var placed = occurrences.getOrDefault(parent, List.of());
         final var seenNames = new HashSet<String>();
@@ -266,11 +345,31 @@ final class CodeSources extends BorderPane {
                 duplicateNames.add(name);
             }
         }
-        final var sources = placed.stream().map(occurrence ->
-                solutionSource(parent, groupNames, occurrence, duplicateNames.contains(occurrence.source().name()))).toList();
-        if (parent.isEmpty() && (!children.isEmpty() || !rootFiles.isEmpty()) && !sources.isEmpty()) {
-            children.add(new Item("solution-ungrouped", null, "code.solution.ungrouped", null, null,
-                    false, null, null, sources, null, new SolutionRow(null, List.of(), List.of())));
+        final var sources =
+                placed.stream()
+                        .map(occurrence ->
+                                solutionSource(
+                                        parent,
+                                        groupNames,
+                                        occurrence,
+                                        duplicateNames.contains(occurrence.source().name())))
+                        .toList();
+        if (parent.isEmpty()
+                && (!children.isEmpty() || !rootFiles.isEmpty())
+                && !sources.isEmpty()) {
+            children.add(
+                    new Item(
+                            "solution-ungrouped",
+                            null,
+                            "code.solution.ungrouped",
+                            null,
+                            null,
+                            false,
+                            null,
+                            null,
+                            sources,
+                            null,
+                            new SolutionRow(null, List.of(), List.of())));
         } else {
             children.addAll(sources);
         }
@@ -278,19 +377,42 @@ final class CodeSources extends BorderPane {
         return children;
     }
 
-    private static Item solutionSource(String parent, List<String> groupNames,
-                                       ProjectSolution.Occurrence occurrence, boolean homonym) {
+    private static Item solutionSource(
+            String parent,
+            List<String> groupNames,
+            ProjectSolution.Occurrence occurrence,
+            boolean homonym) {
         final var source = occurrence.source();
         final var branch = "source:" + parent.length() + ":" + parent + source.id();
-        final var label = occurrence.groupId().isEmpty() || homonym ? source.relativePath() : source.name();
-        return new Item(branch, label, null, source.relativePath(), null, false, null, null,
-                List.of(), null, new SolutionRow(null, groupNames, occurrence.participations(), source.id()));
+        final var label =
+                occurrence.groupId().isEmpty() || homonym ? source.relativePath() : source.name();
+        return new Item(
+                branch,
+                label,
+                null,
+                source.relativePath(),
+                null,
+                false,
+                null,
+                null,
+                List.of(),
+                null,
+                new SolutionRow(null, groupNames, occurrence.participations(), source.id()));
     }
 
     private static Item fileItem(ProjectFiles.Entry entry) {
-        return new Item(entry.relativePath(), entry.name(), null, entry.relativePath(), null, entry.studioManaged(),
-                entry.unreadable() ? "code.files.unreadable" : null, null,
-                entry.children().stream().map(CodeSources::fileItem).toList(), entry.kind(), null,
+        return new Item(
+                entry.relativePath(),
+                entry.name(),
+                null,
+                entry.relativePath(),
+                null,
+                entry.studioManaged(),
+                entry.unreadable() ? "code.files.unreadable" : null,
+                null,
+                entry.children().stream().map(CodeSources::fileItem).toList(),
+                entry.kind(),
+                null,
                 entry.fileActionsAllowed());
     }
 
@@ -320,20 +442,45 @@ final class CodeSources extends BorderPane {
         Item target;
         if (document.sourceOrigin() == null) {
             var preferredBranch = openedBranches.get(document.id());
-            target = findSource(items, item -> previewOpenable(item) && item.document().id().equals(document.id())
-                    && (preferredBranch == null || preferredBranch.equals(item.id())));
+            target =
+                    findSource(
+                            items,
+                            item ->
+                                    previewOpenable(item)
+                                            && item.document().id().equals(document.id())
+                                            && (preferredBranch == null
+                                                    || preferredBranch.equals(item.id())));
             if (target == null && preferredBranch != null) {
-                target = findSource(items, item -> previewOpenable(item) && item.document().id().equals(document.id()));
+                target =
+                        findSource(
+                                items,
+                                item ->
+                                        previewOpenable(item)
+                                                && item.document().id().equals(document.id()));
             }
         } else {
-            var sourceId = reference != null && reference.kind() == CodeDocumentRef.Kind.SOLUTION
-                    ? reference.value() : null;
-            target = sourceId == null ? null : findSource(items,
-                    item -> item.solution() != null && sourceId.equals(item.solution().sourceId()));
+            var sourceId =
+                    reference != null && reference.kind() == CodeDocumentRef.Kind.SOLUTION
+                            ? reference.value()
+                            : null;
+            target =
+                    sourceId == null
+                            ? null
+                            : findSource(
+                                    items,
+                                    item ->
+                                            item.solution() != null
+                                                    && sourceId.equals(item.solution().sourceId()));
             if (target == null) {
-                target = findSource(items, item -> (item.fileKind() == ProjectFiles.Kind.FILE
-                        || item.solution() != null && item.solution().sourceId() != null)
-                        && document.path().equals(item.path()));
+                target =
+                        findSource(
+                                items,
+                                item ->
+                                        (item.fileKind() == ProjectFiles.Kind.FILE
+                                                        || item.solution() != null
+                                                                && item.solution().sourceId()
+                                                                        != null)
+                                                && document.path().equals(item.path()));
             }
         }
         if (target == null) {
@@ -396,7 +543,8 @@ final class CodeSources extends BorderPane {
 
     private TreeItem<Item> makeBranch(Item item, String query) {
         var branch = new TreeItem<>(item);
-        boolean matches = query.isEmpty() || contains(label(item), query) || contains(item.path(), query);
+        boolean matches =
+                query.isEmpty() || contains(label(item), query) || contains(item.path(), query);
         for (var child : item.children()) {
             var result = makeBranch(child, matches ? "" : query);
             if (result != null) {
@@ -422,9 +570,13 @@ final class CodeSources extends BorderPane {
         }
         setShown(status, !available || noMatches);
         if (!available) {
-            status.setText(appearance.text(fileBrowser ? "code.files.empty" : "code.sources.unavailable.detail"));
+            status.setText(
+                    appearance.text(
+                            fileBrowser ? "code.files.empty" : "code.sources.unavailable.detail"));
         } else if (noMatches) {
-            status.setText(appearance.text(fileBrowser ? "code.files.noMatches" : "code.sources.noMatches"));
+            status.setText(
+                    appearance.text(
+                            fileBrowser ? "code.files.noMatches" : "code.sources.noMatches"));
         }
     }
 
@@ -444,12 +596,13 @@ final class CodeSources extends BorderPane {
             summaries.add(appearance.text("code.solution.partial"));
             details.add(appearance.text("code.solution.partial.detail"));
         }
-        solution.organizationFailure().ifPresent(failure -> {
-            final var message = appearance.text("code.solution.fallback");
-            summaries.add(message);
-            details.add(message);
-            details.add(solutionIssue(failure));
-        });
+        solution.organizationFailure()
+                .ifPresent(failure -> {
+                    final var message = appearance.text("code.solution.fallback");
+                    summaries.add(message);
+                    details.add(message);
+                    details.add(solutionIssue(failure));
+                });
         if (summaries.isEmpty() && !available) {
             final var message = appearance.text("code.solution.empty");
             summaries.add(message);
@@ -463,7 +616,11 @@ final class CodeSources extends BorderPane {
         solution.diagnostics().forEach(diagnostic -> details.add(solutionIssue(diagnostic)));
         for (final var target : solution.targets()) {
             for (final var diagnostic : target.diagnostics()) {
-                details.add(appearance.text("code.solution.targetDetail", targetName(target.id()), solutionIssue(diagnostic)));
+                details.add(
+                        appearance.text(
+                                "code.solution.targetDetail",
+                                targetName(target.id()),
+                                solutionIssue(diagnostic)));
             }
         }
         final var description = String.join("\n", details);
@@ -475,32 +632,39 @@ final class CodeSources extends BorderPane {
     }
 
     private static String solutionIssue(ProjectSolution.Diagnostic diagnostic) {
-        return diagnostic.detail().map(detail -> diagnostic.message() + "\n" + detail).orElse(diagnostic.message());
+        return diagnostic
+                .detail()
+                .map(detail -> diagnostic.message() + "\n" + detail)
+                .orElse(diagnostic.message());
     }
 
     private String targetName(String id) {
-        return "production".equals(id) ? appearance.text("code.solution.production")
+        return "production".equals(id)
+                ? appearance.text("code.solution.production")
                 : appearance.text("code.solution.testTarget", id);
     }
 
     private List<String> solutionContexts(SolutionRow row) {
-        return row.contexts().stream().map(context -> {
-            final var parts = new ArrayList<String>();
-            parts.add(targetName(context.targetId()));
-            if (context.rootRoles().contains(ProjectSolution.RootRole.SOURCE)) {
-                parts.add(appearance.text("code.solution.source"));
-            }
-            if (context.rootRoles().contains(ProjectSolution.RootRole.SUPPORT)) {
-                parts.add(appearance.text("code.solution.support"));
-            }
-            if (context.entrypoint()) {
-                parts.add(appearance.text("code.solution.entrypoint"));
-            }
-            if (context.role().orElse(null) == ProjectSolution.SourceRole.MODULE_SURFACE) {
-                parts.add(appearance.text("code.solution.surface"));
-            }
-            return String.join(" · ", parts);
-        }).distinct().toList();
+        return row.contexts().stream()
+                .map(context -> {
+                    final var parts = new ArrayList<String>();
+                    parts.add(targetName(context.targetId()));
+                    if (context.rootRoles().contains(ProjectSolution.RootRole.SOURCE)) {
+                        parts.add(appearance.text("code.solution.source"));
+                    }
+                    if (context.rootRoles().contains(ProjectSolution.RootRole.SUPPORT)) {
+                        parts.add(appearance.text("code.solution.support"));
+                    }
+                    if (context.entrypoint()) {
+                        parts.add(appearance.text("code.solution.entrypoint"));
+                    }
+                    if (context.role().orElse(null) == ProjectSolution.SourceRole.MODULE_SURFACE) {
+                        parts.add(appearance.text("code.solution.surface"));
+                    }
+                    return String.join(" · ", parts);
+                })
+                .distinct()
+                .toList();
     }
 
     ObservableValue<TreeItem<Item>> selectedItemProperty() {
@@ -533,9 +697,14 @@ final class CodeSources extends BorderPane {
     private SelectionInfo fileSelection(Item item) {
         final var icons = new ArrayList<CodeIcon>();
         icons.add(fileIcon(item.fileKind()));
-        String text = appearance.text("code.files.selected", item.path(), fileTypeName(item.fileKind()));
+        String text =
+                appearance.text("code.files.selected", item.path(), fileTypeName(item.fileKind()));
         if (item.readOnly()) {
-            text = appearance.text("code.sources.rowStatus", text, appearance.text("code.files.studioManaged"));
+            text =
+                    appearance.text(
+                            "code.sources.rowStatus",
+                            text,
+                            appearance.text("code.files.studioManaged"));
             icons.add(CodeIcon.LOCK_BADGE);
         }
         if (item.error() != null) {
@@ -551,13 +720,18 @@ final class CodeSources extends BorderPane {
         final var group = String.join(" › ", row.groups());
         if (item.path() != null) {
             parts.add(item.path());
-            parts.add(group.isEmpty() ? appearance.text("code.solution.ungrouped")
-                    : appearance.text("code.footer.group", group));
+            parts.add(
+                    group.isEmpty()
+                            ? appearance.text("code.solution.ungrouped")
+                            : appearance.text("code.footer.group", group));
         } else {
             parts.add(group.isEmpty() ? label(item) : group);
             if (row.groupKind() != null) {
-                parts.add(appearance.text(row.groupKind() == ProjectSolution.GroupKind.UNIT
-                        ? "code.footer.languageUnit" : "code.footer.container"));
+                parts.add(
+                        appearance.text(
+                                row.groupKind() == ProjectSolution.GroupKind.UNIT
+                                        ? "code.footer.languageUnit"
+                                        : "code.footer.container"));
             }
         }
         if (!parts.contains(projectName())) {
@@ -587,17 +761,23 @@ final class CodeSources extends BorderPane {
     }
 
     private static CodeIcon solutionIcon(Item item) {
-        return item.path() != null ? CodeIcon.FILE
-                : item.solution().groupKind() == ProjectSolution.GroupKind.UNIT ? CodeIcon.MODULE : CodeIcon.FILES;
+        return item.path() != null
+                ? CodeIcon.FILE
+                : item.solution().groupKind() == ProjectSolution.GroupKind.UNIT
+                        ? CodeIcon.MODULE
+                        : CodeIcon.FILES;
     }
 
     private static boolean isSurface(SolutionRow row) {
-        return row.contexts().stream().anyMatch(context ->
-                context.role().orElse(null) == ProjectSolution.SourceRole.MODULE_SURFACE);
+        return row.contexts().stream()
+                .anyMatch(context ->
+                        context.role().orElse(null) == ProjectSolution.SourceRole.MODULE_SURFACE);
     }
 
     private static boolean isSupport(SolutionRow row) {
-        return row.contexts().stream().anyMatch(context -> context.rootRoles().contains(ProjectSolution.RootRole.SUPPORT));
+        return row.contexts().stream()
+                .anyMatch(
+                        context -> context.rootRoles().contains(ProjectSolution.RootRole.SUPPORT));
     }
 
     private static boolean isEntrypoint(SolutionRow row) {
@@ -614,11 +794,12 @@ final class CodeSources extends BorderPane {
     }
 
     private String fileTypeName(ProjectFiles.Kind kind) {
-        return appearance.text(switch (kind) {
-            case DIRECTORY -> "code.files.folder";
-            case FILE -> "code.files.file";
-            case UNKNOWN -> "code.files.entry";
-        });
+        return appearance.text(
+                switch (kind) {
+                    case DIRECTORY -> "code.files.folder";
+                    case FILE -> "code.files.file";
+                    case UNKNOWN -> "code.files.entry";
+                });
     }
 
     private String errorStatus(Item item) {
@@ -655,16 +836,24 @@ final class CodeSources extends BorderPane {
 
     List<String> solutionSourceIds(String path) {
         if (solution == null) return List.of();
-        return solution.occurrences().stream().map(ProjectSolution.Occurrence::source)
+        return solution.occurrences().stream()
+                .map(ProjectSolution.Occurrence::source)
                 .filter(source -> path.equals(source.relativePath()))
-                .map(ProjectSolution.Source::id).distinct().toList();
+                .map(ProjectSolution.Source::id)
+                .distinct()
+                .toList();
     }
 
     List<String> solutionImpact(String path) {
         if (solution == null) return List.of();
-        return solution.occurrences().stream().filter(occurrence -> path.equals(occurrence.source().relativePath()))
-                .flatMap(occurrence -> solutionContexts(new SolutionRow(null, List.of(), occurrence.participations())).stream())
-                .distinct().toList();
+        return solution.occurrences().stream()
+                .filter(occurrence -> path.equals(occurrence.source().relativePath()))
+                .flatMap(occurrence ->
+                        solutionContexts(
+                                new SolutionRow(null, List.of(), occurrence.participations()))
+                                .stream())
+                .distinct()
+                .toList();
     }
 
     private static boolean previewOpenable(Item item) {
@@ -672,9 +861,12 @@ final class CodeSources extends BorderPane {
     }
 
     private boolean openable(Item item) {
-        return previewOpenable(item) || openSource != null && item != null && item.error() == null
-                && (item.fileKind() == ProjectFiles.Kind.FILE
-                || item.solution() != null && item.solution().sourceId() != null);
+        return previewOpenable(item)
+                || openSource != null
+                        && item != null
+                        && item.error() == null
+                        && (item.fileKind() == ProjectFiles.Kind.FILE
+                                || item.solution() != null && item.solution().sourceId() != null);
     }
 
     private void open(Item item, Consumer<CodeDocuments.Document> callback) {
@@ -722,7 +914,9 @@ final class CodeSources extends BorderPane {
             super(appearance);
             setOnContextMenuRequested(event -> showContextMenu(event, this, getItem()));
             setOnMouseClicked(event -> {
-                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && openable(getItem())) {
+                if (event.getButton() == MouseButton.PRIMARY
+                        && event.getClickCount() == 2
+                        && openable(getItem())) {
                     open.accept(getItem());
                     event.consume();
                 }
@@ -748,11 +942,18 @@ final class CodeSources extends BorderPane {
                 details.add(fileTypeName(item.fileKind()));
                 icon = fileIcon(item.fileKind());
             } else {
-                icon = item.document() == null && item.path() == null ? CodeIcon.FILES : CodeIcon.FILE;
+                icon =
+                        item.document() == null && item.path() == null
+                                ? CodeIcon.FILES
+                                : CodeIcon.FILE;
             }
             if (item.readOnly()) {
                 statuses.add(Status.READ_ONLY);
-                details.add(appearance.text(item.fileKind() == null ? "code.documents.readOnly" : "code.files.studioManaged"));
+                details.add(
+                        appearance.text(
+                                item.fileKind() == null
+                                        ? "code.documents.readOnly"
+                                        : "code.files.studioManaged"));
             } else if (item.document() != null) {
                 details.add(appearance.text("code.sources.editable"));
                 if (modifiedDocument.test(item.document().id())) {
@@ -768,8 +969,11 @@ final class CodeSources extends BorderPane {
             if (observation != null) {
                 observation.issues().describeAnalysis(appearance, statuses, details);
             }
-            descendantIssues.getOrDefault(item.id(), Issues.NONE).describe(appearance, statuses, details);
-            descendantDiagnostics.getOrDefault(item.id(), Issues.NONE)
+            descendantIssues
+                    .getOrDefault(item.id(), Issues.NONE)
+                    .describe(appearance, statuses, details);
+            descendantDiagnostics
+                    .getOrDefault(item.id(), Issues.NONE)
                     .describeDescendantAnalysis(appearance, statuses, details);
             return new Row(name, icon, statuses, details);
         }
@@ -777,7 +981,9 @@ final class CodeSources extends BorderPane {
 
     private static CodeIcon primarySolutionIcon(SolutionRow row, boolean source) {
         if (!source) {
-            return row.groupKind() == ProjectSolution.GroupKind.UNIT ? CodeIcon.MODULE : CodeIcon.FILES;
+            return row.groupKind() == ProjectSolution.GroupKind.UNIT
+                    ? CodeIcon.MODULE
+                    : CodeIcon.FILES;
         }
         if (isSurface(row)) {
             return CodeIcon.SURFACE_FILE;

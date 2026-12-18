@@ -6,8 +6,7 @@ import com.tngtech.archunit.core.domain.JavaClass;
 final class PbsModuleOrigins {
     static final String PBS_GRADLE_PATH = ":prometeu-compiler:frontends:prometeu-frontend-pbs";
 
-    private PbsModuleOrigins() {
-    }
+    private PbsModuleOrigins() {}
 
     static boolean isPbsModule(final JavaClass javaClass) {
         return uriContains(javaClass, "/prometeu-frontend-pbs/")
@@ -26,30 +25,29 @@ final class PbsModuleOrigins {
 
     static DescribedPredicate<JavaClass> fromPbsModule() {
         return DescribedPredicate.describe(
-                "originate from the PBS frontend module",
-                PbsModuleOrigins::isPbsModule);
+                "originate from the PBS frontend module", PbsModuleOrigins::isPbsModule);
     }
 
     static DescribedPredicate<JavaClass> fromRegistryModule() {
         return DescribedPredicate.describe(
-                "originate from the frontend registry module",
-                PbsModuleOrigins::isRegistryModule);
+                "originate from the frontend registry module", PbsModuleOrigins::isRegistryModule);
     }
 
     static DescribedPredicate<JavaClass> fromFrontendApiModule() {
         return DescribedPredicate.describe(
-                "originate from the frontend-api module",
-                PbsModuleOrigins::isFrontendApiModule);
+                "originate from the frontend-api module", PbsModuleOrigins::isFrontendApiModule);
     }
 
     static String sourceUri(final JavaClass javaClass) {
-        return javaClass.getSource()
+        return javaClass
+                .getSource()
                 .map(source -> normalize(source.getUri().toString()))
                 .orElse("<no source>");
     }
 
     private static boolean uriContains(final JavaClass javaClass, final String fragment) {
-        return javaClass.getSource()
+        return javaClass
+                .getSource()
                 .map(source -> normalize(source.getUri().toString()).contains(fragment))
                 .orElse(false);
     }

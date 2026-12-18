@@ -1,17 +1,15 @@
 package p.studio.compiler.source.diagnostics;
 
+import java.util.*;
 import p.studio.compiler.source.Span;
 import p.studio.utilities.structures.ReadOnlyCollection;
-
-import java.util.*;
 
 public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
     private final ArrayList<Diagnostic> diagnostics = new ArrayList<>();
     private int errorCount = 0;
     private int warningCount = 0;
 
-    protected DiagnosticSink() {
-    }
+    protected DiagnosticSink() {}
 
     public static DiagnosticSink empty() {
         return new DiagnosticSink();
@@ -53,15 +51,16 @@ public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
             final String message,
             final Span span,
             final List<RelatedSpan> related) {
-        return report(new Diagnostic(
-                Objects.requireNonNull(severity),
-                Objects.requireNonNull(code),
-                Objects.requireNonNull(phase),
-                Objects.requireNonNull(templateId),
-                Map.copyOf(Objects.requireNonNull(placeholders)),
-                Objects.requireNonNull(message),
-                Objects.requireNonNull(span),
-                List.copyOf(Objects.requireNonNull(related))));
+        return report(
+                new Diagnostic(
+                        Objects.requireNonNull(severity),
+                        Objects.requireNonNull(code),
+                        Objects.requireNonNull(phase),
+                        Objects.requireNonNull(templateId),
+                        Map.copyOf(Objects.requireNonNull(placeholders)),
+                        Objects.requireNonNull(message),
+                        Objects.requireNonNull(span),
+                        List.copyOf(Objects.requireNonNull(related))));
     }
 
     public DiagnosticSink error(
@@ -70,7 +69,14 @@ public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
             final Map<String, String> placeholders,
             final String message,
             final Span span) {
-        return report(Severity.Error, code, DiagnosticPhase.fromCode(code), templateId, placeholders, message, span);
+        return report(
+                Severity.Error,
+                code,
+                DiagnosticPhase.fromCode(code),
+                templateId,
+                placeholders,
+                message,
+                span);
     }
 
     public DiagnosticSink error(
@@ -80,7 +86,15 @@ public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
             final String message,
             final Span span,
             final List<RelatedSpan> related) {
-        return report(Severity.Error, code, DiagnosticPhase.fromCode(code), templateId, placeholders, message, span, related);
+        return report(
+                Severity.Error,
+                code,
+                DiagnosticPhase.fromCode(code),
+                templateId,
+                placeholders,
+                message,
+                span,
+                related);
     }
 
     public DiagnosticSink error(
@@ -101,7 +115,8 @@ public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
             final String message,
             final Span span,
             final List<RelatedSpan> related) {
-        return report(Severity.Error, code, phase, templateId, placeholders, message, span, related);
+        return report(
+                Severity.Error, code, phase, templateId, placeholders, message, span, related);
     }
 
     public DiagnosticSink warning(
@@ -110,7 +125,14 @@ public class DiagnosticSink implements ReadOnlyCollection<Diagnostic> {
             final Map<String, String> placeholders,
             final String message,
             final Span span) {
-        return report(Severity.Warning, code, DiagnosticPhase.fromCode(code), templateId, placeholders, message, span);
+        return report(
+                Severity.Warning,
+                code,
+                DiagnosticPhase.fromCode(code),
+                templateId,
+                placeholders,
+                message,
+                span);
     }
 
     public DiagnosticSink warning(

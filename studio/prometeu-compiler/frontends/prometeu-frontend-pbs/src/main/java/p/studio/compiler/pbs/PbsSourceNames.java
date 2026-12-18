@@ -12,11 +12,17 @@ public final class PbsSourceNames {
     public static String project(String name) {
         var diagnostics = DiagnosticSink.empty();
         var tokens = PbsLexer.lex(name, new FileId(0), diagnostics);
-        if (diagnostics.isEmpty() && tokens.size() == 2
+        if (diagnostics.isEmpty()
+                && tokens.size() == 2
                 && tokens.getFirst().kind() == PbsTokenKind.IDENTIFIER
                 && tokens.getFirst().lexeme().equals(name)) return name;
-        return "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+        return "\""
+                + name.replace("\\", "\\\\")
+                        .replace("\"", "\\\"")
+                        .replace("\n", "\\n")
+                        .replace("\r", "\\r")
+                        .replace("\t", "\\t")
+                + "\"";
     }
 
     /** The ordinary string-literal decoder shared by expressions and project names. */
@@ -26,7 +32,10 @@ public final class PbsSourceNames {
         var result = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char value = raw.charAt(i);
-            if (value != '\\' || i + 1 >= raw.length()) { result.append(value); continue; }
+            if (value != '\\' || i + 1 >= raw.length()) {
+                result.append(value);
+                continue;
+            }
             char next = raw.charAt(++i);
             switch (next) {
                 case 'n' -> result.append('\n');

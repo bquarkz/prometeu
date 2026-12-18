@@ -1,11 +1,7 @@
 package p.studio.lsp.messages;
 
 public record BaselineCodeActionDiagnostic(
-        String code,
-        int startLine,
-        int startCharacter,
-        int endLine,
-        int endCharacter) {
+        String code, int startLine, int startCharacter, int endLine, int endCharacter) {
 
     public BaselineCodeActionDiagnostic {
         code = code == null ? "" : code.trim();

@@ -26,7 +26,8 @@ public record PackerRuntimeWalkFile(
             throw new IllegalArgumentException("lastModified must be non-negative");
         }
         fingerprint = fingerprint == null || fingerprint.isBlank() ? null : fingerprint;
-        final Optional<byte[]> safeContentBytes = Objects.requireNonNull(contentBytes, "contentBytes");
+        final Optional<byte[]> safeContentBytes =
+                Objects.requireNonNull(contentBytes, "contentBytes");
         contentBytes = safeContentBytes.map(byte[]::clone);
         metadata = Map.copyOf(new LinkedHashMap<>(Objects.requireNonNull(metadata, "metadata")));
         diagnostics = List.copyOf(Objects.requireNonNull(diagnostics, "diagnostics"));

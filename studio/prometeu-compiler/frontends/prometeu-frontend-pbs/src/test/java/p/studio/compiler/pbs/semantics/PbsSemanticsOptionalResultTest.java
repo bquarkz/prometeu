@@ -1,17 +1,18 @@
 package p.studio.compiler.pbs.semantics;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class PbsSemanticsOptionalResultTest {
 
     @Test
     void shouldValidateOptionalAndResultFlowRules() {
-        final var source = """
+        final var source =
+                """
                 declare error ErrA { Fail; }
                 declare error ErrB { Oops; }
 
@@ -33,13 +34,35 @@ class PbsSemanticsOptionalResultTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_NONE_WITHOUT_EXPECTED_OPTIONAL.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_ELSE_NON_OPTIONAL_LEFT.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_RESULT_PROPAGATE_ERROR_MISMATCH.name())));
-        assertTrue(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_NONE_WITHOUT_EXPECTED_OPTIONAL
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_ELSE_NON_OPTIONAL_LEFT
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_RESULT_PROPAGATE_ERROR_MISMATCH
+                                                        .name())));
+        assertTrue(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH
+                                                        .name())));
     }
 }

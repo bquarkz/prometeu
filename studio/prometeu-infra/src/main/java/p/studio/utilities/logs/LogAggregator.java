@@ -1,8 +1,7 @@
 package p.studio.utilities.logs;
 
-import org.slf4j.Logger;
-
 import java.util.function.Consumer;
+import org.slf4j.Logger;
 
 public interface LogAggregator {
     static LogAggregator empty() {
@@ -18,10 +17,16 @@ public interface LogAggregator {
     }
 
     LogAggregator using(Logger logger);
+
     void trace(String msg);
+
     void debug(String msg);
+
     void info(String msg);
+
     void warn(String msg);
+
     void error(String msg);
+
     void error(String msg, Throwable t);
 }

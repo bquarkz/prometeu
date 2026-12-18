@@ -1,28 +1,16 @@
 package p.studio.compiler.pbs;
 
+import java.util.ArrayList;
+import java.util.List;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public final class PbsCallHierarchy {
-    private PbsCallHierarchy() {
-    }
+    private PbsCallHierarchy() {}
 
-    public record Callable(
-            String name,
-            boolean method,
-            int startOffset,
-            int endOffset) {
-    }
+    public record Callable(String name, boolean method, int startOffset, int endOffset) {}
 
-    public record CallSite(
-            Callable caller,
-            Callable callee,
-            int startOffset,
-            int endOffset) {
-    }
+    public record CallSite(Callable caller, Callable callee, int startOffset, int endOffset) {}
 
     public static List<Callable> prepare(final PbsAst.File ast, final int offset) {
         Callable best = null;
@@ -30,7 +18,9 @@ public final class PbsCallHierarchy {
             if (callable.startOffset() > offset || offset >= callable.endOffset()) {
                 continue;
             }
-            if (best == null || callable.endOffset() - callable.startOffset() < best.endOffset() - best.startOffset()) {
+            if (best == null
+                    || callable.endOffset() - callable.startOffset()
+                            < best.endOffset() - best.startOffset()) {
                 best = callable;
             }
         }
@@ -83,11 +73,12 @@ public final class PbsCallHierarchy {
         return callables;
     }
 
-    private static void collectCallables(final PbsAst.TopDecl topDecl, final List<Callable> callables) {
+    private static void collectCallables(
+            final PbsAst.TopDecl topDecl, final List<Callable> callables) {
         switch (topDecl) {
-            case null -> {
-            }
-            case PbsAst.FunctionDecl functionDecl -> callables.add(callable(functionDecl.name(), false, functionDecl.span()));
+            case null -> {}
+            case PbsAst.FunctionDecl functionDecl ->
+                    callables.add(callable(functionDecl.name(), false, functionDecl.span()));
             case PbsAst.StructDecl structDecl -> {
                 if (structDecl.methods() != null) {
                     for (final PbsAst.FunctionDecl method : structDecl.methods()) {
@@ -113,8 +104,7 @@ public final class PbsCallHierarchy {
                     }
                 }
             }
-            default -> {
-            }
+            default -> {}
         }
     }
 
@@ -140,16 +130,18 @@ public final class PbsCallHierarchy {
         return calls;
     }
 
-    private static Callable resolveCallee(final PbsAst.CallExpr call, final List<Callable> callables) {
+    private static Callable resolveCallee(
+            final PbsAst.CallExpr call, final List<Callable> callables) {
         if (call == null || call.callee() == null) {
             return null;
         }
         final boolean method = call.callee() instanceof PbsAst.MemberExpr;
-        final String name = switch (call.callee()) {
-            case PbsAst.IdentifierExpr identifier -> identifier.name();
-            case PbsAst.MemberExpr member -> member.memberName();
-            default -> null;
-        };
+        final String name =
+                switch (call.callee()) {
+                    case PbsAst.IdentifierExpr identifier -> identifier.name();
+                    case PbsAst.MemberExpr member -> member.memberName();
+                    default -> null;
+                };
         if (name == null) {
             return null;
         }
@@ -238,17 +230,20 @@ public final class PbsCallHierarchy {
         collectCalls(block.tailExpression(), calls);
     }
 
-    private static void collectCalls(final PbsAst.Statement statement, final List<PbsAst.CallExpr> calls) {
+    private static void collectCalls(
+            final PbsAst.Statement statement, final List<PbsAst.CallExpr> calls) {
         switch (statement) {
-            case null -> {
-            }
-            case PbsAst.LetStatement letStatement -> collectCalls(letStatement.initializer(), calls);
-            case PbsAst.ReturnStatement returnStatement -> collectCalls(returnStatement.value(), calls);
+            case null -> {}
+            case PbsAst.LetStatement letStatement ->
+                    collectCalls(letStatement.initializer(), calls);
+            case PbsAst.ReturnStatement returnStatement ->
+                    collectCalls(returnStatement.value(), calls);
             case PbsAst.AssignStatement assignStatement -> {
                 collectCalls(assignStatement.target().expression(), calls);
                 collectCalls(assignStatement.value(), calls);
             }
-            case PbsAst.ExpressionStatement expressionStatement -> collectCalls(expressionStatement.expression(), calls);
+            case PbsAst.ExpressionStatement expressionStatement ->
+                    collectCalls(expressionStatement.expression(), calls);
             case PbsAst.IfStatement ifStatement -> {
                 collectCalls(ifStatement.condition(), calls);
                 collectCalls(ifStatement.thenBlock(), calls);
@@ -265,15 +260,14 @@ public final class PbsCallHierarchy {
                 collectCalls(whileStatement.condition(), calls);
                 collectCalls(whileStatement.body(), calls);
             }
-            default -> {
-            }
+            default -> {}
         }
     }
 
-    private static void collectCalls(final PbsAst.Expression expression, final List<PbsAst.CallExpr> calls) {
+    private static void collectCalls(
+            final PbsAst.Expression expression, final List<PbsAst.CallExpr> calls) {
         switch (expression) {
-            case null -> {
-            }
+            case null -> {}
             case PbsAst.CallExpr callExpr -> {
                 calls.add(callExpr);
                 collectCalls(callExpr.callee(), calls);
@@ -283,12 +277,21 @@ public final class PbsCallHierarchy {
                     }
                 }
             }
-            case PbsAst.ArrayLiteralExpr literal -> literal.elements().forEach(value -> collectCalls(value, calls));
-            case PbsAst.IndexExpr index -> { collectCalls(index.receiver(), calls); collectCalls(index.index(), calls); }
-            case PbsAst.NewExpr value -> value.arguments().forEach(argument -> collectCalls(argument, calls));
+            case PbsAst.ArrayLiteralExpr literal ->
+                    literal.elements().forEach(value -> collectCalls(value, calls));
+            case PbsAst.IndexExpr index -> {
+                collectCalls(index.receiver(), calls);
+                collectCalls(index.index(), calls);
+            }
+            case PbsAst.NewExpr value ->
+                    value.arguments().forEach(argument -> collectCalls(argument, calls));
             case PbsAst.SomeExpr value -> collectCalls(value.value(), calls);
-            case PbsAst.ElseExpr value -> { collectCalls(value.optionalExpression(), calls); collectCalls(value.fallbackExpression(), calls); }
-            case PbsAst.TupleExpr tuple -> tuple.items().forEach(item -> collectCalls(item.expression(), calls));
+            case PbsAst.ElseExpr value -> {
+                collectCalls(value.optionalExpression(), calls);
+                collectCalls(value.fallbackExpression(), calls);
+            }
+            case PbsAst.TupleExpr tuple ->
+                    tuple.items().forEach(item -> collectCalls(item.expression(), calls));
             case PbsAst.MemberExpr memberExpr -> collectCalls(memberExpr.receiver(), calls);
             case PbsAst.BinaryExpr binaryExpr -> {
                 collectCalls(binaryExpr.left(), calls);
@@ -306,16 +309,12 @@ public final class PbsCallHierarchy {
                 collectCalls(applyExpr.callee(), calls);
                 collectCalls(applyExpr.argument(), calls);
             }
-            default -> {
-            }
+            default -> {}
         }
     }
 
     private static boolean matches(
-            final String name,
-            final boolean method,
-            final Span span,
-            final Callable caller) {
+            final String name, final boolean method, final Span span, final Callable caller) {
         final Callable callable = callable(name, method, span);
         return callable != null && sameCallable(callable, caller);
     }

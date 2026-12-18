@@ -23,8 +23,13 @@ final class RecoveryScheduleEvent extends Event {
     public boolean changed;
     public boolean writing;
 
-    static void emit(long session, String phase, long generation, long deadlineNs,
-                     boolean changed, boolean writing) {
+    static void emit(
+            long session,
+            String phase,
+            long generation,
+            long deadlineNs,
+            boolean changed,
+            boolean writing) {
         if (!TYPE.isEnabled()) return;
         var event = new RecoveryScheduleEvent();
         event.session = session;

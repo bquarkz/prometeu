@@ -1,31 +1,28 @@
 package p.studio.compiler.pbs.semantics;
 
-import p.studio.compiler.pbs.ast.PbsAst;
-import p.studio.compiler.source.Span;
-import p.studio.utilities.structures.ReadOnlyList;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.source.Span;
+import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsQuickFixCollector {
     static final String REMOVE_DUPLICATE_TITLE = "Remove duplicate reserved attribute";
     static final String REMOVE_INIT_ALLOWED_ARGUMENTS_TITLE = "Remove InitAllowed arguments";
     private static final String INIT_ALLOWED_REPLACEMENT = "[InitAllowed]";
 
-    private PbsQuickFixCollector() {
-    }
+    private PbsQuickFixCollector() {}
 
-    public static List<PbsQuickFix> collect(
-            final PbsAst.File ast,
-            final boolean interfaceModule) {
+    public static List<PbsQuickFix> collect(final PbsAst.File ast, final boolean interfaceModule) {
         if (ast == null) {
             return List.of();
         }
         final ArrayList<PbsQuickFix> repairs = new ArrayList<>();
         for (final PbsAst.TopDecl topDecl : ast.topDecls()) {
             switch (topDecl) {
-                case PbsAst.FunctionDecl functionDecl -> duplicateDoc(functionDecl.attributes(), repairs);
+                case PbsAst.FunctionDecl functionDecl ->
+                        duplicateDoc(functionDecl.attributes(), repairs);
                 case PbsAst.StructDecl structDecl -> {
                     duplicateDoc(structDecl.attributes(), repairs);
                     for (final PbsAst.FunctionDecl method : structDecl.methods()) {
@@ -58,7 +55,8 @@ public final class PbsQuickFixCollector {
                     if (interfaceModule) {
                         duplicateDoc(builtinTypeDecl.attributes(), repairs);
                         duplicateNamed(builtinTypeDecl.attributes(), "BuiltinType", repairs);
-                        for (final PbsAst.FunctionSignature signature : builtinTypeDecl.signatures()) {
+                        for (final PbsAst.FunctionSignature signature :
+                                builtinTypeDecl.signatures()) {
                             duplicateDoc(signature.attributes(), repairs);
                             duplicateNamed(signature.attributes(), "IntrinsicCall", repairs);
                         }
@@ -71,34 +69,35 @@ public final class PbsQuickFixCollector {
                     duplicateDoc(constDecl.attributes(), repairs);
                     duplicateNamed(constDecl.attributes(), "BuiltinConst", repairs);
                 }
-                default -> {
-                }
+                default -> {}
             }
         }
-        repairs.sort(Comparator
-                .comparingInt(PbsQuickFix::startOffset)
-                .thenComparingInt(PbsQuickFix::endOffset)
-                .thenComparing(PbsQuickFix::diagnosticCode));
+        repairs.sort(
+                Comparator.comparingInt(PbsQuickFix::startOffset)
+                        .thenComparingInt(PbsQuickFix::endOffset)
+                        .thenComparing(PbsQuickFix::diagnosticCode));
         return List.copyOf(repairs);
     }
 
     private static void collectHostSignature(
-            final PbsAst.FunctionSignature signature,
-            final List<PbsQuickFix> repairs) {
+            final PbsAst.FunctionSignature signature, final List<PbsQuickFix> repairs) {
         duplicateDoc(signature.attributes(), repairs);
         duplicateNamed(signature.attributes(), "Host", repairs);
         duplicateNamed(signature.attributes(), "InitAllowed", repairs);
         duplicateNamed(signature.attributes(), "AssetLowering", repairs);
         final List<PbsAst.Attribute> initAllowed = named(signature.attributes(), "InitAllowed");
         if (!initAllowed.isEmpty() && !initAllowed.getFirst().arguments().isEmpty()) {
-            add(repairs, initAllowed.getFirst(), PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
-                    INIT_ALLOWED_REPLACEMENT, REMOVE_INIT_ALLOWED_ARGUMENTS_TITLE);
+            add(
+                    repairs,
+                    initAllowed.getFirst(),
+                    PbsSemanticsErrors.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.name(),
+                    INIT_ALLOWED_REPLACEMENT,
+                    REMOVE_INIT_ALLOWED_ARGUMENTS_TITLE);
         }
     }
 
     private static void duplicateDoc(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final List<PbsQuickFix> repairs) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final List<PbsQuickFix> repairs) {
         duplicateNamed(attributes, "Doc", repairs);
     }
 
@@ -108,14 +107,17 @@ public final class PbsQuickFixCollector {
             final List<PbsQuickFix> repairs) {
         final List<PbsAst.Attribute> matches = named(attributes, name);
         for (int index = 1; index < matches.size(); index++) {
-            add(repairs, matches.get(index), PbsSemanticsErrors.E_SEM_DUPLICATE_RESERVED_ATTRIBUTE.name(),
-                    "", REMOVE_DUPLICATE_TITLE);
+            add(
+                    repairs,
+                    matches.get(index),
+                    PbsSemanticsErrors.E_SEM_DUPLICATE_RESERVED_ATTRIBUTE.name(),
+                    "",
+                    REMOVE_DUPLICATE_TITLE);
         }
     }
 
     private static List<PbsAst.Attribute> named(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String name) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String name) {
         final ArrayList<PbsAst.Attribute> matches = new ArrayList<>();
         if (attributes == null) {
             return matches;

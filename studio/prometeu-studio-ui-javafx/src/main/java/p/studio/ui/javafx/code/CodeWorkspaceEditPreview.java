@@ -19,7 +19,8 @@ final class CodeWorkspaceEditPreview extends VBox {
     private final TextArea before;
     private final TextArea after;
 
-    CodeWorkspaceEditPreview(AppearanceContext appearance, String controlId, List<WorkspaceFileEdit> files) {
+    CodeWorkspaceEditPreview(
+            AppearanceContext appearance, String controlId, List<WorkspaceFileEdit> files) {
         super(8);
         before = textArea(controlId + "-before");
         after = textArea(controlId + "-after");
@@ -35,21 +36,34 @@ final class CodeWorkspaceEditPreview extends VBox {
         paths.setMaxWidth(Double.MAX_VALUE);
         ranges.setMaxWidth(Double.MAX_VALUE);
         for (var file : files) {
-            paths.getItems().add(appearance.text("code.workspaceEdit.fileSummary", file.path(), file.edits().size()));
+            paths.getItems()
+                    .add(
+                            appearance.text(
+                                    "code.workspaceEdit.fileSummary",
+                                    file.path(),
+                                    file.edits().size()));
         }
-        var comparison = new SplitPane(column(appearance.text("code.workspaceEdit.before"), before),
-                column(appearance.text("code.workspaceEdit.after"), after));
+        var comparison =
+                new SplitPane(
+                        column(appearance.text("code.workspaceEdit.before"), before),
+                        column(appearance.text("code.workspaceEdit.after"), after));
         VBox.setVgrow(comparison, Priority.ALWAYS);
         getChildren().addAll(fileLabel, paths, rangeLabel, ranges, comparison);
         setPrefSize(840, 420);
-        paths.getSelectionModel().selectedIndexProperty().addListener((observable, old, selected) -> {
-            if (selected.intValue() >= 0) display(appearance, files.get(selected.intValue()));
-        });
+        paths.getSelectionModel()
+                .selectedIndexProperty()
+                .addListener((observable, old, selected) -> {
+                    if (selected.intValue() >= 0)
+                        display(appearance, files.get(selected.intValue()));
+                });
         paths.getSelectionModel().selectFirst();
     }
 
     private void display(AppearanceContext appearance, WorkspaceFileEdit file) {
-        var edits = file.edits().stream().sorted(Comparator.comparingInt(WorkspaceTextEdit::start)).toList();
+        var edits =
+                file.edits().stream()
+                        .sorted(Comparator.comparingInt(WorkspaceTextEdit::start))
+                        .toList();
         var replacement = new StringBuilder(file.text().length());
         var positions = new ArrayList<Integer>();
         var labels = new ArrayList<String>();
@@ -64,7 +78,9 @@ final class CodeWorkspaceEditPreview extends VBox {
                     lineStart = scanned + 1;
                 }
             }
-            labels.add(appearance.text("code.workspaceEdit.location", line, edit.start() - lineStart + 1));
+            labels.add(
+                    appearance.text(
+                            "code.workspaceEdit.location", line, edit.start() - lineStart + 1));
             replacement.append(file.text(), previous, edit.start());
             positions.add(replacement.length());
             replacement.append(edit.newText());
@@ -75,14 +91,15 @@ final class CodeWorkspaceEditPreview extends VBox {
         // Keep only the handler for the displayed file.
         ranges.setOnAction(null);
         ranges.getItems().setAll(labels);
-        Runnable reveal = () -> {
-            int index = ranges.getSelectionModel().getSelectedIndex();
-            if (index < 0) return;
-            var edit = edits.get(index);
-            before.selectRange(edit.start(), edit.end());
-            int start = positions.get(index);
-            after.selectRange(start, start + edit.newText().length());
-        };
+        Runnable reveal =
+                () -> {
+                    int index = ranges.getSelectionModel().getSelectedIndex();
+                    if (index < 0) return;
+                    var edit = edits.get(index);
+                    before.selectRange(edit.start(), edit.end());
+                    int start = positions.get(index);
+                    after.selectRange(start, start + edit.newText().length());
+                };
         ranges.setOnAction(event -> reveal.run());
         ranges.getSelectionModel().selectFirst();
         reveal.run();

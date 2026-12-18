@@ -1,11 +1,5 @@
 package p.studio.app.compiler;
 
-import p.studio.AppMode;
-import p.studio.api.project.ProjectBundledSources;
-import p.studio.api.project.ProjectReference;
-import p.studio.compiler.FrontendRegistryService;
-import p.studio.compiler.models.FrontendBundledSources;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,6 +12,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
+import p.studio.AppMode;
+import p.studio.api.project.ProjectBundledSources;
+import p.studio.api.project.ProjectReference;
+import p.studio.compiler.FrontendRegistryService;
+import p.studio.compiler.models.FrontendBundledSources;
 
 /** Adapts the installed frontend catalogue selected by this project session. */
 public final class CompilerProjectBundledSources implements ProjectBundledSources {
@@ -37,23 +36,32 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
             throw cancelledScan;
         } catch (IOException | RuntimeException failure) {
             final var message = failure.getMessage();
-            return unavailable(message == null ? "The installed source catalogue could not be loaded" : message, checkCancelled);
+            return unavailable(
+                    message == null
+                            ? "The installed source catalogue could not be loaded"
+                            : message,
+                    checkCancelled);
         }
     }
 
-    Optional<InstalledMember> findSource(String sourceId, Runnable checkCancelled) throws IOException {
+    Optional<InstalledMember> findSource(String sourceId, Runnable checkCancelled)
+            throws IOException {
         return project(load(checkCancelled), Optional.of(sourceId), checkCancelled).member();
     }
 
-    public Optional<InstalledSelection> installedSelection(String sourceId, Runnable checkCancelled) throws IOException {
-        return findSource(sourceId, checkCancelled).filter(member -> member.opener().isPresent())
+    public Optional<InstalledSelection> installedSelection(String sourceId, Runnable checkCancelled)
+            throws IOException {
+        return findSource(sourceId, checkCancelled)
+                .filter(member -> member.opener().isPresent())
                 .map(InstalledMember::selection);
     }
 
-    public record DefinitionCandidate(String sourceId, String displayPath, InstalledSelection selection) {}
+    public record DefinitionCandidate(
+            String sourceId, String displayPath, InstalledSelection selection) {}
 
     /** Shortlists installed members. The language bridge must confirm canonical identity. */
-    public List<DefinitionCandidate> definitionCandidates(Path compilerPath, Runnable checkCancelled) throws IOException {
+    public List<DefinitionCandidate> definitionCandidates(
+            Path compilerPath, Runnable checkCancelled) throws IOException {
         final var candidates = new ArrayList<DefinitionCandidate>();
         for (final var module : load(checkCancelled)) {
             final var family = Family.valueOf(module.family().name());
@@ -63,8 +71,14 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
                 checkCancelled.run();
                 final String path = prefix.isEmpty() ? source.name() : prefix + "/" + source.name();
                 if (source.opener().isPresent() && compilerPath.endsWith(path)) {
-                    candidates.add(new DefinitionCandidate(appendId(id + ":source", source.name()), path,
-                            new InstalledSelection(module.family(), module.pathSegments(), source.name())));
+                    candidates.add(
+                            new DefinitionCandidate(
+                                    appendId(id + ":source", source.name()),
+                                    path,
+                                    new InstalledSelection(
+                                            module.family(),
+                                            module.pathSegments(),
+                                            source.name())));
                 }
             }
         }
@@ -73,10 +87,16 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
 
     private List<FrontendBundledSources.Module> load(Runnable checkCancelled) throws IOException {
         checkCancelled.run();
-        final var catalogue = FrontendRegistryService.getFrontendSpec(selection.languageId())
-                .flatMap(spec -> spec.getBundledSources())
-                .orElseThrow(() -> new IOException("The selected frontend does not publish an installed source catalogue"));
-        return catalogue.modules(selection.stdlibVersion(), AppMode.valueOf(selection.target().name()), checkCancelled);
+        final var catalogue =
+                FrontendRegistryService.getFrontendSpec(selection.languageId())
+                        .flatMap(spec -> spec.getBundledSources())
+                        .orElseThrow(() ->
+                                new IOException(
+                                        "The selected frontend does not publish an installed source catalogue"));
+        return catalogue.modules(
+                selection.stdlibVersion(),
+                AppMode.valueOf(selection.target().name()),
+                checkCancelled);
     }
 
     static Runnable cancellationCheck(BooleanSupplier cancelled) {
@@ -87,61 +107,86 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
         };
     }
 
-    public record InstalledSelection(FrontendBundledSources.Family family, List<String> module, String member) {}
+    public record InstalledSelection(
+            FrontendBundledSources.Family family, List<String> module, String member) {}
 
-    record InstalledMember(Family family, String displayPath, Optional<FrontendBundledSources.Opener> opener,
-                           InstalledSelection selection) {}
+    record InstalledMember(
+            Family family,
+            String displayPath,
+            Optional<FrontendBundledSources.Opener> opener,
+            InstalledSelection selection) {}
 
     private record Projection(Snapshot snapshot, Optional<InstalledMember> member) {}
 
-    private Projection project(List<FrontendBundledSources.Module> installed, Optional<String> requestedId,
-                               Runnable checkCancelled) {
+    private Projection project(
+            List<FrontendBundledSources.Module> installed,
+            Optional<String> requestedId,
+            Runnable checkCancelled) {
         Optional<InstalledMember> member = Optional.empty();
         final var modules = new EnumMap<Family, List<Module>>(Family.class);
         final var knownModules = new HashSet<String>();
         for (final var module : installed) {
             checkCancelled.run();
-            final var family = switch (module.family()) {
-                case SDK -> Family.SDK;
-                case CORE -> Family.CORE;
-            };
+            final var family =
+                    switch (module.family()) {
+                        case SDK -> Family.SDK;
+                        case CORE -> Family.CORE;
+                    };
             final var id = moduleId(family, module.pathSegments());
             if (!knownModules.add(id)) {
-                throw new IllegalArgumentException("The installed source catalogue contains a duplicate module");
+                throw new IllegalArgumentException(
+                        "The installed source catalogue contains a duplicate module");
             }
             final var sources = new ArrayList<Source>();
             final var names = new HashSet<String>();
             for (final var source : module.sources()) {
                 checkCancelled.run();
                 if (source.name() == null || source.name().isBlank() || !names.add(source.name())) {
-                    throw new IllegalArgumentException("The installed source catalogue contains an invalid source name");
+                    throw new IllegalArgumentException(
+                            "The installed source catalogue contains an invalid source name");
                 }
-                final var role = switch (source.role()) {
-                    case SOURCE -> Role.SOURCE;
-                    case MODULE_SURFACE -> Role.MODULE_SURFACE;
-                };
+                final var role =
+                        switch (source.role()) {
+                            case SOURCE -> Role.SOURCE;
+                            case MODULE_SURFACE -> Role.MODULE_SURFACE;
+                        };
                 final var sourceId = appendId(id + ":source", source.name());
                 sources.add(new Source(sourceId, source.name(), role));
                 if (requestedId.filter(sourceId::equals).isPresent()) {
                     final var modulePath = String.join("/", module.pathSegments());
-                    final var displayPath = modulePath.isEmpty() ? source.name() : modulePath + "/" + source.name();
-                    member = Optional.of(new InstalledMember(family, displayPath, source.opener(),
-                            new InstalledSelection(module.family(), module.pathSegments(), source.name())));
+                    final var displayPath =
+                            modulePath.isEmpty() ? source.name() : modulePath + "/" + source.name();
+                    member =
+                            Optional.of(
+                                    new InstalledMember(
+                                            family,
+                                            displayPath,
+                                            source.opener(),
+                                            new InstalledSelection(
+                                                    module.family(),
+                                                    module.pathSegments(),
+                                                    source.name())));
                 }
             }
             if (!sources.isEmpty()) {
                 sources.sort(Comparator.comparing(Source::role).thenComparing(Source::name));
-                modules.computeIfAbsent(family, ignored -> new ArrayList<>()).add(new Module(id, module.pathSegments(), sources));
+                modules.computeIfAbsent(family, ignored -> new ArrayList<>())
+                        .add(new Module(id, module.pathSegments(), sources));
             }
         }
         final var roots = new ArrayList<Root>();
         for (final var family : Family.values()) {
             final var familyModules = modules.get(family);
             if (familyModules == null) {
-                roots.add(unavailableRoot(family, "No sources for this family in the selected installed environment"));
+                roots.add(
+                        unavailableRoot(
+                                family,
+                                "No sources for this family in the selected installed environment"));
             } else {
-                familyModules.sort(Comparator.comparing((Module module) -> String.join("/", module.pathSegments()))
-                        .thenComparing(Module::id));
+                familyModules.sort(
+                        Comparator.comparing(
+                                        (Module module) -> String.join("/", module.pathSegments()))
+                                .thenComparing(Module::id));
                 roots.add(new Root(family, State.AVAILABLE, familyModules, Optional.empty()));
             }
         }
@@ -151,7 +196,11 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
 
     private Snapshot unavailable(String diagnostic, Runnable checkCancelled) {
         checkCancelled.run();
-        return new Snapshot(selection, Arrays.stream(Family.values()).map(family -> unavailableRoot(family, diagnostic)).toList());
+        return new Snapshot(
+                selection,
+                Arrays.stream(Family.values())
+                        .map(family -> unavailableRoot(family, diagnostic))
+                        .toList());
     }
 
     private static Root unavailableRoot(Family family, String diagnostic) {
@@ -165,7 +214,8 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
         id = appendId(id, family.name());
         for (final var segment : segments) {
             if (segment.isBlank()) {
-                throw new IllegalArgumentException("The installed source catalogue contains an invalid module path segment");
+                throw new IllegalArgumentException(
+                        "The installed source catalogue contains an invalid module path segment");
             }
             id = appendId(id, segment);
         }

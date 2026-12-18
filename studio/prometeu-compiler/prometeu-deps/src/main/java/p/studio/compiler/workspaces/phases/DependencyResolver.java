@@ -1,5 +1,9 @@
 package p.studio.compiler.workspaces.phases;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.experimental.UtilityClass;
 import org.apache.commons.collections4.CollectionUtils;
 import p.studio.compiler.dtos.PrometeuManifestDTO;
@@ -8,11 +12,6 @@ import p.studio.compiler.workspaces.DependencyReference;
 import p.studio.registry.models.ProjectRef;
 import p.studio.registry.models.Registry;
 import p.studio.registry.utilities.RegistryStore;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
 @UtilityClass
 public final class DependencyResolver {
@@ -26,9 +25,11 @@ public final class DependencyResolver {
 
         final var registryMaybe = RegistryStore.INSTANCE.load(mainProjectRootPathCanon);
         if (registryMaybe.isEmpty()) {
-            issues.report(builder -> builder
-                    .error(true)
-                    .message("[DEPS]: failed to load registry from " + mainProjectRootPathCanon));
+            issues.report(builder ->
+                    builder.error(true)
+                            .message(
+                                    "[DEPS]: failed to load registry from "
+                                            + mainProjectRootPathCanon));
             return List.of();
         }
         final var registry = registryMaybe.get();
@@ -38,11 +39,16 @@ public final class DependencyResolver {
 
             // Resolves each dependency based on its declaration type
             switch (dependency) {
-                case PrometeuManifestDTO.DependencyDeclaration.Local loc -> resolveLocal(loc, mainProjectRootPathCanon, issues, deps);
-                case PrometeuManifestDTO.DependencyDeclaration.Registry reg -> resolveRegistry(reg, registry, issues, deps);
-                default -> issues.report(builder -> builder
-                        .error(true)
-                        .message("[DEPS]: unknown dependency declaration type: " + dependency.getClass().getSimpleName()));
+                case PrometeuManifestDTO.DependencyDeclaration.Local loc ->
+                        resolveLocal(loc, mainProjectRootPathCanon, issues, deps);
+                case PrometeuManifestDTO.DependencyDeclaration.Registry reg ->
+                        resolveRegistry(reg, registry, issues, deps);
+                default ->
+                        issues.report(builder ->
+                                builder.error(true)
+                                        .message(
+                                                "[DEPS]: unknown dependency declaration type: "
+                                                        + dependency.getClass().getSimpleName()));
             }
         }
 
@@ -60,10 +66,12 @@ public final class DependencyResolver {
             final Path pathCanon = pathResolve.toRealPath();
             deps.add(new DependencyReference(pathCanon));
         } catch (IOException e) {
-            issues.report(builder -> builder
-                    .error(true)
-                    .message("[DEPS]: failed to canonicalize dependency path: " + pathResolve)
-                    .exception(e));
+            issues.report(builder ->
+                    builder.error(true)
+                            .message(
+                                    "[DEPS]: failed to canonicalize dependency path: "
+                                            + pathResolve)
+                            .exception(e));
         }
     }
 
@@ -76,9 +84,8 @@ public final class DependencyResolver {
         final var ref = new ProjectRef(reg.name(), reg.version());
         final var canonPath = registry.optional(ref);
         if (canonPath.isEmpty()) {
-            issues.report(builder -> builder
-                    .error(true)
-                    .message("[DEPS]: registry dependency not found: " + ref));
+            issues.report(builder ->
+                    builder.error(true).message("[DEPS]: registry dependency not found: " + ref));
             return;
         }
         deps.add(new DependencyReference(canonPath.get()));

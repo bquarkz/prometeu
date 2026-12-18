@@ -1,21 +1,22 @@
 package p.studio.compiler.pbs;
 
-import org.junit.jupiter.api.Test;
-import p.studio.compiler.source.diagnostics.DiagnosticSink;
-import p.studio.compiler.source.identifiers.FileId;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import p.studio.compiler.models.IRBackendFile;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.identifiers.FileId;
 
 class PbsGoldenArtifactsTest {
 
     @Test
     void frontendIrBackendGoldenMustRemainDeterministic() throws IOException {
-        final var source = """
+        final var source =
+                """
                 fn b(x: int) -> int {
                   return x;
                 }
@@ -39,7 +40,7 @@ class PbsGoldenArtifactsTest {
         assertGolden("golden/frontend-irbackend.txt", firstSnapshot);
     }
 
-    private String renderIrBackendSnapshot(final p.studio.compiler.models.IRBackendFile file) {
+    private String renderIrBackendSnapshot(final IRBackendFile file) {
         final var out = new StringBuilder();
         out.append("callables=").append(file.callableSignatures().size()).append('\n');
         for (var i = 0; i < file.callableSignatures().size(); i++) {
@@ -71,21 +72,27 @@ class PbsGoldenArtifactsTest {
                 out.append("  ")
                         .append(instruction.kind())
                         .append(" calleeId=")
-                        .append(instruction.calleeCallableId() == null ? "-" : instruction.calleeCallableId().getId())
+                        .append(
+                                instruction.calleeCallableId() == null
+                                        ? "-"
+                                        : instruction.calleeCallableId().getId())
                         .append(" intrinsicId=")
-                        .append(instruction.intrinsicCall() == null ? "-" : instruction.intrinsicCall().intrinsicId().getId())
+                        .append(
+                                instruction.intrinsicCall() == null
+                                        ? "-"
+                                        : instruction.intrinsicCall().intrinsicId().getId())
                         .append('\n');
             }
         }
         return out.toString();
     }
 
-    private void assertGolden(
-            final String relativeResourcePath,
-            final String actual) throws IOException {
+    private void assertGolden(final String relativeResourcePath, final String actual)
+            throws IOException {
         final var goldenPath = Path.of("src/test/resources").resolve(relativeResourcePath);
-        final var updateGolden = Boolean.getBoolean("golden.update")
-                || "true".equalsIgnoreCase(System.getenv("GOLDEN_UPDATE"));
+        final var updateGolden =
+                Boolean.getBoolean("golden.update")
+                        || "true".equalsIgnoreCase(System.getenv("GOLDEN_UPDATE"));
         if (!Files.exists(goldenPath)) {
             Files.createDirectories(goldenPath.getParent());
             Files.writeString(goldenPath, actual);

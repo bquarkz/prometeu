@@ -13,7 +13,8 @@ public record AssetStudioSceneBankMetadata(
 
     public AssetStudioSceneBankMetadata {
         layerBindings = List.copyOf(Objects.requireNonNull(layerBindings, "layerBindings"));
-        supportFile = Objects.requireNonNull(supportFile, "supportFile").toAbsolutePath().normalize();
+        supportFile =
+                Objects.requireNonNull(supportFile, "supportFile").toAbsolutePath().normalize();
         if (mapWidth <= 0 || mapHeight <= 0) {
             throw new IllegalArgumentException("map dimensions must be positive");
         }
@@ -29,12 +30,9 @@ public record AssetStudioSceneBankMetadata(
         return layerBindings.stream().filter(AssetStudioSceneLayerBinding::enabled).count();
     }
 
-    public AssetStudioSceneBankMetadata withUpdatedBindings(final List<AssetStudioSceneLayerBinding> assetStudioSceneLayerBindings) {
+    public AssetStudioSceneBankMetadata withUpdatedBindings(
+            final List<AssetStudioSceneLayerBinding> assetStudioSceneLayerBindings) {
         return new AssetStudioSceneBankMetadata(
-                mapWidth,
-                mapHeight,
-                layerCount,
-                assetStudioSceneLayerBindings,
-                supportFile);
+                mapWidth, mapHeight, layerCount, assetStudioSceneLayerBindings, supportFile);
     }
 }

@@ -2,6 +2,7 @@ package p.studio.api.project;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import p.studio.identity.TitleIdentity;
 
 public record ProjectReference(
         String name,
@@ -13,10 +14,16 @@ public record ProjectReference(
         String appId,
         String identitySha256,
         Integer memcardSlots) {
-    public ProjectReference(String name, String version, String languageId, int stdlibVersion,
-            ProjectTarget target, Path rootPath) {
+    public ProjectReference(
+            String name,
+            String version,
+            String languageId,
+            int stdlibVersion,
+            ProjectTarget target,
+            Path rootPath) {
         this(name, version, languageId, stdlibVersion, target, rootPath, null, null, null);
     }
+
     public ProjectReference {
         name = requireText(name, "name");
         version = requireText(version, "version");
@@ -26,7 +33,7 @@ public record ProjectReference(
         }
         Objects.requireNonNull(target, "target");
         rootPath = Objects.requireNonNull(rootPath, "rootPath").toAbsolutePath().normalize();
-        if (appId != null || identitySha256 != null) new p.studio.identity.TitleIdentity(appId, identitySha256);
+        if (appId != null || identitySha256 != null) new TitleIdentity(appId, identitySha256);
         if (memcardSlots != null && (memcardSlots < 1 || memcardSlots > 64))
             throw new IllegalArgumentException("memcard_slots must be in 1..64");
     }

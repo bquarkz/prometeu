@@ -1,17 +1,18 @@
 package p.studio.compiler.pbs.semantics;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 class PbsSemanticsFallthroughTest {
 
     @Test
     void shouldRejectPossibleFallthroughForPlainNonUnitAndResultCallables() {
-        final var source = """
+        final var source =
+                """
                 declare error Err { Fail; }
 
                 fn plainIfBad(flag: bool) -> int {
@@ -32,12 +33,23 @@ class PbsSemanticsFallthroughTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        final var plainFallthroughCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT.name()))
-                .count();
-        final var resultFallthroughCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name()))
-                .count();
+        final var plainFallthroughCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT
+                                                        .name()))
+                        .count();
+        final var resultFallthroughCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT
+                                                        .name()))
+                        .count();
 
         assertEquals(2, plainFallthroughCount);
         assertEquals(1, resultFallthroughCount);
@@ -45,7 +57,8 @@ class PbsSemanticsFallthroughTest {
 
     @Test
     void shouldAllowFallthroughForUnitAndOptionalCallables() {
-        final var source = """
+        final var source =
+                """
                 fn unitOk(flag: bool) -> void {
                   if flag { return; }
                 }
@@ -58,15 +71,27 @@ class PbsSemanticsFallthroughTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT
+                                                        .name())));
     }
 
     @Test
     void shouldAcceptNonFallthroughWhenAllPathsReturn() {
-        final var source = """
+        final var source =
+                """
                 declare enum Mode(Idle, Run);
                 declare error Err { Fail; }
 
@@ -104,15 +129,27 @@ class PbsSemanticsFallthroughTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT.name())));
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors
+                                                        .E_SEM_POSSIBLE_FALLTHROUGH_NON_UNIT
+                                                        .name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT
+                                                        .name())));
     }
 
     @Test
     void shouldTreatTerminalHandleArmsAsCallableCompletion() {
-        final var source = """
+        final var source =
+                """
                 declare enum Mode(Idle, Run);
                 declare error InErr { A; B; }
                 declare error OutErr { Retry; Abort; }
@@ -163,13 +200,19 @@ class PbsSemanticsFallthroughTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        assertFalse(diagnostics.stream().anyMatch(d ->
-                d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name())));
+        assertFalse(
+                diagnostics.stream()
+                        .anyMatch(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT
+                                                        .name())));
     }
 
     @Test
     void shouldKeepFallthroughWhenHandleArmRecoversWithOk() {
-        final var source = """
+        final var source =
+                """
                 declare error InErr { A; B; }
                 declare error OutErr { Retry; Abort; }
 
@@ -200,9 +243,14 @@ class PbsSemanticsFallthroughTest {
 
         new PbsFrontendCompiler().compileFile(new FileId(0), source, diagnostics);
 
-        final var resultFallthroughCount = diagnostics.stream()
-                .filter(d -> d.getCode().equals(PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT.name()))
-                .count();
+        final var resultFallthroughCount =
+                diagnostics.stream()
+                        .filter(d ->
+                                d.getCode()
+                                        .equals(
+                                                PbsSemanticsErrors.E_SEM_POSSIBLE_FALLTHROUGH_RESULT
+                                                        .name()))
+                        .count();
         assertTrue(resultFallthroughCount >= 2);
     }
 }

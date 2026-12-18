@@ -18,6 +18,12 @@ public record ResolvedWorkspace(
     public ProjectDescriptor mainProject() {
         return graph.projectDescriptor(mainProjectId);
     }
-    public String buildTargetId() { return mainProject().getBuildTargetId(); }
-    public TestTargets.Target testTarget() { return mainProject().getTestTarget(); }
+
+    public String buildTargetId() {
+        return mainProject().getBuildTargetId();
+    }
+
+    public TestTargets.Target testTarget() {
+        return mainProject().getTestTarget();
+    }
 }

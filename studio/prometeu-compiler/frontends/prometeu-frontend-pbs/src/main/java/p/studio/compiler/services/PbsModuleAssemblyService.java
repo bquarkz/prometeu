@@ -1,10 +1,14 @@
 package p.studio.compiler.services;
 
-import p.studio.compiler.messages.FESurfaceContext;
-
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.Collections;
+import java.util.function.Function;
 import p.studio.AppMode;
 import p.studio.compiler.PBSDefinitions;
 import p.studio.compiler.messages.BuildingIssueSink;
+import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.messages.FrontendPhaseContext;
 import p.studio.compiler.models.IRGlobalVisibility;
 import p.studio.compiler.models.ProjectDescriptor;
@@ -27,6 +31,7 @@ import p.studio.compiler.pbs.stdlib.StdlibModuleSource;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticPhase;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
 import p.studio.compiler.source.identifiers.ProjectId;
@@ -35,11 +40,6 @@ import p.studio.compiler.source.tables.ModuleReference;
 import p.studio.compiler.source.tables.ModuleTable;
 import p.studio.compiler.source.tables.NameTable;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.function.Function;
 
 final class PbsModuleAssemblyService {
     private final StdlibEnvironmentResolver stdlibEnvironmentResolver;
@@ -51,7 +51,8 @@ final class PbsModuleAssemblyService {
     PbsModuleAssemblyService(
             final StdlibEnvironmentResolver stdlibEnvironmentResolver,
             final InterfaceModuleLoader interfaceModuleLoader,
-            final PbsModuleVisibilityValidator moduleVisibilityValidator, PbsImportedSemanticContextService semanticContexts) {
+            final PbsModuleVisibilityValidator moduleVisibilityValidator,
+            PbsImportedSemanticContextService semanticContexts) {
         this.semanticContexts = semanticContexts;
         this.stdlibEnvironmentResolver = stdlibEnvironmentResolver;
         this.interfaceModuleLoader = interfaceModuleLoader;
@@ -66,22 +67,28 @@ final class PbsModuleAssemblyService {
         return assemble(ctx, nameTable, diagnostics, issues, Optional.empty());
     }
 
-    PbsModuleAssembly assemble(final FrontendPhaseContext ctx, final NameTable nameTable,
-            final DiagnosticSink diagnostics, final BuildingIssueSink issues,
+    PbsModuleAssembly assemble(
+            final FrontendPhaseContext ctx,
+            final NameTable nameTable,
+            final DiagnosticSink diagnostics,
+            final BuildingIssueSink issues,
             final Optional<PbsModuleVisibilityValidator.ModuleCoordinates> requestedModule) {
         if (!(ctx.fileTable instanceof FileTable writableFileTable)) {
-            throw new IllegalStateException("PBS frontend requires writable FileTable for synthetic stdlib sources");
+            throw new IllegalStateException(
+                    "PBS frontend requires writable FileTable for synthetic stdlib sources");
         }
 
         final var parsedSourceFiles = new ArrayList<PbsParsedSourceFile>();
-        final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates = new LinkedHashMap<>();
+        final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                modulesByCoordinates = new LinkedHashMap<>();
         final var moduleTable = new ModuleTable();
         final var moduleIdByFile = new HashMap<FileId, ModuleId>();
         final var failedModuleIds = new HashSet<ModuleId>();
         final var projectIdByName = new HashMap<String, ProjectId>();
-        final var defaultSyntheticOwnerProjectId = ctx.stack.reverseTopologicalOrder.isEmpty()
-                ? null
-                : ctx.stack.reverseTopologicalOrder.getFirst();
+        final var defaultSyntheticOwnerProjectId =
+                ctx.stack.reverseTopologicalOrder.isEmpty()
+                        ? null
+                        : ctx.stack.reverseTopologicalOrder.getFirst();
 
         for (final var projectId : ctx.stack.reverseTopologicalOrder) {
             final var projectDescriptor = ctx.projectTable.get(projectId);
@@ -95,37 +102,85 @@ final class PbsModuleAssemblyService {
                 }
             }
             projectIdByName.putIfAbsent(projectDescriptor.getName(), projectId);
-            consumeProjectSources(projectDescriptor, projectSourceKind, sources, SourceHandle::readUtf8, diagnostics, issues,
-                    modulesByCoordinates, moduleTable, moduleIdByFile, failedModuleIds, parsedSourceFiles);
+            consumeProjectSources(
+                    projectDescriptor,
+                    projectSourceKind,
+                    sources,
+                    SourceHandle::readUtf8,
+                    diagnostics,
+                    issues,
+                    modulesByCoordinates,
+                    moduleTable,
+                    moduleIdByFile,
+                    failedModuleIds,
+                    parsedSourceFiles);
         }
 
         if (ctx.feSurfaceContext().scenePlay() != null) {
-            boolean customFrame = parsedSourceFiles.stream().flatMap(file -> file.ast().topDecls().stream())
-                    .anyMatch(decl -> decl instanceof PbsAst.FunctionDecl fn && fn.lifecycleMarker() == PbsAst.LifecycleMarker.FRAME);
+            boolean customFrame =
+                    parsedSourceFiles.stream()
+                            .flatMap(file -> file.ast().topDecls().stream())
+                            .anyMatch(decl ->
+                                    decl instanceof PbsAst.FunctionDecl fn
+                                            && fn.lifecycleMarker()
+                                                    == PbsAst.LifecycleMarker.FRAME);
             var owner = ctx.stack.reverseTopologicalOrder.getFirst();
             var descriptor = ctx.projectTable.get(owner);
-            String source = customFrame ? "import { ScenePlayDef } from @core:scene;\n"
-                    : PbsScenePlayBootstrap.generate(ctx.feSurfaceContext().experimentalNativeScene());
+            String source =
+                    customFrame
+                            ? "import { ScenePlayDef } from @core:scene;\n"
+                            : PbsScenePlayBootstrap.generate(
+                                    ctx.feSurfaceContext().experimentalNativeScene());
             var relative = Path.of("@generated/play/bootstrap.pbs");
             byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
-            var handle = new SourceHandle(owner, relative, descriptor.getRootPath().resolve(relative), bytes.length, 0,
-                    ignored -> () -> bytes);
+            var handle =
+                    new SourceHandle(
+                            owner,
+                            relative,
+                            descriptor.getRootPath().resolve(relative),
+                            bytes.length,
+                            0,
+                            ignored -> () -> bytes);
             var fileId = writableFileTable.register(handle);
             handle.readBytes().orElseThrow();
             var barrelPath = relative.resolveSibling("mod.barrel");
-            var barrel = new SourceHandle(owner, barrelPath, descriptor.getRootPath().resolve(barrelPath), 0, 0,
-                    ignored -> () -> new byte[0]);
+            var barrel =
+                    new SourceHandle(
+                            owner,
+                            barrelPath,
+                            descriptor.getRootPath().resolve(barrelPath),
+                            0,
+                            0,
+                            ignored -> () -> new byte[0]);
             var barrelId = writableFileTable.register(barrel);
             barrel.readBytes().orElseThrow();
             final var generated = new LinkedHashMap<FileId, SourceHandle>();
             generated.put(barrelId, barrel);
             generated.put(fileId, handle);
-            consumeProjectSources(descriptor, SourceKind.PROJECT, generated, SourceHandle::observedText, diagnostics, issues,
-                    modulesByCoordinates, moduleTable, moduleIdByFile, failedModuleIds, parsedSourceFiles);
+            consumeProjectSources(
+                    descriptor,
+                    SourceKind.PROJECT,
+                    generated,
+                    SourceHandle::observedText,
+                    diagnostics,
+                    issues,
+                    modulesByCoordinates,
+                    moduleTable,
+                    moduleIdByFile,
+                    failedModuleIds,
+                    parsedSourceFiles);
         }
 
-        loadAnimationModules(ctx, writableFileTable, projectIdByName, modulesByCoordinates,
-                parsedSourceFiles, moduleIdByFile, moduleTable, failedModuleIds, diagnostics);
+        loadAnimationModules(
+                ctx,
+                writableFileTable,
+                projectIdByName,
+                modulesByCoordinates,
+                parsedSourceFiles,
+                moduleIdByFile,
+                moduleTable,
+                failedModuleIds,
+                diagnostics);
 
         loadReservedStdlibModules(
                 modulesByCoordinates,
@@ -137,51 +192,83 @@ final class PbsModuleAssemblyService {
                 defaultSyntheticOwnerProjectId,
                 diagnostics,
                 ctx.stdlibVersion(),
-                ctx.target(), ctx.feSurfaceContext(), Optional.empty(), requestedModule);
+                ctx.target(),
+                ctx.feSurfaceContext(),
+                Optional.empty(),
+                requestedModule);
 
-        boolean live = parsedSourceFiles.stream().flatMap(f -> f.ast().imports().stream())
-                .anyMatch(i -> PbsSceneBindings.isModule(i.moduleRef()));
+        boolean live =
+                parsedSourceFiles.stream()
+                        .flatMap(f -> f.ast().imports().stream())
+                        .anyMatch(i -> PbsSceneBindings.isModule(i.moduleRef()));
         if (live) {
             var siblings = new LinkedHashMap<ModuleId, Set<Span>>();
-            modulesByCoordinates.forEach((key, unit) -> siblings.put(moduleId(moduleTable, key),
-                    moduleVisibilityValidator.siblingDeclarations(new PbsModuleVisibilityValidator.ModuleUnit(key,
-                            ReadOnlyList.wrap(unit.sources), ReadOnlyList.wrap(unit.barrels)), nameTable)));
+            modulesByCoordinates.forEach((key, unit) ->
+                    siblings.put(
+                            moduleId(moduleTable, key),
+                            moduleVisibilityValidator.siblingDeclarations(
+                                    new PbsModuleVisibilityValidator.ModuleUnit(
+                                            key,
+                                            ReadOnlyList.wrap(unit.sources),
+                                            ReadOnlyList.wrap(unit.barrels)),
+                                    nameTable)));
             var files = ReadOnlyList.wrap(parsedSourceFiles);
             var scopes = semanticContexts.build(files, moduleTable, siblings);
             var mixins = PBSFrontendPhaseService.mixins(files, scopes, moduleTable, diagnostics);
-            var bindings = PbsSceneBindings.generate(files, moduleTable, mixins, ctx.feSurfaceContext(), diagnostics);
-            loadReservedStdlibModules(modulesByCoordinates, parsedSourceFiles, moduleIdByFile, moduleTable,
-                    writableFileTable, projectIdByName, defaultSyntheticOwnerProjectId, diagnostics,
-                    ctx.stdlibVersion(), ctx.target(), ctx.feSurfaceContext(), Optional.of(bindings), Optional.empty());
+            var bindings =
+                    PbsSceneBindings.generate(
+                            files, moduleTable, mixins, ctx.feSurfaceContext(), diagnostics);
+            loadReservedStdlibModules(
+                    modulesByCoordinates,
+                    parsedSourceFiles,
+                    moduleIdByFile,
+                    moduleTable,
+                    writableFileTable,
+                    projectIdByName,
+                    defaultSyntheticOwnerProjectId,
+                    diagnostics,
+                    ctx.stdlibVersion(),
+                    ctx.target(),
+                    ctx.feSurfaceContext(),
+                    Optional.of(bindings),
+                    Optional.empty());
         }
 
-        final var modules = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>(modulesByCoordinates.size());
+        final var modules =
+                new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>(modulesByCoordinates.size());
         for (final var entry : modulesByCoordinates.entrySet()) {
-            modules.add(new PbsModuleVisibilityValidator.ModuleUnit(
-                    entry.getKey(),
-                    ReadOnlyList.wrap(entry.getValue().sources),
-                    ReadOnlyList.wrap(entry.getValue().barrels)));
+            modules.add(
+                    new PbsModuleVisibilityValidator.ModuleUnit(
+                            entry.getKey(),
+                            ReadOnlyList.wrap(entry.getValue().sources),
+                            ReadOnlyList.wrap(entry.getValue().barrels)));
         }
 
         moduleVisibilityValidator.validate(ReadOnlyList.wrap(modules), nameTable, diagnostics);
         markModulesWithLinkingErrors(diagnostics, moduleIdByFile, failedModuleIds);
 
         var siblingDeclarations = new LinkedHashMap<ModuleId, Set<Span>>();
-        for (var module : modules) siblingDeclarations.put(moduleId(moduleTable, module.coordinates()), moduleVisibilityValidator.siblingDeclarations(module, nameTable));
+        for (var module : modules)
+            siblingDeclarations.put(
+                    moduleId(moduleTable, module.coordinates()),
+                    moduleVisibilityValidator.siblingDeclarations(module, nameTable));
         return new PbsModuleAssembly(
                 ReadOnlyList.wrap(parsedSourceFiles),
                 buildModuleDependencyGraph(parsedSourceFiles, moduleTable),
                 emitModulePool(moduleTable),
                 failedModuleIds,
                 moduleTable,
-                collectGlobalVisibilityByModule(modulesByCoordinates, moduleTable), siblingDeclarations,
+                collectGlobalVisibilityByModule(modulesByCoordinates, moduleTable),
+                siblingDeclarations,
                 ReadOnlyList.wrap(modules));
     }
 
     private Map<ModuleId, Map<String, IRGlobalVisibility>> collectGlobalVisibilityByModule(
-            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates,
+            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                    modulesByCoordinates,
             final ModuleTable moduleTable) {
-        final var visibilityByModule = new LinkedHashMap<ModuleId, Map<String, IRGlobalVisibility>>();
+        final var visibilityByModule =
+                new LinkedHashMap<ModuleId, Map<String, IRGlobalVisibility>>();
         for (final var entry : modulesByCoordinates.entrySet()) {
             final var moduleId = moduleId(moduleTable, entry.getKey());
             final var visibilityByGlobal = new LinkedHashMap<String, IRGlobalVisibility>();
@@ -211,16 +298,20 @@ final class PbsModuleAssemblyService {
             final Function<SourceHandle, Optional<String>> readContent,
             final DiagnosticSink diagnostics,
             final BuildingIssueSink issues,
-            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates,
+            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                    modulesByCoordinates,
             final ModuleTable moduleTable,
             final Map<FileId, ModuleId> moduleIdByFile,
             final Set<ModuleId> failedModuleIds,
             final ArrayList<PbsParsedSourceFile> parsedSourceFiles) {
-        final var inventory = ProjectOrganization.fromAdmittedSources(project, List.copyOf(sources.values()));
-        final var organization = PBSDefinitions.PBS.getProjectPolicy().orElseThrow().describe(inventory, () -> {});
+        final var inventory =
+                ProjectOrganization.fromAdmittedSources(project, List.copyOf(sources.values()));
+        final var organization =
+                PBSDefinitions.PBS.getProjectPolicy().orElseThrow().describe(inventory, () -> {});
         final var units = new HashSet<ProjectOrganization.GroupKey>();
         for (final var group : organization.groups()) {
-            if (group.kind() == ProjectOrganization.GroupKind.UNIT && group.key().owner().equals(inventory.owner())) {
+            if (group.kind() == ProjectOrganization.GroupKind.UNIT
+                    && group.key().owner().equals(inventory.owner())) {
                 units.add(group.key());
             }
         }
@@ -234,20 +325,45 @@ final class PbsModuleAssemblyService {
         for (final var entry : sources.entrySet()) {
             final var fileId = entry.getKey();
             final var source = entry.getValue();
-            final var participation = new Participation(DocumentRef.forPath(source.getCanonPath()), project.getBuildTargetId());
+            final var participation =
+                    new Participation(
+                            DocumentRef.forPath(source.getCanonPath()), project.getBuildTargetId());
             final var placement = placements.get(participation);
-            if (placement == null || ambiguous.contains(participation) || !units.contains(placement.group())) {
-                issues.report(builder -> builder.error(true).code("PBS_PROJECT_ORGANIZATION_INVALID")
-                        .message("Expected one PBS module association for " + source.getCanonPath()));
+            if (placement == null
+                    || ambiguous.contains(participation)
+                    || !units.contains(placement.group())) {
+                issues.report(builder ->
+                        builder.error(true)
+                                .code("PBS_PROJECT_ORGANIZATION_INVALID")
+                                .message(
+                                        "Expected one PBS module association for "
+                                                + source.getCanonPath()));
                 continue;
             }
 
-            readContent.apply(source).ifPresentOrElse(
-                    utf8Content -> consumeSourceFile(placement, sourceKind, source, fileId,
-                            utf8Content, diagnostics, modulesByCoordinates, moduleTable, moduleIdByFile,
-                            failedModuleIds, parsedSourceFiles),
-                    () -> issues.report(builder -> builder.error(true)
-                            .message("Failed to read file content: %s".formatted(source.toString()))));
+            readContent
+                    .apply(source)
+                    .ifPresentOrElse(
+                            utf8Content ->
+                                    consumeSourceFile(
+                                            placement,
+                                            sourceKind,
+                                            source,
+                                            fileId,
+                                            utf8Content,
+                                            diagnostics,
+                                            modulesByCoordinates,
+                                            moduleTable,
+                                            moduleIdByFile,
+                                            failedModuleIds,
+                                            parsedSourceFiles),
+                            () ->
+                                    issues.report(builder ->
+                                            builder.error(true)
+                                                    .message(
+                                                            "Failed to read file content: %s"
+                                                                    .formatted(
+                                                                            source.toString()))));
         }
     }
 
@@ -258,24 +374,30 @@ final class PbsModuleAssemblyService {
             final FileId fileId,
             final String utf8Content,
             final DiagnosticSink diagnostics,
-            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates,
+            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                    modulesByCoordinates,
             final ModuleTable moduleTable,
             final Map<FileId, ModuleId> moduleIdByFile,
             final Set<ModuleId> failedModuleIds,
             final ArrayList<PbsParsedSourceFile> parsedSourceFiles) {
         final var group = association.group();
-        final var coordinates = new PbsModuleVisibilityValidator.ModuleCoordinates(
-                group.owner().name(), ReadOnlyList.wrap(group.segments()));
+        final var coordinates =
+                new PbsModuleVisibilityValidator.ModuleCoordinates(
+                        group.owner().name(), ReadOnlyList.wrap(group.segments()));
         final var moduleId = moduleId(moduleTable, coordinates);
-        final var moduleUnit = modulesByCoordinates.computeIfAbsent(coordinates, ignored -> new MutableModuleUnit());
+        final var moduleUnit =
+                modulesByCoordinates.computeIfAbsent(
+                        coordinates, ignored -> new MutableModuleUnit());
 
         switch (sourceHandle.getExtension()) {
             case "pbs" -> {
                 moduleIdByFile.put(fileId, moduleId);
                 final var parseErrorBaseline = diagnostics.errorCount();
-                final var ast = parseSourceFile(fileId, utf8Content, diagnostics, projectSourceKind);
+                final var ast =
+                        parseSourceFile(fileId, utf8Content, diagnostics, projectSourceKind);
                 moduleUnit.sources.add(new PbsModuleVisibilityValidator.SourceFile(fileId, ast));
-                parsedSourceFiles.add(new PbsParsedSourceFile(fileId, ast, moduleId, projectSourceKind));
+                parsedSourceFiles.add(
+                        new PbsParsedSourceFile(fileId, ast, moduleId, projectSourceKind));
                 if (diagnostics.errorCount() > parseErrorBaseline) {
                     failedModuleIds.add(moduleId);
                 }
@@ -285,59 +407,106 @@ final class PbsModuleAssemblyService {
                 if (association.role() == SourceRole.MODULE_SURFACE) {
                     final var parseErrorBaseline = diagnostics.errorCount();
                     final var barrelAst = parseBarrelFile(fileId, utf8Content, diagnostics);
-                    moduleUnit.barrels.add(new PbsModuleVisibilityValidator.BarrelFile(fileId, barrelAst));
+                    moduleUnit.barrels.add(
+                            new PbsModuleVisibilityValidator.BarrelFile(fileId, barrelAst));
                     if (diagnostics.errorCount() > parseErrorBaseline) {
                         failedModuleIds.add(moduleId);
                     }
                 } else {
-                    p.studio.compiler.source.diagnostics.Diagnostics.error(
+                    Diagnostics.error(
                             diagnostics,
                             PbsLinkErrors.E_LINK_INVALID_BARREL_FILENAME.name(),
                             "Only 'mod.barrel' is allowed as barrel filename",
-                            new Span(fileId, 0, utf8Content.getBytes(StandardCharsets.UTF_8).length));
+                            new Span(
+                                    fileId,
+                                    0,
+                                    utf8Content.getBytes(StandardCharsets.UTF_8).length));
                     failedModuleIds.add(moduleId);
                 }
             }
-            default -> {
-            }
+            default -> {}
         }
     }
 
-    private void loadAnimationModules(FrontendPhaseContext ctx, FileTable files,
-            Map<String,ProjectId> owners, Map<PbsModuleVisibilityValidator.ModuleCoordinates,MutableModuleUnit> modules,
-            ArrayList<PbsParsedSourceFile> parsed, Map<FileId,ModuleId> moduleByFile, ModuleTable table,
-            Set<ModuleId> failed, DiagnosticSink diagnostics) {
-        for(var entry:modules.entrySet()) {
-            var path=entry.getKey().pathSegments();
-            if(path.size()>=2&&path.get(0).equals("generated")&&path.get(1).equals("animations")) {
-                var span=entry.getValue().sources.isEmpty()?Span.none():entry.getValue().sources.getFirst().ast().span();
-                p.studio.compiler.source.diagnostics.Diagnostics.error(diagnostics,"E_LINK_GENERATED_COLLISION",
-                        "generated/animations is reserved for read-only animation projection",span);
-                failed.add(moduleId(table,entry.getKey()));
+    private void loadAnimationModules(
+            FrontendPhaseContext ctx,
+            FileTable files,
+            Map<String, ProjectId> owners,
+            Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modules,
+            ArrayList<PbsParsedSourceFile> parsed,
+            Map<FileId, ModuleId> moduleByFile,
+            ModuleTable table,
+            Set<ModuleId> failed,
+            DiagnosticSink diagnostics) {
+        for (var entry : modules.entrySet()) {
+            var path = entry.getKey().pathSegments();
+            if (path.size() >= 2
+                    && path.get(0).equals("generated")
+                    && path.get(1).equals("animations")) {
+                var span =
+                        entry.getValue().sources.isEmpty()
+                                ? Span.none()
+                                : entry.getValue().sources.getFirst().ast().span();
+                Diagnostics.error(
+                        diagnostics,
+                        "E_LINK_GENERATED_COLLISION",
+                        "generated/animations is reserved for read-only animation projection",
+                        span);
+                failed.add(moduleId(table, entry.getKey()));
             }
         }
-        for(var source:ctx.feSurfaceContext().animations()) {
-            var owner=owners.get(source.projectName());if(owner==null)continue;
-            var generated=PbsAnimationProjection.generate(source);
-            var coordinates=new PbsModuleVisibilityValidator.ModuleCoordinates(source.projectName(),ReadOnlyList.from("generated","animations",generated.moduleName()));
-            if(modules.containsKey(coordinates))continue;
-            var unit=new MutableModuleUnit();var module=moduleId(table,coordinates);
-            byte[] utf8=generated.source().getBytes(StandardCharsets.UTF_8);
-            var file=files.register(new SourceHandle(owner,Path.of("@generated/animations").resolve(generated.moduleName()).resolve("main.pbs"),generated.path(),utf8.length,0,ignored->()->utf8));
+        for (var source : ctx.feSurfaceContext().animations()) {
+            var owner = owners.get(source.projectName());
+            if (owner == null) continue;
+            var generated = PbsAnimationProjection.generate(source);
+            var coordinates =
+                    new PbsModuleVisibilityValidator.ModuleCoordinates(
+                            source.projectName(),
+                            ReadOnlyList.from("generated", "animations", generated.moduleName()));
+            if (modules.containsKey(coordinates)) continue;
+            var unit = new MutableModuleUnit();
+            var module = moduleId(table, coordinates);
+            byte[] utf8 = generated.source().getBytes(StandardCharsets.UTF_8);
+            var file =
+                    files.register(
+                            new SourceHandle(
+                                    owner,
+                                    Path.of("@generated/animations")
+                                            .resolve(generated.moduleName())
+                                            .resolve("main.pbs"),
+                                    generated.path(),
+                                    utf8.length,
+                                    0,
+                                    ignored -> () -> utf8));
             files.get(file).readBytes().orElseThrow();
-            var ast=parseSourceFile(file,generated.source(),diagnostics,SourceKind.PROJECT);
-            unit.sources.add(new PbsModuleVisibilityValidator.SourceFile(file,ast));moduleByFile.put(file,module);
-            parsed.add(new PbsParsedSourceFile(file,ast,module,SourceKind.PROJECT));
-            byte[] barrel=generated.barrel().getBytes(StandardCharsets.UTF_8);
-            var barrelId=files.register(new SourceHandle(owner,Path.of("@generated/animations").resolve(generated.moduleName()).resolve("mod.barrel"),generated.path().resolveSibling("mod.barrel"),barrel.length,0,ignored->()->barrel));
+            var ast = parseSourceFile(file, generated.source(), diagnostics, SourceKind.PROJECT);
+            unit.sources.add(new PbsModuleVisibilityValidator.SourceFile(file, ast));
+            moduleByFile.put(file, module);
+            parsed.add(new PbsParsedSourceFile(file, ast, module, SourceKind.PROJECT));
+            byte[] barrel = generated.barrel().getBytes(StandardCharsets.UTF_8);
+            var barrelId =
+                    files.register(
+                            new SourceHandle(
+                                    owner,
+                                    Path.of("@generated/animations")
+                                            .resolve(generated.moduleName())
+                                            .resolve("mod.barrel"),
+                                    generated.path().resolveSibling("mod.barrel"),
+                                    barrel.length,
+                                    0,
+                                    ignored -> () -> barrel));
             files.get(barrelId).readBytes().orElseThrow();
-            unit.barrels.add(new PbsModuleVisibilityValidator.BarrelFile(barrelId,parseBarrelFile(barrelId,generated.barrel(),diagnostics)));
-            moduleByFile.put(barrelId,module);modules.put(coordinates,unit);
+            unit.barrels.add(
+                    new PbsModuleVisibilityValidator.BarrelFile(
+                            barrelId, parseBarrelFile(barrelId, generated.barrel(), diagnostics)));
+            moduleByFile.put(barrelId, module);
+            modules.put(coordinates, unit);
         }
     }
 
     private void loadReservedStdlibModules(
-            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates,
+            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                    modulesByCoordinates,
             final ArrayList<PbsParsedSourceFile> parsedSourceFiles,
             final Map<FileId, ModuleId> moduleIdByFile,
             final ModuleTable moduleTable,
@@ -346,7 +515,9 @@ final class PbsModuleAssemblyService {
             final ProjectId defaultSyntheticOwnerProjectId,
             final DiagnosticSink diagnostics,
             final int stdlibVersion,
-            final AppMode target, final FESurfaceContext surface, Optional<StdlibModuleSource> bindings,
+            final AppMode target,
+            final FESurfaceContext surface,
+            Optional<StdlibModuleSource> bindings,
             final Optional<PbsModuleVisibilityValidator.ModuleCoordinates> requestedModule) {
         final var stdlibEnvironment = stdlibEnvironmentResolver.resolve(stdlibVersion, target);
         final var pending = new ArrayDeque<PbsModuleVisibilityValidator.ModuleCoordinates>();
@@ -365,37 +536,42 @@ final class PbsModuleAssemblyService {
             }
 
             Optional<StdlibModuleSource> moduleSource;
-            if (moduleCoordinates.project().equals("core") && moduleCoordinates.pathSegments().equals(PbsSceneBankLoader.PATH)) {
+            if (moduleCoordinates.project().equals("core")
+                    && moduleCoordinates.pathSegments().equals(PbsSceneBankLoader.PATH)) {
                 moduleSource = Optional.of(PbsSceneBankLoader.generate(surface));
-            } else if (moduleCoordinates.project().equals("core") && moduleCoordinates.pathSegments().equals(PbsSceneBindings.PATH)) {
+            } else if (moduleCoordinates.project().equals("core")
+                    && moduleCoordinates.pathSegments().equals(PbsSceneBindings.PATH)) {
                 moduleSource = bindings;
             } else {
-                moduleSource = stdlibEnvironment.resolveModule(moduleCoordinates.project(), moduleCoordinates.pathSegments());
+                moduleSource =
+                        stdlibEnvironment.resolveModule(
+                                moduleCoordinates.project(), moduleCoordinates.pathSegments());
             }
             if (moduleSource.isEmpty()) {
                 continue;
             }
 
-            final var syntheticOwnerProjectId = projectIdByName.getOrDefault(moduleCoordinates.project(), defaultSyntheticOwnerProjectId);
+            final var syntheticOwnerProjectId =
+                    projectIdByName.getOrDefault(
+                            moduleCoordinates.project(), defaultSyntheticOwnerProjectId);
             if (syntheticOwnerProjectId == null) {
                 continue;
             }
-            final var loadedModule = interfaceModuleLoader.load(
-                    moduleSource.get(),
-                    syntheticOwnerProjectId,
-                    fileTable,
-                    diagnostics);
+            final var loadedModule =
+                    interfaceModuleLoader.load(
+                            moduleSource.get(), syntheticOwnerProjectId, fileTable, diagnostics);
             final var moduleData = new MutableModuleUnit();
             moduleData.sources.addAll(loadedModule.sourceFiles().asList());
             moduleData.barrels.addAll(loadedModule.barrelFiles().asList());
             modulesByCoordinates.put(loadedModule.coordinates(), moduleData);
             for (final var sourceFile : loadedModule.sourceFiles()) {
                 moduleIdByFile.put(sourceFile.fileId(), moduleId);
-                parsedSourceFiles.add(new PbsParsedSourceFile(
-                        sourceFile.fileId(),
-                        sourceFile.ast(),
-                        moduleId,
-                        SourceKind.SDK_INTERFACE));
+                parsedSourceFiles.add(
+                        new PbsParsedSourceFile(
+                                sourceFile.fileId(),
+                                sourceFile.ast(),
+                                moduleId,
+                                SourceKind.SDK_INTERFACE));
             }
             for (final var barrelFile : loadedModule.barrelFiles()) {
                 moduleIdByFile.put(barrelFile.fileId(), moduleId);
@@ -405,7 +581,8 @@ final class PbsModuleAssemblyService {
     }
 
     private void enqueueReservedImportsFromKnownModules(
-            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit> modulesByCoordinates,
+            final Map<PbsModuleVisibilityValidator.ModuleCoordinates, MutableModuleUnit>
+                    modulesByCoordinates,
             final ArrayDeque<PbsModuleVisibilityValidator.ModuleCoordinates> pending) {
         for (final var moduleUnit : modulesByCoordinates.values()) {
             enqueueReservedImportsFromSourceFiles(moduleUnit.sources, pending);
@@ -421,9 +598,9 @@ final class PbsModuleAssemblyService {
                 if (!isReservedProjectSpace(moduleRef.project())) {
                     continue;
                 }
-                pending.addLast(new PbsModuleVisibilityValidator.ModuleCoordinates(
-                        moduleRef.project(),
-                        moduleRef.pathSegments()));
+                pending.addLast(
+                        new PbsModuleVisibilityValidator.ModuleCoordinates(
+                                moduleRef.project(), moduleRef.pathSegments()));
             }
         }
     }
@@ -438,16 +615,15 @@ final class PbsModuleAssemblyService {
             final DiagnosticSink diagnostics,
             final SourceKind sourceKind) {
         final var tokens = PbsLexer.lex(source, fileId, diagnostics);
-        final var parseMode = sourceKind == SourceKind.SDK_INTERFACE
-                ? PbsParser.ParseMode.INTERFACE_MODULE
-                : PbsParser.ParseMode.ORDINARY;
+        final var parseMode =
+                sourceKind == SourceKind.SDK_INTERFACE
+                        ? PbsParser.ParseMode.INTERFACE_MODULE
+                        : PbsParser.ParseMode.ORDINARY;
         return PbsParser.parse(tokens, fileId, diagnostics, parseMode);
     }
 
     private PbsAst.BarrelFile parseBarrelFile(
-            final FileId fileId,
-            final String source,
-            final DiagnosticSink diagnostics) {
+            final FileId fileId, final String source, final DiagnosticSink diagnostics) {
         final var tokens = PbsLexer.lex(source, fileId, diagnostics);
         return PbsBarrelParser.parse(tokens, fileId, diagnostics);
     }
@@ -471,23 +647,23 @@ final class PbsModuleAssemblyService {
     }
 
     private Map<ModuleId, ReadOnlyList<ModuleId>> buildModuleDependencyGraph(
-            final ArrayList<PbsParsedSourceFile> parsedSourceFiles,
-            final ModuleTable moduleTable) {
+            final ArrayList<PbsParsedSourceFile> parsedSourceFiles, final ModuleTable moduleTable) {
         final Map<ModuleId, LinkedHashSet<ModuleId>> dependenciesByModule = new LinkedHashMap<>();
         for (final var parsedSource : parsedSourceFiles) {
-            final var moduleDependencies = dependenciesByModule.computeIfAbsent(
-                    parsedSource.moduleId(),
-                    ignored -> new LinkedHashSet<>());
+            final var moduleDependencies =
+                    dependenciesByModule.computeIfAbsent(
+                            parsedSource.moduleId(), ignored -> new LinkedHashSet<>());
             for (final var importDecl : parsedSource.ast().imports()) {
                 final var moduleRef = importDecl.moduleRef();
-                moduleDependencies.add(moduleId(moduleTable, moduleRef.project(), moduleRef.pathSegments()));
+                moduleDependencies.add(
+                        moduleId(moduleTable, moduleRef.project(), moduleRef.pathSegments()));
             }
         }
         final Map<ModuleId, ReadOnlyList<ModuleId>> ordered = new LinkedHashMap<>();
         for (final var entry : dependenciesByModule.entrySet()) {
             ordered.put(entry.getKey(), ReadOnlyList.wrap(new ArrayList<>(entry.getValue())));
         }
-        return java.util.Collections.unmodifiableMap(ordered);
+        return Collections.unmodifiableMap(ordered);
     }
 
     private ModuleId moduleId(
@@ -512,7 +688,9 @@ final class PbsModuleAssemblyService {
     }
 
     private static final class MutableModuleUnit {
-        private final ArrayList<PbsModuleVisibilityValidator.SourceFile> sources = new ArrayList<>();
-        private final ArrayList<PbsModuleVisibilityValidator.BarrelFile> barrels = new ArrayList<>();
+        private final ArrayList<PbsModuleVisibilityValidator.SourceFile> sources =
+                new ArrayList<>();
+        private final ArrayList<PbsModuleVisibilityValidator.BarrelFile> barrels =
+                new ArrayList<>();
     }
 }

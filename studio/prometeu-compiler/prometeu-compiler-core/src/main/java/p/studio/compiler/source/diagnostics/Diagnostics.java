@@ -1,19 +1,14 @@
 package p.studio.compiler.source.diagnostics;
 
-import p.studio.compiler.source.Span;
-
 import java.util.List;
 import java.util.Map;
+import p.studio.compiler.source.Span;
 
 public final class Diagnostics {
-    private Diagnostics() {
-    }
+    private Diagnostics() {}
 
     public static DiagnosticSink error(
-            final DiagnosticSink sink,
-            final String code,
-            final String message,
-            final Span span) {
+            final DiagnosticSink sink, final String code, final String message, final Span span) {
         return sink.error(code, code, Map.of(), message, span);
     }
 
@@ -27,10 +22,7 @@ public final class Diagnostics {
     }
 
     public static DiagnosticSink warning(
-            final DiagnosticSink sink,
-            final String code,
-            final String message,
-            final Span span) {
+            final DiagnosticSink sink, final String code, final String message, final Span span) {
         return sink.warning(code, code, Map.of(), message, span);
     }
 

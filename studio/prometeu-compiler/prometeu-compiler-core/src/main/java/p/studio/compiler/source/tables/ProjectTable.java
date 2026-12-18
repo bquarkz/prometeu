@@ -1,14 +1,14 @@
 package p.studio.compiler.source.tables;
 
-import p.studio.compiler.models.ProjectDescriptor;
-import p.studio.compiler.source.identifiers.ProjectId;
-
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import p.studio.compiler.models.ProjectDescriptor;
+import p.studio.compiler.source.identifiers.ProjectId;
 
-public class ProjectTable extends DenseTable<ProjectId, ProjectDescriptor> implements ProjectTableReader {
+public class ProjectTable extends DenseTable<ProjectId, ProjectDescriptor>
+        implements ProjectTableReader {
 
     private final Map<Path, ProjectId> projectIdByPath = new HashMap<>();
 
@@ -18,7 +18,8 @@ public class ProjectTable extends DenseTable<ProjectId, ProjectDescriptor> imple
 
     @Override
     public ProjectId register(final ProjectDescriptor value) {
-        return projectIdByPath.computeIfAbsent(value.getRootPath(), ignored -> super.register(value));
+        return projectIdByPath.computeIfAbsent(
+                value.getRootPath(), ignored -> super.register(value));
     }
 
     @Override

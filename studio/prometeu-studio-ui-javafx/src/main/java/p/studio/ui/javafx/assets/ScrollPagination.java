@@ -1,12 +1,11 @@
 package p.studio.ui.javafx.assets;
 
-import javafx.application.Platform;
-import javafx.scene.control.ProgressIndicator;
-
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import javafx.application.Platform;
+import javafx.scene.control.ProgressIndicator;
 
 /** Keys establish the full scroll range. Virtual cells request metadata by absolute row. */
 final class ScrollPagination<K, T> {
@@ -30,7 +29,9 @@ final class ScrollPagination<K, T> {
         spinner.managedProperty().bind(spinner.visibleProperty());
     }
 
-    ProgressIndicator indicator() { return spinner; }
+    ProgressIndicator indicator() {
+        return spinner;
+    }
 
     void reset(List<K> keys, Function<List<K>, List<T>> read, Consumer<List<T>> display) {
         generation++;
@@ -52,13 +53,18 @@ final class ScrollPagination<K, T> {
         pending++;
         spinner.setVisible(true);
         try {
-            CompletableFuture.supplyAsync(() -> generation == ticket ? reader.apply(page) : List.<T>of(), worker)
-                    .whenComplete((rows, failure) -> Platform.runLater(() -> {
-                        if (ticket != generation) return;
-                        spinner.setVisible(--pending > 0);
-                        if (failure == null) display.accept(rows);
-                        else { requested.remove(start); report.accept(failure); }
-                    }));
+            CompletableFuture.supplyAsync(
+                            () -> generation == ticket ? reader.apply(page) : List.<T>of(), worker)
+                    .whenComplete((rows, failure) ->
+                            Platform.runLater(() -> {
+                                if (ticket != generation) return;
+                                spinner.setVisible(--pending > 0);
+                                if (failure == null) display.accept(rows);
+                                else {
+                                    requested.remove(start);
+                                    report.accept(failure);
+                                }
+                            }));
         } catch (RejectedExecutionException failure) {
             requested.remove(start);
             spinner.setVisible(--pending > 0);

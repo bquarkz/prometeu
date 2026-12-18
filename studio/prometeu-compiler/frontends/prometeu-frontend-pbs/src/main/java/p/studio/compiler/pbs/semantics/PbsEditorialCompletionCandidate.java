@@ -24,9 +24,7 @@ public record PbsEditorialCompletionCandidate(
         documentation = normalize(documentation);
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = normalize(value);
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

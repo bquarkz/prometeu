@@ -3,10 +3,7 @@ package p.studio.compiler.services;
 import java.nio.file.Path;
 import java.util.Objects;
 
-public record FrontendDocumentLink(
-        Path path,
-        int startOffset,
-        int endOffset) {
+public record FrontendDocumentLink(Path path, int startOffset, int endOffset) {
 
     public FrontendDocumentLink {
         path = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();

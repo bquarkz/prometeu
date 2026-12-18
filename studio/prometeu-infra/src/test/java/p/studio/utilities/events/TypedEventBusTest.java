@@ -1,6 +1,7 @@
 package p.studio.utilities.events;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -8,9 +9,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 final class TypedEventBusTest {
     @Test
@@ -29,7 +28,8 @@ final class TypedEventBusTest {
         final TypedEventBus bus = new TypedEventBus();
         final AtomicInteger calls = new AtomicInteger();
 
-        final EventSubscription subscription = bus.subscribe(TestEvent.class, event -> calls.incrementAndGet());
+        final EventSubscription subscription =
+                bus.subscribe(TestEvent.class, event -> calls.incrementAndGet());
         subscription.unsubscribe();
 
         bus.publish(new TestEvent("hello"));
@@ -48,7 +48,8 @@ final class TypedEventBusTest {
         final CountDownLatch ready = new CountDownLatch(publisherCount + subscriptionCount);
         final CountDownLatch start = new CountDownLatch(1);
         final CountDownLatch done = new CountDownLatch(publisherCount + subscriptionCount);
-        try (final var executor = Executors.newFixedThreadPool(publisherCount + subscriptionCount)) {
+        try (final var executor =
+                Executors.newFixedThreadPool(publisherCount + subscriptionCount)) {
 
             for (int i = 0; i < subscriptionCount; i++) {
                 executor.submit(() -> {
@@ -92,6 +93,5 @@ final class TypedEventBusTest {
         }
     }
 
-    private record TestEvent(String value) implements SimpleEvent {
-    }
+    private record TestEvent(String value) implements SimpleEvent {}
 }

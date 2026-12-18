@@ -3,9 +3,7 @@ package p.studio.core.assets.scene;
 import java.util.List;
 import java.util.Objects;
 
-public record ScenePackRequest(
-        int version,
-        List<ScenePackLayerRequest> layers) {
+public record ScenePackRequest(int version, List<ScenePackLayerRequest> layers) {
 
     public ScenePackRequest {
         layers = List.copyOf(Objects.requireNonNull(layers, "layers"));

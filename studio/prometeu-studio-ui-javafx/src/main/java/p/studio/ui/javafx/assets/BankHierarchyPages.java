@@ -1,15 +1,17 @@
 package p.studio.ui.javafx.assets;
 
-import p.assets.AssetNamespace;
-import p.studio.api.assets.BankIndex;
-import p.studio.api.assets.SoundBanks;
-import p.studio.api.assets.GlyphBanks.Bank;
-
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import p.assets.AssetNamespace;
+import p.studio.api.assets.BankIndex;
+import p.studio.api.assets.GlyphBanks.Bank;
+import p.studio.api.assets.SoundBanks;
 
-/** One hierarchy snapshot shared by successive searches. Only materialize metadata for matching paths. */
+/**
+ * One hierarchy snapshot shared by successive searches. Only materialize metadata for matching
+ * paths.
+ */
 final class BankHierarchyPages {
     private final Path assets;
     private final BankIndex<Bank> index;
@@ -25,7 +27,10 @@ final class BankHierarchyPages {
         var audioByPath = new HashMap<Path, SoundBanks.Bank>();
         for (var bank : audio) if (!bank.music()) audioByPath.put(soundRoot(assets, bank), bank);
         sounds = Map.copyOf(audioByPath);
-        var all = new TreeSet<>(Comparator.comparing(this::address, String.CASE_INSENSITIVE_ORDER).thenComparing(Comparator.naturalOrder()));
+        var all =
+                new TreeSet<>(
+                        Comparator.comparing(this::address, String.CASE_INSENSITIVE_ORDER)
+                                .thenComparing(Comparator.naturalOrder()));
         all.addAll(index.roots());
         all.addAll(sounds.keySet());
         roots = List.copyOf(all);
@@ -39,28 +44,49 @@ final class BankHierarchyPages {
         return new BankHierarchyPages(assets, glyphs, List.copyOf(sounds.values()));
     }
 
-    Bank glyph(Path path) { return cache.get(path); }
-    SoundBanks.Bank sound(Path path) { return sounds.get(path); }
+    Bank glyph(Path path) {
+        return cache.get(path);
+    }
+
+    SoundBanks.Bank sound(Path path) {
+        return sounds.get(path);
+    }
 
     String address(Path path) {
         var bank = sounds.get(path);
-        String address = bank == null ? AssetNamespace.GLYPH_BANK.address(assets.relativize(path).toString()) : bank.address();
+        String address =
+                bank == null
+                        ? AssetNamespace.GLYPH_BANK.address(assets.relativize(path).toString())
+                        : bank.address();
         return address.substring("assets.".length());
     }
 
-    void update(Bank bank) { cache.put(bank.root(), bank); }
+    void update(Bank bank) {
+        cache.put(bank.root(), bank);
+    }
 
     List<Path> search(String text) {
         String query = text.strip().toLowerCase(Locale.ROOT);
         if (query.isEmpty() && unavailable.isEmpty()) return roots;
-        return roots.stream().filter(path -> !unavailable.contains(path))
-                .filter(path -> query.isEmpty() || ("assets." + address(path)).toLowerCase(Locale.ROOT).contains(query)).toList();
+        return roots.stream()
+                .filter(path -> !unavailable.contains(path))
+                .filter(path ->
+                        query.isEmpty()
+                                || ("assets." + address(path))
+                                        .toLowerCase(Locale.ROOT)
+                                        .contains(query))
+                .toList();
     }
 
-    boolean hasUnavailable(List<Path> paths) { return !unavailable.isEmpty() && !Collections.disjoint(unavailable, paths); }
+    boolean hasUnavailable(List<Path> paths) {
+        return !unavailable.isEmpty() && !Collections.disjoint(unavailable, paths);
+    }
 
     List<Path> read(List<Path> page) {
-        var missing = page.stream().filter(path -> !cache.containsKey(path) && !sounds.containsKey(path)).toList();
+        var missing =
+                page.stream()
+                        .filter(path -> !cache.containsKey(path) && !sounds.containsKey(path))
+                        .toList();
         if (!missing.isEmpty()) {
             for (var bank : index.reader().apply(missing)) cache.putIfAbsent(bank.root(), bank);
             for (var path : missing) if (!cache.containsKey(path)) unavailable.add(path);

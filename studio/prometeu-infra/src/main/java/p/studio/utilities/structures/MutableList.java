@@ -111,8 +111,8 @@ public interface MutableList<T> extends ReadOnlyCollection<T>, List<T> {
     }
 
     /**
-     * Appends all functions from the given file using, similar to
-     * {@link java.util.List#addAll(java.util.Collection)} semantics.
+     * Appends all functions from the given file using, similar to {@link
+     * java.util.List#addAll(java.util.Collection)} semantics.
      */
     default boolean addAll(final ReadOnlyCollection<? extends T> c) {
         if (ReadOnlyCollection.isEmpty(c)) {

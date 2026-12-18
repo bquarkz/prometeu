@@ -3,6 +3,7 @@ package p.packer.messages.assets;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.UUID;
@@ -14,13 +15,17 @@ public record WavSource(String id, String path) {
     public WavSource {
         canonicalId(id);
         var relative = Path.of(path);
-        if (!relative.startsWith("sources") || relative.isAbsolute() || !relative.normalize().equals(relative)
-                || path.contains("\\") || !path.toLowerCase(Locale.ROOT).endsWith(".wav"))
+        if (!relative.startsWith("sources")
+                || relative.isAbsolute()
+                || !relative.normalize().equals(relative)
+                || path.contains("\\")
+                || !path.toLowerCase(Locale.ROOT).endsWith(".wav"))
             throw new IllegalArgumentException("Expected a WAV path under sources/");
     }
 
     public static String canonicalId(String id) {
-        if (!UUID.fromString(id).toString().equals(id)) throw new IllegalArgumentException("Invalid WAV source ID");
+        if (!UUID.fromString(id).toString().equals(id))
+            throw new IllegalArgumentException("Invalid WAV source ID");
         return id;
     }
 
@@ -30,8 +35,9 @@ public record WavSource(String id, String path) {
         Path target = root.resolve(relative).normalize();
         if (!target.startsWith(root)) throw new IOException("Path outside project: " + relative);
         for (Path parent = target; parent != null; parent = parent.getParent()) {
-            if (Files.exists(parent, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                if (!parent.toRealPath().startsWith(root)) throw new IOException("Path outside project: " + relative);
+            if (Files.exists(parent, LinkOption.NOFOLLOW_LINKS)) {
+                if (!parent.toRealPath().startsWith(root))
+                    throw new IOException("Path outside project: " + relative);
                 break;
             }
         }

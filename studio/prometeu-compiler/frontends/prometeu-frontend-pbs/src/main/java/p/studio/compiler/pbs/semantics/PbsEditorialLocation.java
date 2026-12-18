@@ -1,8 +1,7 @@
 package p.studio.compiler.pbs.semantics;
 
-import p.studio.compiler.source.Span;
-
 import java.util.Objects;
+import p.studio.compiler.source.Span;
 
 public record PbsEditorialLocation(Span span) {
     public PbsEditorialLocation {

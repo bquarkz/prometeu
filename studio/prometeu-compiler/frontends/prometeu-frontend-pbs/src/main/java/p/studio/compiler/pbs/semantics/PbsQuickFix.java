@@ -3,11 +3,7 @@ package p.studio.compiler.pbs.semantics;
 import java.util.Objects;
 
 public record PbsQuickFix(
-        String diagnosticCode,
-        int startOffset,
-        int endOffset,
-        String newText,
-        String title) {
+        String diagnosticCode, int startOffset, int endOffset, String newText, String title) {
 
     public PbsQuickFix {
         diagnosticCode = requireText(diagnosticCode, "diagnosticCode");
@@ -21,9 +17,7 @@ public record PbsQuickFix(
         newText = Objects.requireNonNull(newText, "newText");
     }
 
-    private static String requireText(
-            final String value,
-            final String field) {
+    private static String requireText(final String value, final String field) {
         final String candidate = Objects.requireNonNull(value, field).trim();
         if (candidate.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");

@@ -1,10 +1,9 @@
 package p.packer.messages;
 
-import p.packer.dtos.PackerAssetSummaryDTO;
-import p.packer.dtos.PackerDiagnosticDTO;
-
 import java.util.List;
 import java.util.Objects;
+import p.packer.dtos.PackerAssetSummaryDTO;
+import p.packer.dtos.PackerDiagnosticDTO;
 
 public record ListAssetsResult(
         PackerOperationStatus status,

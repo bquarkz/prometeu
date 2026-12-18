@@ -1,13 +1,17 @@
 package p.studio.compiler.models;
 
+import java.util.Map;
+import java.util.Objects;
+import p.studio.compiler.models.registry.IRRegistry;
+import p.studio.compiler.models.registry.IRRegistry.FunctionMetadata;
+import p.studio.compiler.models.registry.IRRegistryInstruction;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.identifiers.CallableId;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.IntrinsicId;
 import p.studio.compiler.source.identifiers.ModuleId;
+import p.studio.utilities.json.ImmutableJson;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.Objects;
 
 public record IRBackendExecutableFunction(
         FileId fileId,
@@ -22,30 +26,67 @@ public record IRBackendExecutableFunction(
         int maxStackSlots,
         ReadOnlyList<Instruction> instructions,
         Span span,
-        p.studio.compiler.models.registry.IRRegistry.FunctionMetadata metadata,
-        java.util.Map<String, Object> semanticFacts) {
-    public IRBackendExecutableFunction(FileId fileId, ModuleId moduleId, String callableName, CallableId callableId,
-            int sourceStart, int sourceEnd, int paramSlots, int localSlots, int returnSlots, int maxStackSlots,
-            ReadOnlyList<Instruction> instructions, Span span, p.studio.compiler.models.registry.IRRegistry.FunctionMetadata metadata) {
-        this(fileId, moduleId, callableName, callableId, sourceStart, sourceEnd, paramSlots, localSlots, returnSlots,
-                maxStackSlots, instructions, span, metadata, java.util.Map.of());
-    }
+        FunctionMetadata metadata,
+        Map<String, Object> semanticFacts) {
     public IRBackendExecutableFunction(
-        FileId fileId,
-        ModuleId moduleId,
-        String callableName,
-        CallableId callableId,
-        int sourceStart,
-        int sourceEnd,
-        int paramSlots,
-        int localSlots,
-        int returnSlots,
-        int maxStackSlots,
-        ReadOnlyList<Instruction> instructions,
-        Span span) {
-        this(fileId, moduleId, callableName, callableId, sourceStart, sourceEnd, paramSlots, localSlots, returnSlots, maxStackSlots, instructions, span, paramSlots == 0 && returnSlots == 0 ? p.studio.compiler.models.registry.IRRegistry.FunctionMetadata.empty() : null);
+            FileId fileId,
+            ModuleId moduleId,
+            String callableName,
+            CallableId callableId,
+            int sourceStart,
+            int sourceEnd,
+            int paramSlots,
+            int localSlots,
+            int returnSlots,
+            int maxStackSlots,
+            ReadOnlyList<Instruction> instructions,
+            Span span,
+            FunctionMetadata metadata) {
+        this(
+                fileId,
+                moduleId,
+                callableName,
+                callableId,
+                sourceStart,
+                sourceEnd,
+                paramSlots,
+                localSlots,
+                returnSlots,
+                maxStackSlots,
+                instructions,
+                span,
+                metadata,
+                Map.of());
     }
 
+    public IRBackendExecutableFunction(
+            FileId fileId,
+            ModuleId moduleId,
+            String callableName,
+            CallableId callableId,
+            int sourceStart,
+            int sourceEnd,
+            int paramSlots,
+            int localSlots,
+            int returnSlots,
+            int maxStackSlots,
+            ReadOnlyList<Instruction> instructions,
+            Span span) {
+        this(
+                fileId,
+                moduleId,
+                callableName,
+                callableId,
+                sourceStart,
+                sourceEnd,
+                paramSlots,
+                localSlots,
+                returnSlots,
+                maxStackSlots,
+                instructions,
+                span,
+                paramSlots == 0 && returnSlots == 0 ? IRRegistry.FunctionMetadata.empty() : null);
+    }
 
     public IRBackendExecutableFunction(
             final FileId fileId,
@@ -75,7 +116,7 @@ public record IRBackendExecutableFunction(
     }
 
     public IRBackendExecutableFunction {
-        semanticFacts = p.studio.utilities.json.ImmutableJson.canonicalObject(semanticFacts);
+        semanticFacts = ImmutableJson.canonicalObject(semanticFacts);
         fileId = Objects.requireNonNull(fileId, "fileId");
         moduleId = moduleId == null ? ModuleId.none() : moduleId;
         if (!moduleId.isNone()) {
@@ -118,20 +159,32 @@ public record IRBackendExecutableFunction(
             Integer expectedArgSlots,
             Integer expectedRetSlots,
             Span span,
-            p.studio.compiler.models.registry.IRRegistryInstruction registryInstruction) {
+            IRRegistryInstruction registryInstruction) {
         public Instruction(
-            InstructionKind kind,
-            ModuleId calleeModuleId,
-            String calleeCallableName,
-            CallableId calleeCallableId,
-            HostCallMetadata hostCall,
-            IntrinsicCallMetadata intrinsicCall,
-            String label,
-            String targetLabel,
-            Integer expectedArgSlots,
-            Integer expectedRetSlots,
-            Span span) {
-            this(kind, calleeModuleId, calleeCallableName, calleeCallableId, hostCall, intrinsicCall, label, targetLabel, expectedArgSlots, expectedRetSlots, span, null);
+                InstructionKind kind,
+                ModuleId calleeModuleId,
+                String calleeCallableName,
+                CallableId calleeCallableId,
+                HostCallMetadata hostCall,
+                IntrinsicCallMetadata intrinsicCall,
+                String label,
+                String targetLabel,
+                Integer expectedArgSlots,
+                Integer expectedRetSlots,
+                Span span) {
+            this(
+                    kind,
+                    calleeModuleId,
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    label,
+                    targetLabel,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span,
+                    null);
         }
 
         public Instruction(
@@ -142,7 +195,18 @@ public record IRBackendExecutableFunction(
                 final HostCallMetadata hostCall,
                 final IntrinsicCallMetadata intrinsicCall,
                 final Span span) {
-            this(kind, calleeModuleId, calleeCallableName, calleeCallableId, hostCall, intrinsicCall, null, null, null, null, span);
+            this(
+                    kind,
+                    calleeModuleId,
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    null,
+                    null,
+                    span);
         }
 
         public Instruction(
@@ -155,7 +219,18 @@ public record IRBackendExecutableFunction(
                 final Integer expectedArgSlots,
                 final Integer expectedRetSlots,
                 final Span span) {
-            this(kind, calleeModuleId, calleeCallableName, calleeCallableId, hostCall, intrinsicCall, null, null, expectedArgSlots, expectedRetSlots, span);
+            this(
+                    kind,
+                    calleeModuleId,
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span);
         }
 
         public Instruction(
@@ -165,7 +240,18 @@ public record IRBackendExecutableFunction(
                 final HostCallMetadata hostCall,
                 final IntrinsicCallMetadata intrinsicCall,
                 final Span span) {
-            this(kind, calleeModuleId, calleeCallableName, null, hostCall, intrinsicCall, null, null, null, null, span);
+            this(
+                    kind,
+                    calleeModuleId,
+                    calleeCallableName,
+                    null,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    null,
+                    null,
+                    span);
         }
 
         public Instruction(
@@ -177,7 +263,18 @@ public record IRBackendExecutableFunction(
                 final Integer expectedArgSlots,
                 final Integer expectedRetSlots,
                 final Span span) {
-            this(kind, calleeModuleId, calleeCallableName, null, hostCall, intrinsicCall, null, null, expectedArgSlots, expectedRetSlots, span);
+            this(
+                    kind,
+                    calleeModuleId,
+                    calleeCallableName,
+                    null,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span);
         }
 
         public Instruction(
@@ -191,7 +288,18 @@ public record IRBackendExecutableFunction(
                 final Integer expectedArgSlots,
                 final Integer expectedRetSlots,
                 final Span span) {
-            this(kind, ModuleId.none(), calleeCallableName, calleeCallableId, hostCall, intrinsicCall, label, targetLabel, expectedArgSlots, expectedRetSlots, span);
+            this(
+                    kind,
+                    ModuleId.none(),
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    label,
+                    targetLabel,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span);
         }
 
         public Instruction(
@@ -201,7 +309,18 @@ public record IRBackendExecutableFunction(
                 final HostCallMetadata hostCall,
                 final IntrinsicCallMetadata intrinsicCall,
                 final Span span) {
-            this(kind, ModuleId.none(), calleeCallableName, calleeCallableId, hostCall, intrinsicCall, null, null, null, null, span);
+            this(
+                    kind,
+                    ModuleId.none(),
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    null,
+                    null,
+                    span);
         }
 
         public Instruction(
@@ -213,7 +332,18 @@ public record IRBackendExecutableFunction(
                 final Integer expectedArgSlots,
                 final Integer expectedRetSlots,
                 final Span span) {
-            this(kind, ModuleId.none(), calleeCallableName, calleeCallableId, hostCall, intrinsicCall, null, null, expectedArgSlots, expectedRetSlots, span);
+            this(
+                    kind,
+                    ModuleId.none(),
+                    calleeCallableName,
+                    calleeCallableId,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span);
         }
 
         public Instruction(
@@ -222,7 +352,18 @@ public record IRBackendExecutableFunction(
                 final HostCallMetadata hostCall,
                 final IntrinsicCallMetadata intrinsicCall,
                 final Span span) {
-            this(kind, ModuleId.none(), calleeCallableName, null, hostCall, intrinsicCall, null, null, null, null, span);
+            this(
+                    kind,
+                    ModuleId.none(),
+                    calleeCallableName,
+                    null,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    null,
+                    null,
+                    span);
         }
 
         public Instruction(
@@ -233,7 +374,18 @@ public record IRBackendExecutableFunction(
                 final Integer expectedArgSlots,
                 final Integer expectedRetSlots,
                 final Span span) {
-            this(kind, ModuleId.none(), calleeCallableName, null, hostCall, intrinsicCall, null, null, expectedArgSlots, expectedRetSlots, span);
+            this(
+                    kind,
+                    ModuleId.none(),
+                    calleeCallableName,
+                    null,
+                    hostCall,
+                    intrinsicCall,
+                    null,
+                    null,
+                    expectedArgSlots,
+                    expectedRetSlots,
+                    span);
         }
 
         public Instruction {
@@ -258,19 +410,46 @@ public record IRBackendExecutableFunction(
             if (expectedRetSlots != null && expectedRetSlots < 0) {
                 throw new IllegalArgumentException("expectedRetSlots must be non-negative");
             }
-            if ((kind == InstructionKind.REGISTRY) != (registryInstruction != null)) throw new IllegalArgumentException("Registry operand mismatch");
+            if ((kind == InstructionKind.REGISTRY) != (registryInstruction != null))
+                throw new IllegalArgumentException("Registry operand mismatch");
             switch (kind) {
                 case REGISTRY -> {
-                    if (hostCall != null || intrinsicCall != null || calleeCallableId != null || !label.isEmpty() || !targetLabel.isEmpty()) throw new IllegalArgumentException("unexpected Registry instruction metadata");
+                    if (hostCall != null
+                            || intrinsicCall != null
+                            || calleeCallableId != null
+                            || !label.isEmpty()
+                            || !targetLabel.isEmpty())
+                        throw new IllegalArgumentException(
+                                "unexpected Registry instruction metadata");
                 }
                 case BUILTIN_CONST -> {
-                    if (label.isBlank() || expectedRetSlots == null || expectedRetSlots <= 0 || expectedArgSlots != null
-                            || !targetLabel.isBlank() || !calleeCallableName.isBlank() || calleeCallableId != null || hostCall != null || intrinsicCall != null)
-                        throw new IllegalArgumentException("BUILTIN_CONST requires canonical identity and complete result width");
+                    if (label.isBlank()
+                            || expectedRetSlots == null
+                            || expectedRetSlots <= 0
+                            || expectedArgSlots != null
+                            || !targetLabel.isBlank()
+                            || !calleeCallableName.isBlank()
+                            || calleeCallableId != null
+                            || hostCall != null
+                            || intrinsicCall != null)
+                        throw new IllegalArgumentException(
+                                "BUILTIN_CONST requires canonical identity and complete result width");
                 }
-                case TRAP_CAUSE, ROM_ASSET, ROM_READ_I32, ROM_READ_STR, ROM_READ_REF, ROM_ARRAY_I32, ROM_ARRAY_REF, ROM_MAP_STR_I32, ROM_MAP_STR_REF, PUSH_I32, PUSH_I64, PUSH_F64 -> {
+                case TRAP_CAUSE,
+                        ROM_ASSET,
+                        ROM_READ_I32,
+                        ROM_READ_STR,
+                        ROM_READ_REF,
+                        ROM_ARRAY_I32,
+                        ROM_ARRAY_REF,
+                        ROM_MAP_STR_I32,
+                        ROM_MAP_STR_REF,
+                        PUSH_I32,
+                        PUSH_I64,
+                        PUSH_F64 -> {
                     if (label.isBlank()) {
-                        throw new IllegalArgumentException("PUSH_I32 requires immediate label payload");
+                        throw new IllegalArgumentException(
+                                "PUSH_I32 requires immediate label payload");
                     }
                     if (!targetLabel.isBlank()
                             || !calleeCallableName.isBlank()
@@ -284,7 +463,8 @@ public record IRBackendExecutableFunction(
                 }
                 case PUSH_BOOL -> {
                     if (label.isBlank()) {
-                        throw new IllegalArgumentException("PUSH_BOOL requires immediate label payload");
+                        throw new IllegalArgumentException(
+                                "PUSH_BOOL requires immediate label payload");
                     }
                     if (!targetLabel.isBlank()
                             || !calleeCallableName.isBlank()
@@ -293,7 +473,8 @@ public record IRBackendExecutableFunction(
                             || intrinsicCall != null
                             || expectedArgSlots != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("PUSH_BOOL must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "PUSH_BOOL must not carry call metadata");
                     }
                 }
                 case PUSH_CONST -> {
@@ -304,12 +485,14 @@ public record IRBackendExecutableFunction(
                             || intrinsicCall != null
                             || expectedArgSlots != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("PUSH_CONST must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "PUSH_CONST must not carry call metadata");
                     }
                 }
                 case GET_LOCAL -> {
                     if (expectedArgSlots == null) {
-                        throw new IllegalArgumentException("GET_LOCAL requires local slot in expectedArgSlots");
+                        throw new IllegalArgumentException(
+                                "GET_LOCAL requires local slot in expectedArgSlots");
                     }
                     if (!label.isBlank()
                             || !targetLabel.isBlank()
@@ -318,12 +501,14 @@ public record IRBackendExecutableFunction(
                             || hostCall != null
                             || intrinsicCall != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("GET_LOCAL must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "GET_LOCAL must not carry call metadata");
                     }
                 }
                 case GET_GLOBAL -> {
                     if (expectedArgSlots == null) {
-                        throw new IllegalArgumentException("GET_GLOBAL requires global slot in expectedArgSlots");
+                        throw new IllegalArgumentException(
+                                "GET_GLOBAL requires global slot in expectedArgSlots");
                     }
                     if (!label.isBlank()
                             || !targetLabel.isBlank()
@@ -332,12 +517,14 @@ public record IRBackendExecutableFunction(
                             || hostCall != null
                             || intrinsicCall != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("GET_GLOBAL must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "GET_GLOBAL must not carry call metadata");
                     }
                 }
                 case SET_LOCAL -> {
                     if (expectedArgSlots == null) {
-                        throw new IllegalArgumentException("SET_LOCAL requires local slot in expectedArgSlots");
+                        throw new IllegalArgumentException(
+                                "SET_LOCAL requires local slot in expectedArgSlots");
                     }
                     if (!label.isBlank()
                             || !targetLabel.isBlank()
@@ -346,12 +533,14 @@ public record IRBackendExecutableFunction(
                             || hostCall != null
                             || intrinsicCall != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("SET_LOCAL must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "SET_LOCAL must not carry call metadata");
                     }
                 }
                 case SET_GLOBAL -> {
                     if (expectedArgSlots == null) {
-                        throw new IllegalArgumentException("SET_GLOBAL requires global slot in expectedArgSlots");
+                        throw new IllegalArgumentException(
+                                "SET_GLOBAL requires global slot in expectedArgSlots");
                     }
                     if (!label.isBlank()
                             || !targetLabel.isBlank()
@@ -360,7 +549,8 @@ public record IRBackendExecutableFunction(
                             || hostCall != null
                             || intrinsicCall != null
                             || expectedRetSlots != null) {
-                        throw new IllegalArgumentException("SET_GLOBAL must not carry call metadata");
+                        throw new IllegalArgumentException(
+                                "SET_GLOBAL must not carry call metadata");
                     }
                 }
                 case CALL_FUNC -> {
@@ -368,7 +558,8 @@ public record IRBackendExecutableFunction(
                         throw new IllegalArgumentException("CALL_FUNC requires calleeCallableId");
                     }
                     if (hostCall != null || intrinsicCall != null) {
-                        throw new IllegalArgumentException("CALL_FUNC must not carry host or intrinsic metadata");
+                        throw new IllegalArgumentException(
+                                "CALL_FUNC must not carry host or intrinsic metadata");
                     }
                 }
                 case CALL_HOST -> {
@@ -376,32 +567,61 @@ public record IRBackendExecutableFunction(
                         throw new IllegalArgumentException("CALL_HOST requires hostCall metadata");
                     }
                     if (calleeCallableId != null) {
-                        throw new IllegalArgumentException("CALL_HOST must not carry calleeCallableId");
+                        throw new IllegalArgumentException(
+                                "CALL_HOST must not carry calleeCallableId");
                     }
                     if (intrinsicCall != null) {
-                        throw new IllegalArgumentException("CALL_HOST must not carry intrinsic metadata");
+                        throw new IllegalArgumentException(
+                                "CALL_HOST must not carry intrinsic metadata");
                     }
                 }
                 case CALL_INTRINSIC -> {
                     if (intrinsicCall == null) {
-                        throw new IllegalArgumentException("CALL_INTRINSIC requires intrinsic metadata");
+                        throw new IllegalArgumentException(
+                                "CALL_INTRINSIC requires intrinsic metadata");
                     }
                     if (calleeCallableId != null) {
-                        throw new IllegalArgumentException("CALL_INTRINSIC must not carry calleeCallableId");
+                        throw new IllegalArgumentException(
+                                "CALL_INTRINSIC must not carry calleeCallableId");
                     }
                     if (hostCall != null) {
-                        throw new IllegalArgumentException("CALL_INTRINSIC must not carry host metadata");
+                        throw new IllegalArgumentException(
+                                "CALL_INTRINSIC must not carry host metadata");
                     }
                 }
-                case PUSH_NULL, HALT, TRAP, RET, POP, ADD, SUB, MUL, DIV, MOD, EQ, NEQ, LT, LTE, GT, GTE, AND, OR, NOT, NEG -> {
-                    if (!calleeCallableName.isBlank() || calleeCallableId != null || hostCall != null || intrinsicCall != null) {
-                        throw new IllegalArgumentException(kind + " must not carry callsite metadata");
+                case PUSH_NULL,
+                        HALT,
+                        TRAP,
+                        RET,
+                        POP,
+                        ADD,
+                        SUB,
+                        MUL,
+                        DIV,
+                        MOD,
+                        EQ,
+                        NEQ,
+                        LT,
+                        LTE,
+                        GT,
+                        GTE,
+                        AND,
+                        OR,
+                        NOT,
+                        NEG -> {
+                    if (!calleeCallableName.isBlank()
+                            || calleeCallableId != null
+                            || hostCall != null
+                            || intrinsicCall != null) {
+                        throw new IllegalArgumentException(
+                                kind + " must not carry callsite metadata");
                     }
                     if (!label.isBlank() || !targetLabel.isBlank()) {
                         throw new IllegalArgumentException(kind + " must not carry label metadata");
                     }
                     if (expectedArgSlots != null || expectedRetSlots != null) {
-                        throw new IllegalArgumentException(kind + " must not carry expected slot metadata");
+                        throw new IllegalArgumentException(
+                                kind + " must not carry expected slot metadata");
                     }
                 }
                 case LABEL -> {
@@ -439,7 +659,18 @@ public record IRBackendExecutableFunction(
     public enum InstructionKind {
         REGISTRY,
         ROM_ASSET,
-        ROM_READ_I32, ROM_READ_STR, ROM_READ_REF, ROM_ARRAY_I32, ROM_ARRAY_REF, ROM_ARRAY_LEN, ROM_ARRAY_GET_I32, ROM_ARRAY_GET_REF, ROM_MAP_STR_I32, ROM_MAP_STR_REF, ROM_MAP_FIND_I32, ROM_MAP_FIND_REF,
+        ROM_READ_I32,
+        ROM_READ_STR,
+        ROM_READ_REF,
+        ROM_ARRAY_I32,
+        ROM_ARRAY_REF,
+        ROM_ARRAY_LEN,
+        ROM_ARRAY_GET_I32,
+        ROM_ARRAY_GET_REF,
+        ROM_MAP_STR_I32,
+        ROM_MAP_STR_REF,
+        ROM_MAP_FIND_I32,
+        ROM_MAP_FIND_REF,
         PUSH_I32,
         PUSH_I64,
         PUSH_F64,
@@ -481,11 +712,7 @@ public record IRBackendExecutableFunction(
     }
 
     public record HostCallMetadata(
-            String module,
-            String name,
-            long version,
-            int argSlots,
-            int retSlots) {
+            String module, String name, long version, int argSlots, int retSlots) {
         public HostCallMetadata {
             module = Objects.requireNonNull(module, "module");
             name = Objects.requireNonNull(name, "name");
@@ -499,9 +726,7 @@ public record IRBackendExecutableFunction(
     }
 
     public record IntrinsicCallMetadata(
-            String canonicalName,
-            long canonicalVersion,
-            IntrinsicId intrinsicId) {
+            String canonicalName, long canonicalVersion, IntrinsicId intrinsicId) {
         public IntrinsicCallMetadata {
             canonicalName = Objects.requireNonNull(canonicalName, "canonicalName");
             if (canonicalName.isBlank()) {

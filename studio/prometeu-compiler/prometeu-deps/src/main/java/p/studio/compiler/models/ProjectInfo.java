@@ -1,9 +1,8 @@
 package p.studio.compiler.models;
 
+import java.nio.file.Path;
 import lombok.Builder;
 import lombok.Getter;
-
-import java.nio.file.Path;
 
 @Builder
 @Getter

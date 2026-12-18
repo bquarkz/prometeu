@@ -10,7 +10,9 @@ public interface OperationHandle<R> {
 
     CompletionStage<R> completion();
 
-    /** Completes only when the worker has stopped, even if cancellation was acknowledged earlier. */
+    /**
+     * Completes only when the worker has stopped, even if cancellation was acknowledged earlier.
+     */
     default CompletionStage<Void> termination() {
         return completion().handle((result, failure) -> null);
     }

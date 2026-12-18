@@ -11,15 +11,21 @@ public final class StudioIconButton {
     private StudioIconButton() {}
 
     public static void visual(ButtonBase button, CodeIcon icon, AppearanceContext appearance) {
-        if (!button.getStyleClass().contains("code-icon-button")) button.getStyleClass().add("code-icon-button");
+        if (!button.getStyleClass().contains("code-icon-button"))
+            button.getStyleClass().add("code-icon-button");
         button.setGraphic(icon.graphic(appearance));
     }
 
-    public static void configure(ButtonBase button, CodeIcon icon, AppearanceContext appearance, String labelKey) {
+    public static void configure(
+            ButtonBase button, CodeIcon icon, AppearanceContext appearance, String labelKey) {
         visual(button, icon, appearance);
-        var label=Bindings.createStringBinding(()->appearance.text(labelKey),appearance.settingsProperty());
-        var tooltip=new Tooltip();tooltip.textProperty().bind(label);
-        button.setTooltip(tooltip);button.accessibleTextProperty().bind(label);
+        var label =
+                Bindings.createStringBinding(
+                        () -> appearance.text(labelKey), appearance.settingsProperty());
+        var tooltip = new Tooltip();
+        tooltip.textProperty().bind(label);
+        button.setTooltip(tooltip);
+        button.accessibleTextProperty().bind(label);
         button.accessibleHelpProperty().bind(label);
     }
 }

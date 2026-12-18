@@ -7,7 +7,9 @@ public final class ScenePlayCompositions {
     private ScenePlayCompositions() {}
 
     public static ScenePlayComposition fromCatalog(List<EditorScene> catalog) {
-        return new ScenePlayComposition(catalog.stream()
-                .map(arena -> new ScenePlayComposition.Row(arena.name(), true)).toList());
+        return new ScenePlayComposition(
+                catalog.stream()
+                        .map(arena -> new ScenePlayComposition.Row(arena.name(), true))
+                        .toList());
     }
 }

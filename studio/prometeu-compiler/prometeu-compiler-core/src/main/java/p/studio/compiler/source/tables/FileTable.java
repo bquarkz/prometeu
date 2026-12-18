@@ -1,14 +1,13 @@
 package p.studio.compiler.source.tables;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.apache.commons.collections4.CollectionUtils;
 import p.studio.compiler.models.SourceHandle;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ProjectId;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 
 public class FileTable extends InternTable<FileId, SourceHandle> implements FileTableReader {
 

@@ -7,7 +7,10 @@ import java.util.Objects;
 public final class ModuleResources {
     private ModuleResources() {}
 
-    public enum Format { TEXT, MARKDOWN }
+    public enum Format {
+        TEXT,
+        MARKDOWN
+    }
 
     /** Module identity is supplied by the language provider, not inferred from the key. */
     public record ResourceId(String module, String key, Format format) {
@@ -23,7 +26,8 @@ public final class ModuleResources {
         public Helper {
             Objects.requireNonNull(resource, "resource");
             Objects.requireNonNull(original, "original");
-            if (resource.format() != Format.MARKDOWN) throw new IllegalArgumentException("Helpers must be Markdown");
+            if (resource.format() != Format.MARKDOWN)
+                throw new IllegalArgumentException("Helpers must be Markdown");
         }
     }
 
@@ -33,9 +37,16 @@ public final class ModuleResources {
         String find(ResourceId resource, String normalizedLocale);
     }
 
-    /** Resolve regional producer, regional supplement, base producer, base supplement, then original. */
-    public static String resolve(ResourceId resource, Locale locale, Catalog producer,
-                                 Catalog supplement, String original) {
+    /**
+     * Resolve regional producer, regional supplement, base producer, base supplement, then
+     * original.
+     */
+    public static String resolve(
+            ResourceId resource,
+            Locale locale,
+            Catalog producer,
+            Catalog supplement,
+            String original) {
         Objects.requireNonNull(resource, "resource");
         Objects.requireNonNull(locale, "locale");
         Objects.requireNonNull(producer, "producer");

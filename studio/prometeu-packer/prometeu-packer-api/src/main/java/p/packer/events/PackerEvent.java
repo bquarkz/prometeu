@@ -22,7 +22,8 @@ public record PackerEvent(
         summary = Objects.requireNonNull(summary, "summary").trim();
         affectedAssets = List.copyOf(Objects.requireNonNull(affectedAssets, "affectedAssets"));
         if (projectId.isBlank() || operationId.isBlank() || summary.isBlank()) {
-            throw new IllegalArgumentException("projectId, operationId, and summary must not be blank");
+            throw new IllegalArgumentException(
+                    "projectId, operationId, and summary must not be blank");
         }
         if (sequence < 0L) {
             throw new IllegalArgumentException("sequence must not be negative");

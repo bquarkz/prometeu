@@ -8,10 +8,7 @@ public class HostBindingTable extends InternTable<HostBindingId, HostBindingRef>
         super(HostBindingId::new);
     }
 
-    public HostBindingId register(
-            final String module,
-            final String name,
-            final long version) {
+    public HostBindingId register(final String module, final String name, final long version) {
         return register(new HostBindingRef(module, name, version));
     }
 }

@@ -1,5 +1,7 @@
 package p.studio.compiler.pbs.lowering;
 
+import java.util.ArrayList;
+import java.util.stream.Collectors;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.identifiers.CallableShapeId;
 import p.studio.compiler.source.identifiers.TypeSurfaceId;
@@ -7,14 +9,13 @@ import p.studio.compiler.source.tables.CallableShapeTable;
 import p.studio.compiler.source.tables.TypeSurfaceTable;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.ArrayList;
-
 final class PbsCallableShapeSurfaceService {
 
     String callableShapeSurfaceOf(final PbsAst.FunctionDecl functionDecl) {
         final var typeSurfaceTable = new TypeSurfaceTable();
         final var callableShapeTable = new CallableShapeTable();
-        final var callableShapeId = callableShapeId(functionDecl, typeSurfaceTable, callableShapeTable);
+        final var callableShapeId =
+                callableShapeId(functionDecl, typeSurfaceTable, callableShapeTable);
         return callableShapeSurface(callableShapeId, typeSurfaceTable, callableShapeTable);
     }
 
@@ -22,14 +23,17 @@ final class PbsCallableShapeSurfaceService {
             final PbsAst.FunctionDecl functionDecl,
             final TypeSurfaceTable typeSurfaceTable,
             final CallableShapeTable callableShapeTable) {
-        final var parameterSurfaceIds = new ArrayList<TypeSurfaceId>(functionDecl.parameters().size());
+        final var parameterSurfaceIds =
+                new ArrayList<TypeSurfaceId>(functionDecl.parameters().size());
         for (final var parameter : functionDecl.parameters()) {
             parameterSurfaceIds.add(typeSurfaceTable.register(typeSurfaceKey(parameter.typeRef())));
         }
-        final var outputSurfaceId = typeSurfaceTable.register(outputShapeSurface(
-                functionDecl.returnKind(),
-                functionDecl.returnType(),
-                functionDecl.resultErrorType()));
+        final var outputSurfaceId =
+                typeSurfaceTable.register(
+                        outputShapeSurface(
+                                functionDecl.returnKind(),
+                                functionDecl.returnType(),
+                                functionDecl.resultErrorType()));
         return callableShapeTable.register(ReadOnlyList.wrap(parameterSurfaceIds), outputSurfaceId);
     }
 
@@ -58,7 +62,8 @@ final class PbsCallableShapeSurfaceService {
         return switch (returnKind) {
             case INFERRED_UNIT, EXPLICIT_UNIT -> "unit";
             case PLAIN -> typeSurfaceKey(returnType);
-            case RESULT -> "result<" + typeSurfaceKey(resultErrorType) + ">" + typeSurfaceKey(returnType);
+            case RESULT ->
+                    "result<" + typeSurfaceKey(resultErrorType) + ">" + typeSurfaceKey(returnType);
         };
     }
 
@@ -70,7 +75,13 @@ final class PbsCallableShapeSurfaceService {
         return switch (unwrapped.kind()) {
             case SIMPLE -> "simple:" + unwrapped.surface();
             case SELF -> "self";
-            case FN -> "Fn(" + unwrapped.fields().stream().map(f -> typeSurfaceKey(f.typeRef())).collect(java.util.stream.Collectors.joining(",")) + ") -> " + typeSurfaceKey(unwrapped.inner());
+            case FN ->
+                    "Fn("
+                            + unwrapped.fields().stream()
+                                    .map(f -> typeSurfaceKey(f.typeRef()))
+                                    .collect(Collectors.joining(","))
+                            + ") -> "
+                            + typeSurfaceKey(unwrapped.inner());
             case ARRAY -> "array(" + typeSurfaceKey(unwrapped.inner()) + ")";
             case ROM_ARRAY -> "rom_array(" + typeSurfaceKey(unwrapped.inner()) + ")";
             case ROM_TABLE -> "rom_table";
@@ -78,10 +89,13 @@ final class PbsCallableShapeSurfaceService {
             case OPTIONAL -> "optional(" + typeSurfaceKey(unwrapped.inner()) + ")";
             case UNIT -> "unit";
             case GROUP -> typeSurfaceKey(unwrapped.inner());
-            case NAMED_TUPLE -> "tuple(" + unwrapped.fields().stream()
-                    .map(field -> typeSurfaceKey(field.typeRef()))
-                    .reduce((left, right) -> left + "," + right)
-                    .orElse("") + ")";
+            case NAMED_TUPLE ->
+                    "tuple("
+                            + unwrapped.fields().stream()
+                                    .map(field -> typeSurfaceKey(field.typeRef()))
+                                    .reduce((left, right) -> left + "," + right)
+                                    .orElse("")
+                            + ")";
             case ERROR -> "error";
         };
     }

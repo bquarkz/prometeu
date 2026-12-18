@@ -4,10 +4,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 public record PackerAssetIdentityDTO(
-        Integer assetId,
-        String assetUuid,
-        String assetName,
-        Path assetRoot) {
+        Integer assetId, String assetUuid, String assetName, Path assetRoot) {
 
     public PackerAssetIdentityDTO {
         assetUuid = assetUuid == null ? null : assetUuid.trim();

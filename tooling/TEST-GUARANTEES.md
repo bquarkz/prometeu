@@ -62,5 +62,5 @@ outputs go under each run unless explicitly identified as reusable caches.
 integration under one preparation. `verify` retains all
 baseline stages, runs tooling checks, and adds both coverage gates. Independent
 commands produce separate manifests; the delivery gate must run on the final
-source state. Explicit `nuke` removes the entire tooling build tree except the
-locked orchestrator lock, including all of these reports and caches.
+source state. Explicit `nuke` removes the entire tooling build tree, including
+all of these reports and caches.

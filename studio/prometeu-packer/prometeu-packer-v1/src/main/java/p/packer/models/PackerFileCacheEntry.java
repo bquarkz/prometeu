@@ -29,9 +29,8 @@ public record PackerFileCacheEntry(
     }
 
     private static String normalizeRelativePath(String relativePath) {
-        final String safeRelativePath = Objects.requireNonNull(relativePath, "relativePath")
-                .trim()
-                .replace('\\', '/');
+        final String safeRelativePath =
+                Objects.requireNonNull(relativePath, "relativePath").trim().replace('\\', '/');
         if (safeRelativePath.isEmpty()) {
             throw new IllegalArgumentException("relativePath must not be blank");
         }

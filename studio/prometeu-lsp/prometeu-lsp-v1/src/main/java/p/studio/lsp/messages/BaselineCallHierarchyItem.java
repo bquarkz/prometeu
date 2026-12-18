@@ -18,7 +18,8 @@ public record BaselineCallHierarchyItem(
             throw new IllegalArgumentException("call hierarchy item identity must not be blank");
         }
         if (startLine < 0 || startCharacter < 0 || endLine < 0 || endCharacter < 0) {
-            throw new IllegalArgumentException("call hierarchy range coordinates must not be negative");
+            throw new IllegalArgumentException(
+                    "call hierarchy range coordinates must not be negative");
         }
     }
 }

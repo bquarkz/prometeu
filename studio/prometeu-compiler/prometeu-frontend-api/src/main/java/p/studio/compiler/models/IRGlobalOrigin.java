@@ -1,10 +1,9 @@
 package p.studio.compiler.models;
 
+import java.util.Objects;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
-
-import java.util.Objects;
 
 public record IRGlobalOrigin(
         FileId derivedFromFile,

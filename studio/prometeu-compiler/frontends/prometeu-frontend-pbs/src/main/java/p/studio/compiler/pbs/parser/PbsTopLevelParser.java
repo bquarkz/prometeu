@@ -1,10 +1,10 @@
 package p.studio.compiler.pbs.parser;
 
+import java.util.ArrayList;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
+import p.studio.compiler.source.diagnostics.Diagnostics;
 import p.studio.utilities.structures.ReadOnlyList;
-
-import java.util.ArrayList;
 
 final class PbsTopLevelParser {
     private final PbsParserContext context;
@@ -51,47 +51,68 @@ final class PbsTopLevelParser {
             }
 
             if (cursor.match(PbsTokenKind.DECLARE)) {
-                topDecls.add(declarationParser.parseDeclareTopDecl(cursor.previous(), pendingAttributes));
+                topDecls.add(
+                        declarationParser.parseDeclareTopDecl(
+                                cursor.previous(), pendingAttributes));
                 continue;
             }
 
             boolean override = cursor.matchWord("override");
             boolean sealed = cursor.matchWord("sealed");
             if (cursor.match(PbsTokenKind.IMPLEMENTS)) {
-                rejectAttributesBeforeUnsupportedTopDecl(pendingAttributes, "implements declarations");
-                topDecls.add(declarationParser.parseImplementsDeclaration(cursor.previous(), override, sealed));
+                rejectAttributesBeforeUnsupportedTopDecl(
+                        pendingAttributes, "implements declarations");
+                topDecls.add(
+                        declarationParser.parseImplementsDeclaration(
+                                cursor.previous(), override, sealed));
                 continue;
             }
 
             if (override || sealed) {
-                context.report(cursor.previous(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected implements after modifier");
+                context.report(
+                        cursor.previous(),
+                        ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                        "Expected implements after modifier");
                 continue;
             }
 
             if (cursor.match(PbsTokenKind.MOD, PbsTokenKind.PUB)) {
-                rejectAttributesBeforeUnsupportedTopDecl(pendingAttributes, "barrel-only visibility modifiers");
+                rejectAttributesBeforeUnsupportedTopDecl(
+                        pendingAttributes, "barrel-only visibility modifiers");
                 final var token = cursor.previous();
-                context.report(token, ParseErrors.E_PARSE_VISIBILITY_IN_SOURCE,
+                context.report(
+                        token,
+                        ParseErrors.E_PARSE_VISIBILITY_IN_SOURCE,
                         "Visibility modifiers are barrel-only and cannot appear in .pbs declarations");
-                topDecls.add(new PbsAst.InvalidDecl("visibility modifier in source", context.span(token.start(), token.end())));
+                topDecls.add(
+                        new PbsAst.InvalidDecl(
+                                "visibility modifier in source",
+                                context.span(token.start(), token.end())));
                 synchronizeTopLevel();
                 continue;
             }
 
             if (cursor.check(PbsTokenKind.EOF)) {
                 if (!pendingAttributes.isEmpty()) {
-                    reportAttributesNotAllowed(pendingAttributes, "Attributes must precede a valid declaration");
+                    reportAttributesNotAllowed(
+                            pendingAttributes, "Attributes must precede a valid declaration");
                 }
                 break;
             }
 
             if (!pendingAttributes.isEmpty()) {
-                reportAttributesNotAllowed(pendingAttributes, "Attributes must precede a valid declaration");
+                reportAttributesNotAllowed(
+                        pendingAttributes, "Attributes must precede a valid declaration");
             }
             final var token = cursor.peek();
-            context.report(token, ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+            context.report(
+                    token,
+                    ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
                     "Expected top-level declaration ('fn', 'declare', 'implements') or import");
-            topDecls.add(new PbsAst.InvalidDecl("unexpected top-level token", context.span(token.start(), token.end())));
+            topDecls.add(
+                    new PbsAst.InvalidDecl(
+                            "unexpected top-level token",
+                            context.span(token.start(), token.end())));
             synchronizeTopLevel();
         }
 
@@ -103,19 +124,19 @@ final class PbsTopLevelParser {
     }
 
     private void rejectAttributesBeforeUnsupportedTopDecl(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String targetSurface) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String targetSurface) {
         if (attributes.isEmpty()) {
             return;
         }
-        reportAttributesNotAllowed(attributes, "Attributes are not allowed before " + targetSurface);
+        reportAttributesNotAllowed(
+                attributes, "Attributes are not allowed before " + targetSurface);
     }
 
     private void reportAttributesNotAllowed(
-            final ReadOnlyList<PbsAst.Attribute> attributes,
-            final String message) {
+            final ReadOnlyList<PbsAst.Attribute> attributes, final String message) {
         for (final var attribute : attributes) {
-            p.studio.compiler.source.diagnostics.Diagnostics.error(context.diagnostics(),
+            Diagnostics.error(
+                    context.diagnostics(),
                     ParseErrors.E_PARSE_ATTRIBUTES_NOT_ALLOWED.name(),
                     message,
                     attribute.span());

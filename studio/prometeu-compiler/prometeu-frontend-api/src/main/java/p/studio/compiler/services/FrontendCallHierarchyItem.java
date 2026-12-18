@@ -3,10 +3,7 @@ package p.studio.compiler.services;
 import java.util.Objects;
 
 public record FrontendCallHierarchyItem(
-        String name,
-        boolean method,
-        int startOffset,
-        int endOffset) {
+        String name, boolean method, int startOffset, int endOffset) {
 
     public FrontendCallHierarchyItem {
         name = Objects.requireNonNull(name, "name").trim();

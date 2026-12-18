@@ -2,12 +2,12 @@
 
 `make -C tooling nuke` cleans the selected runtime's Cargo targets and the
 selected Studio's Gradle builds and local caches. It also removes **all** data
-under `tooling/build`, including run reports and development homes. It preserves
-the orchestrator lock and refuses to run while another tooling command holds it.
+under `tooling/build`, including run reports and development homes. Do not run it concurrently with commands using those builds or reports.
 
-The workspace entry point for preparing the environment and dispatching builds and
-integration tests. Runtime and Studio own their product tests and fixtures;
-Cargo and Gradle execute them there. This repository owns the dispatcher,
+The workspace entry point for preparing the environment and running builds and
+integration tests. Make composes actions, each implemented by a Python script; shared
+Python modules provide configuration, process execution and evidence checks. Runtime and Studio own their product tests and fixtures;
+Cargo and Gradle execute them there. This repository owns the workspace actions,
 maintenance checks, cross-product conformance harnesses and qualification scripts.
 Runtime and Studio CI
 pipelines remain unit-only; this repository explicitly orchestrates integration.
@@ -34,7 +34,7 @@ make verify
 
 Python 3.9 or newer with the `venv` module is required. Test commands use this
 checkout's `.venv` automatically; manual activation is unnecessary.
-`make venv` can also prepare it explicitly. The runner and its tests use only the
+`make venv` can also prepare it explicitly. The scripts and their tests use only the
 Python standard library, so setup does not download third-party dependencies.
 The environment is local and Git-ignored. Select its initial interpreter with
 `make venv PYTHON=/path/to/python3` before the first run. For direct Python commands,
@@ -62,14 +62,14 @@ remain under `build/runs`.
 | `make unit-tests-runtime` / `make unit-tests-studio` / `make unit-tests` | Run local producer unit tests, separately or together. |
 | `make integration-tests` / `make tests` | Run native and cross-product integration, or units and integration together. |
 | `make coverage` | Run producer coverage gates. |
-| `make clean` | Runs Cargo clean and removes recognized legacy development caches, preserving home and reports. Refuses to run while the orchestrator is active. |
+| `make clean` | Runs Cargo clean and removes recognized legacy development caches, preserving home and reports.  |
 | `make build-runtime` | Builds the local native distribution and extracts its umbrella ZIP into the current run. |
 | `make build-studio` | Runs `:prometeu-app:installDist`; snapshots the installation with bundled Java. |
 | `make build` | Builds both products; does not run integration tests. |
 | `make qualify-runtime` | Builds the runtime, then invokes the tooling native capacity qualifier against Studio's tests. |
 | `make verify` | Prepares development artifacts, then runs producer unit quality gates, typed ROM cartridge builds and firmware checks, and headless integration. |
 
-Dispatcher commands create their own run directory. Integration always prepares fresh
+Composed build and test commands create their own run directory. Integration always prepares fresh
 candidate installations; it does not pick up a manually copied debug runtime.
 Explicit distribution builds run cargo-dist in a fresh workspace for each run. Their manifest records
 the distribution archives, SDK files, extracted installation and their hashes.
@@ -115,7 +115,7 @@ PROMETEU_DRY_RUN=1 make integration-tests
 | `PROMETEU_STUDIO_ARGS` / `PROMETEU_OS_ARGS` | Arguments for `make studio` / `make os`; shell-style quotes group arguments without expansion or command execution. |
 
 The development and launch commands use the same `.env`, checkout paths and
-environment precedence as the dispatcher. Arguments may also be supplied as
+environment precedence as the other actions. Arguments may also be supplied as
 `PROMETEU_STUDIO_ARGS='...' make studio` or `PROMETEU_OS_ARGS='...' make os`.
 The OS starts in the tooling directory, so setting
 `PROMETEU_OS_ARGS=--games-root ../runtime/test-cartridges` in `.env` shows the
@@ -126,7 +126,7 @@ cartridge collection outside this workspace.
 Other inherited/local variables are passed to producer commands. The runner does
 not dump the environment into reports. `HOME` and `CODEX_HOME` remain inherited.
 Integration sets the Java headless flag according to the selected mode while
-preserving other `JAVA_TOOL_OPTIONS`. The first dispatcher targets POSIX hosts
+preserving other `JAVA_TOOL_OPTIONS`. The tooling targets POSIX hosts
 (macOS/Linux); the current producer scripts require bash. Desktop presence on
 macOS is confirmed by the actual JavaFX tests, not inferred from `DISPLAY`.
 
@@ -186,12 +186,12 @@ corresponding check. No existing validation is skipped to make relocation pass.
 
 ## Qualification, reports and failures
 
-Before managed integration, the dispatcher calls this repository's
+Before managed integration, tooling calls this repository's
 `scripts/qualify.py` with explicit `--studio` and `--runtime` paths. The script runs
 Studio's native 16/17 tests and captures their evidence. Its Python unit tests live
 in `tests/test_qualify.py`; the Java integration tests and fixtures remain in Studio.
 The qualifier writes generated records into the run's ignored
-`qualification-resources` directory. The dispatcher checks the evidence and
+`qualification-resources` directory. Tooling checks the evidence and
 artifact hashes and retains the records with the run. Studio checks the selected
 runtime's product version independently of this evidence. `make build` alone
 does not run qualification.
@@ -207,8 +207,7 @@ A nonzero command, timeout, missing JUnit suite, skipped requested Java tests or
 empty Rust harness fails the run. Downstream stages do not execute after failure.
 Earlier logs/partial reports remain available. An interruption/timeout terminates
 the command's owned POSIX process group; termination never selects processes by
-name. Only one dispatcher can own this tooling checkout at a time. Do not launch
-independent builds/coverage cleaners in the same producer checkouts concurrently.
+name. Do not launch independent builds or coverage cleaners in the same producer checkouts concurrently.
 The manifest status is authoritative; a successful compile alone is not a passing
 integration run.
 

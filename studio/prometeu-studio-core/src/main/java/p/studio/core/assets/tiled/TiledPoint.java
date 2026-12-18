@@ -1,4 +1,3 @@
 package p.studio.core.assets.tiled;
 
-public record TiledPoint(double x, double y) {
-}
+public record TiledPoint(double x, double y) {}

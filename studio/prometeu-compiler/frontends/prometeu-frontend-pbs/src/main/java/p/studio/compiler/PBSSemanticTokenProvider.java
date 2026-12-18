@@ -1,10 +1,17 @@
 package p.studio.compiler;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import p.studio.AppMode;
 import p.studio.compiler.models.FrontendSemanticToken;
 import p.studio.compiler.models.FrontendSemanticTokenProvider;
-import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.PbsSemanticKind;
+import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
@@ -16,21 +23,15 @@ import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
 public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProvider {
     record Tokenization(List<FrontendSemanticToken> tokens, Set<Integer> syntaxOffsets) {}
 
-    private static final Set<String> BUILTIN_TYPE_NAMES = Set.of("int", "long", "float", "bool", "string", "i32", "i64", "f32", "f64");
+    private static final Set<String> BUILTIN_TYPE_NAMES =
+            Set.of("int", "long", "float", "bool", "string", "i32", "i64", "f32", "f64");
     private static final int DEFAULT_STDLIB_VERSION = 1;
     private static final AppMode DEFAULT_TARGET = AppMode.Game;
-    private static final ResourceStdlibEnvironmentResolver STDLIB_RESOLVER = new ResourceStdlibEnvironmentResolver();
+    private static final ResourceStdlibEnvironmentResolver STDLIB_RESOLVER =
+            new ResourceStdlibEnvironmentResolver();
     private static final Map<PbsTokenKind, PbsSemanticKind> DECLARATION_KINDS = declarationKinds();
 
     @Override
@@ -39,14 +40,24 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
     }
 
     @Override
-    public List<FrontendSemanticToken> initialTokens(String documentText, int limit, Runnable checkCancelled) {
-        final var tokens = PbsLexer.lex(documentText, FileId.none(), DiagnosticSink.empty(), limit, checkCancelled);
-        return classify(tokens, collectDeclaredKinds(tokens, null), Set.of(), Map.of(), checkCancelled).tokens();
+    public List<FrontendSemanticToken> initialTokens(
+            String documentText, int limit, Runnable checkCancelled) {
+        final var tokens =
+                PbsLexer.lex(
+                        documentText, FileId.none(), DiagnosticSink.empty(), limit, checkCancelled);
+        return classify(
+                        tokens,
+                        collectDeclaredKinds(tokens, null),
+                        Set.of(),
+                        Map.of(),
+                        checkCancelled)
+                .tokens();
     }
 
     Tokenization tokenizeSource(final String documentText, PbsParser.ParseMode mode) {
         final String effectiveText = documentText == null ? "" : documentText;
-        final ReadOnlyList<PbsToken> tokens = PbsLexer.lex(effectiveText, FileId.none(), DiagnosticSink.empty());
+        final ReadOnlyList<PbsToken> tokens =
+                PbsLexer.lex(effectiveText, FileId.none(), DiagnosticSink.empty());
         final var parsed = PbsParser.parseForPresentation(tokens, mode);
         return tokenize(tokens, parsed.file(), parsed.names());
     }
@@ -56,26 +67,36 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
         return tokenize(tokens, null, Map.of()).tokens();
     }
 
-    private Tokenization tokenize(ReadOnlyList<PbsToken> tokens, PbsAst.File file, Map<Integer, PbsSemanticKind> syntax) {
+    private Tokenization tokenize(
+            ReadOnlyList<PbsToken> tokens, PbsAst.File file, Map<Integer, PbsSemanticKind> syntax) {
         final Map<String, PbsSemanticKind> declaredKindsByName = collectDeclaredKinds(tokens, file);
         final Set<Integer> assetReferenceTokenIndexes = collectAssetReferenceTokenIndexes(tokens);
         return classify(tokens, declaredKindsByName, assetReferenceTokenIndexes, syntax, () -> {});
     }
 
-    private Tokenization classify(ReadOnlyList<PbsToken> tokens, Map<String, PbsSemanticKind> declaredKindsByName,
-            Set<Integer> assetReferenceTokenIndexes, Map<Integer, PbsSemanticKind> syntax, Runnable checkCancelled) {
+    private Tokenization classify(
+            ReadOnlyList<PbsToken> tokens,
+            Map<String, PbsSemanticKind> declaredKindsByName,
+            Set<Integer> assetReferenceTokenIndexes,
+            Map<Integer, PbsSemanticKind> syntax,
+            Runnable checkCancelled) {
         final ArrayList<FrontendSemanticToken> semanticTokens = new ArrayList<>();
 
         for (int index = 0; index < tokens.size(); index += 1) {
             if (index % 256 == 0) checkCancelled.run();
             final PbsToken token = tokens.get(index);
             final var parsedKind = syntax.get(token.start());
-            final var semanticKind = parsedKind != null ? parsedKind
-                    : classifyToken(tokens, index, declaredKindsByName, assetReferenceTokenIndexes);
+            final var semanticKind =
+                    parsedKind != null
+                            ? parsedKind
+                            : classifyToken(
+                                    tokens, index, declaredKindsByName, assetReferenceTokenIndexes);
             if (semanticKind == null) {
                 continue;
             }
-            semanticTokens.add(new FrontendSemanticToken(token.start(), token.end(), semanticKind.semanticKey()));
+            semanticTokens.add(
+                    new FrontendSemanticToken(
+                            token.start(), token.end(), semanticKind.semanticKey()));
         }
 
         return new Tokenization(List.copyOf(semanticTokens), syntax.keySet());
@@ -110,12 +131,22 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
         final boolean typeReferenceContext = isTypeReferenceContext(previousKind);
 
         var previousWord = index > 0 ? tokens.get(index - 1).lexeme() : "";
-        if (("mixin".equals(token.lexeme()) && (previousKind == PbsTokenKind.DECLARE || previousKind == PbsTokenKind.PUB || previousKind == PbsTokenKind.MOD))
-                || (("extends".equals(token.lexeme()) || "with".equals(token.lexeme())) && previousKind == PbsTokenKind.IDENTIFIER && nextKind == PbsTokenKind.IDENTIFIER)
-                || (("override".equals(token.lexeme()) || "sealed".equals(token.lexeme())) && nextKind == PbsTokenKind.IMPLEMENTS)
-                || ("override".equals(token.lexeme()) && index + 1 < tokens.size() && "sealed".equals(tokens.get(index+1).lexeme()))
-                || ("private".equals(token.lexeme()) && nextKind == PbsTokenKind.FN)) return PbsSemanticKind.KEYWORD;
-        if (previousKind == PbsTokenKind.STRUCT || java.util.Set.of("mixin", "extends", "with").contains(previousWord)) {
+        if (("mixin".equals(token.lexeme())
+                        && (previousKind == PbsTokenKind.DECLARE
+                                || previousKind == PbsTokenKind.PUB
+                                || previousKind == PbsTokenKind.MOD))
+                || (("extends".equals(token.lexeme()) || "with".equals(token.lexeme()))
+                        && previousKind == PbsTokenKind.IDENTIFIER
+                        && nextKind == PbsTokenKind.IDENTIFIER)
+                || (("override".equals(token.lexeme()) || "sealed".equals(token.lexeme()))
+                        && nextKind == PbsTokenKind.IMPLEMENTS)
+                || ("override".equals(token.lexeme())
+                        && index + 1 < tokens.size()
+                        && "sealed".equals(tokens.get(index + 1).lexeme()))
+                || ("private".equals(token.lexeme()) && nextKind == PbsTokenKind.FN))
+            return PbsSemanticKind.KEYWORD;
+        if (previousKind == PbsTokenKind.STRUCT
+                || java.util.Set.of("mixin", "extends", "with").contains(previousWord)) {
             return PbsSemanticKind.STRUCT;
         }
         if (previousKind == PbsTokenKind.CONTRACT) {
@@ -168,7 +199,8 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
         return PbsSemanticKind.IDENTIFIER;
     }
 
-    private Map<String, PbsSemanticKind> collectDeclaredKinds(final ReadOnlyList<PbsToken> tokens, PbsAst.File file) {
+    private Map<String, PbsSemanticKind> collectDeclaredKinds(
+            final ReadOnlyList<PbsToken> tokens, PbsAst.File file) {
         final Map<String, PbsSemanticKind> declaredKindsByName = new HashMap<>();
         for (int index = 0; index < tokens.size() - 1; index += 1) {
             final PbsToken token = tokens.get(index);
@@ -202,7 +234,8 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
             Integer cursor = firstDotIndex;
             while (cursor != null && tokens.get(cursor).kind() == PbsTokenKind.DOT) {
                 final Integer memberIndex = nextSignificantIndex(tokens, cursor);
-                if (memberIndex == null || tokens.get(memberIndex).kind() != PbsTokenKind.IDENTIFIER) {
+                if (memberIndex == null
+                        || tokens.get(memberIndex).kind() != PbsTokenKind.IDENTIFIER) {
                     break;
                 }
                 indexes.add(memberIndex);
@@ -222,7 +255,8 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
             if (importDecl.items().isEmpty()) {
                 continue;
             }
-            final Map<String, PbsSemanticKind> exportedKinds = resolveStdlibExportKinds(importDecl.moduleRef());
+            final Map<String, PbsSemanticKind> exportedKinds =
+                    resolveStdlibExportKinds(importDecl.moduleRef());
             if (exportedKinds.isEmpty()) {
                 continue;
             }
@@ -236,21 +270,27 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
                 if (semanticKind == null) {
                     continue;
                 }
-                importedKindsByLocalName.put(item.alias() == null ? item.name() : item.alias(), semanticKind);
+                importedKindsByLocalName.put(
+                        item.alias() == null ? item.name() : item.alias(), semanticKind);
             }
         }
         return importedKindsByLocalName;
     }
 
-    private Map<String, PbsSemanticKind> resolveStdlibExportKinds(final PbsAst.ModuleRef moduleRef) {
-        final var stdlibEnvironment = STDLIB_RESOLVER.resolve(DEFAULT_STDLIB_VERSION, DEFAULT_TARGET);
-        return stdlibEnvironment.resolveModule(moduleRef.project(), moduleRef.pathSegments())
+    private Map<String, PbsSemanticKind> resolveStdlibExportKinds(
+            final PbsAst.ModuleRef moduleRef) {
+        final var stdlibEnvironment =
+                STDLIB_RESOLVER.resolve(DEFAULT_STDLIB_VERSION, DEFAULT_TARGET);
+        return stdlibEnvironment
+                .resolveModule(moduleRef.project(), moduleRef.pathSegments())
                 .map(this::parseStdlibVisibleKinds)
                 .orElseGet(Map::of);
     }
 
-    private Map<String, PbsSemanticKind> parseStdlibVisibleKinds(final StdlibModuleSource moduleSource) {
-        final Map<String, PbsSemanticKind> visibleKinds = new HashMap<>(parseBarrelExportKinds(moduleSource.barrelSource()));
+    private Map<String, PbsSemanticKind> parseStdlibVisibleKinds(
+            final StdlibModuleSource moduleSource) {
+        final Map<String, PbsSemanticKind> visibleKinds =
+                new HashMap<>(parseBarrelExportKinds(moduleSource.barrelSource()));
         for (final StdlibModuleSource.SourceFile sourceFile : moduleSource.sourceFiles()) {
             visibleKinds.putAll(parseBuiltinTypeKinds(sourceFile.source()));
         }
@@ -258,29 +298,39 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
     }
 
     private Map<String, PbsSemanticKind> parseBarrelExportKinds(final String barrelSource) {
-        final ReadOnlyList<PbsToken> barrelTokens = PbsLexer.lex(barrelSource, FileId.none(), DiagnosticSink.empty());
-        final PbsAst.BarrelFile barrelFile = PbsBarrelParser.parse(barrelTokens, FileId.none(), DiagnosticSink.empty());
+        final ReadOnlyList<PbsToken> barrelTokens =
+                PbsLexer.lex(barrelSource, FileId.none(), DiagnosticSink.empty());
+        final PbsAst.BarrelFile barrelFile =
+                PbsBarrelParser.parse(barrelTokens, FileId.none(), DiagnosticSink.empty());
         final Map<String, PbsSemanticKind> exportedKinds = new HashMap<>();
         for (final PbsAst.BarrelItem item : barrelFile.items()) {
             final PbsSemanticKind semanticKind = semanticKindForBarrelItem(item);
             if (semanticKind == null) {
                 continue;
             }
-            if (item instanceof PbsAst.BarrelStructItem structItem && structItem.visibility() == PbsAst.Visibility.PUB) {
+            if (item instanceof PbsAst.BarrelStructItem structItem
+                    && structItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(structItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelContractItem contractItem && contractItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelContractItem contractItem
+                    && contractItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(contractItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelHostItem hostItem && hostItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelHostItem hostItem
+                    && hostItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(hostItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelErrorItem errorItem && errorItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelErrorItem errorItem
+                    && errorItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(errorItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelEnumItem enumItem && enumItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelEnumItem enumItem
+                    && enumItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(enumItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelServiceItem serviceItem && serviceItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelServiceItem serviceItem
+                    && serviceItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(serviceItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelGlobalItem globalItem && globalItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelGlobalItem globalItem
+                    && globalItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(globalItem.name(), semanticKind);
-            } else if (item instanceof PbsAst.BarrelConstItem constItem && constItem.visibility() == PbsAst.Visibility.PUB) {
+            } else if (item instanceof PbsAst.BarrelConstItem constItem
+                    && constItem.visibility() == PbsAst.Visibility.PUB) {
                 exportedKinds.put(constItem.name(), semanticKind);
             }
         }
@@ -288,12 +338,14 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
     }
 
     private Map<String, PbsSemanticKind> parseBuiltinTypeKinds(final String source) {
-        final ReadOnlyList<PbsToken> sourceTokens = PbsLexer.lex(source, FileId.none(), DiagnosticSink.empty());
-        final PbsAst.File file = PbsParser.parse(
-                sourceTokens,
-                FileId.none(),
-                DiagnosticSink.empty(),
-                PbsParser.ParseMode.INTERFACE_MODULE);
+        final ReadOnlyList<PbsToken> sourceTokens =
+                PbsLexer.lex(source, FileId.none(), DiagnosticSink.empty());
+        final PbsAst.File file =
+                PbsParser.parse(
+                        sourceTokens,
+                        FileId.none(),
+                        DiagnosticSink.empty(),
+                        PbsParser.ParseMode.INTERFACE_MODULE);
         final Map<String, PbsSemanticKind> builtinKinds = new HashMap<>();
         for (final PbsAst.TopDecl topDecl : file.topDecls()) {
             if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
@@ -349,8 +401,7 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
     }
 
     private PbsTokenKind previousSignificantKind(
-            final ReadOnlyList<PbsToken> tokens,
-            final int index) {
+            final ReadOnlyList<PbsToken> tokens, final int index) {
         for (int cursor = index - 1; cursor >= 0; cursor -= 1) {
             final PbsTokenKind kind = tokens.get(cursor).kind();
             if (kind == PbsTokenKind.COMMENT || kind == PbsTokenKind.EOF) {
@@ -361,16 +412,12 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
         return null;
     }
 
-    private PbsTokenKind nextSignificantKind(
-            final ReadOnlyList<PbsToken> tokens,
-            final int index) {
+    private PbsTokenKind nextSignificantKind(final ReadOnlyList<PbsToken> tokens, final int index) {
         final Integer cursor = nextSignificantIndex(tokens, index);
         return cursor == null ? null : tokens.get(cursor).kind();
     }
 
-    private Integer nextSignificantIndex(
-            final ReadOnlyList<PbsToken> tokens,
-            final int index) {
+    private Integer nextSignificantIndex(final ReadOnlyList<PbsToken> tokens, final int index) {
         for (int cursor = index + 1; cursor < tokens.size(); cursor += 1) {
             final PbsTokenKind kind = tokens.get(cursor).kind();
             if (kind == PbsTokenKind.COMMENT || kind == PbsTokenKind.EOF) {
@@ -380,5 +427,4 @@ public final class PBSSemanticTokenProvider implements FrontendSemanticTokenProv
         }
         return null;
     }
-
 }

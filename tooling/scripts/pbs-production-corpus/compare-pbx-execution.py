@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Execute Java and Rust PBX from a completed Protobuf corpus under the same runtime."""
+
 import argparse
 import importlib.util
 import json
@@ -20,19 +21,26 @@ def comparable(result):
         fault = fault["fault"] or {}
     state = result.get("state") or {}
     advance = result.get("advance") or {}
-    return {"observedRuntime": result["observedRuntime"],
-            "workerTerminated": result.get("workerTerminated"),
-            "advance": advance,
-            "boot": result.get("boot"),
-            "state": {k: v for k, v in state.items() if k != "pc"},
-            "fault": {k: v for k, v in fault.items() if k not in ("pc", "summary")}}
+    return {
+        "observedRuntime": result["observedRuntime"],
+        "workerTerminated": result.get("workerTerminated"),
+        "advance": advance,
+        "boot": result.get("boot"),
+        "state": {k: v for k, v in state.items() if k != "pc"},
+        "fault": {k: v for k, v in fault.items() if k not in ("pc", "summary")},
+    }
 
 
 def byte_difference(left, right):
     offset = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), None)
     if offset is None and len(left) != len(right):
         offset = min(len(left), len(right))
-    return {"identical": left == right, "javaLength": len(left), "rustLength": len(right), "firstDifferentOffset": offset}
+    return {
+        "identical": left == right,
+        "javaLength": len(left),
+        "rustLength": len(right),
+        "firstDifferentOffset": offset,
+    }
 
 
 def sections(data):
@@ -48,26 +56,36 @@ def sections(data):
         kind, offset, length = struct.unpack_from("<III", data, 32 + i * 12)
         if kind in found or offset < end or offset + length > len(data):
             raise ValueError("Invalid PBX section bounds or duplicate")
-        if length and any(size and offset < start + size and start < offset + length
-                          for start, size in (v[:2] for v in found.values())):
+        if length and any(
+            size and offset < start + size and start < offset + length
+            for start, size in (v[:2] for v in found.values())
+        ):
             raise ValueError("Overlapping PBX sections")
-        found[kind] = (offset, length, data[offset:offset + length])
+        found[kind] = (offset, length, data[offset : offset + length])
     return found
 
 
 def section_difference(left, right):
     a, b = sections(left), sections(right)
-    return {str(kind): {"javaOffset": a[kind][0] if kind in a else None,
-                        "rustOffset": b[kind][0] if kind in b else None,
-                        "payload": byte_difference(a[kind][2], b[kind][2]) if kind in a and kind in b else None}
-            for kind in sorted(a.keys() | b.keys())}
+    return {
+        str(kind): {
+            "javaOffset": a[kind][0] if kind in a else None,
+            "rustOffset": b[kind][0] if kind in b else None,
+            "payload": byte_difference(a[kind][2], b[kind][2]) if kind in a and kind in b else None,
+        }
+        for kind in sorted(a.keys() | b.keys())
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("corpus-output", "rust-emitter", "runtime-headless", "output"):
         parser.add_argument("--" + option, required=True, type=Path)
-    parser.add_argument("--pbx-compare", type=Path, help="Optional authoritative PBX structural comparison executable")
+    parser.add_argument(
+        "--pbx-compare",
+        type=Path,
+        help="Optional authoritative PBX structural comparison executable",
+    )
     args = parser.parse_args()
     corpus = args.corpus_output.resolve(strict=True)
     emitter = args.rust_emitter.resolve(strict=True)
@@ -80,12 +98,25 @@ def main():
     if not summary.get("passed") or summary.get("executionCount") != 108:
         parser.error("A complete passing 108-execution corpus is required")
     entries = summary["execution"]
-    if len(entries) != 108 or len({(e['origin'], e['caseId'], e['variant']) for e in entries}) != 108:
+    if (
+        len(entries) != 108
+        or len({(e["origin"], e["caseId"], e["variant"]) for e in entries}) != 108
+    ):
         parser.error("Corpus execution identities are incomplete or duplicated")
     output.mkdir(parents=True)
-    runner.write(output / "provenance.json", {"corpusSummarySha256": runner.sha(corpus / "summary.json"),
-                 "emitter": str(emitter), "emitterSha256": runner.sha(emitter),
-                 "runtime": str(runtime), "runtimeSha256": runner.sha(runtime), "inspector": str(inspector) if inspector else None, "inspectorSha256": runner.sha(inspector) if inspector else None, "scriptSha256": runner.sha(__file__)})
+    runner.write(
+        output / "provenance.json",
+        {
+            "corpusSummarySha256": runner.sha(corpus / "summary.json"),
+            "emitter": str(emitter),
+            "emitterSha256": runner.sha(emitter),
+            "runtime": str(runtime),
+            "runtimeSha256": runner.sha(runtime),
+            "inspector": str(inspector) if inspector else None,
+            "inspectorSha256": runner.sha(inspector) if inspector else None,
+            "scriptSha256": runner.sha(__file__),
+        },
+    )
     results = []
     for entry in entries:
         origin, case, variant = (entry[k] for k in ("origin", "caseId", "variant"))
@@ -103,33 +134,80 @@ def main():
                 cart.mkdir()
                 shutil.copyfile(java / "manifest.json", cart / "manifest.json")
             shutil.copyfile(java / "program.pbx", target / "java/program.pbx")
-            run = subprocess.run([str(emitter), str(envelope), str(target / "rust/program.pbx")],
-                                 capture_output=True, text=True, timeout=60)
-            result["emitter"] = {"exitCode": run.returncode, "stdout": run.stdout, "stderr": run.stderr}
+            run = subprocess.run(
+                [str(emitter), str(envelope), str(target / "rust/program.pbx")],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            result["emitter"] = {
+                "exitCode": run.returncode,
+                "stdout": run.stdout,
+                "stderr": run.stderr,
+            }
             if run.returncode:
                 raise RuntimeError("Rust emitter failed")
             result["rustPbxSha256"] = runner.sha(target / "rust/program.pbx")
-            result["byteComparison"] = byte_difference((target / "java/program.pbx").read_bytes(), (target / "rust/program.pbx").read_bytes())
-            result["sectionComparison"] = section_difference((target / "java/program.pbx").read_bytes(), (target / "rust/program.pbx").read_bytes())
+            result["byteComparison"] = byte_difference(
+                (target / "java/program.pbx").read_bytes(),
+                (target / "rust/program.pbx").read_bytes(),
+            )
+            result["sectionComparison"] = section_difference(
+                (target / "java/program.pbx").read_bytes(),
+                (target / "rust/program.pbx").read_bytes(),
+            )
             if inspector:
-                inspection = subprocess.run([str(inspector), str(target / "java/program.pbx"), str(target / "rust/program.pbx")], capture_output=True, text=True, timeout=60)
-                result["structuralComparison"] = {"exitCode": inspection.returncode, "stderr": inspection.stderr, "output": json.loads(inspection.stdout) if inspection.stdout else None}
+                inspection = subprocess.run(
+                    [
+                        str(inspector),
+                        str(target / "java/program.pbx"),
+                        str(target / "rust/program.pbx"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                result["structuralComparison"] = {
+                    "exitCode": inspection.returncode,
+                    "stderr": inspection.stderr,
+                    "output": json.loads(inspection.stdout) if inspection.stdout else None,
+                }
                 if inspection.returncode:
                     raise RuntimeError("PBX structural inspector failed")
             for name in ("java", "rust"):
-                result[name] = runner.execute(runtime, str(target / name), target / (name + "-execution"))
+                result[name] = runner.execute(
+                    runtime, str(target / name), target / (name + "-execution")
+                )
             left, right = comparable(result["java"]), comparable(result["rust"])
             expected = json.loads((corpus / entry["report"]).read_text())["expectedRuntime"]
             result["expectedRuntime"] = expected
             result["comparison"] = {"java": left, "rust": right}
-            result["passed"] = left == right and left["observedRuntime"] == expected and left["workerTerminated"] and (expected != "fault" or (left["fault"].get("kind") == "vm_trap" and (left["fault"].get("trap") or {}).get("code") == 10))
+            result["passed"] = (
+                left == right
+                and left["observedRuntime"] == expected
+                and left["workerTerminated"]
+                and (
+                    expected != "fault"
+                    or (
+                        left["fault"].get("kind") == "vm_trap"
+                        and (left["fault"].get("trap") or {}).get("code") == 10
+                    )
+                )
+            )
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired, RuntimeError) as error:
             result["error"] = str(error)
         runner.write(target / "result.json", result)
-        results.append({**{k: result[k] for k in ("origin", "caseId", "variant", "passed")}, "report": str((target / "result.json").relative_to(output))})
+        results.append(
+            {
+                **{k: result[k] for k in ("origin", "caseId", "variant", "passed")},
+                "report": str((target / "result.json").relative_to(output)),
+            }
+        )
         print(origin, case, variant, result["passed"], flush=True)
     passed = len(results) == 108 and all(r["passed"] for r in results)
-    runner.write(output / "summary.json", {"count": len(results), "passed": passed, "results": results})
+    runner.write(
+        output / "summary.json", {"count": len(results), "passed": passed, "results": results}
+    )
     return 0 if passed else 1
 
 

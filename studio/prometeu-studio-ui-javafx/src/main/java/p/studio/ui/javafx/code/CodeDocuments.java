@@ -1,10 +1,10 @@
 package p.studio.ui.javafx.code;
 
-import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,15 +19,15 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import javafx.application.Platform;
 import javafx.animation.PauseTransition;
+import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
-import javafx.beans.value.ChangeListener;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyDoubleProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.event.EventHandler;
@@ -52,8 +52,8 @@ import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
-import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.InputMethodEvent;
@@ -79,10 +79,15 @@ import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.PlainTextChange;
 import org.fxmisc.richtext.model.TwoDimensional.Bias;
 import org.reactfx.Subscription;
+import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
+import p.studio.api.project.ProjectLocalStudioState.CodeBreakpoint;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentsState;
+import p.studio.api.project.ProjectLocalStudioState.CodeEditorState;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.ProjectSourceReader.Origin;
-import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectDocumentRecovery;
+import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectLanguageService.CallHierarchyResult;
 import p.studio.api.session.ProjectLanguageService.Position;
@@ -90,24 +95,33 @@ import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
 import p.studio.api.session.ProjectLanguageService.SelectionResult;
 import p.studio.api.session.ProjectLanguageService.StructureResult;
 import p.studio.api.session.ProjectLanguageService.StructureStatus;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
-import p.studio.api.project.ProjectLocalStudioState.CodeBreakpoint;
-import p.studio.api.project.ProjectLocalStudioState.CodeDocumentsState;
-import p.studio.api.project.ProjectLocalStudioState.CodeEditorState;
-import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeDocuments extends BorderPane {
     private static final PseudoClass READ_ONLY = PseudoClass.getPseudoClass("read-only");
     private static final PseudoClass PROJECT_TABS = PseudoClass.getPseudoClass("project-tabs");
-    private static final KeyCombination CONTROL_SAVE = new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN);
+    private static final KeyCombination CONTROL_SAVE =
+            new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN);
     private static final KeyCombination RENAME_SYMBOL = new KeyCodeCombination(KeyCode.F2);
-    private static final KeyCombination SAVE = new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN);
+    private static final KeyCombination SAVE =
+            new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN);
     private static final PseudoClass DIRTY = PseudoClass.getPseudoClass("dirty");
 
-    record Document(String id, String path, String origin, String language, String text, boolean readOnly,
-                    Origin sourceOrigin) {
-        Document(String id, String path, String origin, String language, String text, boolean readOnly) {
+    record Document(
+            String id,
+            String path,
+            String origin,
+            String language,
+            String text,
+            boolean readOnly,
+            Origin sourceOrigin) {
+        Document(
+                String id,
+                String path,
+                String origin,
+                String language,
+                String text,
+                boolean readOnly) {
             this(id, path, origin, language, text, readOnly, null);
         }
 
@@ -117,7 +131,11 @@ final class CodeDocuments extends BorderPane {
     }
 
     private enum CloseScope {
-        TAB("tab"), ALL("tabs-all"), OTHERS("tabs-others"), LEFT("tabs-left"), RIGHT("tabs-right"),
+        TAB("tab"),
+        ALL("tabs-all"),
+        OTHERS("tabs-others"),
+        LEFT("tabs-left"),
+        RIGHT("tabs-right"),
         UNPINNED("tabs-unpinned");
 
         private final String menuId;
@@ -162,16 +180,20 @@ final class CodeDocuments extends BorderPane {
     private final ReadOnlyBooleanWrapper canStructure = new ReadOnlyBooleanWrapper();
     private final ReadOnlyBooleanWrapper canFileSymbols = new ReadOnlyBooleanWrapper();
     private final ReadOnlyBooleanWrapper canProjectSymbols = new ReadOnlyBooleanWrapper();
-    private final EventHandler<MouseEvent> outsideNavigationPress = event -> {
-        if (event.getTarget() instanceof Node node && outsideEditor(node)) navigation().cancel();
-    };
-    private final ChangeListener<Node> outsideNavigationFocus = (observable, before, after) -> {
-        if (after != null && outsideEditor(after)) navigation().focusLeftEditor();
-    };
-    private final ChangeListener<Scene> navigationScene = (observable, before, after) -> {
-        observeNavigationScene(before, false);
-        observeNavigationScene(after, true);
-    };
+    private final EventHandler<MouseEvent> outsideNavigationPress =
+            event -> {
+                if (event.getTarget() instanceof Node node && outsideEditor(node))
+                    navigation().cancel();
+            };
+    private final ChangeListener<Node> outsideNavigationFocus =
+            (observable, before, after) -> {
+                if (after != null && outsideEditor(after)) navigation().focusLeftEditor();
+            };
+    private final ChangeListener<Scene> navigationScene =
+            (observable, before, after) -> {
+                observeNavigationScene(before, false);
+                observeNavigationScene(after, true);
+            };
     private Supplier<ProjectLanguageService> navigationLanguage;
     private final Consumer<String> emptyNavigationNotice;
     private final ReadOnlyObjectWrapper<Document> activeDocument = new ReadOnlyObjectWrapper<>();
@@ -222,23 +244,36 @@ final class CodeDocuments extends BorderPane {
     private BooleanSupplier breakpointMutationAllowed = () -> true;
     private Consumer<CodeEditorState> editorStateChanged = ignored -> {};
 
-    CodeDocuments(AppearanceContext appearance, Node notice, Node commands, Consumer<String> emptyNavigationNotice) {
+    CodeDocuments(
+            AppearanceContext appearance,
+            Node notice,
+            Node commands,
+            Consumer<String> emptyNavigationNotice) {
         this.appearance = appearance;
         this.emptyNavigationNotice = emptyNavigationNotice;
         this.notice = notice;
         recognition = new CodeLanguagePresentation(appearance, this::scheduleTabLayout);
         recognition.onLayoutChanged(this::refreshFormat);
-        recognition.problems().configureQuickFix(this::quickFix, () -> {
-            if (workspaceEditRequest == null) problems().showQuickFixStatus(null);
-            refreshQuickFix();
-        });
+        recognition
+                .problems()
+                .configureQuickFix(
+                        this::quickFix,
+                        () -> {
+                            if (workspaceEditRequest == null) problems().showQuickFixStatus(null);
+                            refreshQuickFix();
+                        });
         completion = new CodeCompletion(appearance);
         signatureHelp = new CodeSignatureHelp(appearance);
         symbols = new CodeSymbolPicker(appearance);
         structureDialog = new CodeStructureDialog(appearance);
         structureDelay.setOnFinished(event -> loadStructure());
-        navigation = new CodeNavigation(appearance, this::activeNavigationEditor, editors::get,
-                this::navigationNotice, this::showNavigationLocation);
+        navigation =
+                new CodeNavigation(
+                        appearance,
+                        this::activeNavigationEditor,
+                        editors::get,
+                        this::navigationNotice,
+                        this::showNavigationLocation);
         status = new HBox(access, reviewRecovery, recoveryStatus, position);
         recoveryStatus.setId("code-document-recovery-status");
         reviewRecovery.setId("code-document-recovery-review");
@@ -265,46 +300,57 @@ final class CodeDocuments extends BorderPane {
         tabs.setMinWidth(0);
         tabs.widthProperty().addListener(tabSizeChanged);
         tabs.heightProperty().addListener(tabSizeChanged);
-        tabs.getSelectionModel().selectedItemProperty().addListener((observable, before, after) -> {
-            if (!selectingInternally) {
-                manualSelection.run();
-            }
-            refreshActive();
-            recoveryChanged.run();
-            scheduleTabLayout();
-        });
-        tabs.getTabs().addListener((ListChangeListener<Tab>) change -> {
-            scheduleTabLayout();
-            recoveryChanged.run();
-            while (change.next()) {
-                if (change.wasPermutated() && !selectingInternally) {
-                    documentReordered.run();
-                    break;
-                }
-            }
-        });
-        tabs.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
-            if (event.getButton() == MouseButton.PRIMARY && event.getTarget() instanceof Node node) {
-                // A click on the current tab header may leave the selection property unchanged.
-                for (; node != null && node != tabs; node = node.getParent()) {
-                    if (node.getStyleClass().contains("tab")) {
+        tabs.getSelectionModel()
+                .selectedItemProperty()
+                .addListener((observable, before, after) -> {
+                    if (!selectingInternally) {
                         manualSelection.run();
-                        break;
                     }
-                    if (node.getStyleClass().contains("tab-content-area")) {
-                        break;
+                    refreshActive();
+                    recoveryChanged.run();
+                    scheduleTabLayout();
+                });
+        tabs.getTabs()
+                .addListener(
+                        (ListChangeListener<Tab>)
+                                change -> {
+                                    scheduleTabLayout();
+                                    recoveryChanged.run();
+                                    while (change.next()) {
+                                        if (change.wasPermutated() && !selectingInternally) {
+                                            documentReordered.run();
+                                            break;
+                                        }
+                                    }
+                                });
+        tabs.addEventFilter(
+                MouseEvent.MOUSE_PRESSED,
+                event -> {
+                    if (event.getButton() == MouseButton.PRIMARY
+                            && event.getTarget() instanceof Node node) {
+                        // A click on the current tab header may leave the selection property
+                        // unchanged.
+                        for (; node != null && node != tabs; node = node.getParent()) {
+                            if (node.getStyleClass().contains("tab")) {
+                                manualSelection.run();
+                                break;
+                            }
+                            if (node.getStyleClass().contains("tab-content-area")) {
+                                break;
+                            }
+                        }
                     }
-                }
-            }
-        });
+                });
 
-        tabs.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
-            var editor = activeEditor();
-            if (event.isKeyboardTrigger() && tabs.isFocused() && editor != null) {
-                editor.menu.show(tabs, Side.TOP, 0, 0);
-                event.consume();
-            }
-        });
+        tabs.addEventFilter(
+                ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                event -> {
+                    var editor = activeEditor();
+                    if (event.isKeyboardTrigger() && tabs.isFocused() && editor != null) {
+                        editor.menu.show(tabs, Side.TOP, 0, 0);
+                        event.consume();
+                    }
+                });
 
         access.setId("code-document-access");
         access.setMinWidth(0);
@@ -316,7 +362,8 @@ final class CodeDocuments extends BorderPane {
 
         addEventFilter(KeyEvent.KEY_PRESSED, this::handleNavigation);
         appearance.observe(this::refreshLabels);
-        appearance.observe(() -> editors.values().forEach(editor -> editor.area.refreshBreakpointGraphics()));
+        appearance.observe(
+                () -> editors.values().forEach(editor -> editor.area.refreshBreakpointGraphics()));
         appearance.onClose(this::dispose);
     }
 
@@ -326,30 +373,49 @@ final class CodeDocuments extends BorderPane {
         select(document.id(), false);
     }
 
-    CodeDocumentRef install(Document document, CodeDocumentRef reference, List<CodeDocumentRef> order, boolean pinned,
-                            ProjectSourceReader.Request request, CodeWorkspace.PreparedSource prepared,
-                            Supplier<ProjectDocuments.Editor> binding) {
+    CodeDocumentRef install(
+            Document document,
+            CodeDocumentRef reference,
+            List<CodeDocumentRef> order,
+            boolean pinned,
+            ProjectSourceReader.Request request,
+            CodeWorkspace.PreparedSource prepared,
+            Supplier<ProjectDocuments.Editor> binding) {
         // A read may reach the UI before the first save callback.
         if (prepared != null && !editors.containsKey(document.id())) {
             for (var candidate : List.copyOf(editors.values())) {
-                if (candidate.document.path() == null && candidate.binding != null
+                if (candidate.document.path() == null
+                        && candidate.binding != null
                         && document.id().equals(candidate.binding.snapshot().sourceId())) {
                     candidate.bindSource(prepared.snapshot());
                     break;
                 }
             }
-            if (!editors.containsKey(document.id()) && document.sourceOrigin() == Origin.PROJECT
-                    && editors.values().stream().anyMatch(editor -> sameDestination(editor.savingDestination, document.path()))) {
+            if (!editors.containsKey(document.id())
+                    && document.sourceOrigin() == Origin.PROJECT
+                    && editors.values().stream()
+                            .anyMatch(editor ->
+                                    sameDestination(editor.savingDestination, document.path()))) {
                 throw new IllegalStateException("A first save is pending at this source");
             }
         }
         var existing = editors.get(document.id());
-        if (existing != null && existing.binding == null && binding != null
-                && existing.document.sourceOrigin() == Origin.PROJECT && !executionEditingLocked) {
+        if (existing != null
+                && existing.binding == null
+                && binding != null
+                && existing.document.sourceOrigin() == Origin.PROJECT
+                && !executionEditingLocked) {
             var opened = binding.get();
             boolean selected = tabs.getSelectionModel().getSelectedItem() == existing.tab;
             int caret = existing.area.getCaretPosition();
-            var restored = new Editor(document, existing.reference, existing.pinned, request, prepared, opened);
+            var restored =
+                    new Editor(
+                            document,
+                            existing.reference,
+                            existing.pinned,
+                            request,
+                            prepared,
+                            opened);
             retire(List.of(existing), false);
             installEditor(restored, order);
             restored.area.moveTo(Math.min(caret, restored.area.getLength()));
@@ -364,7 +430,14 @@ final class CodeDocuments extends BorderPane {
             }
             return existing.reference;
         }
-        var editor = new Editor(document, reference, pinned, request, prepared, binding == null ? null : binding.get());
+        var editor =
+                new Editor(
+                        document,
+                        reference,
+                        pinned,
+                        request,
+                        prepared,
+                        binding == null ? null : binding.get());
         installEditor(editor, order);
         return reference;
     }
@@ -379,9 +452,10 @@ final class CodeDocuments extends BorderPane {
             selectingInternally = false;
         }
         if (!applyingWorkspaceEdit) refreshLabels();
-        if (executionLocation != null) Platform.runLater(() -> {
-            if (!disposed.get() && contains(editor)) showExecutionLocation(executionLocation);
-        });
+        if (executionLocation != null)
+            Platform.runLater(() -> {
+                if (!disposed.get() && contains(editor)) showExecutionLocation(executionLocation);
+            });
     }
 
     private int insertionIndex(CodeDocumentRef reference, List<CodeDocumentRef> order) {
@@ -444,24 +518,31 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    void onDocumentIntent(Runnable selection, BiConsumer<String, CodeDocumentRef> closed, Runnable reordered,
-                          BiConsumer<CodeDocumentRef, Boolean> pinned) {
-        manualSelection = () -> {
-            navigation.cancel();
-            selection.run();
-        };
-        documentClosed = (id, reference) -> {
-            navigation.cancel();
-            closed.accept(id, reference);
-        };
-        documentReordered = () -> {
-            navigation.cancel();
-            reordered.run();
-        };
-        documentPinned = (reference, isPinned) -> {
-            navigation.cancel();
-            pinned.accept(reference, isPinned);
-        };
+    void onDocumentIntent(
+            Runnable selection,
+            BiConsumer<String, CodeDocumentRef> closed,
+            Runnable reordered,
+            BiConsumer<CodeDocumentRef, Boolean> pinned) {
+        manualSelection =
+                () -> {
+                    navigation.cancel();
+                    selection.run();
+                };
+        documentClosed =
+                (id, reference) -> {
+                    navigation.cancel();
+                    closed.accept(id, reference);
+                };
+        documentReordered =
+                () -> {
+                    navigation.cancel();
+                    reordered.run();
+                };
+        documentPinned =
+                (reference, isPinned) -> {
+                    navigation.cancel();
+                    pinned.accept(reference, isPinned);
+                };
     }
 
     CodeNavigation navigation() {
@@ -511,8 +592,10 @@ final class CodeDocuments extends BorderPane {
         refreshFormat();
     }
 
-    void onDiagnostics(BiConsumer<ProjectSourceReader.Snapshot, ProjectLanguageService.ViewPresentation> completed,
-                       Consumer<ProjectSourceReader.Snapshot> retired) {
+    void onDiagnostics(
+            BiConsumer<ProjectSourceReader.Snapshot, ProjectLanguageService.ViewPresentation>
+                    completed,
+            Consumer<ProjectSourceReader.Snapshot> retired) {
         recognition.onDiagnostics(completed, retired);
     }
 
@@ -568,7 +651,8 @@ final class CodeDocuments extends BorderPane {
         // The native skin can invalidate selected-tab visibility on resize without
         // marking the headers for layout. Flush it before the next wheel gesture.
         for (var child : tabs.getChildrenUnmodifiable()) {
-            if (child instanceof Parent header && header.getStyleClass().contains("tab-header-area")) {
+            if (child instanceof Parent header
+                    && header.getStyleClass().contains("tab-header-area")) {
                 if (header.lookup(".headers-region") instanceof Parent headers) {
                     headers.requestLayout();
                 }
@@ -652,8 +736,13 @@ final class CodeDocuments extends BorderPane {
             editor.applyFont();
             editor.refreshPreparationLabels();
             var document = editor.document;
-            editor.tab.setText(editor.conflict().map(conflict -> appearance.text("code.documents.recovery.recoveredName",
-                    conflict.originalPath())).orElseGet(() -> documentTitle(document)));
+            editor.tab.setText(
+                    editor.conflict()
+                            .map(conflict ->
+                                    appearance.text(
+                                            "code.documents.recovery.recoveredName",
+                                            conflict.originalPath()))
+                            .orElseGet(() -> documentTitle(document)));
             String state = accessName(editor);
             editor.mark.pseudoClassStateChanged(READ_ONLY, editor.readOnly());
             editor.mark.pseudoClassStateChanged(DIRTY, editor.dirty && !document.readOnly());
@@ -677,18 +766,21 @@ final class CodeDocuments extends BorderPane {
     }
 
     private String documentTitle(Document document) {
-        return document.path() == null ? appearance.text("code.documents.untitled") : document.name();
+        return document.path() == null
+                ? appearance.text("code.documents.untitled")
+                : document.name();
     }
 
     private String fullName(Document document) {
         if (document.path() == null) return documentTitle(document);
-        String origin = switch (document.sourceOrigin()) {
-            case null -> document.origin();
-            case PROJECT -> appearance.text("code.documents.origin.project");
-            case STUDIO_MANAGED -> appearance.text("code.documents.origin.managed");
-            case SDK -> "SDK";
-            case CORE -> "Core";
-        };
+        String origin =
+                switch (document.sourceOrigin()) {
+                    case null -> document.origin();
+                    case PROJECT -> appearance.text("code.documents.origin.project");
+                    case STUDIO_MANAGED -> appearance.text("code.documents.origin.managed");
+                    case SDK -> "SDK";
+                    case CORE -> "Core";
+                };
         return origin + " / " + document.path();
     }
 
@@ -702,13 +794,16 @@ final class CodeDocuments extends BorderPane {
 
     private String documentAccess(Editor editor) {
         var document = editor.document;
-        String language = switch (document.language()) {
-            case "json" -> "JSON";
-            case "markdown" -> "Markdown";
-            case "text" -> document.sourceOrigin() == null && document.path() != null ? document.language()
-                    : appearance.text("code.documents.plainText");
-            default -> document.language();
-        };
+        String language =
+                switch (document.language()) {
+                    case "json" -> "JSON";
+                    case "markdown" -> "Markdown";
+                    case "text" ->
+                            document.sourceOrigin() == null && document.path() != null
+                                    ? document.language()
+                                    : appearance.text("code.documents.plainText");
+                    default -> document.language();
+                };
         String state = accessName(editor);
         return state.isEmpty() ? language : language + " · " + state;
     }
@@ -716,7 +811,10 @@ final class CodeDocuments extends BorderPane {
     private String accessName(Editor editor) {
         if (editor.state != null) {
             if (editor.saveIssue != null) {
-                return editor.dirty ? appearance.text("code.documents.modified") + " · " + appearance.text(editor.saveIssue)
+                return editor.dirty
+                        ? appearance.text("code.documents.modified")
+                                + " · "
+                                + appearance.text(editor.saveIssue)
                         : appearance.text(editor.saveIssue);
             }
             if (editor.saving != null) {
@@ -726,20 +824,26 @@ final class CodeDocuments extends BorderPane {
                 return appearance.text("code.documents.editUnavailable");
             }
             if (!manualAllowed) {
-                return editor.dirty ? appearance.text("code.documents.modified") + " · " + appearance.text("code.documents.editPaused")
+                return editor.dirty
+                        ? appearance.text("code.documents.modified")
+                                + " · "
+                                + appearance.text("code.documents.editPaused")
                         : appearance.text("code.documents.editPaused");
             }
             var conflict = editor.conflict();
             if (conflict.isPresent()) {
-                return appearance.text("code.documents.recovery.conflict", conflict.get().originalPath());
+                return appearance.text(
+                        "code.documents.recovery.conflict", conflict.get().originalPath());
             }
         }
         if (editor.mixedEndings) {
             return appearance.text("code.documents.mixedEndings");
         }
         if (editor.document.readOnly()) {
-            return appearance.text(editor.document.sourceOrigin() == Origin.PROJECT
-                    ? "code.documents.consultation" : "code.documents.readOnly");
+            return appearance.text(
+                    editor.document.sourceOrigin() == Origin.PROJECT
+                            ? "code.documents.consultation"
+                            : "code.documents.readOnly");
         }
         return editor.dirty ? appearance.text("code.documents.modified") : "";
     }
@@ -754,8 +858,10 @@ final class CodeDocuments extends BorderPane {
         refreshRecoveryStatus();
         if (editor != null) editor.restoreViewport();
         tabs.setAccessibleHelp(editor == null ? null : editor.tooltip.getText());
-        recognition.activate(languageVisible && getCenter() == tabs && editor != null && manualAllowed
-                ? editor.languageEditor : null);
+        recognition.activate(
+                languageVisible && getCenter() == tabs && editor != null && manualAllowed
+                        ? editor.languageEditor
+                        : null);
         refreshActivePresentation(editor);
     }
 
@@ -770,29 +876,47 @@ final class CodeDocuments extends BorderPane {
             position.setText("");
             return;
         }
-        position.setText(editor.preparing() ? "" : appearance.text("code.documents.position",
-                editor.area.getCurrentParagraph() + 1, editor.area.getCaretColumn() + 1));
+        position.setText(
+                editor.preparing()
+                        ? ""
+                        : appearance.text(
+                                "code.documents.position",
+                                editor.area.getCurrentParagraph() + 1,
+                                editor.area.getCaretColumn() + 1));
     }
 
     private void refreshEditorTarget() {
         var editor = activeEditor();
-        var target = languageVisible && getCenter() == tabs && editor != null && !editor.preparing() && manualAllowed
-                ? editor.editorTarget : null;
+        var target =
+                languageVisible
+                                && getCenter() == tabs
+                                && editor != null
+                                && !editor.preparing()
+                                && manualAllowed
+                        ? editor.editorTarget
+                        : null;
         completion.activate(target);
         signatureHelp.activate(target);
     }
 
     private void refreshAccess() {
         var editor = activeEditor();
-        String basic = editor != null && editor.languageEditor != null && editor.languageEditor.basicColors()
-                ? " · " + appearance.text("code.documents.basicColors") : "";
+        String basic =
+                editor != null
+                                && editor.languageEditor != null
+                                && editor.languageEditor.basicColors()
+                        ? " · " + appearance.text("code.documents.basicColors")
+                        : "";
         if (noticeKey == null) {
             access.setText(editor == null ? "" : documentAccess(editor) + basic);
             access.setTooltip(null);
         } else {
             String message = appearance.text(noticeKey) + basic;
             access.setText(message);
-            statusDetail.setText(noticeDetail == null || noticeDetail.isBlank() ? message : message + "\n" + noticeDetail);
+            statusDetail.setText(
+                    noticeDetail == null || noticeDetail.isBlank()
+                            ? message
+                            : message + "\n" + noticeDetail);
             access.setTooltip(statusDetail);
         }
     }
@@ -801,21 +925,33 @@ final class CodeDocuments extends BorderPane {
         return recognition.problems();
     }
 
-    void configureDocumentation(java.util.function.BiFunction<String, CodeLanguagePresentation.DocumentationRequest, Boolean> preview,
-                                Consumer<CodeLanguagePresentation.DocumentationRequest> updateIdentity, Runnable dismiss, Runnable cancel,
-                                Consumer<CodeLanguagePresentation.DocumentationRequest> open,
-                                Consumer<String> link, Runnable invalidate, Runnable discard) {
-        recognition.configureDocumentation(preview, updateIdentity, dismiss, cancel, open, link, invalidate, discard);
+    void configureDocumentation(
+            java.util.function.BiFunction<
+                            String, CodeLanguagePresentation.DocumentationRequest, Boolean>
+                    preview,
+            Consumer<CodeLanguagePresentation.DocumentationRequest> updateIdentity,
+            Runnable dismiss,
+            Runnable cancel,
+            Consumer<CodeLanguagePresentation.DocumentationRequest> open,
+            Consumer<String> link,
+            Runnable invalidate,
+            Runnable discard) {
+        recognition.configureDocumentation(
+                preview, updateIdentity, dismiss, cancel, open, link, invalidate, discard);
     }
 
-    void cancelDocumentationRequests() { recognition.cancelDocumentationRequests(); }
+    void cancelDocumentationRequests() {
+        recognition.cancelDocumentationRequests();
+    }
 
     void openBehaviourSource(String module, String type) {
         var language = navigationLanguage;
-        navigation.resolveDeclaration(cancelled -> language.get().behaviourDefinition(module, type, cancelled));
+        navigation.resolveDeclaration(
+                cancelled -> language.get().behaviourDefinition(module, type, cancelled));
     }
 
-    void configureLanguagePresentation(Executor executor, Supplier<ProjectLanguageService> service) {
+    void configureLanguagePresentation(
+            Executor executor, Supplier<ProjectLanguageService> service) {
         navigation.cancel();
         recognition.configure(executor, service);
         completion.configure(executor, service);
@@ -836,7 +972,8 @@ final class CodeDocuments extends BorderPane {
 
     void setRecoveryRestoring(boolean restoring) {
         recoveryRestoring = restoring;
-        tabs.setTabDragPolicy(restoring ? TabPane.TabDragPolicy.FIXED : TabPane.TabDragPolicy.REORDER);
+        tabs.setTabDragPolicy(
+                restoring ? TabPane.TabDragPolicy.FIXED : TabPane.TabDragPolicy.REORDER);
         refreshEditing();
     }
 
@@ -858,8 +995,12 @@ final class CodeDocuments extends BorderPane {
 
     ProjectDocumentRecovery.Layout recoveryLayout() {
         var active = activeEditor();
-        var ordered = tabs.getTabs().stream().map(tab -> ((Editor) tab.getUserData()).recoveryTab()).toList();
-        return new ProjectDocumentRecovery.Layout(ordered, active == null ? null : active.recoveryId());
+        var ordered =
+                tabs.getTabs().stream()
+                        .map(tab -> ((Editor) tab.getUserData()).recoveryTab())
+                        .toList();
+        return new ProjectDocumentRecovery.Layout(
+                ordered, active == null ? null : active.recoveryId());
     }
 
     void installRecovered(ProjectDocumentRecovery.Tab saved, ProjectDocuments.Editor binding) {
@@ -867,21 +1008,27 @@ final class CodeDocuments extends BorderPane {
         var source = state.path() == null ? null : Origin.PROJECT;
         var request = state.path() == null ? null : new ProjectSourceReader.FileEntry(state.path());
         String id = state.bound() ? state.sourceId() : detachedPresentationId(binding, state);
-        var document = new Document(id, state.path(), null, state.languageId(), state.text(), false, source);
+        var document =
+                new Document(
+                        id, state.path(), null, state.languageId(), state.text(), false, source);
         install(document, saved.source(), List.of(), saved.pinned(), request, null, () -> binding);
         restoreView(id, saved);
         showOpenDocuments();
     }
 
-    private static String detachedPresentationId(ProjectDocuments.Editor binding, ProjectDocuments.Document state) {
+    private static String detachedPresentationId(
+            ProjectDocuments.Editor binding, ProjectDocuments.Document state) {
         return binding.recoveryConflict().isPresent() ? "recovery:" + state.binding() : state.id();
     }
 
     void restoreView(String id, ProjectDocumentRecovery.Tab saved) {
         var editor = editors.get(id);
-        if (editor == null || editor.state != null && saved.revision() != 0
-                && editor.state.revision() != saved.revision()) return;
-        editor.area.selectRange(Math.min(editor.area.getLength(), saved.anchor()),
+        if (editor == null
+                || editor.state != null
+                        && saved.revision() != 0
+                        && editor.state.revision() != saved.revision()) return;
+        editor.area.selectRange(
+                Math.min(editor.area.getLength(), saved.anchor()),
                 Math.min(editor.area.getLength(), saved.caret()));
         editor.recoveryViewport = saved;
         editor.restoreViewport();
@@ -899,20 +1046,29 @@ final class CodeDocuments extends BorderPane {
         var active = activeEditor();
         selectingInternally = true;
         try {
-            javafx.collections.FXCollections.sort(tabs.getTabs(), java.util.Comparator.comparingInt(tab -> {
-                var editor = (Editor) tab.getUserData();
-                return order.getOrDefault(editor.recoveryId(), sourceOrder.getOrDefault(editor.reference, Integer.MAX_VALUE));
-            }));
+            javafx.collections.FXCollections.sort(
+                    tabs.getTabs(),
+                    java.util.Comparator.comparingInt(tab -> {
+                        var editor = (Editor) tab.getUserData();
+                        return order.getOrDefault(
+                                editor.recoveryId(),
+                                sourceOrder.getOrDefault(editor.reference, Integer.MAX_VALUE));
+                    }));
             if (active != null) tabs.getSelectionModel().select(active.tab);
         } finally {
             selectingInternally = false;
         }
         if (select && layout.activeId() != null) {
-            var requested = layout.tabs().stream().filter(tab -> tab.id().equals(layout.activeId())).findFirst().orElse(null);
+            var requested =
+                    layout.tabs().stream()
+                            .filter(tab -> tab.id().equals(layout.activeId()))
+                            .findFirst()
+                            .orElse(null);
             if (requested != null) {
                 for (var editor : editors.values()) {
                     if (editor.recoveryId().equals(requested.id())
-                            || requested.source() != null && requested.source().equals(editor.reference)) {
+                            || requested.source() != null
+                                    && requested.source().equals(editor.reference)) {
                         select(editor.document.id(), false);
                         break;
                     }
@@ -923,27 +1079,40 @@ final class CodeDocuments extends BorderPane {
     }
 
     private void reviewConflict(Editor editor) {
-        if (editor == null || dialogOwner == null || recoveryDialog != null || !manualFileActionsAllowed()) return;
+        if (editor == null
+                || dialogOwner == null
+                || recoveryDialog != null
+                || !manualFileActionsAllowed()) return;
         var conflict = editor.conflict().orElse(null);
         if (conflict == null) return;
         var reviewed = editor.binding.snapshot();
         if (!reviewed.text().equals(editor.area.getText())) return;
-        var save = new ButtonType(appearance.text("code.documents.recovery.saveCopy"), ButtonData.OTHER);
-        var discard = new ButtonType(appearance.text("code.documents.close.discard"), ButtonData.OTHER);
+        var save =
+                new ButtonType(
+                        appearance.text("code.documents.recovery.saveCopy"), ButtonData.OTHER);
+        var discard =
+                new ButtonType(appearance.text("code.documents.close.discard"), ButtonData.OTHER);
         var done = new ButtonType(appearance.text("settings.cancel"), ButtonData.CANCEL_CLOSE);
         var dialog = new Alert(Alert.AlertType.WARNING, "", save, discard, done);
         recoveryDialog = dialog;
         dialog.initOwner(dialogOwner);
         dialog.setTitle(appearance.text("code.documents.recovery.title"));
-        dialog.setHeaderText(appearance.text("code.documents.recovery.conflict", conflict.originalPath()));
+        dialog.setHeaderText(
+                appearance.text("code.documents.recovery.conflict", conflict.originalPath()));
         var pane = dialog.getDialogPane();
         pane.setId("code-document-recovery-dialog");
         var child = dialogAppearance == null ? null : dialogAppearance.get();
         if (child != null) child.attach(pane);
-        var versions = new TabPane(
-                recoveryVersion("draft", editor.area.getText()),
-                recoveryVersion("base", conflict.baseText()),
-                recoveryVersion("disk", conflict.diskText().orElseGet(() -> appearance.text("code.documents.recovery.diskUnavailable"))));
+        var versions =
+                new TabPane(
+                        recoveryVersion("draft", editor.area.getText()),
+                        recoveryVersion("base", conflict.baseText()),
+                        recoveryVersion(
+                                "disk",
+                                conflict.diskText()
+                                        .orElseGet(() ->
+                                                appearance.text(
+                                                        "code.documents.recovery.diskUnavailable"))));
         versions.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         versions.setPrefSize(680, 340);
         pane.setContent(versions);
@@ -954,18 +1123,20 @@ final class CodeDocuments extends BorderPane {
             if (child != null) child.close();
             if (appearance.isClosed() || !contains(editor)) return;
             refreshRecoveryStatus();
-            if (dialog.getResult() == save) Platform.runLater(() -> {
-                if (!contains(editor) || !canSaveEditor(editor) || closePending) return;
-                if (!reviewed.equals(editor.binding.snapshot())
-                        || !editor.binding.reviewRecoveryConflict(reviewed.revision())) {
-                    saveFeedback.accept("code.documents.save.stale");
-                    return;
-                }
-                editor.reviewedConflictRevision = reviewed.revision();
-                select(editor.document.id(), false);
-                saveActive();
-            });
-            if (dialog.getResult() == discard) Platform.runLater(() -> close(editor, CloseScope.TAB));
+            if (dialog.getResult() == save)
+                Platform.runLater(() -> {
+                    if (!contains(editor) || !canSaveEditor(editor) || closePending) return;
+                    if (!reviewed.equals(editor.binding.snapshot())
+                            || !editor.binding.reviewRecoveryConflict(reviewed.revision())) {
+                        saveFeedback.accept("code.documents.save.stale");
+                        return;
+                    }
+                    editor.reviewedConflictRevision = reviewed.revision();
+                    select(editor.document.id(), false);
+                    saveActive();
+                });
+            if (dialog.getResult() == discard)
+                Platform.runLater(() -> close(editor, CloseScope.TAB));
         });
         refreshRecoveryStatus();
         dialog.show();
@@ -1003,8 +1174,14 @@ final class CodeDocuments extends BorderPane {
 
     private void refreshSymbolCommands() {
         var editor = activeNavigationEditor();
-        boolean project = languageVisible && languageExecutor != null && symbols.available()
-                && !applyingWorkspaceEdit && !recoveryRestoring && !disposed.get() && !isComposing();
+        boolean project =
+                languageVisible
+                        && languageExecutor != null
+                        && symbols.available()
+                        && !applyingWorkspaceEdit
+                        && !recoveryRestoring
+                        && !disposed.get()
+                        && !isComposing();
         canProjectSymbols.set(project);
         canFileSymbols.set(project && editor != null && editor.request() != null);
         symbols.invalidateChanged();
@@ -1021,19 +1198,44 @@ final class CodeDocuments extends BorderPane {
         var overlays = symbolOverlayRevisions();
         var provider = navigationLanguage;
         var worker = languageExecutor;
-        var unavailable = new ProjectLanguageService.SymbolResult(ProjectLanguageService.SymbolStatus.UNAVAILABLE);
-        CodeSymbolPicker.Search search = project
-                ? (query, cancelled) -> provider.get().workspaceSymbolsEditor(query, cancelled)
-                : (query, cancelled) -> revision != null
-                    ? provider.get().documentSymbolsEditor(revision, cancelled)
-                    : context == null ? CompletableFuture.completedFuture(unavailable)
-                    : context.thenComposeAsync(view -> view == null || cancelled.getAsBoolean()
-                            ? CompletableFuture.completedFuture(unavailable) : view.documentSymbols(cancelled), worker);
+        var unavailable =
+                new ProjectLanguageService.SymbolResult(
+                        ProjectLanguageService.SymbolStatus.UNAVAILABLE);
+        CodeSymbolPicker.Search search =
+                project
+                        ? (query, cancelled) ->
+                                provider.get().workspaceSymbolsEditor(query, cancelled)
+                        : (query, cancelled) ->
+                                revision != null
+                                        ? provider.get().documentSymbolsEditor(revision, cancelled)
+                                        : context == null
+                                                ? CompletableFuture.completedFuture(unavailable)
+                                                : context.thenComposeAsync(
+                                                        view ->
+                                                                view == null
+                                                                                || cancelled
+                                                                                        .getAsBoolean()
+                                                                        ? CompletableFuture
+                                                                                .completedFuture(
+                                                                                        unavailable)
+                                                                        : view.documentSymbols(
+                                                                                cancelled),
+                                                        worker);
         navigation.cancel();
-        symbols.open(project, worker, search, () -> languageVisible && !disposed.get()
-                && !applyingWorkspaceEdit && activeNavigationEditor() == editor
-                && (editor == null || Objects.equals(revision, editor.navigationRevision()) && context == editor.navigationContext())
-                && overlays.equals(symbolOverlayRevisions()), symbol -> navigation.visitSymbol(symbol.target()));
+        symbols.open(
+                project,
+                worker,
+                search,
+                () ->
+                        languageVisible
+                                && !disposed.get()
+                                && !applyingWorkspaceEdit
+                                && activeNavigationEditor() == editor
+                                && (editor == null
+                                        || Objects.equals(revision, editor.navigationRevision())
+                                                && context == editor.navigationContext())
+                                && overlays.equals(symbolOverlayRevisions()),
+                symbol -> navigation.visitSymbol(symbol.target()));
     }
 
     ReadOnlyBooleanProperty canStructureProperty() {
@@ -1041,8 +1243,13 @@ final class CodeDocuments extends BorderPane {
     }
 
     private record Selection(int anchor, int caret) {
-        int start() { return Math.min(anchor, caret); }
-        int end() { return Math.max(anchor, caret); }
+        int start() {
+            return Math.min(anchor, caret);
+        }
+
+        int end() {
+            return Math.max(anchor, caret);
+        }
     }
 
     private final class StructureIntent {
@@ -1058,16 +1265,27 @@ final class CodeDocuments extends BorderPane {
         }
 
         boolean current() {
-            return !cancelled.get() && canStructure.get() && activeNavigationEditor() == editor
-                    && Objects.equals(revision, editor.navigationRevision()) && context == editor.navigationContext();
+            return !cancelled.get()
+                    && canStructure.get()
+                    && activeNavigationEditor() == editor
+                    && Objects.equals(revision, editor.navigationRevision())
+                    && context == editor.navigationContext();
         }
 
-        <T> CompletionStage<T> query(java.util.function.Function<ProjectLanguageService, CompletionStage<T>> editable,
-                java.util.function.Function<ReadOnlyView, CompletionStage<T>> readOnly, T unavailable, Executor worker) {
+        <T> CompletionStage<T> query(
+                java.util.function.Function<ProjectLanguageService, CompletionStage<T>> editable,
+                java.util.function.Function<ReadOnlyView, CompletionStage<T>> readOnly,
+                T unavailable,
+                Executor worker) {
             if (revision != null) return editable.apply(navigationLanguage.get());
-            return context == null ? CompletableFuture.completedFuture(unavailable)
-                    : context.thenComposeAsync(view -> view == null || cancelled.get()
-                            ? CompletableFuture.completedFuture(unavailable) : readOnly.apply(view), worker);
+            return context == null
+                    ? CompletableFuture.completedFuture(unavailable)
+                    : context.thenComposeAsync(
+                            view ->
+                                    view == null || cancelled.get()
+                                            ? CompletableFuture.completedFuture(unavailable)
+                                            : readOnly.apply(view),
+                            worker);
         }
     }
 
@@ -1098,11 +1316,25 @@ final class CodeDocuments extends BorderPane {
         var worker = languageExecutor;
         var unavailable = new StructureResult(StructureStatus.UNAVAILABLE);
         try {
-            CompletableFuture.supplyAsync(() -> request.query(
-                            service -> service.structureEditor(request.revision, request.cancelled::get),
-                            view -> view.structure(request.cancelled::get), unavailable, worker), worker)
-                    .thenCompose(stage -> stage).whenComplete((result, failure) -> Platform.runLater(() ->
-                            finishStructure(request, failure == null && result != null ? result : unavailable)));
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    request.query(
+                                            service ->
+                                                    service.structureEditor(
+                                                            request.revision,
+                                                            request.cancelled::get),
+                                            view -> view.structure(request.cancelled::get),
+                                            unavailable,
+                                            worker),
+                            worker)
+                    .thenCompose(stage -> stage)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() ->
+                                    finishStructure(
+                                            request,
+                                            failure == null && result != null
+                                                    ? result
+                                                    : unavailable)));
         } catch (RuntimeException rejected) {
             finishStructure(request, unavailable);
         }
@@ -1113,7 +1345,8 @@ final class CodeDocuments extends BorderPane {
         if (request == structureIntent && request.current()) {
             structureResult = result;
             request.editor.folding.publish(result.folds());
-        } else if (structureIntent != null && structureDelay.getStatus() != javafx.animation.Animation.Status.RUNNING) {
+        } else if (structureIntent != null
+                && structureDelay.getStatus() != javafx.animation.Animation.Status.RUNNING) {
             structureDelay.playFromStart();
         }
     }
@@ -1145,22 +1378,45 @@ final class CodeDocuments extends BorderPane {
         var worker = languageExecutor;
         BooleanSupplier cancelled = () -> token.get() || request.cancelled.get();
         var unavailable = new SelectionResult(StructureStatus.UNAVAILABLE);
-        CompletableFuture.supplyAsync(() -> request.query(
-                        service -> service.selectionRangesEditor(request.revision, position, cancelled),
-                        view -> view.selectionRanges(position, cancelled), unavailable, worker), worker)
-                .thenCompose(stage -> stage).whenComplete((result, failure) -> Platform.runLater(() -> {
-                    if (selectionQuery != token) return;
-                    selectionQuery = null;
-                    if (!request.current() || !selection.equals(editor.selection())) return;
-                    if (failure != null || result == null || result.status() != StructureStatus.READY) {
-                        structureNotice(result == null ? StructureStatus.UNAVAILABLE : result.status());
-                        return;
-                    }
-                    editor.expansion = result.ranges().stream().map(range -> new Selection(
-                            structureOffset(editor.area, range.start()), structureOffset(editor.area, range.end())))
-                            .filter(range -> range.anchor() >= 0 && range.caret() >= range.anchor()).toList();
-                    editor.advanceSelection();
-                }));
+        CompletableFuture.supplyAsync(
+                        () ->
+                                request.query(
+                                        service ->
+                                                service.selectionRangesEditor(
+                                                        request.revision, position, cancelled),
+                                        view -> view.selectionRanges(position, cancelled),
+                                        unavailable,
+                                        worker),
+                        worker)
+                .thenCompose(stage -> stage)
+                .whenComplete((result, failure) ->
+                        Platform.runLater(() -> {
+                            if (selectionQuery != token) return;
+                            selectionQuery = null;
+                            if (!request.current() || !selection.equals(editor.selection())) return;
+                            if (failure != null
+                                    || result == null
+                                    || result.status() != StructureStatus.READY) {
+                                structureNotice(
+                                        result == null
+                                                ? StructureStatus.UNAVAILABLE
+                                                : result.status());
+                                return;
+                            }
+                            editor.expansion =
+                                    result.ranges().stream()
+                                            .map(range ->
+                                                    new Selection(
+                                                            structureOffset(
+                                                                    editor.area, range.start()),
+                                                            structureOffset(
+                                                                    editor.area, range.end())))
+                                            .filter(range ->
+                                                    range.anchor() >= 0
+                                                            && range.caret() >= range.anchor())
+                                            .toList();
+                            editor.advanceSelection();
+                        }));
     }
 
     void shrinkSelection() {
@@ -1171,7 +1427,10 @@ final class CodeDocuments extends BorderPane {
 
     void goToLine() {
         var request = structureIntent;
-        if (lineDialog != null || request == null || !request.current() || navigationDialogOwner == null) return;
+        if (lineDialog != null
+                || request == null
+                || !request.current()
+                || navigationDialogOwner == null) return;
         var area = request.editor.area;
         int lines = area.getParagraphs().size();
         var dialog = new TextInputDialog(Integer.toString(area.getCurrentParagraph() + 1));
@@ -1186,8 +1445,11 @@ final class CodeDocuments extends BorderPane {
         var confirm = (Button) pane.lookupButton(ButtonType.OK);
         confirm.setId("code-go-to-line-confirm");
         confirm.setText(appearance.text("code.structure.open"));
-        confirm.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
-                () -> validLine(dialog.getEditor().getText(), lines) < 0, dialog.getEditor().textProperty()));
+        confirm.disableProperty()
+                .bind(
+                        javafx.beans.binding.Bindings.createBooleanBinding(
+                                () -> validLine(dialog.getEditor().getText(), lines) < 0,
+                                dialog.getEditor().textProperty()));
         ((Button) pane.lookupButton(ButtonType.CANCEL)).setText(appearance.text("settings.cancel"));
         var child = navigationDialogs.get();
         child.attach(pane);
@@ -1220,11 +1482,15 @@ final class CodeDocuments extends BorderPane {
             return;
         }
         var area = request.editor.area;
-        structureDialog.links(structureResult.links(), link -> {
-            int from = structureOffset(area, link.range().start());
-            int to = structureOffset(area, link.range().end());
-            return from >= 0 && to >= from ? area.getText(from, to) : link.target().path();
-        }, request::current, navigation::visitSymbol);
+        structureDialog.links(
+                structureResult.links(),
+                link -> {
+                    int from = structureOffset(area, link.range().start());
+                    int to = structureOffset(area, link.range().end());
+                    return from >= 0 && to >= from ? area.getText(from, to) : link.target().path();
+                },
+                request::current,
+                navigation::visitSymbol);
     }
 
     void showCallHierarchy() {
@@ -1236,19 +1502,31 @@ final class CodeDocuments extends BorderPane {
         var worker = languageExecutor;
         var unavailable = new CallHierarchyResult(StructureStatus.UNAVAILABLE);
         var provider = navigationLanguage;
-        structureDialog.calls(worker, cancelled -> request.query(
-                        service -> service.prepareCallHierarchyEditor(request.revision, position, cancelled),
-                        view -> view.prepareCallHierarchy(position, cancelled), unavailable, worker),
-                (item, direction, cancelled) -> provider.get().callHierarchy(item, direction, cancelled),
-                () -> request.current() && selection.equals(request.editor.selection()), navigation::visitSymbol);
+        structureDialog.calls(
+                worker,
+                cancelled ->
+                        request.query(
+                                service ->
+                                        service.prepareCallHierarchyEditor(
+                                                request.revision, position, cancelled),
+                                view -> view.prepareCallHierarchy(position, cancelled),
+                                unavailable,
+                                worker),
+                (item, direction, cancelled) ->
+                        provider.get().callHierarchy(item, direction, cancelled),
+                () -> request.current() && selection.equals(request.editor.selection()),
+                navigation::visitSymbol);
     }
 
     private static int structureOffset(CodeArea area, Position point) {
         if (point.line() >= area.getParagraphs().size()) return -1;
         String line = area.getParagraph(point.line()).getText();
         int column = point.character();
-        if (column > line.length() || column > 0 && column < line.length()
-                && Character.isSurrogatePair(line.charAt(column - 1), line.charAt(column))) return -1;
+        if (column > line.length()
+                || column > 0
+                        && column < line.length()
+                        && Character.isSurrogatePair(line.charAt(column - 1), line.charAt(column)))
+            return -1;
         return area.getAbsolutePosition(point.line(), column);
     }
 
@@ -1256,22 +1534,28 @@ final class CodeDocuments extends BorderPane {
         if (structureResult == null) return null;
         if (structureResult.status() != StructureStatus.READY) return structureResult.status();
         return (links ? structureResult.linksSupported() : structureResult.foldingSupported())
-                ? StructureStatus.READY : StructureStatus.UNSUPPORTED;
+                ? StructureStatus.READY
+                : StructureStatus.UNSUPPORTED;
     }
 
     private void structureNotice(StructureStatus status) {
-        navigationNotice("code.structure." + (status == null ? "pending" : switch (status) {
-            case READY -> "empty";
-            case STALE -> "stale";
-            case UNSUPPORTED -> "unsupported";
-            case UNAVAILABLE -> "unavailable";
-        }));
+        navigationNotice(
+                "code.structure."
+                        + (status == null
+                                ? "pending"
+                                : switch (status) {
+                                    case READY -> "empty";
+                                    case STALE -> "stale";
+                                    case UNSUPPORTED -> "unsupported";
+                                    case UNAVAILABLE -> "unavailable";
+                                }));
     }
 
     private Map<String, ProjectDocuments.Document> symbolOverlayRevisions() {
         var revisions = new HashMap<String, ProjectDocuments.Document>();
         for (var editor : editors.values()) {
-            if (editor.state != null && editor.state.bound()) revisions.put(editor.state.id(), editor.state);
+            if (editor.state != null && editor.state.bound())
+                revisions.put(editor.state.id(), editor.state);
         }
         return revisions;
     }
@@ -1291,25 +1575,38 @@ final class CodeDocuments extends BorderPane {
         var title = documentMenuItem(editor.tooltip.getText(), CodeIcon.FILE);
         title.setDisable(true);
         title.getStyleClass().add("code-document-context-title");
-        var pin = documentMenuItem(appearance.text(editor.pinned ? "code.documents.unpin" : "code.documents.pin"),
-                editor.pinned ? CodeIcon.UNPIN_TAB : CodeIcon.PIN_TAB);
+        var pin =
+                documentMenuItem(
+                        appearance.text(
+                                editor.pinned ? "code.documents.unpin" : "code.documents.pin"),
+                        editor.pinned ? CodeIcon.UNPIN_TAB : CodeIcon.PIN_TAB);
         pin.setId(editor.pinned ? "code-unpin-tab" : "code-pin-tab");
         pin.setDisable(!canChangeTabs(editor));
         pin.setOnAction(event -> togglePin(editor));
-        editor.menu.getItems().setAll(title, new SeparatorMenuItem(), moveItem(editor, -1, "left"),
-                moveItem(editor, 1, "right"), pin, new SeparatorMenuItem(),
-                closeItem(editor, CloseScope.TAB, "close"),
-                closeItem(editor, CloseScope.ALL, "close.all"),
-                closeItem(editor, CloseScope.OTHERS, "close.others"),
-                closeItem(editor, CloseScope.LEFT, "close.left"),
-                closeItem(editor, CloseScope.RIGHT, "close.right"),
-                closeItem(editor, CloseScope.UNPINNED, "close.unpinned"));
+        editor.menu
+                .getItems()
+                .setAll(
+                        title,
+                        new SeparatorMenuItem(),
+                        moveItem(editor, -1, "left"),
+                        moveItem(editor, 1, "right"),
+                        pin,
+                        new SeparatorMenuItem(),
+                        closeItem(editor, CloseScope.TAB, "close"),
+                        closeItem(editor, CloseScope.ALL, "close.all"),
+                        closeItem(editor, CloseScope.OTHERS, "close.others"),
+                        closeItem(editor, CloseScope.LEFT, "close.left"),
+                        closeItem(editor, CloseScope.RIGHT, "close.right"),
+                        closeItem(editor, CloseScope.UNPINNED, "close.unpinned"));
     }
 
     private MenuItem closeItem(Editor editor, CloseScope scope, String key) {
         var item = documentMenuItem(appearance.text("code.documents." + key), CodeIcon.CLOSE_TAB);
         item.setId(scope.menuId);
-        item.setDisable(!manualFileActionsAllowed() || !canChangeTabs(editor) || closeTargets(editor, scope).isEmpty());
+        item.setDisable(
+                !manualFileActionsAllowed()
+                        || !canChangeTabs(editor)
+                        || closeTargets(editor, scope).isEmpty());
         item.setOnAction(event -> close(editor, scope));
         return item;
     }
@@ -1327,8 +1624,10 @@ final class CodeDocuments extends BorderPane {
     }
 
     private MenuItem moveItem(Editor editor, int offset, String direction) {
-        var move = documentMenuItem(appearance.text("code.documents.move." + direction),
-                offset < 0 ? CodeIcon.MOVE_TAB_LEFT : CodeIcon.MOVE_TAB_RIGHT);
+        var move =
+                documentMenuItem(
+                        appearance.text("code.documents.move." + direction),
+                        offset < 0 ? CodeIcon.MOVE_TAB_LEFT : CodeIcon.MOVE_TAB_RIGHT);
         move.setId("code-move-tab-" + direction);
         int target = tabs.getTabs().indexOf(editor.tab) + offset;
         move.setDisable(!canChangeTabs(editor) || target < 0 || target >= tabs.getTabs().size());
@@ -1365,7 +1664,12 @@ final class CodeDocuments extends BorderPane {
     }
 
     private boolean canChangeTabs(Editor editor) {
-        return !applyingWorkspaceEdit && !recoveryRestoring && !closePending && destinationDialog == null && !disposed.get() && contains(editor);
+        return !applyingWorkspaceEdit
+                && !recoveryRestoring
+                && !closePending
+                && destinationDialog == null
+                && !disposed.get()
+                && contains(editor);
     }
 
     private boolean contains(Editor editor) {
@@ -1382,8 +1686,11 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    void configureEditing(Executor executor, Window owner, Supplier<AppearanceContext> dialogs,
-                          Consumer<String> feedback) {
+    void configureEditing(
+            Executor executor,
+            Window owner,
+            Supplier<AppearanceContext> dialogs,
+            Consumer<String> feedback) {
         saveExecutor = executor;
         dialogOwner = owner;
         dialogAppearance = dialogs;
@@ -1392,7 +1699,11 @@ final class CodeDocuments extends BorderPane {
     }
 
     boolean manualFileActionsAllowed() {
-        return manualEditingAllowed() && !disposed.get() && !recoveryRestoring && !closePending && destinationDialog == null;
+        return manualEditingAllowed()
+                && !disposed.get()
+                && !recoveryRestoring
+                && !closePending
+                && destinationDialog == null;
     }
 
     private boolean manualEditingAllowed() {
@@ -1415,10 +1726,16 @@ final class CodeDocuments extends BorderPane {
     }
 
     void retireDeleted(String path, String sourceId) {
-        var deleted = editors.values().stream().filter(editor -> editor.document.sourceOrigin() == Origin.PROJECT
-                && path.equals(editor.document.path())
-                && (sourceId.equals(editor.document.id())
-                || editor.state != null && sourceId.equals(editor.state.sourceId()))).toList();
+        var deleted =
+                editors.values().stream()
+                        .filter(editor ->
+                                editor.document.sourceOrigin() == Origin.PROJECT
+                                        && path.equals(editor.document.path())
+                                        && (sourceId.equals(editor.document.id())
+                                                || editor.state != null
+                                                        && sourceId.equals(
+                                                                editor.state.sourceId())))
+                        .toList();
         retire(deleted);
     }
 
@@ -1444,7 +1761,8 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    void configureDrafts(Supplier<ProjectDocuments.Editor> create, Consumer<CodeDocumentRef> bound) {
+    void configureDrafts(
+            Supplier<ProjectDocuments.Editor> create, Consumer<CodeDocumentRef> bound) {
         createDraft = create;
         documentBound = bound;
         refreshActive();
@@ -1459,8 +1777,14 @@ final class CodeDocuments extends BorderPane {
         try {
             var binding = createDraft.get();
             var state = binding.snapshot();
-            install(new Document(state.id(), null, null, state.languageId(), state.text(), false),
-                    null, List.of(), false, null, null, () -> binding);
+            install(
+                    new Document(state.id(), null, null, state.languageId(), state.text(), false),
+                    null,
+                    List.of(),
+                    false,
+                    null,
+                    null,
+                    () -> binding);
             showOpenDocuments();
             select(state.id(), true);
             manualSelection.run();
@@ -1474,9 +1798,15 @@ final class CodeDocuments extends BorderPane {
     }
 
     private boolean formatAvailable(Editor editor) {
-        return editor != null && languageVisible && languageExecutor != null && !disposed.get()
-                && destinationDialog == null && editor.authoringWritable()
-                && editor.area.isEditable() && !editor.area.isDisabled() && editor.languageEditor != null
+        return editor != null
+                && languageVisible
+                && languageExecutor != null
+                && !disposed.get()
+                && destinationDialog == null
+                && editor.authoringWritable()
+                && editor.area.isEditable()
+                && !editor.area.isDisabled()
+                && editor.languageEditor != null
                 && editor.languageEditor.formattingSupported;
     }
 
@@ -1506,55 +1836,88 @@ final class CodeDocuments extends BorderPane {
     }
 
     private boolean workspaceEditAvailable(Editor editor) {
-        return workspaceDocuments != null && dialogOwner != null && dialogOwner.isShowing() && editor != null
-                && languageVisible && getCenter() == tabs && languageExecutor != null && manualFileActionsAllowed()
-                && recoveryDialog == null && editor.authoringWritable() && editor.state.bound()
+        return workspaceDocuments != null
+                && dialogOwner != null
+                && dialogOwner.isShowing()
+                && editor != null
+                && languageVisible
+                && getCenter() == tabs
+                && languageExecutor != null
+                && manualFileActionsAllowed()
+                && recoveryDialog == null
+                && editor.authoringWritable()
+                && editor.state.bound()
                 && editor.document.sourceOrigin() == Origin.PROJECT
-                && editor.area.isEditable() && !editor.area.isDisabled();
+                && editor.area.isEditable()
+                && !editor.area.isDisabled();
     }
 
     private boolean quickFixCurrent(CodeProblems.Problem problem, Editor editor) {
-        return problem != null && editor != null && problem == problems().selected() && problems().contains(problem)
+        return problem != null
+                && editor != null
+                && problem == problems().selected()
+                && problems().contains(problem)
                 && Objects.equals(problem.revision(), editor.state)
-                && problem.start() >= 0 && problem.end() >= problem.start() && problem.end() <= editor.area.getLength();
+                && problem.start() >= 0
+                && problem.end() >= problem.start()
+                && problem.end() <= editor.area.getLength();
     }
 
     private void refreshQuickFix() {
         var editor = activeEditor();
         var problem = problems().selected();
-        if (workspaceEditRequest != null && workspaceEditRequest.kind == WorkspaceEditKind.QUICK_FIX
-                && !applyingWorkspaceEdit && !workspaceEditRequest.current()) {
+        if (workspaceEditRequest != null
+                && workspaceEditRequest.kind == WorkspaceEditKind.QUICK_FIX
+                && !applyingWorkspaceEdit
+                && !workspaceEditRequest.current()) {
             workspaceEditRequest.cancelled.set(true);
         }
         String hint = null;
         if (editor != null) {
             if (editor.readOnly()) hint = "code.quickFix.readOnly";
-            else if (editor.state != null && !editor.state.bound()) hint = "code.quickFix.saveFirst";
+            else if (editor.state != null && !editor.state.bound())
+                hint = "code.quickFix.saveFirst";
         }
-        problems().updateQuickFix(workspaceEditRequest == null && workspaceEditAvailable(editor)
-                && quickFixCurrent(problem, editor), hint);
+        problems()
+                .updateQuickFix(
+                        workspaceEditRequest == null
+                                && workspaceEditAvailable(editor)
+                                && quickFixCurrent(problem, editor),
+                        hint);
     }
 
     private void quickFix(CodeProblems.Problem problem) {
         var editor = activeEditor();
-        if (workspaceEditRequest != null || !workspaceEditAvailable(editor) || !quickFixCurrent(problem, editor)) return;
+        if (workspaceEditRequest != null
+                || !workspaceEditAvailable(editor)
+                || !quickFixCurrent(problem, editor)) return;
         var request = new WorkspaceEditRequest(WorkspaceEditKind.QUICK_FIX, editor, problem);
         beginWorkspaceEdit(request);
         workspaceEditNotice(request, request.message("pending"));
         var provider = navigationLanguage;
         try {
-            CompletableFuture.supplyAsync(() -> provider.get().codeActionsEditor(request.revision,
-                    problem.diagnostic(), request.indentation, request.cancelled::get), languageExecutor)
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    provider.get()
+                                            .codeActionsEditor(
+                                                    request.revision,
+                                                    problem.diagnostic(),
+                                                    request.indentation,
+                                                    request.cancelled::get),
+                            languageExecutor)
                     .thenCompose(stage -> stage)
                     .whenComplete((actions, failure) ->
-                            Platform.runLater(() -> showQuickFixActions(request, actions, failure)));
+                            Platform.runLater(
+                                    () -> showQuickFixActions(request, actions, failure)));
         } catch (RuntimeException failure) {
             endWorkspaceEdit(request, request.message("unavailable"));
         }
     }
 
-    private void showQuickFixActions(WorkspaceEditRequest request, ProjectLanguageService.EditorCodeActions actions,
-                                     Throwable failure) {
+    private void showQuickFixActions(
+            WorkspaceEditRequest request,
+            ProjectLanguageService.EditorCodeActions actions,
+            Throwable failure) {
         if (!request.current()) {
             endWorkspaceEdit(request, request.message("stale"));
             return;
@@ -1563,12 +1926,13 @@ final class CodeDocuments extends BorderPane {
             endWorkspaceEdit(request, request.message("unavailable"));
             return;
         }
-        String issue = switch (actions.status()) {
-            case STALE -> "stale";
-            case UNSUPPORTED -> "unsupported";
-            case UNAVAILABLE -> "unavailable";
-            case AVAILABLE -> actions.actions().isEmpty() ? "empty" : null;
-        };
+        String issue =
+                switch (actions.status()) {
+                    case STALE -> "stale";
+                    case UNSUPPORTED -> "unsupported";
+                    case UNAVAILABLE -> "unavailable";
+                    case AVAILABLE -> actions.actions().isEmpty() ? "empty" : null;
+                };
         if (issue != null) {
             endWorkspaceEdit(request, request.message(issue));
             return;
@@ -1584,12 +1948,15 @@ final class CodeDocuments extends BorderPane {
         choices.setId("code-quick-fix-actions");
         choices.setAccessibleText(appearance.text("code.quickFix.choose"));
         choices.getItems().setAll(actions.actions());
-        choices.setCellFactory(view -> new ListCell<>() {
-            @Override protected void updateItem(ProjectLanguageService.EditorCodeAction action, boolean empty) {
-                super.updateItem(action, empty);
-                setText(empty || action == null ? null : action.title());
-            }
-        });
+        choices.setCellFactory(view ->
+                new ListCell<>() {
+                    @Override
+                    protected void updateItem(
+                            ProjectLanguageService.EditorCodeAction action, boolean empty) {
+                        super.updateItem(action, empty);
+                        setText(empty || action == null ? null : action.title());
+                    }
+                });
         choices.getSelectionModel().selectFirst();
         choices.setPrefSize(420, 160);
         pane.setContent(choices);
@@ -1598,15 +1965,20 @@ final class CodeDocuments extends BorderPane {
         var button = (Button) pane.lookupButton(review);
         button.setId("code-quick-fix-review");
         button.disableProperty().bind(choices.getSelectionModel().selectedItemProperty().isNull());
-        dialog.setResultConverter(choice -> choice == review ? choices.getSelectionModel().getSelectedItem() : null);
-        configureWorkspaceEditDialog(request, dialog, () -> {
-            var action = dialog.getResult();
-            if (action == null) endWorkspaceEdit(request, null);
-            else prepareQuickFixPreview(request, action);
-        });
+        dialog.setResultConverter(
+                choice -> choice == review ? choices.getSelectionModel().getSelectedItem() : null);
+        configureWorkspaceEditDialog(
+                request,
+                dialog,
+                () -> {
+                    var action = dialog.getResult();
+                    if (action == null) endWorkspaceEdit(request, null);
+                    else prepareQuickFixPreview(request, action);
+                });
     }
 
-    private void prepareQuickFixPreview(WorkspaceEditRequest request, ProjectLanguageService.EditorCodeAction action) {
+    private void prepareQuickFixPreview(
+            WorkspaceEditRequest request, ProjectLanguageService.EditorCodeAction action) {
         if (!request.current()) {
             endWorkspaceEdit(request, request.message("stale"));
             return;
@@ -1614,25 +1986,33 @@ final class CodeDocuments extends BorderPane {
         workspaceEditNotice(request, request.message("pending"));
         var documents = workspaceDocuments;
         try {
-            CompletableFuture.supplyAsync(() -> documents.prepareWorkspaceEdit(action.edit(), request.cancelled::get),
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    documents.prepareWorkspaceEdit(
+                                            action.edit(), request.cancelled::get),
                             languageExecutor)
-                    .whenComplete((review, failure) -> Platform.runLater(() -> {
-                        if (!request.current()) endWorkspaceEdit(request, request.message("stale"));
-                        else if (failure != null) endWorkspaceEdit(request, request.message("unavailable"));
-                        else if (review instanceof ProjectDocuments.WorkspaceEditPreview preview) {
-                            workspaceEditNotice(request, null);
-                            showWorkspaceEditPreview(request, preview);
-                        } else {
-                            endWorkspaceEdit(request, request.message("stale"));
-                        }
-                    }));
+                    .whenComplete((review, failure) ->
+                            Platform.runLater(() -> {
+                                if (!request.current())
+                                    endWorkspaceEdit(request, request.message("stale"));
+                                else if (failure != null)
+                                    endWorkspaceEdit(request, request.message("unavailable"));
+                                else if (review
+                                        instanceof ProjectDocuments.WorkspaceEditPreview preview) {
+                                    workspaceEditNotice(request, null);
+                                    showWorkspaceEditPreview(request, preview);
+                                } else {
+                                    endWorkspaceEdit(request, request.message("stale"));
+                                }
+                            }));
         } catch (RuntimeException failure) {
             endWorkspaceEdit(request, request.message("unavailable"));
         }
     }
 
     private enum WorkspaceEditKind {
-        RENAME("code.rename.", "code-rename"), QUICK_FIX("code.quickFix.", "code-quick-fix");
+        RENAME("code.rename.", "code-rename"),
+        QUICK_FIX("code.quickFix.", "code-quick-fix");
 
         final String messages;
         final String controlId;
@@ -1673,12 +2053,17 @@ final class CodeDocuments extends BorderPane {
         }
 
         boolean current() {
-            return workspaceEditRequest == this && !cancelled.get() && editor == activeEditor()
-                    && workspaceEditAvailable(editor) && revision.equals(editor.binding.snapshot())
+            return workspaceEditRequest == this
+                    && !cancelled.get()
+                    && editor == activeEditor()
+                    && workspaceEditAvailable(editor)
+                    && revision.equals(editor.binding.snapshot())
                     && revision.text().equals(editor.area.getText())
-                    && anchor == editor.area.getAnchor() && caret == editor.area.getCaretPosition()
-                    && (problem == null || quickFixCurrent(problem, editor)
-                            && indentation.equals(CodeDocuments.this.indentation));
+                    && anchor == editor.area.getAnchor()
+                    && caret == editor.area.getCaretPosition()
+                    && (problem == null
+                            || quickFixCurrent(problem, editor)
+                                    && indentation.equals(CodeDocuments.this.indentation));
         }
     }
 
@@ -1696,7 +2081,10 @@ final class CodeDocuments extends BorderPane {
         if (workspaceEditRequest != null) return;
         var editor = activeEditor();
         if (!workspaceEditAvailable(editor)) {
-            if (editor != null && editor.state != null && !editor.state.bound() && !editor.readOnly()) {
+            if (editor != null
+                    && editor.state != null
+                    && !editor.state.bound()
+                    && !editor.readOnly()) {
                 navigationNotice("code.rename.saveFirst");
             }
             return;
@@ -1706,8 +2094,14 @@ final class CodeDocuments extends BorderPane {
         var provider = navigationLanguage;
         var position = request.position();
         try {
-            CompletableFuture.supplyAsync(() -> provider.get()
-                    .prepareRenameEditor(request.revision, position, request.cancelled::get), languageExecutor)
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    provider.get()
+                                            .prepareRenameEditor(
+                                                    request.revision,
+                                                    position,
+                                                    request.cancelled::get),
+                            languageExecutor)
                     .thenCompose(stage -> stage)
                     .whenComplete((prepared, failure) ->
                             Platform.runLater(() -> showRenamePrompt(request, prepared, failure)));
@@ -1716,18 +2110,28 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    private void showRenamePrompt(WorkspaceEditRequest request, ProjectLanguageService.RenamePreparation prepared,
-                                  Throwable failure) {
+    private void showRenamePrompt(
+            WorkspaceEditRequest request,
+            ProjectLanguageService.RenamePreparation prepared,
+            Throwable failure) {
         if (!request.current()) {
             endWorkspaceEdit(request, "code.rename.stale");
             return;
         }
-        if (failure != null || prepared == null || prepared.status() != ProjectLanguageService.RenameStatus.READY) {
-            rejectRename(request, prepared == null ? null : prepared.status(), prepared == null ? null : prepared.message());
+        if (failure != null
+                || prepared == null
+                || prepared.status() != ProjectLanguageService.RenameStatus.READY) {
+            rejectRename(
+                    request,
+                    prepared == null ? null : prepared.status(),
+                    prepared == null ? null : prepared.message());
             return;
         }
-        if (request.anchor != request.caret && (Math.min(request.anchor, request.caret) != offset(request.editor.area, prepared.start())
-                || Math.max(request.anchor, request.caret) != offset(request.editor.area, prepared.end()))) {
+        if (request.anchor != request.caret
+                && (Math.min(request.anchor, request.caret)
+                                != offset(request.editor.area, prepared.start())
+                        || Math.max(request.anchor, request.caret)
+                                != offset(request.editor.area, prepared.end()))) {
             endWorkspaceEdit(request, "code.rename.selectSymbol");
             return;
         }
@@ -1742,22 +2146,30 @@ final class CodeDocuments extends BorderPane {
         var next = (Button) pane.lookupButton(ButtonType.OK);
         next.setId("code-rename-review");
         next.setText(appearance.text("code.rename.review"));
-        next.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
-            String name = dialog.getEditor().getText();
-            return name.isBlank() || name.equals(prepared.placeholder());
-        }, dialog.getEditor().textProperty()));
-        configureWorkspaceEditDialog(request, dialog, () -> {
-            var name = dialog.getResult();
-            if (name == null) endWorkspaceEdit(request, null);
-            else proposeRename(request, name);
-        });
+        next.disableProperty()
+                .bind(
+                        javafx.beans.binding.Bindings.createBooleanBinding(
+                                () -> {
+                                    String name = dialog.getEditor().getText();
+                                    return name.isBlank() || name.equals(prepared.placeholder());
+                                },
+                                dialog.getEditor().textProperty()));
+        configureWorkspaceEditDialog(
+                request,
+                dialog,
+                () -> {
+                    var name = dialog.getResult();
+                    if (name == null) endWorkspaceEdit(request, null);
+                    else proposeRename(request, name);
+                });
     }
 
     private static int offset(CodeArea area, ProjectLanguageService.Position point) {
         return area.getAbsolutePosition(point.line(), point.character());
     }
 
-    private void configureWorkspaceEditDialog(WorkspaceEditRequest request, Dialog<?> dialog, Runnable hidden) {
+    private void configureWorkspaceEditDialog(
+            WorkspaceEditRequest request, Dialog<?> dialog, Runnable hidden) {
         var child = dialogAppearance == null ? null : dialogAppearance.get();
         if (child != null) child.attach(dialog.getDialogPane());
         var cancel = (Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL);
@@ -1782,35 +2194,60 @@ final class CodeDocuments extends BorderPane {
         var provider = navigationLanguage;
         var position = request.position();
         try {
-            CompletableFuture.supplyAsync(() -> provider.get().renameEditor(request.revision, position,
-                    name, request.cancelled::get), languageExecutor)
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    provider.get()
+                                            .renameEditor(
+                                                    request.revision,
+                                                    position,
+                                                    name,
+                                                    request.cancelled::get),
+                            languageExecutor)
                     .thenCompose(stage -> stage)
-                    .thenApplyAsync(proposal -> {
-                        if (proposal.status() != ProjectLanguageService.RenameStatus.READY) {
-                            return new RenameReview(proposal.status(), proposal.message(), null);
-                        }
-                        return switch (documents.prepareWorkspaceEdit(proposal.edit(), request.cancelled::get)) {
-                            case ProjectDocuments.WorkspaceEditPreview preview ->
-                                    new RenameReview(ProjectLanguageService.RenameStatus.READY, null, preview);
-                            case ProjectDocuments.WorkspaceEditProblem problem ->
-                                    new RenameReview(ProjectLanguageService.RenameStatus.REFUSED, problem.message(), null);
-                        };
-                    }, languageExecutor)
-                    .whenComplete((review, failure) -> Platform.runLater(() -> {
-                        if (!request.current()) endWorkspaceEdit(request, "code.rename.stale");
-                        else if (failure != null || review == null) endWorkspaceEdit(request, "code.rename.unavailable");
-                        else if (review.preview() != null) showWorkspaceEditPreview(request, review.preview());
-                        else rejectRename(request, review.status(), review.detail());
-                    }));
+                    .thenApplyAsync(
+                            proposal -> {
+                                if (proposal.status()
+                                        != ProjectLanguageService.RenameStatus.READY) {
+                                    return new RenameReview(
+                                            proposal.status(), proposal.message(), null);
+                                }
+                                return switch (documents.prepareWorkspaceEdit(
+                                        proposal.edit(), request.cancelled::get)) {
+                                    case ProjectDocuments.WorkspaceEditPreview preview ->
+                                            new RenameReview(
+                                                    ProjectLanguageService.RenameStatus.READY,
+                                                    null,
+                                                    preview);
+                                    case ProjectDocuments.WorkspaceEditProblem problem ->
+                                            new RenameReview(
+                                                    ProjectLanguageService.RenameStatus.REFUSED,
+                                                    problem.message(),
+                                                    null);
+                                };
+                            },
+                            languageExecutor)
+                    .whenComplete((review, failure) ->
+                            Platform.runLater(() -> {
+                                if (!request.current())
+                                    endWorkspaceEdit(request, "code.rename.stale");
+                                else if (failure != null || review == null)
+                                    endWorkspaceEdit(request, "code.rename.unavailable");
+                                else if (review.preview() != null)
+                                    showWorkspaceEditPreview(request, review.preview());
+                                else rejectRename(request, review.status(), review.detail());
+                            }));
         } catch (RuntimeException failure) {
             endWorkspaceEdit(request, "code.rename.unavailable");
         }
     }
 
-    private record RenameReview(ProjectLanguageService.RenameStatus status, String detail,
-                                ProjectDocuments.WorkspaceEditPreview preview) {}
+    private record RenameReview(
+            ProjectLanguageService.RenameStatus status,
+            String detail,
+            ProjectDocuments.WorkspaceEditPreview preview) {}
 
-    private void showWorkspaceEditPreview(WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditPreview preview) {
+    private void showWorkspaceEditPreview(
+            WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditPreview preview) {
         var dialog = new Dialog<ButtonType>();
         dialog.initModality(Modality.NONE);
         dialog.setTitle(appearance.text(request.message("preview")));
@@ -1818,22 +2255,31 @@ final class CodeDocuments extends BorderPane {
         var pane = dialog.getDialogPane();
         pane.setId(request.kind.controlId + "-preview-dialog");
         int changes = preview.files().stream().mapToInt(file -> file.edits().size()).sum();
-        pane.setHeaderText(appearance.text("code.workspaceEdit.summary", preview.files().size(), changes));
-        pane.setContent(new CodeWorkspaceEditPreview(appearance, request.kind.controlId, preview.files()));
+        pane.setHeaderText(
+                appearance.text("code.workspaceEdit.summary", preview.files().size(), changes));
+        pane.setContent(
+                new CodeWorkspaceEditPreview(appearance, request.kind.controlId, preview.files()));
         var apply = new ButtonType(appearance.text(request.message("apply")), ButtonData.OK_DONE);
         pane.getButtonTypes().setAll(apply, ButtonType.CANCEL);
         var button = (Button) pane.lookupButton(apply);
         button.setId(request.kind.controlId + "-apply");
         button.setDefaultButton(false);
-        configureWorkspaceEditDialog(request, dialog, () -> {
-            if (dialog.getResult() == apply) applyWorkspaceEdit(request, preview);
-            else endWorkspaceEdit(request, null);
-        });
+        configureWorkspaceEditDialog(
+                request,
+                dialog,
+                () -> {
+                    if (dialog.getResult() == apply) applyWorkspaceEdit(request, preview);
+                    else endWorkspaceEdit(request, null);
+                });
     }
 
-    private void applyWorkspaceEdit(WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditPreview preview) {
-        if (!request.current() || saveAllPending || fileMutationPending.getAsBoolean()
-                || editors.values().stream().anyMatch(editor -> blocksWorkspaceEdit(editor, preview))) {
+    private void applyWorkspaceEdit(
+            WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditPreview preview) {
+        if (!request.current()
+                || saveAllPending
+                || fileMutationPending.getAsBoolean()
+                || editors.values().stream()
+                        .anyMatch(editor -> blocksWorkspaceEdit(editor, preview))) {
             endWorkspaceEdit(request, request.message("stale"));
             return;
         }
@@ -1850,20 +2296,28 @@ final class CodeDocuments extends BorderPane {
         refreshActivePresentation(activeEditor());
         var documents = workspaceDocuments;
         try {
-            CompletableFuture.supplyAsync(() -> documents.applyWorkspaceEdit(preview, request.cancelled::get), languageExecutor)
-                    .whenComplete((result, failure) -> Platform.runLater(() -> finishWorkspaceEdit(request, result, failure)));
+            CompletableFuture.supplyAsync(
+                            () -> documents.applyWorkspaceEdit(preview, request.cancelled::get),
+                            languageExecutor)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> finishWorkspaceEdit(request, result, failure)));
         } catch (RuntimeException failure) {
             finishWorkspaceEdit(request, null, failure);
         }
     }
 
-    private boolean blocksWorkspaceEdit(Editor editor, ProjectDocuments.WorkspaceEditPreview preview) {
+    private boolean blocksWorkspaceEdit(
+            Editor editor, ProjectDocuments.WorkspaceEditPreview preview) {
         if (editor.saving != null || editor.reconciling || editor.composing) return true;
         if (editor.document.sourceOrigin() != Origin.PROJECT || !editor.readOnly()) return false;
-        return preview.files().stream().anyMatch(file -> sameDestination(editor.document.path(), file.path()));
+        return preview.files().stream()
+                .anyMatch(file -> sameDestination(editor.document.path(), file.path()));
     }
 
-    private void finishWorkspaceEdit(WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditResult result, Throwable failure) {
+    private void finishWorkspaceEdit(
+            WorkspaceEditRequest request,
+            ProjectDocuments.WorkspaceEditResult result,
+            Throwable failure) {
         if (disposed.get()) return;
         String notice = request.message("unavailable");
         String detail = null;
@@ -1897,26 +2351,51 @@ final class CodeDocuments extends BorderPane {
         var introduced = new ArrayList<CodeDocumentRef>();
         for (var file : files) {
             var source = file.source();
-            var editor = editors.values().stream().filter(candidate -> candidate.binding == file.editor()
-                    || candidate.state != null && candidate.state.binding().equals(file.before().binding()))
-                    .findFirst().orElse(null);
+            var editor =
+                    editors.values().stream()
+                            .filter(candidate ->
+                                    candidate.binding == file.editor()
+                                            || candidate.state != null
+                                                    && candidate
+                                                            .state
+                                                            .binding()
+                                                            .equals(file.before().binding()))
+                            .findFirst()
+                            .orElse(null);
             if (editor == null) {
                 var before = file.before();
                 var reference = new CodeDocumentRef(CodeDocumentRef.Kind.FILE, source.path());
-                editor = new Editor(new Document(source.id(), source.path(), null, source.languageId(),
-                        before.text(), false, source.origin()), reference, false, new ProjectSourceReader.FileEntry(source.path()),
-                        null, source, file.editor(), before);
+                editor =
+                        new Editor(
+                                new Document(
+                                        source.id(),
+                                        source.path(),
+                                        null,
+                                        source.languageId(),
+                                        before.text(),
+                                        false,
+                                        source.origin()),
+                                reference,
+                                false,
+                                new ProjectSourceReader.FileEntry(source.path()),
+                                null,
+                                source,
+                                file.editor(),
+                                before);
                 installEditor(editor, List.of());
                 introduced.add(reference);
             }
             targets.put(editor, file);
         }
-        boolean exact = targets.entrySet().stream().allMatch(target -> {
-            var editor = target.getKey();
-            var file = target.getValue();
-            return file.before().equals(editor.state) && file.before().text().equals(editor.area.getText())
-                    && file.after().equals(editor.binding.snapshot());
-        });
+        boolean exact =
+                targets.entrySet().stream()
+                        .allMatch(target -> {
+                            var editor = target.getKey();
+                            var file = target.getValue();
+                            return file.before().equals(editor.state)
+                                    && file.before().text().equals(editor.area.getText())
+                                    && file.after().equals(editor.binding.snapshot());
+                        });
         if (!exact) {
             pendingManualReconcile = true;
             introduced.forEach(documentBound);
@@ -1955,27 +2434,43 @@ final class CodeDocuments extends BorderPane {
 
     private static int editedOffset(int offset, List<ProjectDocuments.WorkspaceTextEdit> edits) {
         int delta = 0;
-        for (var edit : edits.stream().sorted(Comparator.comparingInt(ProjectDocuments.WorkspaceTextEdit::start)).toList()) {
+        for (var edit :
+                edits.stream()
+                        .sorted(Comparator.comparingInt(ProjectDocuments.WorkspaceTextEdit::start))
+                        .toList()) {
             if (offset <= edit.start()) break;
-            if (offset < edit.end()) return edit.start() + delta + Math.min(offset - edit.start(), edit.newText().length());
+            if (offset < edit.end())
+                return edit.start()
+                        + delta
+                        + Math.min(offset - edit.start(), edit.newText().length());
             delta += edit.newText().length() - (edit.end() - edit.start());
         }
         return offset + delta;
     }
 
-    private void rejectRename(WorkspaceEditRequest request, ProjectLanguageService.RenameStatus status, String detail) {
-        String key = status == null ? "code.rename.unavailable" : switch (status) {
-            case STALE -> "code.rename.stale";
-            case REFUSED -> switch (Objects.toString(detail, "")) {
-                case "name collision" -> "code.rename.collision";
-                case "invalid identifier" -> "code.rename.invalidName";
-                default -> "code.rename.refused";
-            };
-            case UNSUPPORTED -> "code.rename.unsupported";
-            default -> "code.rename.unavailable";
-        };
+    private void rejectRename(
+            WorkspaceEditRequest request,
+            ProjectLanguageService.RenameStatus status,
+            String detail) {
+        String key =
+                status == null
+                        ? "code.rename.unavailable"
+                        : switch (status) {
+                            case STALE -> "code.rename.stale";
+                            case REFUSED ->
+                                    switch (Objects.toString(detail, "")) {
+                                        case "name collision" -> "code.rename.collision";
+                                        case "invalid identifier" -> "code.rename.invalidName";
+                                        default -> "code.rename.refused";
+                                    };
+                            case UNSUPPORTED -> "code.rename.unsupported";
+                            default -> "code.rename.unavailable";
+                        };
         endWorkspaceEdit(request, key);
-        if (detail != null && !detail.isBlank() && !disposed.get() && "code.rename.refused".equals(key)) {
+        if (detail != null
+                && !detail.isBlank()
+                && !disposed.get()
+                && "code.rename.refused".equals(key)) {
             noticeDetail = detail;
             refreshAccess();
         }
@@ -2001,9 +2496,13 @@ final class CodeDocuments extends BorderPane {
 
     private record FormatPosition(int paragraph, int column, int indentation) {
         static FormatPosition capture(CodeArea area, int offset) {
-            var position = area.offsetToPosition(offset, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward);
+            var position =
+                    area.offsetToPosition(
+                            offset, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward);
             String line = area.getParagraph(position.getMajor()).getText();
-            return new FormatPosition(position.getMajor(), position.getMinor(),
+            return new FormatPosition(
+                    position.getMajor(),
+                    position.getMinor(),
                     CodeIndentation.prefixLength(line, line.length()));
         }
 
@@ -2011,8 +2510,10 @@ final class CodeDocuments extends BorderPane {
             int target = Math.min(paragraph, area.getParagraphs().size() - 1);
             String line = area.getParagraph(target).getText();
             int newIndentation = CodeIndentation.prefixLength(line, line.length());
-            int newColumn = column >= indentation ? column - indentation + newIndentation
-                    : Math.min(column, newIndentation);
+            int newColumn =
+                    column >= indentation
+                            ? column - indentation + newIndentation
+                            : Math.min(column, newIndentation);
             return area.getAbsolutePosition(target, Math.min(newColumn, line.length()));
         }
     }
@@ -2038,8 +2539,11 @@ final class CodeDocuments extends BorderPane {
         }
 
         boolean current(Editor active, EditorIndentationSetup activeIndentation) {
-            return editor == active && indentation.equals(activeIndentation) && editor.state == revision
-                    && editor.area.getAnchor() == anchor && editor.area.getCaretPosition() == caret
+            return editor == active
+                    && indentation.equals(activeIndentation)
+                    && editor.state == revision
+                    && editor.area.getAnchor() == anchor
+                    && editor.area.getCaretPosition() == caret
                     && formatAvailable(editor);
         }
     }
@@ -2052,16 +2556,24 @@ final class CodeDocuments extends BorderPane {
         refreshFormat();
         var provider = navigationLanguage;
         try {
-            CompletableFuture.supplyAsync(() -> provider.get()
-                    .formatEditor(request.revision, request.indentation, request.cancelled::get), languageExecutor)
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    provider.get()
+                                            .formatEditor(
+                                                    request.revision,
+                                                    request.indentation,
+                                                    request.cancelled::get),
+                            languageExecutor)
                     .thenCompose(stage -> stage)
-                    .whenComplete((result, failure) -> Platform.runLater(() -> finishFormat(request, result, failure)));
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> finishFormat(request, result, failure)));
         } catch (RuntimeException rejected) {
             finishFormat(request, null, rejected);
         }
     }
 
-    private void finishFormat(FormatRequest request, Optional<String> replacement, Throwable failure) {
+    private void finishFormat(
+            FormatRequest request, Optional<String> replacement, Throwable failure) {
         if (request != formatting) return;
         formatting = null;
         refreshFormat();
@@ -2096,15 +2608,23 @@ final class CodeDocuments extends BorderPane {
     }
 
     private void refreshSaveAll() {
-        canSaveAll.set(!closePending && !saveAllPending && destinationDialog == null && editors.values().stream().anyMatch(this::canSaveEditor));
+        canSaveAll.set(
+                !closePending
+                        && !saveAllPending
+                        && destinationDialog == null
+                        && editors.values().stream().anyMatch(this::canSaveEditor));
     }
 
     void saveAll() {
         if (!canSaveAll.get() || !manualFileActionsAllowed()) {
             return;
         }
-        var requests = tabs.getTabs().stream().map(tab -> (Editor) tab.getUserData())
-                .filter(this::canSaveEditor).map(editor -> new SaveRequest(editor, editor.state.revision(), null)).toList();
+        var requests =
+                tabs.getTabs().stream()
+                        .map(tab -> (Editor) tab.getUserData())
+                        .filter(this::canSaveEditor)
+                        .map(editor -> new SaveRequest(editor, editor.state.revision(), null))
+                        .toList();
         saveAllPending = true;
         refreshLabels();
         var destinations = chooseDestinations(requests);
@@ -2131,7 +2651,9 @@ final class CodeDocuments extends BorderPane {
     void saveActive() {
         var editor = activeEditor();
         if (canSave.get() && canSaveEditor(editor)) {
-            var requests = chooseDestinations(List.of(new SaveRequest(editor, editor.state.revision(), null)));
+            var requests =
+                    chooseDestinations(
+                            List.of(new SaveRequest(editor, editor.state.revision(), null)));
             if (requests != null) {
                 saveFeedback.accept(null);
                 save(requests.getFirst());
@@ -2144,8 +2666,11 @@ final class CodeDocuments extends BorderPane {
     }
 
     boolean canRelocateSource() {
-        return manualFileActionsAllowed() && !saveAllPending
-                && editors.values().stream().noneMatch(editor -> editor.saving != null || editor.composing || editor.reconciling);
+        return manualFileActionsAllowed()
+                && !saveAllPending
+                && editors.values().stream()
+                        .noneMatch(editor ->
+                                editor.saving != null || editor.composing || editor.reconciling);
     }
 
     void fenceSourceRelocation(boolean active) {
@@ -2167,10 +2692,12 @@ final class CodeDocuments extends BorderPane {
 
     boolean relocateFile(ProjectDocuments.FileRelocation relocation) {
         var editor = editors.get(relocation.previousSourceId());
-        if (editor == null || editor.binding == null || relocation.document().isEmpty()) return false;
+        if (editor == null || editor.binding == null || relocation.document().isEmpty())
+            return false;
         var next = editor.binding.snapshot();
         if (!next.id().equals(relocation.document().orElseThrow().id())) return false;
-        if (relocation.source().isPresent() && next.bound()) return editor.bindSource(relocation.source().orElseThrow());
+        if (relocation.source().isPresent() && next.bound())
+            return editor.bindSource(relocation.source().orElseThrow());
         if (!next.bound()) {
             editor.detachSource(next);
             editor.updateState(next, null);
@@ -2185,13 +2712,25 @@ final class CodeDocuments extends BorderPane {
     }
 
     private boolean isSavable(Editor editor) {
-        return !recoveryRestoring && editor != null && editor.state != null && !editor.readOnly() && editor.dirty
-                && editor.saving == null && manualEditingAllowed() && saveExecutor != null && !disposed.get();
+        return !recoveryRestoring
+                && editor != null
+                && editor.state != null
+                && !editor.readOnly()
+                && editor.dirty
+                && editor.saving == null
+                && manualEditingAllowed()
+                && saveExecutor != null
+                && !disposed.get();
     }
 
     private List<SaveRequest> chooseDestinations(List<SaveRequest> requests) {
-        var needsReview = requests.stream().filter(request -> request.editor().conflict().isPresent()
-                && request.editor().reviewedConflictRevision != request.revision()).findFirst();
+        var needsReview =
+                requests.stream()
+                        .filter(request ->
+                                request.editor().conflict().isPresent()
+                                        && request.editor().reviewedConflictRevision
+                                                != request.revision())
+                        .findFirst();
         if (needsReview.isPresent()) {
             var editor = needsReview.get().editor();
             Platform.runLater(() -> {
@@ -2204,17 +2743,22 @@ final class CodeDocuments extends BorderPane {
         var ready = new ArrayList<SaveRequest>();
         for (var request : requests) {
             var editor = request.editor();
-            if (!contains(editor) || !isSavable(editor) || editor.state.revision() != request.revision()) {
+            if (!contains(editor)
+                    || !isSavable(editor)
+                    || editor.state.revision() != request.revision()) {
                 saveFeedback.accept("code.documents.save.stale");
                 return null;
             }
             if (editor.state.bound()) {
                 ready.add(request);
             } else {
-                var destination = editor.binding.pendingDestination().or(() -> chooseDestination(editor));
+                var destination =
+                        editor.binding.pendingDestination().or(() -> chooseDestination(editor));
                 if (destination.isEmpty()) return null;
                 if (destinationHeld(editor, destination.get())
-                        || ready.stream().anyMatch(other -> sameDestination(other.destination(), destination.get()))) {
+                        || ready.stream()
+                                .anyMatch(other ->
+                                        sameDestination(other.destination(), destination.get()))) {
                     saveFeedback.accept("code.documents.saveAs.open");
                     return null;
                 }
@@ -2225,18 +2769,25 @@ final class CodeDocuments extends BorderPane {
     }
 
     private boolean destinationHeld(Editor owner, String destination) {
-        return editors.values().stream().anyMatch(editor -> editor != owner
-                && (sameDestination(editor.savingDestination, destination)
-                || editor.document.sourceOrigin() == Origin.PROJECT && sameDestination(editor.document.path(), destination)));
+        return editors.values().stream()
+                .anyMatch(editor ->
+                        editor != owner
+                                && (sameDestination(editor.savingDestination, destination)
+                                        || editor.document.sourceOrigin() == Origin.PROJECT
+                                                && sameDestination(
+                                                        editor.document.path(), destination)));
     }
 
     private static boolean sameDestination(String first, String second) {
-        return first != null && second != null
-                && ProjectDocuments.destinationAliasKey(first).equals(ProjectDocuments.destinationAliasKey(second));
+        return first != null
+                && second != null
+                && ProjectDocuments.destinationAliasKey(first)
+                        .equals(ProjectDocuments.destinationAliasKey(second));
     }
 
     private Optional<String> chooseDestination(Editor editor) {
-        if (dialogOwner == null || !dialogOwner.isShowing() || appearance.isClosed()) return Optional.empty();
+        if (dialogOwner == null || !dialogOwner.isShowing() || appearance.isClosed())
+            return Optional.empty();
         var dialog = new TextInputDialog();
         destinationDialog = dialog;
         dialog.initOwner(dialogOwner);
@@ -2250,8 +2801,11 @@ final class CodeDocuments extends BorderPane {
         var save = (Button) pane.lookupButton(ButtonType.OK);
         save.setId("code-document-save-as-confirm");
         save.setText(appearance.text("code.documents.close.save"));
-        save.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
-                () -> dialog.getEditor().getText().isBlank(), dialog.getEditor().textProperty()));
+        save.disableProperty()
+                .bind(
+                        javafx.beans.binding.Bindings.createBooleanBinding(
+                                () -> dialog.getEditor().getText().isBlank(),
+                                dialog.getEditor().textProperty()));
         var cancel = (Button) pane.lookupButton(ButtonType.CANCEL);
         cancel.setId("code-document-save-as-cancel");
         cancel.setText(appearance.text("settings.cancel"));
@@ -2298,14 +2852,26 @@ final class CodeDocuments extends BorderPane {
             return completion;
         }
         try {
-            CompletableFuture.supplyAsync(() -> request.destination() == null
-                            ? editor.binding.save(request.revision(), disposed::get)
-                            : editor.binding.saveAs(request.revision(), request.destination(), disposed::get), saveExecutor)
-                    .whenComplete((result, failure) -> Platform.runLater(() -> {
-                        finishSave(target, result, failure != null || result == null
-                                ? "code.documents.save.failed"
-                                : result.success() ? null : saveIssue(result, request.destination()));
-                    }));
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    request.destination() == null
+                                            ? editor.binding.save(request.revision(), disposed::get)
+                                            : editor.binding.saveAs(
+                                                    request.revision(),
+                                                    request.destination(),
+                                                    disposed::get),
+                            saveExecutor)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                finishSave(
+                                        target,
+                                        result,
+                                        failure != null || result == null
+                                                ? "code.documents.save.failed"
+                                                : result.success()
+                                                        ? null
+                                                        : saveIssue(result, request.destination()));
+                            }));
         } catch (RuntimeException failure) {
             finishSave(target, null, "code.documents.save.failed");
         }
@@ -2320,7 +2886,9 @@ final class CodeDocuments extends BorderPane {
         }
         editor.saving = null;
         editor.savingDestination = null;
-        if (issue == null && result.source().isPresent() && !editor.bindSource(result.source().get())) {
+        if (issue == null
+                && result.source().isPresent()
+                && !editor.bindSource(result.source().get())) {
             issue = "code.documents.saveAs.open";
         }
         if (issue == null && result.receipt().isPresent()) {
@@ -2337,22 +2905,31 @@ final class CodeDocuments extends BorderPane {
 
     private static String saveIssue(ProjectDocuments.SaveResult result, String destination) {
         if (destination != null) {
-            if (result.status() == ProjectDocuments.SaveStatus.CONFLICT) return "code.documents.saveAs.conflict";
-            if (result.status() == ProjectDocuments.SaveStatus.UNSUPPORTED) return "code.documents.saveAs.unsupported";
+            if (result.status() == ProjectDocuments.SaveStatus.CONFLICT)
+                return "code.documents.saveAs.conflict";
+            if (result.status() == ProjectDocuments.SaveStatus.UNSUPPORTED)
+                return "code.documents.saveAs.unsupported";
         }
         return "code.documents.save." + result.status().name().toLowerCase(Locale.ROOT);
     }
 
-    private record CloseDecision(CloseScope scope, List<Editor> editors, Map<Editor, ProjectDocuments.Document> targets,
-                                 boolean discard) {}
+    private record CloseDecision(
+            CloseScope scope,
+            List<Editor> editors,
+            Map<Editor, ProjectDocuments.Document> targets,
+            boolean discard) {}
 
     void confirmProjectClose(Consumer<Boolean> completion) {
         if (applyingWorkspaceEdit) {
             completion.accept(false);
             return;
         }
-        confirmClose(CloseScope.ALL, tabs.getTabs().stream().map(tab -> (Editor) tab.getUserData()).toList(),
-                decision -> completion.accept(decision != null), true, false);
+        confirmClose(
+                CloseScope.ALL,
+                tabs.getTabs().stream().map(tab -> (Editor) tab.getUserData()).toList(),
+                decision -> completion.accept(decision != null),
+                true,
+                false);
     }
 
     void confirmPlay(Consumer<Boolean> completion) {
@@ -2360,8 +2937,12 @@ final class CodeDocuments extends BorderPane {
             completion.accept(false);
             return;
         }
-        confirmClose(CloseScope.ALL, tabs.getTabs().stream().map(tab -> (Editor) tab.getUserData()).toList(),
-                decision -> completion.accept(decision != null), false, true);
+        confirmClose(
+                CloseScope.ALL,
+                tabs.getTabs().stream().map(tab -> (Editor) tab.getUserData()).toList(),
+                decision -> completion.accept(decision != null),
+                false,
+                true);
     }
 
     private List<Editor> closeTargets(Editor editor, CloseScope scope) {
@@ -2372,11 +2953,25 @@ final class CodeDocuments extends BorderPane {
         }
         return switch (scope) {
             case TAB -> List.of(editor);
-            case LEFT -> current.subList(0, index).stream().map(tab -> (Editor) tab.getUserData()).toList();
-            case RIGHT -> current.subList(index + 1, current.size()).stream().map(tab -> (Editor) tab.getUserData()).toList();
+            case LEFT ->
+                    current.subList(0, index).stream()
+                            .map(tab -> (Editor) tab.getUserData())
+                            .toList();
+            case RIGHT ->
+                    current.subList(index + 1, current.size()).stream()
+                            .map(tab -> (Editor) tab.getUserData())
+                            .toList();
             case ALL -> current.stream().map(tab -> (Editor) tab.getUserData()).toList();
-            case OTHERS -> current.stream().map(tab -> (Editor) tab.getUserData()).filter(tab -> tab != editor).toList();
-            case UNPINNED -> current.stream().map(tab -> (Editor) tab.getUserData()).filter(tab -> !tab.pinned).toList();
+            case OTHERS ->
+                    current.stream()
+                            .map(tab -> (Editor) tab.getUserData())
+                            .filter(tab -> tab != editor)
+                            .toList();
+            case UNPINNED ->
+                    current.stream()
+                            .map(tab -> (Editor) tab.getUserData())
+                            .filter(tab -> !tab.pinned)
+                            .toList();
         };
     }
 
@@ -2398,11 +2993,16 @@ final class CodeDocuments extends BorderPane {
         for (var editor : decision.editors()) {
             if (!contains(editor)) continue;
             var observed = decision.targets().get(editor);
-            if (!manualEditingAllowed() || observed != null
-                    && !editor.binding.close(observed.revision(), decision.discard() && observed.dirty())) {
+            if (!manualEditingAllowed()
+                    || observed != null
+                            && !editor.binding.close(
+                                    observed.revision(), decision.discard() && observed.dirty())) {
                 // Exact close can still fail after validation if Core changes concurrently.
                 retire(closed);
-                saveFeedback.accept(closed.isEmpty() ? "code.documents.close.changed" : "code.documents.close.partial");
+                saveFeedback.accept(
+                        closed.isEmpty()
+                                ? "code.documents.close.changed"
+                                : "code.documents.close.partial");
                 return;
             }
             closed.add(editor);
@@ -2410,22 +3010,37 @@ final class CodeDocuments extends BorderPane {
         retire(closed);
     }
 
-    private void confirmClose(CloseScope scope, List<Editor> targets, Consumer<CloseDecision> completion,
-                              boolean projectClose, boolean play) {
-        if (closePending || recoveryRestoring || recoveryDialog != null || destinationDialog != null) {
+    private void confirmClose(
+            CloseScope scope,
+            List<Editor> targets,
+            Consumer<CloseDecision> completion,
+            boolean projectClose,
+            boolean play) {
+        if (closePending
+                || recoveryRestoring
+                || recoveryDialog != null
+                || destinationDialog != null) {
             completion.accept(null);
             return;
         }
         closePending = true;
         tabs.setTabDragPolicy(TabPane.TabDragPolicy.FIXED);
         refreshEditing();
-        var pending = targets.stream().map(editor -> editor.saving).filter(Objects::nonNull)
-                .toArray(CompletableFuture<?>[]::new);
-        CompletableFuture.allOf(pending).thenRun(() -> promptClose(scope, targets, completion, projectClose, play));
+        var pending =
+                targets.stream()
+                        .map(editor -> editor.saving)
+                        .filter(Objects::nonNull)
+                        .toArray(CompletableFuture<?>[]::new);
+        CompletableFuture.allOf(pending)
+                .thenRun(() -> promptClose(scope, targets, completion, projectClose, play));
     }
 
-    private void promptClose(CloseScope scope, List<Editor> targets, Consumer<CloseDecision> completion,
-                             boolean projectClose, boolean play) {
+    private void promptClose(
+            CloseScope scope,
+            List<Editor> targets,
+            Consumer<CloseDecision> completion,
+            boolean projectClose,
+            boolean play) {
         if (appearance.isClosed()) {
             return;
         }
@@ -2438,7 +3053,8 @@ final class CodeDocuments extends BorderPane {
         }
         var savedDecision = new CloseDecision(scope, targets, observed, false);
         var discardDecision = new CloseDecision(scope, targets, observed, true);
-        var dirty = observed.keySet().stream().filter(editor -> observed.get(editor).dirty()).toList();
+        var dirty =
+                observed.keySet().stream().filter(editor -> observed.get(editor).dirty()).toList();
         if (dirty.isEmpty()) {
             finishClose(completion, savedDecision);
             return;
@@ -2448,11 +3064,18 @@ final class CodeDocuments extends BorderPane {
             return;
         }
 
-        var save = new ButtonType(appearance.text(play ? "code.documents.play.save" : "code.documents.close.save"), ButtonData.OTHER);
-        var discard = new ButtonType(appearance.text("code.documents.close.discard"), ButtonData.OTHER);
+        var save =
+                new ButtonType(
+                        appearance.text(
+                                play ? "code.documents.play.save" : "code.documents.close.save"),
+                        ButtonData.OTHER);
+        var discard =
+                new ButtonType(appearance.text("code.documents.close.discard"), ButtonData.OTHER);
         var cancel = new ButtonType(appearance.text("settings.cancel"), ButtonData.CANCEL_CLOSE);
-        var dialog = play ? new Alert(Alert.AlertType.CONFIRMATION, "", save, cancel)
-                : new Alert(Alert.AlertType.CONFIRMATION, "", save, discard, cancel);
+        var dialog =
+                play
+                        ? new Alert(Alert.AlertType.CONFIRMATION, "", save, cancel)
+                        : new Alert(Alert.AlertType.CONFIRMATION, "", save, discard, cancel);
         closeDialog = dialog;
         dialog.initOwner(dialogOwner);
         var child = dialogAppearance == null ? null : dialogAppearance.get();
@@ -2462,9 +3085,15 @@ final class CodeDocuments extends BorderPane {
             child.attach(pane);
         }
         dialog.setTitle(appearance.text("code.documents.close.title"));
-        dialog.setHeaderText(appearance.text(play ? "code.documents.play.prompt" : "code.documents.close.prompt", dirty.size()));
-        dialog.setContentText(dirty.stream().limit(8).map(editor -> editor.tab.getText())
-                .collect(java.util.stream.Collectors.joining("\n")));
+        dialog.setHeaderText(
+                appearance.text(
+                        play ? "code.documents.play.prompt" : "code.documents.close.prompt",
+                        dirty.size()));
+        dialog.setContentText(
+                dirty.stream()
+                        .limit(8)
+                        .map(editor -> editor.tab.getText())
+                        .collect(java.util.stream.Collectors.joining("\n")));
         var saveButton = (Button) pane.lookupButton(save);
         saveButton.setId(play ? "code-document-play-save" : "code-document-close-save");
         saveButton.setDisable(dirty.stream().anyMatch(editor -> !isSavable(editor)));
@@ -2497,68 +3126,94 @@ final class CodeDocuments extends BorderPane {
         cancelButton.requestFocus();
     }
 
-    private void discardForClose(CloseDecision decision, Consumer<CloseDecision> completion, boolean projectClose) {
+    private void discardForClose(
+            CloseDecision decision, Consumer<CloseDecision> completion, boolean projectClose) {
         if (recovery == null || !matchesCloseDecision(decision)) {
             finishClose(completion, decision);
             return;
         }
         var revisions = new HashMap<String, Integer>();
-        decision.targets().values().stream().filter(ProjectDocuments.Document::dirty)
+        decision.targets().values().stream()
+                .filter(ProjectDocuments.Document::dirty)
                 .forEach(document -> revisions.put(document.id(), document.revision()));
         var beforeClose = recoveryLayout();
         var activeAtConfirmation = activeEditor();
-        var removed = decision.editors().stream().map(Editor::recoveryId).collect(java.util.stream.Collectors.toSet());
+        var removed =
+                decision.editors().stream()
+                        .map(Editor::recoveryId)
+                        .collect(java.util.stream.Collectors.toSet());
         var remaining = new ArrayList<ProjectDocumentRecovery.Tab>();
         for (var tab : beforeClose.tabs()) {
             if (!projectClose && removed.contains(tab.id())) continue;
             if (!revisions.containsKey(tab.id())) {
                 remaining.add(tab);
             } else if (tab.source() != null) {
-                remaining.add(new ProjectDocumentRecovery.Tab(tab.id(), tab.source(), 0, tab.pinned(), 0, 0, 0, 0));
+                remaining.add(
+                        new ProjectDocumentRecovery.Tab(
+                                tab.id(), tab.source(), 0, tab.pinned(), 0, 0, 0, 0));
             }
         }
-        var afterClose = new ProjectDocumentRecovery.Layout(remaining, selectionAfterClose(beforeClose, remaining));
+        var afterClose =
+                new ProjectDocumentRecovery.Layout(
+                        remaining, selectionAfterClose(beforeClose, remaining));
         try {
-            CompletableFuture.supplyAsync(() -> recovery.discard(afterClose, revisions), saveExecutor)
-                    .whenComplete((result, failure) -> Platform.runLater(() -> {
-                        if (appearance.isClosed()) return;
-                        var accepted = failure == null && result != null
-                                && result.state() == ProjectDocumentRecovery.State.DURABLE;
-                        if (!accepted) {
-                            showRecoveryStatus("code.documents.recovery.degraded");
-                            saveFeedback.accept("code.documents.recovery.discardFailed");
-                            finishClose(completion, null);
-                            return;
-                        }
-                        showRecoveryStatus("code.documents.recovery.durable");
-                        // The service has retired these exact dirty editors after publishing the discard.
-                        closePending = false;
-                        tabs.setTabDragPolicy(TabPane.TabDragPolicy.REORDER);
-                        if (projectClose) projectRecoveryDiscard = true;
-                        var activeBeforeRetiring = activeEditor();
-                        boolean selectConfirmed = activeBeforeRetiring == activeAtConfirmation
-                                || activeBeforeRetiring != null && decision.editors().contains(activeBeforeRetiring);
-                        retire(decision.editors().stream().filter(editor -> revisions.containsKey(editor.recoveryId()))
-                                .toList(), !projectClose);
-                        completion.accept(decision);
-                        if (!appearance.isClosed()) {
-                            if (!projectClose && selectConfirmed) selectRecoveryId(afterClose.activeId());
-                            refreshEditing();
-                        }
-                    }));
+            CompletableFuture.supplyAsync(
+                            () -> recovery.discard(afterClose, revisions), saveExecutor)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                if (appearance.isClosed()) return;
+                                var accepted =
+                                        failure == null
+                                                && result != null
+                                                && result.state()
+                                                        == ProjectDocumentRecovery.State.DURABLE;
+                                if (!accepted) {
+                                    showRecoveryStatus("code.documents.recovery.degraded");
+                                    saveFeedback.accept("code.documents.recovery.discardFailed");
+                                    finishClose(completion, null);
+                                    return;
+                                }
+                                showRecoveryStatus("code.documents.recovery.durable");
+                                // The service has retired these exact dirty editors after
+                                // publishing the discard.
+                                closePending = false;
+                                tabs.setTabDragPolicy(TabPane.TabDragPolicy.REORDER);
+                                if (projectClose) projectRecoveryDiscard = true;
+                                var activeBeforeRetiring = activeEditor();
+                                boolean selectConfirmed =
+                                        activeBeforeRetiring == activeAtConfirmation
+                                                || activeBeforeRetiring != null
+                                                        && decision.editors()
+                                                                .contains(activeBeforeRetiring);
+                                retire(
+                                        decision.editors().stream()
+                                                .filter(editor ->
+                                                        revisions.containsKey(editor.recoveryId()))
+                                                .toList(),
+                                        !projectClose);
+                                completion.accept(decision);
+                                if (!appearance.isClosed()) {
+                                    if (!projectClose && selectConfirmed)
+                                        selectRecoveryId(afterClose.activeId());
+                                    refreshEditing();
+                                }
+                            }));
         } catch (RuntimeException failure) {
             saveFeedback.accept("code.documents.recovery.discardFailed");
             finishClose(completion, null);
         }
     }
 
-    private String selectionAfterClose(ProjectDocumentRecovery.Layout beforeClose,
-                                       List<ProjectDocumentRecovery.Tab> remaining) {
+    private String selectionAfterClose(
+            ProjectDocumentRecovery.Layout beforeClose,
+            List<ProjectDocumentRecovery.Tab> remaining) {
         if (remaining.isEmpty()) return null;
         var active = activeEditor();
         if (active == null) return remaining.getFirst().id();
-        var remainingIds = remaining.stream().map(ProjectDocumentRecovery.Tab::id)
-                .collect(java.util.stream.Collectors.toSet());
+        var remainingIds =
+                remaining.stream()
+                        .map(ProjectDocumentRecovery.Tab::id)
+                        .collect(java.util.stream.Collectors.toSet());
         var items = beforeClose.tabs();
         var index = tabs.getSelectionModel().getSelectedIndex();
         for (int i = index; i >= 0; i--) {
@@ -2577,11 +3232,17 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    private void saveForClose(List<Editor> dirty, Map<Editor, ProjectDocuments.Document> observed,
-                              CloseDecision decision, Consumer<CloseDecision> completion) {
+    private void saveForClose(
+            List<Editor> dirty,
+            Map<Editor, ProjectDocuments.Document> observed,
+            CloseDecision decision,
+            Consumer<CloseDecision> completion) {
         if (appearance.isClosed()) return;
-        var requests = dirty.stream()
-                .map(editor -> new SaveRequest(editor, observed.get(editor).revision(), null)).toList();
+        var requests =
+                dirty.stream()
+                        .map(editor ->
+                                new SaveRequest(editor, observed.get(editor).revision(), null))
+                        .toList();
         var destinations = chooseDestinations(requests);
         if (destinations == null) {
             finishClose(completion, null);
@@ -2590,8 +3251,11 @@ final class CodeDocuments extends BorderPane {
         saveFeedback.accept(null);
         var saved = CompletableFuture.completedFuture(true);
         for (var request : destinations) {
-            saved = saved.thenCompose(success -> success && isSavable(request.editor())
-                    ? save(request) : CompletableFuture.completedFuture(false));
+            saved =
+                    saved.thenCompose(success ->
+                            success && isSavable(request.editor())
+                                    ? save(request)
+                                    : CompletableFuture.completedFuture(false));
         }
         saved.thenAccept(success -> finishClose(completion, success ? decision : null));
     }
@@ -2601,16 +3265,19 @@ final class CodeDocuments extends BorderPane {
             return false;
         }
         // A saved alias can transfer a pin while confirmation or saving is pending.
-        if (decision.scope() == CloseScope.UNPINNED && decision.editors().stream().anyMatch(editor -> editor.pinned)) {
+        if (decision.scope() == CloseScope.UNPINNED
+                && decision.editors().stream().anyMatch(editor -> editor.pinned)) {
             return false;
         }
         for (var target : decision.targets().entrySet()) {
             var current = target.getKey().binding.snapshot();
             var observed = target.getValue();
             // A confirmed draft can legitimately bind while its captured revision is being saved.
-            boolean sameBinding = Objects.equals(current.binding(), observed.binding())
-                    || !decision.discard() && !observed.bound() && current.bound();
-            if (!sameBinding || current.revision() != observed.revision()
+            boolean sameBinding =
+                    Objects.equals(current.binding(), observed.binding())
+                            || !decision.discard() && !observed.bound() && current.bound();
+            if (!sameBinding
+                    || current.revision() != observed.revision()
                     || current.available() != observed.available()
                     || current.dirty() != (decision.discard() && observed.dirty())) {
                 return false;
@@ -2729,11 +3396,12 @@ final class CodeDocuments extends BorderPane {
         var next = List.copyOf(bindings);
         if (next.equals(breakpointBindings)) return;
         breakpointBindings = next;
-        editors.values().forEach(editor -> {
-            editor.breakpointRevision = null;
-            editor.breakpointTextChanged = false;
-            editor.area.refreshBreakpointGraphics();
-        });
+        editors.values()
+                .forEach(editor -> {
+                    editor.breakpointRevision = null;
+                    editor.breakpointTextChanged = false;
+                    editor.area.refreshBreakpointGraphics();
+                });
     }
 
     boolean showExecutionLocation(p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
@@ -2741,12 +3409,15 @@ final class CodeDocuments extends BorderPane {
         Editor target = null;
         for (var editor : editors.values()) {
             editor.clearExecutionHighlight();
-            if (location != null && "available".equals(location.availability()) && editor.matchesExecutionSource(location)
+            if (location != null
+                    && "available".equals(location.availability())
+                    && editor.matchesExecutionSource(location)
                     && location.revision().equals(editor.breakpointRevision())
-                    && location.line() > 0 && location.line() <= editor.area.getParagraphs().size()) target = editor;
+                    && location.line() > 0
+                    && location.line() <= editor.area.getParagraphs().size()) target = editor;
         }
         if (target == null) return false;
-        int offset=target.area.getAbsolutePosition(location.line() - 1, 0);
+        int offset = target.area.getAbsolutePosition(location.line() - 1, 0);
         target.area.revealFold(offset, offset);
         target.highlightExecutionLine(location.line() - 1);
         select(target.document.id(), true);
@@ -2754,14 +3425,18 @@ final class CodeDocuments extends BorderPane {
         target.area.requestFollowCaret();
         var editor = target;
         Platform.runLater(() -> {
-            if (!disposed.get() && contains(editor) && Objects.equals(executionLocation, location)
+            if (!disposed.get()
+                    && contains(editor)
+                    && Objects.equals(executionLocation, location)
                     && editor == activeEditor()) editor.revealExecutionContext(location.line() - 1);
         });
         return true;
     }
 
     boolean hasExecutionSource(p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
-        return location != null && editors.values().stream().anyMatch(editor -> editor.matchesExecutionSource(location));
+        return location != null
+                && editors.values().stream()
+                        .anyMatch(editor -> editor.matchesExecutionSource(location));
     }
 
     void setBreakpointMutationEnabled(boolean enabled) {
@@ -2777,24 +3452,36 @@ final class CodeDocuments extends BorderPane {
     }
 
     List<ProjectSourceReader.Request> unboundProjectSources() {
-        return editors.values().stream().filter(editor -> editor.binding == null && !editor.mixedEndings
-                && editor.document.sourceOrigin() == Origin.PROJECT && editor.request != null)
-                .map(editor -> editor.request).toList();
+        return editors.values().stream()
+                .filter(editor ->
+                        editor.binding == null
+                                && !editor.mixedEndings
+                                && editor.document.sourceOrigin() == Origin.PROJECT
+                                && editor.request != null)
+                .map(editor -> editor.request)
+                .toList();
     }
 
-    void setBreakpointMutationAllowed(BooleanSupplier allowed) { breakpointMutationAllowed=Objects.requireNonNull(allowed); }
+    void setBreakpointMutationAllowed(BooleanSupplier allowed) {
+        breakpointMutationAllowed = Objects.requireNonNull(allowed);
+    }
 
     private void zoomEditor(ScrollEvent event) {
         double vertical = event.getDeltaY();
-        if (!event.isControlDown() || !Double.isFinite(vertical) || Math.abs(vertical) <= Math.abs(event.getDeltaX())) {
+        if (!event.isControlDown()
+                || !Double.isFinite(vertical)
+                || Math.abs(vertical) <= Math.abs(event.getDeltaX())) {
             return;
         }
         event.consume();
         if (!event.isInertia()) {
             // Use delta magnitude so a fine trackpad scroll can adjust the font incrementally.
             double units = Math.clamp(vertical, -120., 120.) / 40.;
-            double scaled = Math.clamp(editorState.fontScale() * Math.pow(1.1, units),
-                    CodeEditorState.MIN_FONT_SCALE, CodeEditorState.MAX_FONT_SCALE);
+            double scaled =
+                    Math.clamp(
+                            editorState.fontScale() * Math.pow(1.1, units),
+                            CodeEditorState.MIN_FONT_SCALE,
+                            CodeEditorState.MAX_FONT_SCALE);
             var next = editorState.withFontScale(scaled);
             if (!editorState.equals(next)) {
                 applyEditorZoom(next);
@@ -2881,21 +3568,42 @@ final class CodeDocuments extends BorderPane {
         boolean breakpointTextChanged;
         int executionLine = -1;
 
-        Editor(Document document, CodeDocumentRef reference, boolean pinned, ProjectSourceReader.Request request,
-               CodeWorkspace.PreparedSource prepared, ProjectDocuments.Editor binding) {
-            this(document, reference, pinned, request, prepared, prepared == null ? null : prepared.snapshot,
-                    binding, binding == null ? null : binding.snapshot());
+        Editor(
+                Document document,
+                CodeDocumentRef reference,
+                boolean pinned,
+                ProjectSourceReader.Request request,
+                CodeWorkspace.PreparedSource prepared,
+                ProjectDocuments.Editor binding) {
+            this(
+                    document,
+                    reference,
+                    pinned,
+                    request,
+                    prepared,
+                    prepared == null ? null : prepared.snapshot,
+                    binding,
+                    binding == null ? null : binding.snapshot());
         }
 
-        Editor(Document document, CodeDocumentRef reference, boolean pinned, ProjectSourceReader.Request request,
-               CodeWorkspace.PreparedSource prepared, ProjectSourceReader.Snapshot source,
-               ProjectDocuments.Editor binding, ProjectDocuments.Document initial) {
+        Editor(
+                Document document,
+                CodeDocumentRef reference,
+                boolean pinned,
+                ProjectSourceReader.Request request,
+                CodeWorkspace.PreparedSource prepared,
+                ProjectSourceReader.Snapshot source,
+                ProjectDocuments.Editor binding,
+                ProjectDocuments.Document initial) {
             this.binding = binding;
             this.state = initial;
             this.breakpointFormat = source == null ? null : source.format();
             this.breakpointSavedRevision = source == null ? null : source.format().sha256();
-            this.mixedEndings = source != null && document.sourceOrigin() == Origin.PROJECT
-                    && source.format().lineEndings() == ProjectSourceReader.LineEndings.MIXED;
+            this.mixedEndings =
+                    source != null
+                            && document.sourceOrigin() == Origin.PROJECT
+                            && source.format().lineEndings()
+                                    == ProjectSourceReader.LineEndings.MIXED;
             this.document = document;
             this.request = request;
             this.reference = reference;
@@ -2908,9 +3616,17 @@ final class CodeDocuments extends BorderPane {
             dirty = state != null && state.dirty();
             preparationRequired = prepared != null;
             boolean exactPrepared = prepared != null && prepared.displayed.equals(area.getText());
-            languageEditor = prepared == null && binding == null ? null
-                    : new CodeLanguagePresentation.Editor(area, request, source, state,
-                            binding == null ? null : binding::snapshot, exactPrepared, this::initialPaintChanged);
+            languageEditor =
+                    prepared == null && binding == null
+                            ? null
+                            : new CodeLanguagePresentation.Editor(
+                                    area,
+                                    request,
+                                    source,
+                                    state,
+                                    binding == null ? null : binding::snapshot,
+                                    exactPrepared,
+                                    this::initialPaintChanged);
             if (languageEditor != null) {
                 if (exactPrepared) {
                     recognition.paintInitial(languageEditor, prepared.paint, prepared.markup);
@@ -2921,80 +3637,108 @@ final class CodeDocuments extends BorderPane {
             // Bulk insertion can move the virtualized viewport to its last paragraph.
             area.showParagraphAtTop(0);
             area.getUndoManager().forgetHistory();
-            editorTarget = binding == null ? null : new CodeEditorTarget(area, binding::snapshot,
-                    () -> authoringWritable() && state.bound());
+            editorTarget =
+                    binding == null
+                            ? null
+                            : new CodeEditorTarget(
+                                    area,
+                                    binding::snapshot,
+                                    () -> authoringWritable() && state.bound());
             if (editorTarget != null) {
-                area.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-                    if (event.getCode() == KeyCode.ESCAPE) {
-                        boolean completionDismissed = completion.dismissPending(editorTarget);
-                        boolean signatureDismissed = signatureHelp.dismissPending(editorTarget);
-                        if (completionDismissed || signatureDismissed) event.consume();
-                    }
-                });
+                area.addEventFilter(
+                        KeyEvent.KEY_PRESSED,
+                        event -> {
+                            if (event.getCode() == KeyCode.ESCAPE) {
+                                boolean completionDismissed =
+                                        completion.dismissPending(editorTarget);
+                                boolean signatureDismissed =
+                                        signatureHelp.dismissPending(editorTarget);
+                                if (completionDismissed || signatureDismissed) event.consume();
+                            }
+                        });
                 completion.observe(editorTarget);
                 signatureHelp.observe(editorTarget);
             }
             refreshEditable();
             navigation.observe(this, this::definitionQuery);
-            area.addEventFilter(ScrollEvent.SCROLL, event -> {
-                recoveryViewport = null;
-                navigation.cancel();
-                zoomEditor(event);
-            });
-            area.addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, event -> {
-                if (!manualEditingAllowed() || executionEditingLocked) {
-                    event.consume();
-                    return;
-                }
-                composing = area.isEditable() && !event.getComposed().isEmpty();
-                refreshFormat();
-                refreshSymbolCommands();
-                completion.dismiss(editorTarget);
-                signatureHelp.dismiss(editorTarget);
-            });
-            area.focusedProperty().addListener((observable, before, focused) -> {
-                if (!focused) {
-                    composing = false;
-                    refreshFormat();
-                    refreshSymbolCommands();
-                }
-            });
+            area.addEventFilter(
+                    ScrollEvent.SCROLL,
+                    event -> {
+                        recoveryViewport = null;
+                        navigation.cancel();
+                        zoomEditor(event);
+                    });
+            area.addEventFilter(
+                    InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                    event -> {
+                        if (!manualEditingAllowed() || executionEditingLocked) {
+                            event.consume();
+                            return;
+                        }
+                        composing = area.isEditable() && !event.getComposed().isEmpty();
+                        refreshFormat();
+                        refreshSymbolCommands();
+                        completion.dismiss(editorTarget);
+                        signatureHelp.dismiss(editorTarget);
+                    });
+            area.focusedProperty()
+                    .addListener((observable, before, focused) -> {
+                        if (!focused) {
+                            composing = false;
+                            refreshFormat();
+                            refreshSymbolCommands();
+                        }
+                    });
             // The project can lose authority on a worker before the FX notification is applied.
-            area.addEventFilter(KeyEvent.ANY, event -> {
-                if (applyingWorkspaceEdit) event.consume();
-                if ((!manualEditingAllowed() || executionEditingLocked) && area.isEditable()) refreshEditable();
-            });
-            area.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-                if (event.isConsumed()) return;
-                if (event.getCode() == KeyCode.F9 && !event.isAltDown() && !event.isControlDown()
-                        && !event.isMetaDown() && !event.isShiftDown()) {
-                    toggleBreakpoint(area.getCurrentParagraph() + 1);
-                    event.consume();
-                } else if (RENAME_SYMBOL.match(event) && activeEditor() == this) {
-                    renameActive();
-                    event.consume();
-                } else if (event.getCode() == KeyCode.TAB) {
-                    CodeIndentation.onTab(area, event, composing);
-                } else if (event.getCode() == KeyCode.ENTER) {
-                    CodeIndentation.onEnter(area, event, composing, enterLayout(), indentation);
-                }
-            });
-            area.addEventFilter(KeyEvent.KEY_TYPED, event ->
-                    CodeIndentation.onTyped(area, event, composing, currentLayout(), indentation));
+            area.addEventFilter(
+                    KeyEvent.ANY,
+                    event -> {
+                        if (applyingWorkspaceEdit) event.consume();
+                        if ((!manualEditingAllowed() || executionEditingLocked)
+                                && area.isEditable()) refreshEditable();
+                    });
+            area.addEventFilter(
+                    KeyEvent.KEY_PRESSED,
+                    event -> {
+                        if (event.isConsumed()) return;
+                        if (event.getCode() == KeyCode.F9
+                                && !event.isAltDown()
+                                && !event.isControlDown()
+                                && !event.isMetaDown()
+                                && !event.isShiftDown()) {
+                            toggleBreakpoint(area.getCurrentParagraph() + 1);
+                            event.consume();
+                        } else if (RENAME_SYMBOL.match(event) && activeEditor() == this) {
+                            renameActive();
+                            event.consume();
+                        } else if (event.getCode() == KeyCode.TAB) {
+                            CodeIndentation.onTab(area, event, composing);
+                        } else if (event.getCode() == KeyCode.ENTER) {
+                            CodeIndentation.onEnter(
+                                    area, event, composing, enterLayout(), indentation);
+                        }
+                    });
+            area.addEventFilter(
+                    KeyEvent.KEY_TYPED,
+                    event ->
+                            CodeIndentation.onTyped(
+                                    area, event, composing, currentLayout(), indentation));
             edits = area.plainTextChanges().subscribe(this::textChanged);
-            area.caretPositionProperty().addListener((observable, before, after) -> {
-                clearSelectionTrail();
-                if (applyingWorkspaceEdit) return;
-                refreshActive();
-                recoveryChanged.run();
-            });
-            area.anchorProperty().addListener(ignored -> {
-                clearSelectionTrail();
-                structureDialog.invalidateChanged();
-                if (applyingWorkspaceEdit) return;
-                refreshFormat();
-                recoveryChanged.run();
-            });
+            area.caretPositionProperty()
+                    .addListener((observable, before, after) -> {
+                        clearSelectionTrail();
+                        if (applyingWorkspaceEdit) return;
+                        refreshActive();
+                        recoveryChanged.run();
+                    });
+            area.anchorProperty()
+                    .addListener(ignored -> {
+                        clearSelectionTrail();
+                        structureDialog.invalidateChanged();
+                        if (applyingWorkspaceEdit) return;
+                        refreshFormat();
+                        recoveryChanged.run();
+                    });
             area.estimatedScrollXProperty().addListener(ignored -> recoveryChanged.run());
             area.estimatedScrollYProperty().addListener(ignored -> recoveryChanged.run());
             viewport = new VirtualizedScrollPane<>(area);
@@ -3003,21 +3747,24 @@ final class CodeDocuments extends BorderPane {
             area.totalHeightEstimateProperty().addListener(ignored -> restoreViewport());
             viewport.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> recoveryViewport = null);
             viewport.addEventFilter(ScrollEvent.SCROLL, event -> recoveryViewport = null);
-            viewport.addEventHandler(ScrollEvent.SCROLL, event -> {
-                // Flowless and the scroll bars already handle scrolls routed through them.
-                // Cover the remaining viewport, such as the corner between both bars.
-                zoomEditor(event);
-                if (event.isConsumed()) {
-                    return;
-                }
-                double horizontal = event.getDeltaX();
-                double vertical = event.getDeltaY();
-                if (Double.isFinite(horizontal) && Double.isFinite(vertical)
-                        && (horizontal != 0.0 || vertical != 0.0)) {
-                    area.scrollBy(new Point2D(-horizontal, -vertical));
-                    event.consume();
-                }
-            });
+            viewport.addEventHandler(
+                    ScrollEvent.SCROLL,
+                    event -> {
+                        // Flowless and the scroll bars already handle scrolls routed through them.
+                        // Cover the remaining viewport, such as the corner between both bars.
+                        zoomEditor(event);
+                        if (event.isConsumed()) {
+                            return;
+                        }
+                        double horizontal = event.getDeltaX();
+                        double vertical = event.getDeltaY();
+                        if (Double.isFinite(horizontal)
+                                && Double.isFinite(vertical)
+                                && (horizontal != 0.0 || vertical != 0.0)) {
+                            area.scrollBy(new Point2D(-horizontal, -vertical));
+                            event.consume();
+                        }
+                    });
             tab.setId("code-tab-" + document.id());
             tab.setText(documentTitle(document));
             tab.setUserData(this);
@@ -3075,8 +3822,15 @@ final class CodeDocuments extends BorderPane {
             var revision = state == null ? 0 : state.revision();
             var x = queued == null ? area.estimatedScrollXProperty().getValue() : queued.scrollX();
             var y = queued == null ? area.estimatedScrollYProperty().getValue() : queued.scrollY();
-            return new ProjectDocumentRecovery.Tab(recoveryId(), reference, revision, pinned,
-                    area.getCaretPosition(), area.getAnchor(), scrollPosition(x), scrollPosition(y));
+            return new ProjectDocumentRecovery.Tab(
+                    recoveryId(),
+                    reference,
+                    revision,
+                    pinned,
+                    area.getCaretPosition(),
+                    area.getAnchor(),
+                    scrollPosition(x),
+                    scrollPosition(y));
         }
 
         private double scrollPosition(double value) {
@@ -3088,10 +3842,16 @@ final class CodeDocuments extends BorderPane {
         }
 
         private boolean canRestoreViewport() {
-            return recoveryViewport != null && !recoveryRestoring && languageVisible && !preparing()
-                    && activeEditor() == this && area.getScene() != null
-                    && area.getScene().getWindow() != null && area.getScene().getWindow().isShowing()
-                    && area.getWidth() > 0 && area.getHeight() > 0;
+            return recoveryViewport != null
+                    && !recoveryRestoring
+                    && languageVisible
+                    && !preparing()
+                    && activeEditor() == this
+                    && area.getScene() != null
+                    && area.getScene().getWindow() != null
+                    && area.getScene().getWindow().isShowing()
+                    && area.getWidth() > 0
+                    && area.getHeight() > 0;
         }
 
         void applyRecoveryViewport() {
@@ -3103,7 +3863,8 @@ final class CodeDocuments extends BorderPane {
                 recoveryViewport = null;
                 return;
             }
-            // RichTextFX applies pending caret follow during layout and Flowless needs measured cells.
+            // RichTextFX applies pending caret follow during layout and Flowless needs measured
+            // cells.
             area.layout();
             if (area.getVisibleParagraphs().isEmpty()) return;
             recoveryViewport = null;
@@ -3112,23 +3873,28 @@ final class CodeDocuments extends BorderPane {
             area.scrollXToPixel(saved.scrollX());
         }
 
-        @Override public String id() {
+        @Override
+        public String id() {
             return document.id();
         }
 
-        @Override public ProjectSourceReader.Request request() {
+        @Override
+        public ProjectSourceReader.Request request() {
             return request;
         }
 
-        @Override public CodeArea area() {
+        @Override
+        public CodeArea area() {
             return area;
         }
 
-        @Override public ProjectDocuments.Document navigationRevision() {
+        @Override
+        public ProjectDocuments.Document navigationRevision() {
             return binding == null ? null : binding.snapshot();
         }
 
-        @Override public CompletionStage<ProjectLanguageService.ReadOnlyView> navigationContext() {
+        @Override
+        public CompletionStage<ProjectLanguageService.ReadOnlyView> navigationContext() {
             return binding == null ? recognition.navigationContext(languageEditor) : null;
         }
 
@@ -3136,8 +3902,11 @@ final class CodeDocuments extends BorderPane {
             if (preparing() || closePending || composing || navigationLanguage == null) return null;
             if (binding == null) return recognition.definition(languageEditor);
             final var revision = binding.snapshot();
-            if (!revision.bound() || !revision.available() || !revision.text().equals(area.getText())) return null;
-            return (position, cancelled) -> navigationLanguage.get().definitionEditor(revision, position, cancelled);
+            if (!revision.bound()
+                    || !revision.available()
+                    || !revision.text().equals(area.getText())) return null;
+            return (position, cancelled) ->
+                    navigationLanguage.get().definitionEditor(revision, position, cancelled);
         }
 
         private void show(CodeNavigation.Location location) {
@@ -3145,19 +3914,24 @@ final class CodeDocuments extends BorderPane {
             folding.reveal(location.anchor(), location.caret());
             area.selectRange(location.anchor(), location.caret());
             final long intent = navigation.generation();
-            final Runnable viewport = () -> {
-                if (disposed.get() || !languageVisible || activeEditor() != this || navigation.generation() != intent
-                        || area.getCaretPosition() != location.caret() || area.getAnchor() != location.anchor()) return;
-                if (location.scroll() == null) {
-                    // Lay out the centered paragraph before the caret's horizontal reveal.
-                    area.showParagraphAtCenter(area.getCurrentParagraph());
-                    area.layout();
-                    area.requestFollowCaret();
-                } else {
-                    area.estimatedScrollXProperty().setValue(location.scroll().getX());
-                    area.estimatedScrollYProperty().setValue(location.scroll().getY());
-                }
-            };
+            final Runnable viewport =
+                    () -> {
+                        if (disposed.get()
+                                || !languageVisible
+                                || activeEditor() != this
+                                || navigation.generation() != intent
+                                || area.getCaretPosition() != location.caret()
+                                || area.getAnchor() != location.anchor()) return;
+                        if (location.scroll() == null) {
+                            // Lay out the centered paragraph before the caret's horizontal reveal.
+                            area.showParagraphAtCenter(area.getCurrentParagraph());
+                            area.layout();
+                            area.requestFollowCaret();
+                        } else {
+                            area.estimatedScrollXProperty().setValue(location.scroll().getX());
+                            area.estimatedScrollYProperty().setValue(location.scroll().getY());
+                        }
+                    };
             if (preparing()) {
                 pendingNavigationViewport = viewport;
             } else {
@@ -3190,11 +3964,19 @@ final class CodeDocuments extends BorderPane {
         void advanceSelection() {
             var current = selection();
             if (selectionTrail.size() >= 32) return;
-            expansion.stream().filter(range -> range.start() <= current.start() && range.end() >= current.end()
-                            && (range.start() < current.start() || range.end() > current.end()))
-                    .findFirst().ifPresent(range -> {
+            expansion.stream()
+                    .filter(range ->
+                            range.start() <= current.start()
+                                    && range.end() >= current.end()
+                                    && (range.start() < current.start()
+                                            || range.end() > current.end()))
+                    .findFirst()
+                    .ifPresent(range -> {
                         selectionTrail.addLast(current);
-                        showSelection(current.anchor() <= current.caret() ? range : new Selection(range.caret(), range.anchor()));
+                        showSelection(
+                                current.anchor() <= current.caret()
+                                        ? range
+                                        : new Selection(range.caret(), range.anchor()));
                     });
         }
 
@@ -3252,14 +4034,25 @@ final class CodeDocuments extends BorderPane {
         }
 
         private p.studio.api.session.ProjectLanguageService.EditorLayout currentLayout() {
-            if (state == null || languageEditor == null || languageEditor.edited != state || !state.available()
-                    || reconciling || !languageVisible || activeEditor() != this) return null;
+            if (state == null
+                    || languageEditor == null
+                    || languageEditor.edited != state
+                    || !state.available()
+                    || reconciling
+                    || !languageVisible
+                    || activeEditor() != this) return null;
             return languageEditor.layout;
         }
 
         private OptionalInt enterLayout() {
-            if (area.getSelection().getLength() != 0 || state == null || languageEditor == null || languageEditor.edited != state
-                    || !state.available() || reconciling || !languageVisible || activeEditor() != this) {
+            if (area.getSelection().getLength() != 0
+                    || state == null
+                    || languageEditor == null
+                    || languageEditor.edited != state
+                    || !state.available()
+                    || reconciling
+                    || !languageVisible
+                    || activeEditor() != this) {
                 return OptionalInt.empty();
             }
             int position = area.getCaretPosition();
@@ -3271,13 +4064,26 @@ final class CodeDocuments extends BorderPane {
         }
 
         private boolean authoringWritable() {
-            return binding != null && !preparing() && !recoveryRestoring && !closePending && !reconciling
-                    && manualEditingAllowed() && !executionEditingLocked && !readOnly() && !composing;
+            return binding != null
+                    && !preparing()
+                    && !recoveryRestoring
+                    && !closePending
+                    && !reconciling
+                    && manualEditingAllowed()
+                    && !executionEditingLocked
+                    && !readOnly()
+                    && !composing;
         }
 
         private void refreshEditable() {
-            area.setEditable(!preparing() && !recoveryRestoring && !closePending && !reconciling
-                    && manualEditingAllowed() && !executionEditingLocked && !readOnly());
+            area.setEditable(
+                    !preparing()
+                            && !recoveryRestoring
+                            && !closePending
+                            && !reconciling
+                            && manualEditingAllowed()
+                            && !executionEditingLocked
+                            && !readOnly());
             tab.setClosable(manualEditingAllowed());
         }
 
@@ -3289,8 +4095,10 @@ final class CodeDocuments extends BorderPane {
             breakpointRevision = null;
             boolean firstBreakpointChange = !breakpointTextChanged;
             breakpointTextChanged = true;
-            if (firstBreakpointChange && reference != null
-                    && editorState.breakpoints().stream().anyMatch(p -> matchesBreakpointSource(p.source()))) {
+            if (firstBreakpointChange
+                    && reference != null
+                    && editorState.breakpoints().stream()
+                            .anyMatch(p -> matchesBreakpointSource(p.source()))) {
                 Platform.runLater(() -> {
                     if (!disposed.get() && contains(this)) area.refreshBreakpointGraphics();
                 });
@@ -3313,10 +4121,16 @@ final class CodeDocuments extends BorderPane {
                 return;
             }
             try {
-                var next = binding.replace(state.revision(), change.getPosition(),
-                        change.getPosition() + change.getRemoved().length(), change.getInserted());
+                var next =
+                        binding.replace(
+                                state.revision(),
+                                change.getPosition(),
+                                change.getPosition() + change.getRemoved().length(),
+                                change.getInserted());
                 updateState(next, change);
-            } catch (IllegalStateException | IllegalArgumentException | IndexOutOfBoundsException rejected) {
+            } catch (IllegalStateException
+                    | IllegalArgumentException
+                    | IndexOutOfBoundsException rejected) {
                 saveIssue = "code.documents.editRejected";
                 reconciling = true;
                 refreshEditable();
@@ -3338,29 +4152,36 @@ final class CodeDocuments extends BorderPane {
                 } else {
                     String text = area.getText();
                     if (breakpointFormat != null) {
-                        String separator = switch (breakpointFormat.lineEndings()) {
-                            case CRLF -> "\r\n";
-                            case CR -> "\r";
-                            case LF, NONE, MIXED -> "\n";
-                        };
-                        text = (breakpointFormat.utf8Bom() ? "\ufeff" : "") + text.replace("\n", separator);
+                        String separator =
+                                switch (breakpointFormat.lineEndings()) {
+                                    case CRLF -> "\r\n";
+                                    case CR -> "\r";
+                                    case LF, NONE, MIXED -> "\n";
+                                };
+                        text =
+                                (breakpointFormat.utf8Bom() ? "\ufeff" : "")
+                                        + text.replace("\n", separator);
                     }
-                    breakpointRevision = p.studio.api.execution.ExecutionSources.digest(
-                            text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    breakpointRevision =
+                            p.studio.api.execution.ExecutionSources.digest(
+                                    text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
             }
             return breakpointRevision;
         }
 
-        private boolean matchesExecutionSource(p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
-            return document.sourceOrigin() == Origin.PROJECT && "source".equals(location.sourceKind())
+        private boolean matchesExecutionSource(
+                p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
+            return document.sourceOrigin() == Origin.PROJECT
+                    && "source".equals(location.sourceKind())
                     && Objects.equals(document.path(), location.logicalPath());
         }
 
         private void clearExecutionHighlight() {
             if (executionLine >= 0 && executionLine < area.getParagraphs().size()) {
                 var styles = new ArrayList<>(area.getParagraph(executionLine).getParagraphStyle());
-                if (styles.remove("debug-execution-line")) area.setParagraphStyle(executionLine, List.copyOf(styles));
+                if (styles.remove("debug-execution-line"))
+                    area.setParagraphStyle(executionLine, List.copyOf(styles));
             }
             executionLine = -1;
         }
@@ -3368,7 +4189,10 @@ final class CodeDocuments extends BorderPane {
         private void highlightExecutionLine(int line) {
             executionLine = line;
             var styles = new ArrayList<>(area.getParagraph(line).getParagraphStyle());
-            if (!styles.contains("debug-execution-line")) { styles.add("debug-execution-line"); area.setParagraphStyle(line, List.copyOf(styles)); }
+            if (!styles.contains("debug-execution-line")) {
+                styles.add("debug-execution-line");
+                area.setParagraphStyle(line, List.copyOf(styles));
+            }
         }
 
         private void revealExecutionContext(int line) {
@@ -3393,26 +4217,34 @@ final class CodeDocuments extends BorderPane {
 
         private CodeBreakpoint breakpointAt(int line) {
             if (reference == null) return null;
-            return editorState.breakpoints().stream().filter(p -> matchesBreakpointSource(p.source()) && p.line() == line)
-                    .findFirst().orElse(null);
+            return editorState.breakpoints().stream()
+                    .filter(p -> matchesBreakpointSource(p.source()) && p.line() == line)
+                    .findFirst()
+                    .orElse(null);
         }
 
         private boolean matchesBreakpointSource(CodeDocumentRef source) {
             if (source.equals(reference)) return true;
             if (document.sourceOrigin() != Origin.PROJECT) return false;
-            return source.kind() == CodeDocumentRef.Kind.FILE && Objects.equals(source.value(), document.path())
+            return source.kind() == CodeDocumentRef.Kind.FILE
+                            && Objects.equals(source.value(), document.path())
                     || source.kind() == CodeDocumentRef.Kind.SOLUTION
-                    && (Objects.equals(source.value(), document.id()) || Objects.equals("local:" + source.value(), document.id()));
+                            && (Objects.equals(source.value(), document.id())
+                                    || Objects.equals("local:" + source.value(), document.id()));
         }
 
         private void toggleBreakpoint(int line) {
-            if (reference == null || !breakpointMutationEnabled || !breakpointMutationAllowed.getAsBoolean()) return;
+            if (reference == null
+                    || !breakpointMutationEnabled
+                    || !breakpointMutationAllowed.getAsBoolean()) return;
             var old = breakpointAt(line);
             var points = new ArrayList<>(editorState.breakpoints());
             points.removeIf(p -> matchesBreakpointSource(p.source()) && p.line() == line);
             if (old == null) {
-                var source = document.sourceOrigin() == Origin.PROJECT && document.path() != null
-                        ? new CodeDocumentRef(CodeDocumentRef.Kind.FILE, document.path()) : reference;
+                var source =
+                        document.sourceOrigin() == Origin.PROJECT && document.path() != null
+                                ? new CodeDocumentRef(CodeDocumentRef.Kind.FILE, document.path())
+                                : reference;
                 points.add(new CodeBreakpoint(source, breakpointRevision(), line, true));
                 breakpointTextChanged = false;
             }
@@ -3422,22 +4254,82 @@ final class CodeDocuments extends BorderPane {
         private Node breakpointGraphic(int index) {
             int line = index + 1;
             var point = breakpointAt(line);
-            boolean changed = point != null && (breakpointTextChanged || !point.revision().equals(breakpointRevision()));
-            var binding = breakpointBindings.stream().filter(b -> reference != null && matchesBreakpointSource(b.intent().source())
-                    && b.intent().line() == line).findFirst().orElse(null);
-            boolean updating = binding != null && binding.status() == p.studio.api.execution.DebugBreakpointBinding.Status.UPDATING;
-            boolean hit = binding != null && binding.status() == p.studio.api.execution.DebugBreakpointBinding.Status.HIT;
-            boolean confirmed = hit || binding != null && binding.status() == p.studio.api.execution.DebugBreakpointBinding.Status.CONFIRMED;
-            boolean rejected = binding != null && !confirmed && !updating && binding.status() != p.studio.api.execution.DebugBreakpointBinding.Status.DISABLED;
-            String key = updating ? "code.breakpoint.updating" : point == null ? "code.breakpoint.add" : !point.enabled() ? "code.breakpoint.disabled"
-                    : changed ? "code.breakpoint.changed" : hit ? "code.breakpoint.hit" : confirmed ? "code.breakpoint.confirmed"
-                    : rejected ? "code.breakpoint." + binding.status().name().toLowerCase(java.util.Locale.ROOT)
-                    : "code.breakpoint.pending";
+            boolean changed =
+                    point != null
+                            && (breakpointTextChanged
+                                    || !point.revision().equals(breakpointRevision()));
+            var binding =
+                    breakpointBindings.stream()
+                            .filter(b ->
+                                    reference != null
+                                            && matchesBreakpointSource(b.intent().source())
+                                            && b.intent().line() == line)
+                            .findFirst()
+                            .orElse(null);
+            boolean updating =
+                    binding != null
+                            && binding.status()
+                                    == p.studio.api.execution.DebugBreakpointBinding.Status
+                                            .UPDATING;
+            boolean hit =
+                    binding != null
+                            && binding.status()
+                                    == p.studio.api.execution.DebugBreakpointBinding.Status.HIT;
+            boolean confirmed =
+                    hit
+                            || binding != null
+                                    && binding.status()
+                                            == p.studio.api.execution.DebugBreakpointBinding.Status
+                                                    .CONFIRMED;
+            boolean rejected =
+                    binding != null
+                            && !confirmed
+                            && !updating
+                            && binding.status()
+                                    != p.studio.api.execution.DebugBreakpointBinding.Status
+                                            .DISABLED;
+            String key =
+                    updating
+                            ? "code.breakpoint.updating"
+                            : point == null
+                                    ? "code.breakpoint.add"
+                                    : !point.enabled()
+                                            ? "code.breakpoint.disabled"
+                                            : changed
+                                                    ? "code.breakpoint.changed"
+                                                    : hit
+                                                            ? "code.breakpoint.hit"
+                                                            : confirmed
+                                                                    ? "code.breakpoint.confirmed"
+                                                                    : rejected
+                                                                            ? "code.breakpoint."
+                                                                                    + binding.status()
+                                                                                            .name()
+                                                                                            .toLowerCase(
+                                                                                                    java
+                                                                                                            .util
+                                                                                                            .Locale
+                                                                                                            .ROOT)
+                                                                            : "code.breakpoint.pending";
             var button = new Button();
             button.setId("code-breakpoint-" + line);
             button.getStyleClass().add("code-breakpoint-button");
-            String markerState = updating ? "updating" : point == null ? "empty" : !point.enabled() ? "disabled"
-                    : changed ? "changed" : hit ? "hit" : confirmed ? "confirmed" : rejected ? "rejected" : "pending";
+            String markerState =
+                    updating
+                            ? "updating"
+                            : point == null
+                                    ? "empty"
+                                    : !point.enabled()
+                                            ? "disabled"
+                                            : changed
+                                                    ? "changed"
+                                                    : hit
+                                                            ? "hit"
+                                                            : confirmed
+                                                                    ? "confirmed"
+                                                                    : rejected
+                                                                            ? "rejected"
+                                                                            : "pending";
             button.getStyleClass().add("breakpoint-" + markerState);
             var pixel = new SVGPath();
             pixel.setContent("M3 0H9V1H11V3H12V9H11V11H9V12H3V11H1V9H0V3H1V1H3Z");
@@ -3445,8 +4337,11 @@ final class CodeDocuments extends BorderPane {
             var shine = new SVGPath();
             shine.setContent("M3 2H7V3H4V5H3Z M8 8H10V9H9V10H7V9H8Z");
             shine.getStyleClass().add("breakpoint-pixel-shine");
-            var marker = new StackPane(pixel, shine);marker.setMouseTransparent(true);
-            marker.setMinSize(14,14);marker.setPrefSize(14,14);marker.setMaxSize(14,14);
+            var marker = new StackPane(pixel, shine);
+            marker.setMouseTransparent(true);
+            marker.setMinSize(14, 14);
+            marker.setPrefSize(14, 14);
+            marker.setMaxSize(14, 14);
             button.setGraphic(marker);
             button.setFocusTraversable(false);
             button.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
@@ -3456,12 +4351,23 @@ final class CodeDocuments extends BorderPane {
             button.setTooltip(new Tooltip(label));
             button.setOnAction(event -> toggleBreakpoint(line));
             if (point != null) {
-                var enable = new MenuItem(appearance.text(point.enabled() ? "code.breakpoint.disable" : "code.breakpoint.enable"));
+                var enable =
+                        new MenuItem(
+                                appearance.text(
+                                        point.enabled()
+                                                ? "code.breakpoint.disable"
+                                                : "code.breakpoint.enable"));
                 enable.setOnAction(event -> {
-                    if (!breakpointMutationEnabled || !breakpointMutationAllowed.getAsBoolean()) return;
+                    if (!breakpointMutationEnabled || !breakpointMutationAllowed.getAsBoolean())
+                        return;
                     var points = new ArrayList<>(editorState.breakpoints());
                     if (points.remove(point)) {
-                        points.add(new CodeBreakpoint(point.source(), point.revision(), point.line(), !point.enabled()));
+                        points.add(
+                                new CodeBreakpoint(
+                                        point.source(),
+                                        point.revision(),
+                                        point.line(),
+                                        !point.enabled()));
                         updateBreakpoints(points);
                     }
                 });
@@ -3484,7 +4390,15 @@ final class CodeDocuments extends BorderPane {
             completion.dismiss(editorTarget);
             signatureHelp.dismiss(editorTarget);
             editors.remove(previousId, this);
-            document = new Document(source.id(), source.path(), null, next.languageId(), next.text(), false, source.origin());
+            document =
+                    new Document(
+                            source.id(),
+                            source.path(),
+                            null,
+                            next.languageId(),
+                            next.text(),
+                            false,
+                            source.origin());
             breakpointFormat = source.format();
             breakpointSavedRevision = source.format().sha256();
             breakpointRevision = null;
@@ -3496,8 +4410,15 @@ final class CodeDocuments extends BorderPane {
             area.setId("code-editor-" + document.id());
             tab.setId("code-tab-" + document.id());
             if (languageEditor != null) recognition.retire(languageEditor);
-            languageEditor = new CodeLanguagePresentation.Editor(area, request, source, next,
-                    binding::snapshot, false, this::initialPaintChanged);
+            languageEditor =
+                    new CodeLanguagePresentation.Editor(
+                            area,
+                            request,
+                            source,
+                            next,
+                            binding::snapshot,
+                            false,
+                            this::initialPaintChanged);
             recognition.observe(languageEditor);
             if (previousPath != null) navigation.relocate(previousId, source.id(), request);
             if (next.text().equals(area.getText())) {
@@ -3508,7 +4429,10 @@ final class CodeDocuments extends BorderPane {
             refreshLabels();
             scheduleTabLayout();
             if (previousPath == null) documentBound.accept(reference);
-            else documentRelocated.accept(new CodeWorkspace.RelocatedDocument(previousId, previousPath, previousReference, reference));
+            else
+                documentRelocated.accept(
+                        new CodeWorkspace.RelocatedDocument(
+                                previousId, previousPath, previousReference, reference));
             modificationChanged.run();
             return true;
         }
@@ -3518,16 +4442,20 @@ final class CodeDocuments extends BorderPane {
                 return;
             }
             var latest = binding.snapshot();
-            if (savingDestination != null && latest.bound() && !Objects.equals(document.path(), latest.path())) return;
+            if (savingDestination != null
+                    && latest.bound()
+                    && !Objects.equals(document.path(), latest.path())) return;
             boolean revisionChanged = latest.revision() != state.revision();
-            boolean changedText = (revisionChanged || reconciling) && !latest.text().equals(area.getText());
+            boolean changedText =
+                    (revisionChanged || reconciling) && !latest.text().equals(area.getText());
             if (changedText) {
                 int anchor = area.getAnchor();
                 int caret = area.getCaretPosition();
                 rendering = true;
                 try {
                     area.replaceText(latest.text());
-                    area.selectRange(Math.min(anchor, area.getLength()), Math.min(caret, area.getLength()));
+                    area.selectRange(
+                            Math.min(anchor, area.getLength()), Math.min(caret, area.getLength()));
                 } finally {
                     rendering = false;
                 }
@@ -3563,8 +4491,15 @@ final class CodeDocuments extends BorderPane {
             tab.setId("code-tab-" + id);
             if (languageEditor != null) recognition.retire(languageEditor);
             CodeVisualSpans.apply(area, List.of());
-            languageEditor = new CodeLanguagePresentation.Editor(area, null, null, latest,
-                    binding::snapshot, false, this::initialPaintChanged);
+            languageEditor =
+                    new CodeLanguagePresentation.Editor(
+                            area,
+                            null,
+                            null,
+                            latest,
+                            binding::snapshot,
+                            false,
+                            this::initialPaintChanged);
             recognition.observe(languageEditor);
             documentClosed.accept(previousId, previousReference);
             scheduleTabLayout();
@@ -3598,8 +4533,14 @@ final class CodeDocuments extends BorderPane {
 
         void applyFont() {
             area.configureIndentationWidth(indentation.width());
-            area.setStyle("-fx-font-family: '" + appearance.editorFamily() + "'; -fx-font-size: "
-                    + (.93 * editorState.fontScale()) + "em; -studio-code-tab-size: " + indentation.width() + ";");
+            area.setStyle(
+                    "-fx-font-family: '"
+                            + appearance.editorFamily()
+                            + "'; -fx-font-size: "
+                            + (.93 * editorState.fontScale())
+                            + "em; -studio-code-tab-size: "
+                            + indentation.width()
+                            + ";");
             area.pseudoClassStateChanged(PROJECT_TABS, indentation.usesTabs());
         }
 

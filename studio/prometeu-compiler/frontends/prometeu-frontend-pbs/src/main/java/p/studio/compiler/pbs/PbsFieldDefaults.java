@@ -7,7 +7,8 @@ public final class PbsFieldDefaults {
     private PbsFieldDefaults() {}
 
     public static boolean canConstructWithoutArguments(PbsAst.StructDecl declaration) {
-        return declaration.fields().stream().allMatch(field ->
-                field.isPublic() && field.isMutable() && field.defaultValue() != null);
+        return declaration.fields().stream()
+                .allMatch(field ->
+                        field.isPublic() && field.isMutable() && field.defaultValue() != null);
     }
 }

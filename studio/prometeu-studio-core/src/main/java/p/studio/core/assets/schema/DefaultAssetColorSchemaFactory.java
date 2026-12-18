@@ -1,9 +1,9 @@
 package p.studio.core.assets.schema;
 
+import p.studio.api.assets.palette.AssetPaletteSession;
 import p.studio.api.assets.schema.AssetColorSchemaFactory;
 import p.studio.api.assets.schema.AssetColorSchemaRules;
 import p.studio.api.assets.schema.AssetColorSchemaSession;
-import p.studio.api.assets.palette.AssetPaletteSession;
 import p.studio.core.assets.palette.DefaultAssetPaletteSession;
 
 public final class DefaultAssetColorSchemaFactory implements AssetColorSchemaFactory {

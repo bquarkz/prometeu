@@ -34,14 +34,16 @@ final class CodeMarkup {
         if (text.length() <= MAX_MARKDOWN_LENGTH) {
             return text;
         }
-        int end = Character.isHighSurrogate(text.charAt(MAX_MARKDOWN_LENGTH - 1))
-                ? MAX_MARKDOWN_LENGTH - 1 : MAX_MARKDOWN_LENGTH;
+        int end =
+                Character.isHighSurrogate(text.charAt(MAX_MARKDOWN_LENGTH - 1))
+                        ? MAX_MARKDOWN_LENGTH - 1
+                        : MAX_MARKDOWN_LENGTH;
         return text.substring(0, end);
     }
 
     private static List<Span> json(String text) {
         var spans = new ArrayList<Span>();
-        for (int i = 0; i < text.length() && spans.size() < MAX_SPANS;) {
+        for (int i = 0; i < text.length() && spans.size() < MAX_SPANS; ) {
             int start = i;
             char current = text.charAt(i++);
             String role;
@@ -59,7 +61,8 @@ final class CodeMarkup {
                     escaped = next == '\\' && !escaped;
                 }
                 int after = i;
-                while (after < text.length() && (text.charAt(after) == ' ' || text.charAt(after) == '\t')) {
+                while (after < text.length()
+                        && (text.charAt(after) == ' ' || text.charAt(after) == '\t')) {
                     after++;
                 }
                 role = after < text.length() && text.charAt(after) == ':' ? "property" : "string";
@@ -72,10 +75,14 @@ final class CodeMarkup {
                 while (i < text.length() && Character.isLetter(text.charAt(i))) {
                     i++;
                 }
-                role = i - start <= 5 && switch (text.substring(start, i)) {
-                    case "true", "false", "null" -> true;
-                    default -> false;
-                } ? "keyword" : null;
+                role =
+                        i - start <= 5
+                                        && switch (text.substring(start, i)) {
+                                            case "true", "false", "null" -> true;
+                                            default -> false;
+                                        }
+                                ? "keyword"
+                                : null;
             } else {
                 role = "{}[],:".indexOf(current) >= 0 ? "punctuation" : null;
             }
@@ -94,7 +101,7 @@ final class CodeMarkup {
         var spans = new ArrayList<Span>();
         char fence = 0;
         int fenceLength = 0;
-        for (int start = 0; start < text.length() && spans.size() < MAX_SPANS;) {
+        for (int start = 0; start < text.length() && spans.size() < MAX_SPANS; ) {
             int end = text.indexOf('\n', start);
             if (end < 0) {
                 end = text.length();
@@ -104,12 +111,17 @@ final class CodeMarkup {
                 marker++;
             }
             char candidate = marker < end ? text.charAt(marker) : 0;
-            int run = candidate == '`' || candidate == '~' ? repetitions(text, marker, end, candidate) : 0;
+            int run =
+                    candidate == '`' || candidate == '~'
+                            ? repetitions(text, marker, end, candidate)
+                            : 0;
             if (fence != 0 || run >= 3) {
                 if (fence == 0) {
                     fence = candidate;
                     fenceLength = run;
-                } else if (candidate == fence && run >= fenceLength && blank(text, marker + run, end)) {
+                } else if (candidate == fence
+                        && run >= fenceLength
+                        && blank(text, marker + run, end)) {
                     fence = 0;
                 }
                 if (start < end) {
@@ -127,11 +139,13 @@ final class CodeMarkup {
 
     private static boolean heading(String text, int start, int end) {
         int count = repetitions(text, start, end, '#');
-        return count >= 1 && count <= 6 && (start + count == end || text.charAt(start + count) == ' ');
+        return count >= 1
+                && count <= 6
+                && (start + count == end || text.charAt(start + count) == ' ');
     }
 
     private static void inline(String text, int start, int end, List<Span> spans) {
-        for (int i = start; i < end && spans.size() < MAX_SPANS;) {
+        for (int i = start; i < end && spans.size() < MAX_SPANS; ) {
             char marker = text.charAt(i);
             int next = i + 1;
             String role = null;
@@ -187,7 +201,8 @@ final class CodeMarkup {
         for (int i = start; i <= end - count; i++) {
             if (text.charAt(i) == '\\') {
                 i++;
-            } else if (text.charAt(i) == delimiter && (count == 1 || text.charAt(i + 1) == delimiter)) {
+            } else if (text.charAt(i) == delimiter
+                    && (count == 1 || text.charAt(i + 1) == delimiter)) {
                 return i;
             }
         }

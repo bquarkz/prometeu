@@ -1,7 +1,7 @@
 package p.studio.compiler.dtos;
 
 import com.fasterxml.jackson.annotation.*;
-
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -12,16 +12,16 @@ public record PrometeuManifestDTO(
         String stdlib,
         String target,
         List<DependencyDeclaration> dependencies,
-        @JsonProperty("manifest_version") com.fasterxml.jackson.databind.JsonNode manifestVersion,
-        @JsonProperty("identity_sha256") com.fasterxml.jackson.databind.JsonNode identitySha256,
-        @JsonProperty("app_id") com.fasterxml.jackson.databind.JsonNode appId,
-        @JsonProperty("memcard_slots") com.fasterxml.jackson.databind.JsonNode memcardSlots,
-        com.fasterxml.jackson.databind.JsonNode testTargets) {
+        @JsonProperty("manifest_version") JsonNode manifestVersion,
+        @JsonProperty("identity_sha256") JsonNode identitySha256,
+        @JsonProperty("app_id") JsonNode appId,
+        @JsonProperty("memcard_slots") JsonNode memcardSlots,
+        JsonNode testTargets) {
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.DEDUCTION)
     @JsonSubTypes({
-            @JsonSubTypes.Type(value = DependencyDeclaration.Local.class),
-            @JsonSubTypes.Type(value = DependencyDeclaration.Registry.class)
+        @JsonSubTypes.Type(value = DependencyDeclaration.Local.class),
+        @JsonSubTypes.Type(value = DependencyDeclaration.Registry.class)
     })
     public interface DependencyDeclaration {
         record Local(String path) implements DependencyDeclaration {
@@ -33,7 +33,9 @@ public record PrometeuManifestDTO(
 
         record Registry(String name, String version) implements DependencyDeclaration {
             @JsonCreator
-            public Registry(@JsonProperty("name") final String name, @JsonProperty("version") final String version) {
+            public Registry(
+                    @JsonProperty("name") final String name,
+                    @JsonProperty("version") final String version) {
                 this.name = name;
                 this.version = version;
             }

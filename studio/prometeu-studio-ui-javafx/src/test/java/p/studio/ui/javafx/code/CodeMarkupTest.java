@@ -1,15 +1,16 @@
 package p.studio.ui.javafx.code;
 
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
 class CodeMarkupTest {
-    @Test void colorsEscapesAndStartsFreshOnTheNextNdjsonLine() {
-        var source = "{\"😀\": \"an \\\"escaped\\\" value\", \"n\": -12e+3}\n"
-                + "{\"bad\": \"unterminated\n{\"next\": false}\n";
+    @Test
+    void colorsEscapesAndStartsFreshOnTheNextNdjsonLine() {
+        var source =
+                "{\"😀\": \"an \\\"escaped\\\" value\", \"n\": -12e+3}\n"
+                        + "{\"bad\": \"unterminated\n{\"next\": false}\n";
         var spans = CodeMarkup.scan(source, CodeMarkup.language("events.NDJSON"));
         assertTrue(match(source, spans, "\"😀\"", "property"));
         assertTrue(match(source, spans, "\"an \\\"escaped\\\" value\"", "string"));
@@ -21,9 +22,11 @@ class CodeMarkupTest {
         assertNull(CodeMarkup.language("sample.pbs"));
     }
 
-    @Test void markdownKeepsCodeFencesAndInlineMarkersAsLiteralSource() {
-        var text = "# Title\n**bold** and `code` and [link](https://example.test)\n\n"
-                + "~~~text\n# inside a fence\n**still code**";
+    @Test
+    void markdownKeepsCodeFencesAndInlineMarkersAsLiteralSource() {
+        var text =
+                "# Title\n**bold** and `code` and [link](https://example.test)\n\n"
+                        + "~~~text\n# inside a fence\n**still code**";
         var spans = CodeMarkup.scan(text, CodeMarkup.language("notes.MD"));
         assertTrue(match(text, spans, "# Title", "heading"));
         assertTrue(match(text, spans, "**bold**", "emphasis"));
@@ -34,7 +37,8 @@ class CodeMarkupTest {
         assertOrderedRanges(text, spans);
     }
 
-    @Test void largeMarkupProducesBoundedRangesAndKeepsTheLeadingToken() {
+    @Test
+    void largeMarkupProducesBoundedRangesAndKeepsTheLeadingToken() {
         var text = "{\"first\": true}\n".repeat(100_000);
         var spans = CodeMarkup.scan(text, "json");
         assertTrue(match(text, spans, "\"first\"", "property"));
@@ -42,15 +46,21 @@ class CodeMarkupTest {
         assertOrderedRanges(text, spans);
     }
 
-    private static boolean match(String original, List<CodeMarkup.Span> spans, String token, String role) {
-        return spans.stream().anyMatch(span -> span.style().equals("code-token-" + role)
-                && original.substring(span.start(), span.end()).equals(token));
+    private static boolean match(
+            String original, List<CodeMarkup.Span> spans, String token, String role) {
+        return spans.stream()
+                .anyMatch(span ->
+                        span.style().equals("code-token-" + role)
+                                && original.substring(span.start(), span.end()).equals(token));
     }
 
     private static void assertOrderedRanges(String original, List<CodeMarkup.Span> spans) {
         int prior = 0;
         for (var span : spans) {
-            assertTrue(span.start() >= prior && span.end() > span.start() && span.end() <= original.length());
+            assertTrue(
+                    span.start() >= prior
+                            && span.end() > span.start()
+                            && span.end() <= original.length());
             assertFalse(Character.isLowSurrogate(original.charAt(span.start())));
             if (span.end() < original.length()) {
                 assertFalse(Character.isLowSurrogate(original.charAt(span.end())));

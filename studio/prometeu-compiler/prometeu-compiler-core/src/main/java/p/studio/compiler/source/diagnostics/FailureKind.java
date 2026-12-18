@@ -10,7 +10,11 @@ public enum FailureKind {
 
     private final String id;
 
-    FailureKind(String id) { this.id = id; }
+    FailureKind(String id) {
+        this.id = id;
+    }
 
-    public String id() { return id; }
+    public String id() {
+        return id;
+    }
 }

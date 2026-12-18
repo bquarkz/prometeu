@@ -1,11 +1,11 @@
 package p.studio.app;
 
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Copies the authored inputs of an example into a disposable Studio project. */
 public final class GameProjectFixture {
@@ -17,7 +17,9 @@ public final class GameProjectFixture {
             Path sample = Path.of(studioRoot, "test-projects", name);
             if (Files.isRegularFile(sample.resolve("prometeu.json"))) return sample;
         }
-        for (Path parent = Path.of("").toAbsolutePath(); parent != null; parent = parent.getParent()) {
+        for (Path parent = Path.of("").toAbsolutePath();
+                parent != null;
+                parent = parent.getParent()) {
             Path sample = parent.resolve("test-projects").resolve(name);
             if (Files.isRegularFile(sample.resolve("prometeu.json"))) return sample;
         }
@@ -26,7 +28,8 @@ public final class GameProjectFixture {
 
     public static void copy(Path source, Path target) throws IOException {
         Files.createDirectories(target);
-        Files.copy(source.resolve("prometeu.json"), target.resolve("prometeu.json"), REPLACE_EXISTING);
+        Files.copy(
+                source.resolve("prometeu.json"), target.resolve("prometeu.json"), REPLACE_EXISTING);
         for (String directory : List.of("src", "scenes", "prefabs", "assets", "i18n", "sources")) {
             var from = source.resolve(directory);
             if (!Files.isDirectory(from)) continue;

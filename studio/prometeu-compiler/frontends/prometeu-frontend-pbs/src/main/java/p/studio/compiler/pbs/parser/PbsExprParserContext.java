@@ -18,7 +18,9 @@ final class PbsExprParserContext {
         this.blockParserDelegate = blockParserDelegate;
     }
 
-    PbsTypeParser typeParser() { return new PbsTypeParser(parserContext); }
+    PbsTypeParser typeParser() {
+        return new PbsTypeParser(parserContext);
+    }
 
     PbsTokenCursor cursor() {
         return cursor;

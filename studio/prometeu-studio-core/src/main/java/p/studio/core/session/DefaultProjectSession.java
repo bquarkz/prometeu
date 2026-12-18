@@ -1,8 +1,12 @@
 package p.studio.core.session;
 
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import p.studio.api.execution.ExecutionSession;
 import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.api.project.ScenePlayComposition;
 import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectFiles;
 import p.studio.api.project.ProjectLocalStudioSetup;
@@ -10,20 +14,15 @@ import p.studio.api.project.ProjectLocalStudioState;
 import p.studio.api.project.ProjectPrefabLibrary;
 import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectSolution;
-import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.ProjectSourceCreation;
+import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.project.ScenePlayComposition;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectSession;
-import p.studio.core.project.ScenePlayCompositionFiles;
 import p.studio.core.project.ProjectFileTree;
 import p.studio.core.project.ProjectLocalStudioStateStore;
 import p.studio.core.project.ProjectPrefabFiles;
-
-import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.CancellationException;
-import java.util.function.BooleanSupplier;
-import java.util.function.Function;
+import p.studio.core.project.ScenePlayCompositionFiles;
 
 public final class DefaultProjectSession implements ProjectSession {
     private final ProjectReference project;
@@ -42,59 +41,142 @@ public final class DefaultProjectSession implements ProjectSession {
     private volatile boolean closed;
     private volatile boolean closing;
     private p.studio.api.automation.EvidenceTools evidence;
-    void setEvidenceTools(p.studio.api.automation.EvidenceTools tools) { evidence = tools; }
-    @Override public java.util.Optional<p.studio.api.automation.EvidenceTools> evidenceTools() { return java.util.Optional.ofNullable(evidence); }
+
+    void setEvidenceTools(p.studio.api.automation.EvidenceTools tools) {
+        evidence = tools;
+    }
+
+    @Override
+    public java.util.Optional<p.studio.api.automation.EvidenceTools> evidenceTools() {
+        return java.util.Optional.ofNullable(evidence);
+    }
+
     private p.studio.api.automation.GuestTestTools tests;
     private p.studio.api.assets.GlyphBanks glyphBanks;
     private p.studio.api.assets.SoundBanks soundBanks;
     private p.studio.api.assets.ProjectData data;
-    void setSoundBanks(p.studio.api.assets.SoundBanks banks) { soundBanks = banks; }
-    void setProjectData(p.studio.api.assets.ProjectData service) { data = service; }
-    @Override public Optional<p.studio.api.assets.SoundBanks> soundBanks() { return Optional.ofNullable(soundBanks); }
-    @Override public Optional<p.studio.api.assets.ProjectData> data() { return Optional.ofNullable(data); }
-    void setGlyphBanks(p.studio.api.assets.GlyphBanks banks){glyphBanks=banks;}
-    @Override public Optional<p.studio.api.assets.GlyphBanks> glyphBanks(){return Optional.ofNullable(glyphBanks);}
+
+    void setSoundBanks(p.studio.api.assets.SoundBanks banks) {
+        soundBanks = banks;
+    }
+
+    void setProjectData(p.studio.api.assets.ProjectData service) {
+        data = service;
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.SoundBanks> soundBanks() {
+        return Optional.ofNullable(soundBanks);
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.ProjectData> data() {
+        return Optional.ofNullable(data);
+    }
+
+    void setGlyphBanks(p.studio.api.assets.GlyphBanks banks) {
+        glyphBanks = banks;
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.GlyphBanks> glyphBanks() {
+        return Optional.ofNullable(glyphBanks);
+    }
+
     private p.studio.api.assets.WavLibrary waves;
-    void setWaves(p.studio.api.assets.WavLibrary library) { waves = library; }
-    @Override public Optional<p.studio.api.assets.WavLibrary> waves() { return Optional.ofNullable(waves); }
+
+    void setWaves(p.studio.api.assets.WavLibrary library) {
+        waves = library;
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.WavLibrary> waves() {
+        return Optional.ofNullable(waves);
+    }
+
     private p.studio.api.assets.ImageLibrary images;
     private p.studio.api.assets.ImageDrafts imageDrafts;
-    void setImages(p.studio.api.assets.ImageLibrary library) { images = library; imageDrafts = new p.studio.core.assets.ImageDraftStore(library); }
-    @Override public Optional<p.studio.api.assets.ImageLibrary> images() { return Optional.ofNullable(images); }
-    @Override public Optional<p.studio.api.assets.ImageDrafts> imageDrafts() { return Optional.ofNullable(imageDrafts); }
+
+    void setImages(p.studio.api.assets.ImageLibrary library) {
+        images = library;
+        imageDrafts = new p.studio.core.assets.ImageDraftStore(library);
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.ImageLibrary> images() {
+        return Optional.ofNullable(images);
+    }
+
+    @Override
+    public Optional<p.studio.api.assets.ImageDrafts> imageDrafts() {
+        return Optional.ofNullable(imageDrafts);
+    }
+
     private p.studio.api.assets.AssetAuthoringService assetAuthoring;
-    void setAssetAuthoring(p.studio.api.assets.AssetAuthoringService service){assetAuthoring=service;}
-    @Override public java.util.Optional<p.studio.api.assets.AssetAuthoringService> assetAuthoring(){return java.util.Optional.ofNullable(assetAuthoring);}
-    void setGuestTestTools(p.studio.api.automation.GuestTestTools tools) { tests = tools; }
-    @Override public java.util.Optional<p.studio.api.automation.GuestTestTools> guestTestTools() { return java.util.Optional.ofNullable(tests); }
+
+    void setAssetAuthoring(p.studio.api.assets.AssetAuthoringService service) {
+        assetAuthoring = service;
+    }
+
+    @Override
+    public java.util.Optional<p.studio.api.assets.AssetAuthoringService> assetAuthoring() {
+        return java.util.Optional.ofNullable(assetAuthoring);
+    }
+
+    void setGuestTestTools(p.studio.api.automation.GuestTestTools tools) {
+        tests = tools;
+    }
+
+    @Override
+    public java.util.Optional<p.studio.api.automation.GuestTestTools> guestTestTools() {
+        return java.util.Optional.ofNullable(tests);
+    }
+
     private final DefaultAutomationSession automation;
     private final ArenaBehaviourProvider arenaBehaviours;
     private final p.studio.api.operation.OperationSubscription accessRegistration;
 
-    DefaultProjectSession(ProjectReference project, ProjectLocalStudioStateStore stateStore,
-            ProjectLocalStudioSetup setup, ExecutionSession execution, LspLifecyclePort lsp,
-            ProjectLocalStudioState state, DefaultAutomationSession automation,
-            p.studio.api.operation.OperationSubscription accessRegistration, Optional<ProjectSolution> solution,
-            Optional<ProjectBundledSources> bundledSources, Optional<ProjectSourceReader> sourceReader,
-            Optional<DefaultProjectDocuments> documents, Optional<ProjectSourceCreation> sourceCreation) {
+    DefaultProjectSession(
+            ProjectReference project,
+            ProjectLocalStudioStateStore stateStore,
+            ProjectLocalStudioSetup setup,
+            ExecutionSession execution,
+            LspLifecyclePort lsp,
+            ProjectLocalStudioState state,
+            DefaultAutomationSession automation,
+            p.studio.api.operation.OperationSubscription accessRegistration,
+            Optional<ProjectSolution> solution,
+            Optional<ProjectBundledSources> bundledSources,
+            Optional<ProjectSourceReader> sourceReader,
+            Optional<DefaultProjectDocuments> documents,
+            Optional<ProjectSourceCreation> sourceCreation) {
         this.project = Objects.requireNonNull(project, "project");
         this.arenaBehaviours = ArenaBehaviourProvider.forLanguage(project.languageId());
         this.prefabs = new ProjectPrefabFiles(project.rootPath(), arenaBehaviours);
         var tree = new ProjectFileTree(project.rootPath());
         this.files = cancelled -> tree.scan(() -> closed || cancelled.getAsBoolean());
-        this.solution = solution.map(service -> cancelled -> scanWhileOpen(cancelled, service::scan));
-        this.bundledSources = bundledSources.map(service -> cancelled -> scanWhileOpen(cancelled, service::scan));
-        this.sourceReader = sourceReader.map(service -> new ProjectSourceReader() {
-            @Override
-            public Result read(Request request, BooleanSupplier cancelled) {
-                return scanWhileOpen(() -> closing || cancelled.getAsBoolean(), gate -> service.read(request, gate));
-            }
+        this.solution =
+                solution.map(service -> cancelled -> scanWhileOpen(cancelled, service::scan));
+        this.bundledSources =
+                bundledSources.map(service -> cancelled -> scanWhileOpen(cancelled, service::scan));
+        this.sourceReader =
+                sourceReader.map(service ->
+                        new ProjectSourceReader() {
+                            @Override
+                            public Result read(Request request, BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        gate -> service.read(request, gate));
+                            }
 
-            @Override
-            public Prepared readPrepared(Request request, BooleanSupplier cancelled) {
-                return scanWhileOpen(() -> closing || cancelled.getAsBoolean(), gate -> service.readPrepared(request, gate));
-            }
-        });
+                            @Override
+                            public Prepared readPrepared(
+                                    Request request, BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        gate -> service.readPrepared(request, gate));
+                            }
+                        });
         this.documents = documents;
         this.sourceCreation = sourceCreation;
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
@@ -106,40 +188,98 @@ public final class DefaultProjectSession implements ProjectSession {
         this.accessRegistration = Objects.requireNonNull(accessRegistration);
     }
 
-    @Override public ProjectReference projectReference() { return project; }
-    @Override public java.util.List<p.studio.api.project.EditorScene> listScenes() {
+    @Override
+    public ProjectReference projectReference() {
+        return project;
+    }
+
+    @Override
+    public java.util.List<p.studio.api.project.EditorScene> listScenes() {
         return p.studio.core.project.ProjectSceneFiles.list(project.rootPath(), arenaBehaviours);
     }
-    @Override public ProjectLocalStudioState projectLocalStudioState() { return state; }
-    @Override public p.studio.api.project.EditorScene createScene(String name) {
-        return p.studio.core.project.ProjectSceneFiles.create(project.rootPath(), name, arenaBehaviours);
+
+    @Override
+    public ProjectLocalStudioState projectLocalStudioState() {
+        return state;
     }
-    @Override public Optional<ScenePlayComposition> configuredScenePlay() {
+
+    @Override
+    public p.studio.api.project.EditorScene createScene(String name) {
+        return p.studio.core.project.ProjectSceneFiles.create(
+                project.rootPath(), name, arenaBehaviours);
+    }
+
+    @Override
+    public Optional<ScenePlayComposition> configuredScenePlay() {
         var root = project.rootPath();
         return ScenePlayCompositionFiles.configured(root)
                 ? Optional.of(ScenePlayCompositionFiles.read(root))
                 : Optional.empty();
     }
-    @Override public void saveScenePlay(ScenePlayComposition composition) {
+
+    @Override
+    public void saveScenePlay(ScenePlayComposition composition) {
         ScenePlayCompositionFiles.save(project.rootPath(), composition);
     }
-    @Override public ProjectPrefabLibrary prefabs() { return prefabs; }
-    @Override public ProjectLocalStudioSetup projectLocalStudioSetup() { return setup; }
-    @Override public ExecutionSession executionSession() { return execution; }
-    @Override public p.studio.api.automation.AutomationSession automation() { return automation; }
-    @Override public p.studio.api.session.ProjectLanguageService language() {
+
+    @Override
+    public ProjectPrefabLibrary prefabs() {
+        return prefabs;
+    }
+
+    @Override
+    public ProjectLocalStudioSetup projectLocalStudioSetup() {
+        return setup;
+    }
+
+    @Override
+    public ExecutionSession executionSession() {
+        return execution;
+    }
+
+    @Override
+    public p.studio.api.automation.AutomationSession automation() {
+        return automation;
+    }
+
+    @Override
+    public p.studio.api.session.ProjectLanguageService language() {
         if (closing || closed) return p.studio.api.session.ProjectLanguageService.unavailable();
         final var language = lsp.language(project);
-        return closing || closed ? p.studio.api.session.ProjectLanguageService.unavailable() : language;
+        return closing || closed
+                ? p.studio.api.session.ProjectLanguageService.unavailable()
+                : language;
     }
-    @Override public Optional<ProjectDocuments> documents() {
+
+    @Override
+    public Optional<ProjectDocuments> documents() {
         return documents.map(value -> value);
     }
-    @Override public Optional<ProjectFiles> files() { return Optional.of(files); }
-    @Override public Optional<ProjectSolution> solution() { return solution; }
-    @Override public Optional<ProjectSourceReader> sourceReader() { return sourceReader; }
-    @Override public Optional<ProjectSourceCreation> sourceCreation() { return sourceCreation; }
-    @Override public Optional<ProjectBundledSources> bundledSources() { return bundledSources; }
+
+    @Override
+    public Optional<ProjectFiles> files() {
+        return Optional.of(files);
+    }
+
+    @Override
+    public Optional<ProjectSolution> solution() {
+        return solution;
+    }
+
+    @Override
+    public Optional<ProjectSourceReader> sourceReader() {
+        return sourceReader;
+    }
+
+    @Override
+    public Optional<ProjectSourceCreation> sourceCreation() {
+        return sourceCreation;
+    }
+
+    @Override
+    public Optional<ProjectBundledSources> bundledSources() {
+        return bundledSources;
+    }
 
     private <T> T scanWhileOpen(BooleanSupplier cancelled, Function<BooleanSupplier, T> scan) {
         final BooleanSupplier sessionCancelled = () -> closed || cancelled.getAsBoolean();
@@ -152,13 +292,24 @@ public final class DefaultProjectSession implements ProjectSession {
         }
         return result;
     }
-    @Override public p.studio.api.diagnostic.DiagnosticSources diagnosticSources() {
-        return origin -> automation.snapshot().closed()
-                ? new p.studio.api.diagnostic.DiagnosticSources.Source("Project closed", null, "", 0, 0)
-                : p.studio.core.project.DiagnosticNavigation.read(project.rootPath(), origin);
+
+    @Override
+    public p.studio.api.diagnostic.DiagnosticSources diagnosticSources() {
+        return origin ->
+                automation.snapshot().closed()
+                        ? new p.studio.api.diagnostic.DiagnosticSources.Source(
+                                "Project closed", null, "", 0, 0)
+                        : p.studio.core.project.DiagnosticNavigation.read(
+                                project.rootPath(), origin);
     }
-    @Override public void replaceProjectLocalStudioState(ProjectLocalStudioState next) { state = Objects.requireNonNull(next, "state"); }
-    @Override public synchronized void saveProjectLocalStudioState() {
+
+    @Override
+    public void replaceProjectLocalStudioState(ProjectLocalStudioState next) {
+        state = Objects.requireNonNull(next, "state");
+    }
+
+    @Override
+    public synchronized void saveProjectLocalStudioState() {
         if (!closed) stateStore.save(project, state);
     }
 

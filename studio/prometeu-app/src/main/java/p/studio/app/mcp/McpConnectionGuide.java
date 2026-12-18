@@ -1,15 +1,16 @@
 package p.studio.app.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
+import java.util.Optional;
 import p.studio.api.automation.AgentConnectionGuide;
 import p.studio.api.operation.OperationSubscription;
 import p.studio.core.project.ProjectAccessRegistry;
-import java.nio.file.Path;
-import java.util.Optional;
 
 /** Projects connection liveness and permanent setup independently of task authority. */
 public final class McpConnectionGuide implements AgentConnectionGuide {
-    public static final String INSTRUCTIONS = """
+    public static final String INSTRUCTIONS =
+            """
             Use the Studio tools for this open project. In an integrated Studio conversation, activity admission is owned by Studio.
             The installed Studio connector discovers the connection automatically; do not write transport scripts or copy tokens.
             Connect and list available tools. Read studio_project_context for the explicit projectRoot and consult
@@ -89,36 +90,78 @@ public final class McpConnectionGuide implements AgentConnectionGuide {
     private final ProjectAccessRegistry projects;
     private final ObjectMapper mapper;
     private final p.studio.api.automation.AgentIntegrationPreparation preparation;
-    public McpConnectionGuide(LocalMcpServer server, ProjectAccessRegistry projects, ObjectMapper mapper) {
-        this(server, projects, mapper, new StudioAgentPreparation(p.studio.app.install.ManagedStudioInstallation.defaultRoot(), mapper));
+
+    public McpConnectionGuide(
+            LocalMcpServer server, ProjectAccessRegistry projects, ObjectMapper mapper) {
+        this(
+                server,
+                projects,
+                mapper,
+                new StudioAgentPreparation(
+                        p.studio.app.install.ManagedStudioInstallation.defaultRoot(), mapper));
     }
-    public McpConnectionGuide(LocalMcpServer server, ProjectAccessRegistry projects, ObjectMapper mapper,
+
+    public McpConnectionGuide(
+            LocalMcpServer server,
+            ProjectAccessRegistry projects,
+            ObjectMapper mapper,
             p.studio.api.automation.AgentIntegrationPreparation preparation) {
-        this.server = server; this.projects = projects; this.mapper = mapper; this.preparation = preparation;
+        this.server = server;
+        this.projects = projects;
+        this.mapper = mapper;
+        this.preparation = preparation;
     }
-    @Override public boolean supportsPreparation() { return true; }
-    @Override public Optional<String> endpoint() {
-        try { return Optional.of(server.connection().endpoint().toString()); }
-        catch (IllegalStateException unavailable) { return Optional.empty(); }
+
+    @Override
+    public boolean supportsPreparation() {
+        return true;
     }
-    @Override public String configuration(Path root) {
+
+    @Override
+    public Optional<String> endpoint() {
+        try {
+            return Optional.of(server.connection().endpoint().toString());
+        } catch (IllegalStateException unavailable) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public String configuration(Path root) {
         Path canonical = projects.requireOpenRoot(root);
-        return "Run the installed Studio in mcp --project mode for " + canonical + "\n" + INSTRUCTIONS;
+        return "Run the installed Studio in mcp --project mode for "
+                + canonical
+                + "\n"
+                + INSTRUCTIONS;
     }
-    @Override public p.studio.api.automation.AgentIntegrationPreparation.Result prepare(Path root) {
+
+    @Override
+    public p.studio.api.automation.AgentIntegrationPreparation.Result prepare(Path root) {
         return preparation.prepare(projects.requireOpenRoot(root));
     }
-    @Override public p.studio.api.automation.AgentIntegrationPreparation.Result preparationStatus(Path root) {
+
+    @Override
+    public p.studio.api.automation.AgentIntegrationPreparation.Result preparationStatus(Path root) {
         return preparation.status(projects.requireOpenRoot(root));
     }
-    @Override public State state(Path root) {
+
+    @Override
+    public State state(Path root) {
         try {
             Path canonical = projects.requireOpenRoot(root);
             if (!server.isRunning()) return State.UNAVAILABLE;
             if (server.connected(canonical)) return State.CONNECTED;
             var control = projects.requireAutomation(canonical).snapshot().state();
-            return control == p.studio.api.automation.ControlState.AGENT_WORKING ? State.RECONNECTING : State.WAITING_FOR_ACCESS;
-        } catch (RuntimeException unavailable) { return State.UNAVAILABLE; }
+            return control == p.studio.api.automation.ControlState.AGENT_WORKING
+                    ? State.RECONNECTING
+                    : State.WAITING_FOR_ACCESS;
+        } catch (RuntimeException unavailable) {
+            return State.UNAVAILABLE;
+        }
     }
-    @Override public OperationSubscription subscribe(Runnable changed) { return server.onConnectionChanged(changed); }
+
+    @Override
+    public OperationSubscription subscribe(Runnable changed) {
+        return server.onConnectionChanged(changed);
+    }
 }

@@ -1,15 +1,15 @@
 package p.studio.architecture;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import p.studio.api.project.ScenePlayComposition;
 import p.studio.api.project.EditorScene;
+import p.studio.api.project.ScenePlayComposition;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.core.project.ScenePlayCompositionFiles;
-
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArenaContractBoundaryTest {
     @Test
@@ -38,7 +38,8 @@ class ArenaContractBoundaryTest {
 
     private static void assertOrigin(Class<?> type, String module) {
         var location = type.getProtectionDomain().getCodeSource().getLocation().toString();
-        assertTrue(location.contains("/" + module + "/") || location.endsWith("/" + module + ".jar"),
+        assertTrue(
+                location.contains("/" + module + "/") || location.endsWith("/" + module + ".jar"),
                 () -> type.getName() + " loaded from " + location);
     }
 }

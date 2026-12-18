@@ -5,9 +5,7 @@ import java.util.List;
 import java.util.Objects;
 
 public record PackerRegistryState(
-        int schemaVersion,
-        int nextAssetId,
-        List<PackerRegistryEntry> assets) {
+        int schemaVersion, int nextAssetId, List<PackerRegistryEntry> assets) {
 
     public PackerRegistryState {
         if (schemaVersion <= 0) {

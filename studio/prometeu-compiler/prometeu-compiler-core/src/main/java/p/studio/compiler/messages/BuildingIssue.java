@@ -1,13 +1,14 @@
 package p.studio.compiler.messages;
 
-import lombok.Builder;
-import lombok.Getter;
-import p.studio.utilities.logs.LogAggregator;
-import p.studio.compiler.source.Span;
-import p.studio.compiler.source.identifiers.FileId;
-import p.studio.compiler.source.diagnostics.*;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import lombok.Builder;
+import lombok.Getter;
+import p.studio.compiler.source.Span;
+import p.studio.compiler.source.diagnostics.*;
+import p.studio.compiler.source.identifiers.FileId;
+import p.studio.utilities.logs.LogAggregator;
 
 @Builder(toBuilder = true)
 @Getter
@@ -28,10 +29,22 @@ public class BuildingIssue {
     private final String templateId;
     @Builder.Default private final Map<String, String> placeholders = Map.of();
 
-    BuildingIssue(boolean error, String message, Throwable exception, String phase, String code,
-                  Integer fileId, Integer start, Integer end, Integer functionIndex, Integer pc,
-                  Span sourceSpan, DiagnosticContext context, List<RelatedSpan> related,
-                  String templateId, Map<String, String> placeholders) {
+    BuildingIssue(
+            boolean error,
+            String message,
+            Throwable exception,
+            String phase,
+            String code,
+            Integer fileId,
+            Integer start,
+            Integer end,
+            Integer functionIndex,
+            Integer pc,
+            Span sourceSpan,
+            DiagnosticContext context,
+            List<RelatedSpan> related,
+            String templateId,
+            Map<String, String> placeholders) {
         this.error = error;
         this.message = message;
         this.exception = exception;
@@ -49,35 +62,85 @@ public class BuildingIssue {
         this.placeholders = Map.copyOf(placeholders);
     }
 
-    BuildingIssue(boolean error, String message, Throwable exception, String phase, String code,
-                  Integer fileId, Integer start, Integer end, Integer functionIndex, Integer pc) {
-        this(error, message, exception, phase, code, fileId, start, end, functionIndex, pc,
-                null, DiagnosticContext.unknown(), List.of(), null, Map.of());
+    BuildingIssue(
+            boolean error,
+            String message,
+            Throwable exception,
+            String phase,
+            String code,
+            Integer fileId,
+            Integer start,
+            Integer end,
+            Integer functionIndex,
+            Integer pc) {
+        this(
+                error,
+                message,
+                exception,
+                phase,
+                code,
+                fileId,
+                start,
+                end,
+                functionIndex,
+                pc,
+                null,
+                DiagnosticContext.unknown(),
+                List.of(),
+                null,
+                Map.of());
     }
 
-    public Severity getSeverity() { return error ? Severity.Error : Severity.Warning; }
+    public Severity getSeverity() {
+        return error ? Severity.Error : Severity.Warning;
+    }
 
     public static BuildingIssue fromDiagnostic(Diagnostic diagnostic) {
         var span = diagnostic.getSpan();
-        return builder().error(diagnostic.getSeverity().isError()).code(diagnostic.getCode())
-                .phase(diagnostic.getReportedPhase()).message(diagnostic.getMessage())
-                .sourceSpan(span).fileId(span.isNone() ? null : span.getFileId().getId())
+        return builder()
+                .error(diagnostic.getSeverity().isError())
+                .code(diagnostic.getCode())
+                .phase(diagnostic.getReportedPhase())
+                .message(diagnostic.getMessage())
+                .sourceSpan(span)
+                .fileId(span.isNone() ? null : span.getFileId().getId())
                 .start(span.isNone() ? null : safeInt(span.getStart()))
                 .end(span.isNone() ? null : safeInt(span.getEnd()))
-                .templateId(diagnostic.getTemplateId()).placeholders(Map.copyOf(diagnostic.getPlaceholders()))
-                .related(List.copyOf(diagnostic.getRelated().asCollection())).context(diagnostic.getContext()).build();
+                .templateId(diagnostic.getTemplateId())
+                .placeholders(Map.copyOf(diagnostic.getPlaceholders()))
+                .related(List.copyOf(diagnostic.getRelated().asCollection()))
+                .context(diagnostic.getContext())
+                .build();
     }
 
     public Diagnostic toDiagnostic() {
-        var span = sourceSpan != null ? sourceSpan : fileId == null || fileId < 0 || start == null || end == null ? Span.none()
-                : new Span(new FileId(fileId), start, end);
-        var diagnosticPhase = java.util.Arrays.stream(DiagnosticPhase.values())
-                .filter(value -> value.id().equals(phase)).findFirst().orElse(DiagnosticPhase.fromCode(code));
-        return new Diagnostic(getSeverity(), code, diagnosticPhase, templateId == null ? code : templateId,
-                placeholders, message, span, related, context, phase == null ? diagnosticPhase.id() : phase);
+        var span =
+                sourceSpan != null
+                        ? sourceSpan
+                        : fileId == null || fileId < 0 || start == null || end == null
+                                ? Span.none()
+                                : new Span(new FileId(fileId), start, end);
+        var diagnosticPhase =
+                Arrays.stream(DiagnosticPhase.values())
+                        .filter(value -> value.id().equals(phase))
+                        .findFirst()
+                        .orElse(DiagnosticPhase.fromCode(code));
+        return new Diagnostic(
+                getSeverity(),
+                code,
+                diagnosticPhase,
+                templateId == null ? code : templateId,
+                placeholders,
+                message,
+                span,
+                related,
+                context,
+                phase == null ? diagnosticPhase.id() : phase);
     }
 
-    private static int safeInt(long value) { return (int) Math.min(Integer.MAX_VALUE, Math.max(0, value)); }
+    private static int safeInt(long value) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0, value));
+    }
 
     public void print(LogAggregator logs) {
         final var composed = composeMessage();
@@ -104,9 +167,12 @@ public class BuildingIssue {
         if (fileId != null && fileId >= 0) {
             final var safeStart = start == null ? -1 : start;
             final var safeEnd = end == null ? -1 : end;
-            sb.append(" [file=").append(fileId)
-                    .append(':').append(safeStart)
-                    .append('-').append(safeEnd)
+            sb.append(" [file=")
+                    .append(fileId)
+                    .append(':')
+                    .append(safeStart)
+                    .append('-')
+                    .append(safeEnd)
                     .append(']');
         }
         if (functionIndex != null && functionIndex >= 0) {

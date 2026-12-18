@@ -1,23 +1,27 @@
 package p.studio.ui.javafx.arenas;
 
-import javafx.stage.Window;
-import javafx.stage.Modality;
+import java.util.List;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.Dialog;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
+import javafx.stage.Modality;
+import javafx.stage.Window;
 import p.studio.ui.javafx.appearance.AppearanceContext;
-
-import java.util.List;
 
 final class ArenaMenus {
     private ArenaMenus() {}
 
-    static AppearanceContext prepare(Dialog<?> dialog, Window owner, AppearanceContext child, String titleKey, String confirmKey) {
+    static AppearanceContext prepare(
+            Dialog<?> dialog,
+            Window owner,
+            AppearanceContext child,
+            String titleKey,
+            String confirmKey) {
         dialog.initOwner(owner);
         dialog.initModality(Modality.WINDOW_MODAL);
         dialog.setHeaderText(null);
@@ -38,14 +42,20 @@ final class ArenaMenus {
     static void style(MenuItem item, AppearanceContext context) {
         item.getStyleClass().add("arena-action");
         // Popups otherwise inherit different font sizes from their owning controls.
-        item.styleProperty().bind(context.settingsProperty().map(settings ->
-                "-fx-font-size: " + 22 * settings.scale() + "px; -fx-font-weight: normal;"));
+        item.styleProperty()
+                .bind(
+                        context.settingsProperty()
+                                .map(settings ->
+                                        "-fx-font-size: "
+                                                + 22 * settings.scale()
+                                                + "px; -fx-font-weight: normal;"));
     }
 
     static MenuItem action(AppearanceContext context, String key, Runnable run) {
         var item = new MenuItem();
         item.setId("arena-" + key);
-        item.textProperty().bind(context.settingsProperty().map(settings -> context.text("arenas." + key)));
+        item.textProperty()
+                .bind(context.settingsProperty().map(settings -> context.text("arenas." + key)));
         item.setGraphic(ArenaIcon.of(key, context));
         style(item, context);
         item.setOnAction(event -> run.run());
@@ -63,7 +73,8 @@ final class ArenaMenus {
         var menu = popup(undo, redo, cut, copy, paste, delete, new SeparatorMenuItem(), selectAll);
         menu.setOnShowing(event -> {
             boolean selection = field.getSelection().getLength() > 0;
-            for (var edit : List.of(undo, redo, cut, paste, delete)) edit.setVisible(field.isEditable());
+            for (var edit : List.of(undo, redo, cut, paste, delete))
+                edit.setVisible(field.isEditable());
             undo.setDisable(!field.isUndoable());
             redo.setDisable(!field.isRedoable());
             cut.setDisable(!selection);

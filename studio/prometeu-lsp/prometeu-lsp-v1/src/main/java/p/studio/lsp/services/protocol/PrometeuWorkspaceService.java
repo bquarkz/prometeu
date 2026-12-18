@@ -1,5 +1,7 @@
 package p.studio.lsp.services.protocol;
 
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.eclipse.lsp4j.DidChangeConfigurationParams;
 import org.eclipse.lsp4j.DidChangeWatchedFilesParams;
 import org.eclipse.lsp4j.SymbolInformation;
@@ -10,9 +12,6 @@ import org.eclipse.lsp4j.services.WorkspaceService;
 import p.studio.lsp.messages.LspProjectContext;
 import p.studio.lsp.services.LanguageServiceBridge;
 import p.studio.lsp.services.protocol.mapping.ProtocolMessageMapper;
-
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 public final class PrometeuWorkspaceService implements WorkspaceService {
     private final LspProjectContext project;
@@ -33,21 +32,22 @@ public final class PrometeuWorkspaceService implements WorkspaceService {
     }
 
     @Override
-    public void didChangeConfiguration(final DidChangeConfigurationParams params) {
-    }
+    public void didChangeConfiguration(final DidChangeConfigurationParams params) {}
 
     @Override
-    public void didChangeWatchedFiles(final DidChangeWatchedFilesParams params) {
-    }
+    public void didChangeWatchedFiles(final DidChangeWatchedFilesParams params) {}
 
     @Override
-    public CompletableFuture<Either<List<? extends SymbolInformation>, List<? extends WorkspaceSymbol>>> symbol(
-            final WorkspaceSymbolParams params) {
+    public CompletableFuture<
+                    Either<List<? extends SymbolInformation>, List<? extends WorkspaceSymbol>>>
+            symbol(final WorkspaceSymbolParams params) {
         if (project == null || languageServiceBridge == null || protocolMessageMapper == null) {
             return CompletableFuture.completedFuture(Either.forLeft(List.of()));
         }
         final String query = params == null || params.getQuery() == null ? "" : params.getQuery();
-        return CompletableFuture.completedFuture(Either.forLeft(
-                protocolMessageMapper.mapWorkspaceSymbols(languageServiceBridge.workspaceSymbols(project, query))));
+        return CompletableFuture.completedFuture(
+                Either.forLeft(
+                        protocolMessageMapper.mapWorkspaceSymbols(
+                                languageServiceBridge.workspaceSymbols(project, query))));
     }
 }

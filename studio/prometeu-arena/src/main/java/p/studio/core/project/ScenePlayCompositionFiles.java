@@ -1,7 +1,7 @@
 package p.studio.core.project;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -14,17 +14,23 @@ import p.studio.api.project.ScenePlayCompositions;
 public final class ScenePlayCompositionFiles {
     @JsonIgnoreProperties("backgroundRgb")
     private interface LegacyCompositionFields {}
-    private static final ObjectMapper JSON = new ObjectMapper()
-            .addMixIn(ScenePlayComposition.class, LegacyCompositionFields.class);
+
+    private static final ObjectMapper JSON =
+            new ObjectMapper().addMixIn(ScenePlayComposition.class, LegacyCompositionFields.class);
     private static final Path FILE = Path.of("scenes", ".play.json");
 
     private ScenePlayCompositionFiles() {}
 
-    public static boolean configured(Path root) { return Files.isRegularFile(root.resolve(FILE)); }
+    public static boolean configured(Path root) {
+        return Files.isRegularFile(root.resolve(FILE));
+    }
+
     public static ScenePlayComposition read(Path root) {
         try {
             return JSON.readValue(root.resolve(FILE).toFile(), ScenePlayComposition.class);
-        } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     /** Resolves the arena composition used by Play for the current project. */
@@ -36,7 +42,9 @@ public final class ScenePlayCompositionFiles {
             return Optional.of(read(root));
         }
         final var catalog = ProjectSceneFiles.list(root);
-        return catalog.isEmpty() ? Optional.empty() : Optional.of(ScenePlayCompositions.fromCatalog(catalog));
+        return catalog.isEmpty()
+                ? Optional.empty()
+                : Optional.of(ScenePlayCompositions.fromCatalog(catalog));
     }
 
     public static void save(Path root, ScenePlayComposition composition) {
@@ -44,7 +52,8 @@ public final class ScenePlayCompositionFiles {
         try {
             Files.createDirectories(path.getParent());
             ProjectSceneFiles.publish(path, JSON.valueToTree(composition), true);
-        } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
-
 }

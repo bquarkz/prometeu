@@ -5,5 +5,8 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 public final class ArenaIconFixture {
     private ArenaIconFixture() {}
-    public static Region search(AppearanceContext context) { return ArenaIcon.of("search", context); }
+
+    public static Region search(AppearanceContext context) {
+        return ArenaIcon.of("search", context);
+    }
 }

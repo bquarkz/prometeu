@@ -12,15 +12,37 @@ public record AssetSummary(
         AssetFamily family,
         Path root,
         boolean preload,
-        boolean hasDiagnostics, String assetUuid) {
+        boolean hasDiagnostics,
+        String assetUuid) {
 
-    public AssetSummary(AssetReference reference,String name,AssetRegistrationState registrationState,AssetBuildParticipation buildParticipation,Integer assetId,AssetFamily family,Path root,boolean preload,boolean hasDiagnostics) {
-        this(reference,name,registrationState,buildParticipation,assetId,family,root,preload,hasDiagnostics,null);
+    public AssetSummary(
+            AssetReference reference,
+            String name,
+            AssetRegistrationState registrationState,
+            AssetBuildParticipation buildParticipation,
+            Integer assetId,
+            AssetFamily family,
+            Path root,
+            boolean preload,
+            boolean hasDiagnostics) {
+        this(
+                reference,
+                name,
+                registrationState,
+                buildParticipation,
+                assetId,
+                family,
+                root,
+                preload,
+                hasDiagnostics,
+                null);
     }
+
     public boolean matches(AssetReference target, Path assetsRoot) {
         return reference.equals(target)
                 || target.isAssetUuidReference() && target.rawValue().equals(assetUuid)
-                || target.isAssetRootReference() && assetsRoot.resolve(target.rawValue()).normalize().equals(root);
+                || target.isAssetRootReference()
+                        && assetsRoot.resolve(target.rawValue()).normalize().equals(root);
     }
 
     public AssetSummary {

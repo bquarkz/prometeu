@@ -3,7 +3,6 @@ package p.studio.compiler.irbackend.protobuf;
 import static p.studio.compiler.irbackend.protobuf.WireSupport.*;
 
 import com.google.protobuf.ByteString;
-
 import p.studio.compiler.irbackend.protobuf.wire.IRBackendWire;
 import p.studio.compiler.models.*;
 import p.studio.compiler.source.identifiers.*;
@@ -162,163 +161,152 @@ final class GraphCodec {
                 "missing backend fields");
         var modules =
                 w.getModulesList().stream()
-                        .map(
-                                x ->
-                                        new ModuleReference(
-                                                x.getProject(),
-                                                ReadOnlyList.wrap(x.getPathSegmentsList())))
+                        .map(x ->
+                                new ModuleReference(
+                                        x.getProject(), ReadOnlyList.wrap(x.getPathSegmentsList())))
                         .toList();
         var callables =
                 w.getCallablesList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasModuleId() && x.hasArity() && x.getArity() >= 0,
-                                            "invalid callable");
-                                    return new CallableSignatureRef(
-                                            module(x.getModuleId()),
-                                            x.getName(),
-                                            x.getArity(),
-                                            x.getTypeShape());
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasModuleId() && x.hasArity() && x.getArity() >= 0,
+                                    "invalid callable");
+                            return new CallableSignatureRef(
+                                    module(x.getModuleId()),
+                                    x.getName(),
+                                    x.getArity(),
+                                    x.getTypeShape());
+                        })
                         .toList();
         var intrinsics =
                 w.getIntrinsicsList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasVersion() && x.getVersion() >= 0,
-                                            "invalid intrinsic");
-                                    return new IntrinsicReference(x.getName(), x.getVersion());
-                                })
+                        .map(x -> {
+                            require(x.hasVersion() && x.getVersion() >= 0, "invalid intrinsic");
+                            return new IntrinsicReference(x.getName(), x.getVersion());
+                        })
                         .toList();
         var summaries =
                 w.getSummariesList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasParameterCount()
-                                                    && x.getParameterCount() >= 0
-                                                    && x.hasExplicitReturnType(),
-                                            "invalid function summary");
-                                    return new IRFunction(
-                                            x.hasFileId() ? file(x.getFileId()) : null,
-                                            x.hasName() ? x.getName() : null,
-                                            x.getParameterCount(),
-                                            x.getExplicitReturnType(),
-                                            x.hasSpan() ? decodeSpan(x.getSpan()) : null);
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasParameterCount()
+                                            && x.getParameterCount() >= 0
+                                            && x.hasExplicitReturnType(),
+                                    "invalid function summary");
+                            return new IRFunction(
+                                    x.hasFileId() ? file(x.getFileId()) : null,
+                                    x.hasName() ? x.getName() : null,
+                                    x.getParameterCount(),
+                                    x.getExplicitReturnType(),
+                                    x.hasSpan() ? decodeSpan(x.getSpan()) : null);
+                        })
                         .toList();
         var globals =
                 w.getGlobalsList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasFileId()
-                                                    && x.hasModuleId()
-                                                    && x.hasSlot()
-                                                    && x.getSlot() >= 0
-                                                    && x.hasHidden()
-                                                    && x.hasOrigin()
-                                                    && x.hasSpan(),
-                                            "invalid global");
-                                    var o = x.getOrigin();
-                                    require(
-                                            o.hasFileId() && o.hasModuleId() && o.hasSpan(),
-                                            "invalid global origin");
-                                    return new IRGlobal(
-                                            file(x.getFileId()),
-                                            module(x.getModuleId()),
-                                            x.getName(),
-                                            x.getTypeSurface(),
-                                            x.getSlot(),
-                                            IRGlobalVisibility.valueOf(x.getVisibility()),
-                                            x.getHidden(),
-                                            IRHiddenGlobalKind.valueOf(x.getHiddenKind()),
-                                            new IRGlobalOrigin(
-                                                    file(o.getFileId()),
-                                                    module(o.getModuleId()),
-                                                    o.getUserSymbol(),
-                                                    decodeSpan(o.getSpan()),
-                                                    o.getFallbackLabel()),
-                                            decodeSpan(x.getSpan()));
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasFileId()
+                                            && x.hasModuleId()
+                                            && x.hasSlot()
+                                            && x.getSlot() >= 0
+                                            && x.hasHidden()
+                                            && x.hasOrigin()
+                                            && x.hasSpan(),
+                                    "invalid global");
+                            var o = x.getOrigin();
+                            require(
+                                    o.hasFileId() && o.hasModuleId() && o.hasSpan(),
+                                    "invalid global origin");
+                            return new IRGlobal(
+                                    file(x.getFileId()),
+                                    module(x.getModuleId()),
+                                    x.getName(),
+                                    x.getTypeSurface(),
+                                    x.getSlot(),
+                                    IRGlobalVisibility.valueOf(x.getVisibility()),
+                                    x.getHidden(),
+                                    IRHiddenGlobalKind.valueOf(x.getHiddenKind()),
+                                    new IRGlobalOrigin(
+                                            file(o.getFileId()),
+                                            module(o.getModuleId()),
+                                            o.getUserSymbol(),
+                                            decodeSpan(o.getSpan()),
+                                            o.getFallbackLabel()),
+                                    decodeSpan(x.getSpan()));
+                        })
                         .toList();
         var synthetic =
                 w.getSyntheticFunctionsList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasModuleId() && x.hasOriginFileId() && x.hasSpan(),
-                                            "invalid synthetic");
-                                    return new IRSyntheticFunction(
-                                            module(x.getModuleId()),
-                                            x.getName(),
-                                            IRSyntheticCallableKind.valueOf(x.getKind()),
-                                            new IRSyntheticOrigin(
-                                                    file(x.getOriginFileId()),
-                                                    x.getAnchor(),
-                                                    decodeSpan(x.getSpan())));
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasModuleId() && x.hasOriginFileId() && x.hasSpan(),
+                                    "invalid synthetic");
+                            return new IRSyntheticFunction(
+                                    module(x.getModuleId()),
+                                    x.getName(),
+                                    IRSyntheticCallableKind.valueOf(x.getKind()),
+                                    new IRSyntheticOrigin(
+                                            file(x.getOriginFileId()),
+                                            x.getAnchor(),
+                                            decodeSpan(x.getSpan())));
+                        })
                         .toList();
         var functions =
                 w.getFunctionsList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasFileId()
-                                                    && x.hasModuleId()
-                                                    && x.hasCallableId()
-                                                    && x.getCallableId() >= 0
-                                                    && x.hasSourceStart()
-                                                    && x.hasSourceEnd()
-                                                    && x.hasParamSlots()
-                                                    && x.hasLocalSlots()
-                                                    && x.hasReturnSlots()
-                                                    && x.hasMaxStackSlots()
-                                                    && x.getParamSlots() >= 0
-                                                    && x.getLocalSlots() >= 0
-                                                    && x.getReturnSlots() >= 0
-                                                    && x.getMaxStackSlots() >= 0
-                                                    && x.hasSpan()
-                                                    && x.hasMetadata()
-                                                    && x.hasSemanticFacts(),
-                                            "invalid function");
-                                    return new IRBackendExecutableFunction(
-                                            file(x.getFileId()),
-                                            module(x.getModuleId()),
-                                            x.getName(),
-                                            new CallableId(x.getCallableId()),
-                                            x.getSourceStart(),
-                                            x.getSourceEnd(),
-                                            x.getParamSlots(),
-                                            x.getLocalSlots(),
-                                            x.getReturnSlots(),
-                                            x.getMaxStackSlots(),
-                                            ReadOnlyList.wrap(
-                                                    x.getInstructionsList().stream()
-                                                            .map(InstructionCodec::decode)
-                                                            .toList()),
-                                            decodeSpan(x.getSpan()),
-                                            RegistryCodec.decodeMetadata(x.getMetadata()),
-                                            FactsCodec.decode(x.getSemanticFacts()));
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasFileId()
+                                            && x.hasModuleId()
+                                            && x.hasCallableId()
+                                            && x.getCallableId() >= 0
+                                            && x.hasSourceStart()
+                                            && x.hasSourceEnd()
+                                            && x.hasParamSlots()
+                                            && x.hasLocalSlots()
+                                            && x.hasReturnSlots()
+                                            && x.hasMaxStackSlots()
+                                            && x.getParamSlots() >= 0
+                                            && x.getLocalSlots() >= 0
+                                            && x.getReturnSlots() >= 0
+                                            && x.getMaxStackSlots() >= 0
+                                            && x.hasSpan()
+                                            && x.hasMetadata()
+                                            && x.hasSemanticFacts(),
+                                    "invalid function");
+                            return new IRBackendExecutableFunction(
+                                    file(x.getFileId()),
+                                    module(x.getModuleId()),
+                                    x.getName(),
+                                    new CallableId(x.getCallableId()),
+                                    x.getSourceStart(),
+                                    x.getSourceEnd(),
+                                    x.getParamSlots(),
+                                    x.getLocalSlots(),
+                                    x.getReturnSlots(),
+                                    x.getMaxStackSlots(),
+                                    ReadOnlyList.wrap(
+                                            x.getInstructionsList().stream()
+                                                    .map(InstructionCodec::decode)
+                                                    .toList()),
+                                    decodeSpan(x.getSpan()),
+                                    RegistryCodec.decodeMetadata(x.getMetadata()),
+                                    FactsCodec.decode(x.getSemanticFacts()));
+                        })
                         .toList();
         IRLifecycleDeclaration lifecycle = null;
         if (w.hasLifecycle()) {
             var l = w.getLifecycle();
             var lm =
                     l.getModulesList().stream()
-                            .map(
-                                    x -> {
-                                        require(x.hasModuleId(), "missing lifecycle module");
-                                        return new IRLifecycleModuleDeclaration(
-                                                module(x.getModuleId()),
-                                                ReadOnlyList.wrap(
-                                                        x.getFileInitializersList().stream()
-                                                                .map(GraphCodec::ref)
-                                                                .toList()));
-                                    })
+                            .map(x -> {
+                                require(x.hasModuleId(), "missing lifecycle module");
+                                return new IRLifecycleModuleDeclaration(
+                                        module(x.getModuleId()),
+                                        ReadOnlyList.wrap(
+                                                x.getFileInitializersList().stream()
+                                                        .map(GraphCodec::ref)
+                                                        .toList()));
+                            })
                             .toList();
             lifecycle =
                     new IRLifecycleDeclaration(
@@ -332,29 +320,25 @@ final class GraphCodec {
         }
         var rom =
                 w.getRomAssetsList().stream()
-                        .map(
-                                x -> {
-                                    require(
-                                            x.hasId() && x.getId() > 0 && x.hasPayload(),
-                                            "invalid ROM asset");
-                                    var fields =
-                                            x.getRelocationsList().stream()
-                                                    .map(
-                                                            f -> {
-                                                                require(
-                                                                        f.hasOffset()
-                                                                                && f.getOffset()
-                                                                                        >= 0,
-                                                                        "invalid relocation");
-                                                                return new IRRomAsset.StringField(
-                                                                        f.getOffset(), f.getText());
-                                                            })
-                                                    .toList();
-                                    return new IRRomAsset(
-                                            x.getId(),
-                                            x.getPayload().toByteArray(),
-                                            ReadOnlyList.wrap(fields));
-                                })
+                        .map(x -> {
+                            require(
+                                    x.hasId() && x.getId() > 0 && x.hasPayload(),
+                                    "invalid ROM asset");
+                            var fields =
+                                    x.getRelocationsList().stream()
+                                            .map(f -> {
+                                                require(
+                                                        f.hasOffset() && f.getOffset() >= 0,
+                                                        "invalid relocation");
+                                                return new IRRomAsset.StringField(
+                                                        f.getOffset(), f.getText());
+                                            })
+                                            .toList();
+                            return new IRRomAsset(
+                                    x.getId(),
+                                    x.getPayload().toByteArray(),
+                                    ReadOnlyList.wrap(fields));
+                        })
                         .toList();
         return IRBackend.builder()
                 .entryPointModuleId(module(w.getEntryModuleId()))

@@ -1,9 +1,8 @@
 package p.studio.api.assets.palette;
 
-import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
-
 import java.util.List;
 import java.util.Objects;
+import p.studio.api.assets.workspace.AssetWorkspaceBankCompositionFile;
 
 public record AssetPaletteState(
         boolean editing,
@@ -17,7 +16,8 @@ public record AssetPaletteState(
         int renderableFileCount) {
 
     public AssetPaletteState {
-        previewTileFiles = List.copyOf(Objects.requireNonNull(previewTileFiles, "previewTileFiles"));
+        previewTileFiles =
+                List.copyOf(Objects.requireNonNull(previewTileFiles, "previewTileFiles"));
         allFiles = List.copyOf(Objects.requireNonNull(allFiles, "allFiles"));
         availableFiles = List.copyOf(Objects.requireNonNull(availableFiles, "availableFiles"));
         selectedFiles = List.copyOf(Objects.requireNonNull(selectedFiles, "selectedFiles"));

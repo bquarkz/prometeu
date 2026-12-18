@@ -3,12 +3,6 @@ package p.studio.core.project;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import p.studio.api.project.ProjectCatalog;
-import p.studio.api.project.ProjectCreationRequest;
-import p.studio.api.project.ProjectLocalStudioSetup;
-import p.studio.api.project.ProjectReference;
-import p.studio.api.project.ProjectTarget;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -20,6 +14,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import p.studio.api.project.ProjectCatalog;
+import p.studio.api.project.ProjectCreationRequest;
+import p.studio.api.project.ProjectLocalStudioSetup;
+import p.studio.api.project.ProjectReference;
+import p.studio.api.project.ProjectTarget;
 
 public final class ProjectCatalogService implements ProjectCatalog {
     private static final String MANIFEST_FILE_NAME = "prometeu.json";
@@ -29,22 +28,37 @@ public final class ProjectCatalogService implements ProjectCatalog {
     private final p.studio.api.automation.AgentIntegrationPreparation integration;
     private final UnaryOperator<String> manifestLanguageId;
 
-    public ProjectCatalogService(Path projectsRoot, ObjectMapper mapper, ProjectLocalStudioSetupStore setupStore) {
-        this(projectsRoot, mapper, setupStore, p.studio.api.automation.AgentIntegrationPreparation.unavailable());
+    public ProjectCatalogService(
+            Path projectsRoot, ObjectMapper mapper, ProjectLocalStudioSetupStore setupStore) {
+        this(
+                projectsRoot,
+                mapper,
+                setupStore,
+                p.studio.api.automation.AgentIntegrationPreparation.unavailable());
     }
 
-    public ProjectCatalogService(Path projectsRoot, ObjectMapper mapper, ProjectLocalStudioSetupStore setupStore,
+    public ProjectCatalogService(
+            Path projectsRoot,
+            ObjectMapper mapper,
+            ProjectLocalStudioSetupStore setupStore,
             p.studio.api.automation.AgentIntegrationPreparation integration) {
         this(projectsRoot, mapper, setupStore, integration, UnaryOperator.identity());
     }
 
-    public ProjectCatalogService(Path projectsRoot, ObjectMapper mapper, ProjectLocalStudioSetupStore setupStore,
-            p.studio.api.automation.AgentIntegrationPreparation integration, UnaryOperator<String> manifestLanguageId) {
+    public ProjectCatalogService(
+            Path projectsRoot,
+            ObjectMapper mapper,
+            ProjectLocalStudioSetupStore setupStore,
+            p.studio.api.automation.AgentIntegrationPreparation integration,
+            UnaryOperator<String> manifestLanguageId) {
         this.manifestLanguageId = Objects.requireNonNull(manifestLanguageId, "manifestLanguageId");
         this.integration = Objects.requireNonNull(integration);
-        this.projectsRoot = Objects.requireNonNull(projectsRoot, "projectsRoot").toAbsolutePath().normalize();
-        this.mapper = Objects.requireNonNull(mapper, "mapper").copy()
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        this.projectsRoot =
+                Objects.requireNonNull(projectsRoot, "projectsRoot").toAbsolutePath().normalize();
+        this.mapper =
+                Objects.requireNonNull(mapper, "mapper")
+                        .copy()
+                        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
         this.setupStore = Objects.requireNonNull(setupStore, "setupStore");
     }
 
@@ -72,7 +86,9 @@ public final class ProjectCatalogService implements ProjectCatalog {
                             return Stream.empty();
                         }
                     })
-                    .sorted(Comparator.comparing(ProjectReference::name, String.CASE_INSENSITIVE_ORDER))
+                    .sorted(
+                            Comparator.comparing(
+                                    ProjectReference::name, String.CASE_INSENSITIVE_ORDER))
                     .toList();
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
@@ -81,14 +97,21 @@ public final class ProjectCatalogService implements ProjectCatalog {
 
     @Override
     public ProjectReference openProject(Path projectPath) {
-        return openProjectManifest(manifestPath(Objects.requireNonNull(projectPath, "projectPath").toAbsolutePath().normalize()));
+        return openProjectManifest(
+                manifestPath(
+                        Objects.requireNonNull(projectPath, "projectPath")
+                                .toAbsolutePath()
+                                .normalize()));
     }
 
     @Override
     public ProjectReference openProjectManifest(Path manifestPath) {
-        final Path normalized = Objects.requireNonNull(manifestPath, "manifestPath").toAbsolutePath().normalize();
-        if (!normalized.getFileName().toString().equals(MANIFEST_FILE_NAME) || !Files.isRegularFile(normalized)) {
-            throw new IllegalArgumentException("project manifest not found: expected " + normalized);
+        final Path normalized =
+                Objects.requireNonNull(manifestPath, "manifestPath").toAbsolutePath().normalize();
+        if (!normalized.getFileName().toString().equals(MANIFEST_FILE_NAME)
+                || !Files.isRegularFile(normalized)) {
+            throw new IllegalArgumentException(
+                    "project manifest not found: expected " + normalized);
         }
         final Path root = normalized.getParent();
         if (root == null || !Files.isDirectory(root)) {
@@ -107,7 +130,10 @@ public final class ProjectCatalogService implements ProjectCatalog {
             throw new IllegalArgumentException("invalid project configuration");
         }
         final Path sourceRoot = normalizeSourceRoot(request.sourceRoot());
-        final Path parent = Objects.requireNonNull(request.parentLocation(), "parentLocation").toAbsolutePath().normalize();
+        final Path parent =
+                Objects.requireNonNull(request.parentLocation(), "parentLocation")
+                        .toAbsolutePath()
+                        .normalize();
         if (Files.exists(parent) && !Files.isDirectory(parent)) {
             throw new IllegalArgumentException("project location is not a directory: " + parent);
         }
@@ -116,8 +142,17 @@ public final class ProjectCatalogService implements ProjectCatalog {
             throw new IllegalArgumentException("project already exists: " + directoryName);
         }
         final var identity = p.studio.identity.TitleIdentity.create(request.identityPhrase());
-        final ProjectReference project = new ProjectReference(displayName, "1.0.0", languageId,
-                request.stdlib(), request.target(), root, identity.appId(), identity.sha256(), null);
+        final ProjectReference project =
+                new ProjectReference(
+                        displayName,
+                        "1.0.0",
+                        languageId,
+                        request.stdlib(),
+                        request.target(),
+                        root,
+                        identity.appId(),
+                        identity.sha256(),
+                        null);
         try {
             Files.createDirectories(ProjectStudioPaths.studioRoot(project));
             Files.createDirectories(root.resolve(".workspace"));
@@ -127,12 +162,18 @@ public final class ProjectCatalogService implements ProjectCatalog {
             Files.createDirectories(root.resolve("cartridge"));
             Files.writeString(manifestPath(root), defaultManifest(project));
             Files.writeString(root.resolve(".gitignore"), defaultGitIgnore());
-            setupStore.save(project, new ProjectLocalStudioSetup(request.runtimePath(),
-                    new ProjectLocalStudioSetup.EditorIndentationSetup("spaces", request.indentationWidth())));
+            setupStore.save(
+                    project,
+                    new ProjectLocalStudioSetup(
+                            request.runtimePath(),
+                            new ProjectLocalStudioSetup.EditorIndentationSetup(
+                                    "spaces", request.indentationWidth())));
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        integration.prepare(root); // Readiness is queried by DEV; project creation remains usable on setup failure.
+        integration.prepare(
+                root); // Readiness is queried by DEV; project creation remains usable on setup
+        // failure.
         return openProject(root);
     }
 
@@ -140,31 +181,48 @@ public final class ProjectCatalogService implements ProjectCatalog {
         final Path normalized = root.toAbsolutePath().normalize();
         final ProjectManifestSummary manifest;
         try {
-            manifest = mapper.readValue(manifestPath(normalized).toFile(), ProjectManifestSummary.class);
+            manifest =
+                    mapper.readValue(
+                            manifestPath(normalized).toFile(), ProjectManifestSummary.class);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
         final String name = requireText(manifest.name(), "manifest name");
         final String version = requireText(manifest.version(), "manifest version");
-        final String language = requireText(manifestLanguageId.apply(manifest.language()), "manifest language");
+        final String language =
+                requireText(manifestLanguageId.apply(manifest.language()), "manifest language");
         final int stdlib;
         try {
             stdlib = Integer.parseInt(requireText(manifest.stdlib(), "manifest stdlib"));
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("project manifest invalid stdlib: " + manifestPath(normalized), exception);
+            throw new IllegalArgumentException(
+                    "project manifest invalid stdlib: " + manifestPath(normalized), exception);
         }
         final ProjectTarget target;
         try {
             target = ProjectTarget.valueOf(requireText(manifest.target(), "manifest target"));
         } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("project manifest invalid target: " + manifestPath(normalized), exception);
+            throw new IllegalArgumentException(
+                    "project manifest invalid target: " + manifestPath(normalized), exception);
         }
         final ProjectCartridgeConfiguration cartridge;
         try {
-            cartridge = ProjectCartridgeConfiguration.read(mapper.readTree(manifestPath(normalized).toFile()));
-        } catch (IOException exception) { throw new UncheckedIOException(exception); }
-        return new ProjectReference(name, version, language, stdlib, target, normalized,
-                cartridge.appId(), cartridge.identitySha256(), cartridge.memcardSlots());
+            cartridge =
+                    ProjectCartridgeConfiguration.read(
+                            mapper.readTree(manifestPath(normalized).toFile()));
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        return new ProjectReference(
+                name,
+                version,
+                language,
+                stdlib,
+                target,
+                normalized,
+                cartridge.appId(),
+                cartridge.identitySha256(),
+                cartridge.memcardSlots());
     }
 
     private boolean isValidProjectRoot(Path path) {
@@ -178,7 +236,8 @@ public final class ProjectCatalogService implements ProjectCatalog {
     private Path normalizeSourceRoot(String value) {
         final Path path = Path.of(requireText(value, "project source root")).normalize();
         if (path.isAbsolute() || path.startsWith("..")) {
-            throw new IllegalArgumentException("project source root must be a relative project path");
+            throw new IllegalArgumentException(
+                    "project source root must be a relative project path");
         }
         return path;
     }
@@ -202,8 +261,12 @@ public final class ProjectCatalogService implements ProjectCatalog {
     }
 
     private String sanitizeProjectName(String value) {
-        final String result = requireText(value, "project name").toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "-").replaceAll("^-+", "").replaceAll("-+$", "");
+        final String result =
+                requireText(value, "project name")
+                        .toLowerCase(Locale.ROOT)
+                        .replaceAll("[^a-z0-9]+", "-")
+                        .replaceAll("^-+", "")
+                        .replaceAll("-+$", "");
         if (result.isEmpty()) {
             throw new IllegalArgumentException("project name must contain a letter or number");
         }
@@ -219,6 +282,6 @@ public final class ProjectCatalogService implements ProjectCatalog {
         return result;
     }
 
-    private record ProjectManifestSummary(String name, String version, String language, String stdlib, String target) {
-    }
+    private record ProjectManifestSummary(
+            String name, String version, String language, String stdlib, String target) {}
 }

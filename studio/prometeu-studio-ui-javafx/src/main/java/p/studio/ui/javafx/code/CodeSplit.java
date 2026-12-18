@@ -12,7 +12,7 @@ import javafx.scene.input.MouseEvent;
 /** Restores preferred ratios and reports only a completed drag of an owned divider. */
 class CodeSplit extends SplitPane {
     private Supplier<double[]> preferredPositions = () -> new double[0];
-    private IntConsumer dividerCommitted = index -> { };
+    private IntConsumer dividerCommitted = index -> {};
     private List<Node> pressedItems = List.of();
     private SplitPane.Divider pressedDivider;
     private double positionAtPress;
@@ -25,11 +25,13 @@ class CodeSplit extends SplitPane {
         setMinSize(0, 0);
         getStyleClass().addAll("studio-workspace-split", "code-dock-split");
         addEventFilter(MouseEvent.MOUSE_PRESSED, this::pressed);
-        addEventFilter(MouseEvent.MOUSE_DRAGGED, event -> {
-            if (pressedDivider != null && event.isPrimaryButtonDown()) {
-                dragged = true;
-            }
-        });
+        addEventFilter(
+                MouseEvent.MOUSE_DRAGGED,
+                event -> {
+                    if (pressedDivider != null && event.isPrimaryButtonDown()) {
+                        dragged = true;
+                    }
+                });
         addEventFilter(MouseEvent.MOUSE_RELEASED, this::released);
     }
 
@@ -73,7 +75,8 @@ class CodeSplit extends SplitPane {
 
     private int dividerIndex(Object target) {
         Node node = target instanceof Node source ? source : null;
-        while (node != null && !(node instanceof SplitPane)
+        while (node != null
+                && !(node instanceof SplitPane)
                 && !node.getStyleClass().contains("split-pane-divider")) {
             node = node.getParent();
         }
@@ -82,7 +85,8 @@ class CodeSplit extends SplitPane {
         }
         return getChildrenUnmodifiable().stream()
                 .filter(child -> child.getStyleClass().contains("split-pane-divider"))
-                .toList().indexOf(node);
+                .toList()
+                .indexOf(node);
     }
 
     private void released(MouseEvent event) {
@@ -91,9 +95,15 @@ class CodeSplit extends SplitPane {
         }
         int index = getDividers().indexOf(pressedDivider);
         double position = pressedDivider.getPosition();
-        boolean moved = dragged && index >= 0 && getItems().equals(pressedItems)
-                && getWidth() > 0 && getHeight() > 0 && position > 0 && position < 1
-                && Math.abs(position - positionAtPress) > 1e-6;
+        boolean moved =
+                dragged
+                        && index >= 0
+                        && getItems().equals(pressedItems)
+                        && getWidth() > 0
+                        && getHeight() > 0
+                        && position > 0
+                        && position < 1
+                        && Math.abs(position - positionAtPress) > 1e-6;
         pressedDivider = null;
         pressedItems = List.of();
         dragged = false;

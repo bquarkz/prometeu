@@ -5,11 +5,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import p.studio.compiler.messages.FESurfaceContext;
-import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.PbsRomModels;
+import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService.Completion;
 
-/** Completes the segment at the caret, including routes that are still incomplete PBS expressions. */
+/**
+ * Completes the segment at the caret, including routes that are still incomplete PBS expressions.
+ */
 final class PbsAssetCompletion {
     private PbsAssetCompletion() {}
 
@@ -39,7 +41,13 @@ final class PbsAssetCompletion {
                     if (bank.romModel() != null && owner.equals(bank.address() + ".")) {
                         var model = models.declared(bank.romModel());
                         if (model != null) {
-                            for (var field : model.fields()) add(candidates, field.name(), prefix, field.typeRef().surface(), model.name());
+                            for (var field : model.fields())
+                                add(
+                                        candidates,
+                                        field.name(),
+                                        prefix,
+                                        field.typeRef().surface(),
+                                        model.name());
                         }
                     }
                     if (!bank.address().startsWith(owner)) continue;
@@ -48,7 +56,12 @@ final class PbsAssetCompletion {
                     String segment = dot < 0 ? rest : rest.substring(0, dot);
                     if (explicit || PbsLexer.isIdentifierLexeme(segment)) {
                         String type = bank.romModel() == null ? bank.bankFamily() : bank.romModel();
-                        add(candidates, segment, prefix, dot < 0 ? type : "Asset namespace", owner + segment);
+                        add(
+                                candidates,
+                                segment,
+                                prefix,
+                                dot < 0 ? type : "Asset namespace",
+                                owner + segment);
                     }
                 }
                 if (!explicit && candidates.isEmpty()) return null;
@@ -56,14 +69,25 @@ final class PbsAssetCompletion {
                 String address = owner.substring(0, slash);
                 String selector = owner.substring(slash + 1);
                 for (var bank : surface.assets()) {
-                    if (!bank.visibleToSource() || !bank.sourceAddresses().contains(address)) continue;
+                    if (!bank.visibleToSource() || !bank.sourceAddresses().contains(address))
+                        continue;
                     for (String member : bank.integerMembers().keySet()) {
                         int colon = member.indexOf(':');
                         if (colon < 0) continue;
                         if (selector.isEmpty())
-                            add(candidates, member.substring(0, colon), prefix, "Member type", address);
+                            add(
+                                    candidates,
+                                    member.substring(0, colon),
+                                    prefix,
+                                    "Member type",
+                                    address);
                         else if (selector.equals(member.substring(0, colon + 1)))
-                            add(candidates, member.substring(colon + 1), prefix, member.substring(0, colon), address);
+                            add(
+                                    candidates,
+                                    member.substring(colon + 1),
+                                    prefix,
+                                    member.substring(0, colon),
+                                    address);
                     }
                     break;
                 }
@@ -72,16 +96,26 @@ final class PbsAssetCompletion {
         return new Completion(start, end, prefix, List.copyOf(candidates.values()));
     }
 
-    private static void add(Map<String, PbsEditorialCompletionCandidate> candidates, String label,
-                            String prefix, String detail, String origin) {
+    private static void add(
+            Map<String, PbsEditorialCompletionCandidate> candidates,
+            String label,
+            String prefix,
+            String detail,
+            String origin) {
         if (!label.isEmpty() && label.startsWith(prefix))
-            candidates.computeIfAbsent(label, key -> new PbsEditorialCompletionCandidate(key,
-                    PbsEditorialSymbolKind.FIELD, detail, origin));
+            candidates.computeIfAbsent(
+                    label,
+                    key ->
+                            new PbsEditorialCompletionCandidate(
+                                    key, PbsEditorialSymbolKind.FIELD, detail, origin));
     }
 
     private static boolean nameByte(byte value) {
-        return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z'
-                || value >= '0' && value <= '9' || value == '_' || value == '-';
+        return value >= 'a' && value <= 'z'
+                || value >= 'A' && value <= 'Z'
+                || value >= '0' && value <= '9'
+                || value == '_'
+                || value == '-';
     }
 
     private static boolean routeByte(byte value) {

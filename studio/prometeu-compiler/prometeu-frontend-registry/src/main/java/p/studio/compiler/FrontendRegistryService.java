@@ -1,13 +1,12 @@
 package p.studio.compiler;
 
-import p.studio.compiler.models.FrontendSpec;
-import p.studio.compiler.services.FrontendPhaseService;
-import p.studio.compiler.services.FrontendProvider;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import p.studio.compiler.models.FrontendSpec;
+import p.studio.compiler.services.FrontendPhaseService;
+import p.studio.compiler.services.FrontendProvider;
 
 public class FrontendRegistryService {
     private static final Map<String, FrontendProvider> FRONTEND_PROVIDERS = new HashMap<>();
@@ -25,7 +24,9 @@ public class FrontendRegistryService {
     }
 
     public static String languageIdOrDefault(String languageId) {
-        return languageId == null || languageId.isBlank() ? PBSDefinitions.PBS.getLanguageId() : languageId;
+        return languageId == null || languageId.isBlank()
+                ? PBSDefinitions.PBS.getLanguageId()
+                : languageId;
     }
 
     public static FrontendProvider getDefaultProvider() {
@@ -56,13 +57,17 @@ public class FrontendRegistryService {
     public static List<FrontendSpec> listFrontendSpecs() {
         return FRONTEND_PROVIDERS.values().stream()
                 .map(FrontendProvider::specification)
-                .sorted((left, right) -> left.getLanguageId().compareToIgnoreCase(right.getLanguageId()))
+                .sorted((left, right) ->
+                        left.getLanguageId().compareToIgnoreCase(right.getLanguageId()))
                 .toList();
     }
 
     public static List<FrontendProvider> listProviders() {
         return FRONTEND_PROVIDERS.values().stream()
-                .sorted((left, right) -> left.specification().getLanguageId().compareToIgnoreCase(right.specification().getLanguageId()))
+                .sorted((left, right) ->
+                        left.specification()
+                                .getLanguageId()
+                                .compareToIgnoreCase(right.specification().getLanguageId()))
                 .toList();
     }
 
@@ -80,7 +85,8 @@ public class FrontendRegistryService {
             return;
         }
         if (PBSDefinitions.PBS.getLanguageId().equals(languageId)) {
-            throw new IllegalArgumentException("Cannot unregister the default PBS frontend: " + languageId);
+            throw new IllegalArgumentException(
+                    "Cannot unregister the default PBS frontend: " + languageId);
         }
         FRONTEND_PROVIDERS.remove(languageId);
     }
