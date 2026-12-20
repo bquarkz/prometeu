@@ -1,1 +1,8 @@
 rootProject.name = 'prometeu-integration-tests'
+
+def studioRoot = providers.gradleProperty('studioRoot').getOrElse('../studio')
+includeBuild(studioRoot) {
+	dependencySubstitution {
+		substitute(module('p.studio:prometeu-vfs')).using(project(':prometeu-vfs'))
+	}
+}

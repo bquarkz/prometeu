@@ -38,6 +38,10 @@ studioRoot.toPath().resolve('gradle.properties').withInputStream {
 
 repositories { mavenCentral() }
 
+sourceSets {
+	vfsTest
+}
+
 dependencies {
 	testImplementation fileTree(dir: new File(studioRoot, 'prometeu-app/build/dev-classpath/lib'), include: '*.jar')
 	testImplementation 'org.apache.groovy:groovy:4.0.27'
@@ -46,6 +50,12 @@ dependencies {
 	testImplementation 'org.junit.jupiter:junit-jupiter-params:5.12.1'
 	testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.12.1'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	vfsTestImplementation 'p.studio:prometeu-vfs:1.0'
+	vfsTestImplementation 'org.apache.groovy:groovy:4.0.27'
+	vfsTestImplementation 'org.spockframework:spock-core:2.4-groovy-4.0'
+	vfsTestImplementation 'org.junit.jupiter:junit-jupiter-api:5.12.1'
+	vfsTestRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.12.1'
+	vfsTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 java {
@@ -57,6 +67,13 @@ test {
 	useJUnitPlatform()
 	failOnNoDiscoveredTests = false
 }
+tasks.register('vfsTest', Test) {
+	description = 'Runs standalone VFS integration tests.'
+	testClassesDirs = sourceSets.vfsTest.output.classesDirs
+	classpath = sourceSets.vfsTest.runtimeClasspath
+	useJUnitPlatform()
+}
+test.dependsOn(tasks.named('vfsTest'))
 // Produce the Java side of the Rust interoperability contract.
 tasks.register('exportInteropFixture', JavaExec) {
 	dependsOn testClasses

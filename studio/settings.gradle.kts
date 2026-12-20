@@ -5,6 +5,7 @@ plugins {
 rootProject.name = "prometeu-studio"
 
 include("prometeu-infra")
+include("prometeu-vfs")
 include("prometeu-animation")
 include("prometeu-asset-contracts")
 include("prometeu-arena")
