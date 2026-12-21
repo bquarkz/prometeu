@@ -281,6 +281,9 @@ final class CodeDocuments extends BorderPane {
                         editors::get,
                         this::navigationNotice,
                         this::showNavigationLocation);
+        navigation.allowed(this::manualEditingAllowed);
+        navigation.versionLookup(
+                (request, id, path) -> recognition.navigationBackingVersion(request));
         status = new HBox(access, reviewRecovery, recoveryStatus, position);
         recoveryStatus.setId("code-document-recovery-status");
         reviewRecovery.setId("code-document-recovery-review");
@@ -1800,7 +1803,7 @@ final class CodeDocuments extends BorderPane {
     void projectFilesChanged() {
         clearStructure();
         symbols.invalidate();
-        navigation.cancel();
+        navigation.cancelStale();
         completion.activate(null);
         signatureHelp.activate(null);
         recognition.activate(null);
@@ -1837,6 +1840,7 @@ final class CodeDocuments extends BorderPane {
         // Keep authoring paused until every tab reflects Core's reconciled document generation.
         List.copyOf(editors.values()).forEach(Editor::synchronize);
         manualAllowed = allowed;
+        navigation.accessChanged();
         if (changed) {
             refreshEditing();
         }
@@ -4232,14 +4236,8 @@ final class CodeDocuments extends BorderPane {
         }
 
         private CodeNavigation.DefinitionQuery definitionQuery() {
-            if (closePending || composing || navigationLanguage == null) return null;
-            if (binding == null) return recognition.definition(languageEditor);
-            final var revision = binding.snapshot();
-            if (!revision.bound()
-                    || !revision.available()
-                    || !revision.text().equals(area.getText())) return null;
-            return (position, cancelled) ->
-                    navigationLanguage.get().definitionEditor(revision, position, cancelled);
+            if (closePending || composing || !manualEditingAllowed()) return null;
+            return recognition.definition(languageEditor);
         }
 
         private void show(CodeNavigation.Location location) {
@@ -4408,7 +4406,7 @@ final class CodeDocuments extends BorderPane {
                     if (!disposed.get() && contains(this)) folding.edited();
                 });
             }
-            navigation.cancel();
+            navigation.cancelStale();
             completion.changed(editorTarget);
             if (rendering) {
                 signatureHelp.dismiss(editorTarget);
@@ -4827,7 +4825,7 @@ final class CodeDocuments extends BorderPane {
 
         private void updateState(ProjectDocuments.Document next, PlainTextChange change) {
             if (next.revision() != state.revision() || next.available() != state.available()) {
-                navigation.cancel();
+                navigation.cancelStale();
                 completion.changed(editorTarget);
                 if (change == null) signatureHelp.dismiss(editorTarget);
             }

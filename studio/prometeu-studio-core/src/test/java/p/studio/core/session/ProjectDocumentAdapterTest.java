@@ -2,12 +2,10 @@ package p.studio.core.session;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,9 +13,6 @@ import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.session.ProjectDocuments.Prepared;
 import p.studio.document.api.DocumentKey;
 import p.studio.document.api.DocumentOrigin;
-import p.studio.document.api.DocumentSnapshot;
-import p.studio.document.api.DocumentSubscription;
-import p.studio.document.api.TextDocument;
 import p.studio.document.impl.DefaultDocumentSession;
 import p.studio.document.impl.FileDraftStore;
 import p.vfs.api.Vfs;
@@ -25,61 +20,36 @@ import p.vfs.impl.LocalVfs;
 
 final class ProjectDocumentAdapterTest {
     @Test
-    void openingSameDocumentReusesBindingAndClosingRetiresIt() {
-        var adapter = new ProjectDocumentAdapter(null, () -> () -> {}, null);
-        var source =
-                new ProjectSourceReader.Snapshot(
-                        "source",
-                        "main.pbs",
-                        ProjectSourceReader.Origin.PROJECT,
-                        "pbs",
-                        "",
-                        new ProjectSourceReader.Format(
-                                false, ProjectSourceReader.LineEndings.LF, false, "", 0));
-        var document = document(new AtomicBoolean());
-        var admission = new ProjectDocumentAdmission(adapter, source, document);
-        var first = adapter.open(admission);
-        assertSame(first, adapter.open(admission));
-        assertTrue(first.close(0, false));
-        assertThrows(IllegalStateException.class, () -> adapter.open(admission));
-        var reopened =
-                adapter.open(
-                        new ProjectDocumentAdmission(
-                                adapter, source, document(new AtomicBoolean())));
-        assertNotSame(first, reopened);
-    }
-
-    private static TextDocument document(AtomicBoolean closed) {
-        return (TextDocument)
-                Proxy.newProxyInstance(
-                        TextDocument.class.getClassLoader(),
-                        new Class<?>[] {TextDocument.class},
-                        (proxy, method, args) ->
-                                switch (method.getName()) {
-                                    case "snapshot" ->
-                                            new DocumentSnapshot(
-                                                    new DocumentKey("project", Path.of("main.pbs")),
-                                                    "",
-                                                    0,
-                                                    false,
-                                                    false,
-                                                    false,
-                                                    false,
-                                                    null,
-                                                    false,
-                                                    false,
-                                                    closed.get(),
-                                                    null,
-                                                    "");
-                                    case "observe" -> (DocumentSubscription) () -> {};
-                                    case "close" -> {
-                                        closed.set(true);
-                                        yield null;
-                                    }
-                                    default ->
-                                            throw new UnsupportedOperationException(
-                                                    method.getName());
-                                });
+    void openingSameDocumentReusesBindingAndClosingRetiresIt(@TempDir Path temporary)
+            throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("project"));
+        Files.writeString(root.resolve("main.pbs"), "");
+        try (var vfs = LocalVfs.open(root);
+                var session =
+                        new DefaultDocumentSession(
+                                Map.of("project", new DocumentOrigin(vfs, true, null, path -> {})),
+                                new FileDraftStore(temporary.toRealPath().resolve("drafts")))) {
+            var adapter = new ProjectDocumentAdapter(session, () -> () -> {}, null);
+            var source =
+                    new ProjectSourceReader.Snapshot(
+                            "source",
+                            "main.pbs",
+                            ProjectSourceReader.Origin.PROJECT,
+                            "pbs",
+                            "",
+                            new ProjectSourceReader.Format(
+                                    false, ProjectSourceReader.LineEndings.LF, false, "", 0));
+            var key = new DocumentKey("project", Path.of("main.pbs"));
+            var document = session.open(key);
+            var admission = new ProjectDocumentAdmission(adapter, source, document);
+            var first = adapter.open(admission);
+            assertSame(first, adapter.open(admission));
+            assertTrue(first.close(0, false));
+            assertThrows(IllegalStateException.class, () -> adapter.open(admission));
+            var reopened =
+                    adapter.open(new ProjectDocumentAdmission(adapter, source, session.open(key)));
+            assertNotSame(first, reopened);
+        }
     }
 
     @Test

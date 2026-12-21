@@ -68,6 +68,10 @@ public interface ProjectLanguageService {
         NO_RESULT,
         UNSUPPORTED,
         INVALID_POSITION,
+        ALREADY_DECLARATION,
+        PRIMITIVE,
+        PARTIAL,
+        FAILED,
         STALE,
         UNAVAILABLE
     }

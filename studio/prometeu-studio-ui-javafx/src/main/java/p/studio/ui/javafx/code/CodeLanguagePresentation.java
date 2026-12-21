@@ -48,8 +48,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.project.SourceRevision;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightContext;
+import p.studio.api.session.ProjectHighlightView;
 import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectLanguageService.DefinitionResult;
 import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
@@ -65,6 +67,8 @@ import p.studio.api.session.ProjectLanguageService.ViewPresentation;
 import p.studio.api.session.ProjectLanguageService.ViewTheme;
 import p.studio.api.session.ProjectTextChange;
 import p.studio.editor.StudioEditorArea;
+import p.studio.language.api.DeclarationSnapshot;
+import p.studio.language.api.DeclarationStatus;
 import p.studio.language.api.DiagnosticResult;
 import p.studio.language.api.DiagnosticSnapshot;
 import p.studio.language.api.DiagnosticStatus;
@@ -991,21 +995,161 @@ final class CodeLanguagePresentation {
                 : null;
     }
 
+    Optional<SourceRevision> navigationBackingVersion(ProjectSourceReader.Request request) {
+        var bridge = highlightContext;
+        return bridge == null ? Optional.empty() : bridge.backingVersion(request);
+    }
+
     CodeNavigation.DefinitionQuery definition(Editor target) {
-        final var ready = navigationContext(target);
         final var worker = executor;
-        if (ready == null || worker == null) return null;
+        final var bridge = highlightContext;
+        final var provider =
+                catalog.find(languageId(target))
+                        .flatMap(LanguageProvider::declaration)
+                        .orElse(null);
+        if (worker == null || bridge == null || provider == null || target.edited == null)
+            return null;
+        final var revision = new Revision(target);
+        final var captured = new AtomicReference<HighlightSnapshot>();
+        final var capturedView = new AtomicReference<ProjectHighlightView>();
+        final long version = catalogVersion;
         clearHover();
-        return (position, cancelled) ->
-                ready.thenComposeAsync(
-                        admitted -> {
-                            if (cancelled.getAsBoolean()) throw new CancellationException();
-                            return admitted == null
-                                    ? CompletableFuture.completedFuture(
-                                            new DefinitionResult(DefinitionStatus.UNAVAILABLE))
-                                    : admitted.definition(position, cancelled);
+        return new CodeNavigation.DefinitionQuery() {
+            @Override
+            public boolean current() {
+                var snapshot = captured.get();
+                return version == catalogVersion
+                        && highlightContext == bridge
+                        && revision.current(editor)
+                        && (snapshot == null || bridge.isCurrent(snapshot));
+            }
+
+            @Override
+            public boolean currentAfterOpening(String sourceId, ProjectDocuments.Document opened) {
+                var view = capturedView.get();
+                if (view == null
+                        || version != catalogVersion
+                        || highlightContext != bridge
+                        || !revision.current(editor)) return false;
+                return view.sources().stream()
+                        .filter(source -> source.sourceId().filter(sourceId::equals).isPresent())
+                        .anyMatch(source -> bridge.currentAfterOpening(view, source, opened));
+            }
+
+            @Override
+            public boolean accepts(String sourceId, ProjectSourceReader.Snapshot opened) {
+                var view = capturedView.get();
+                if (view == null) return false;
+                var source =
+                        view.sources().stream()
+                                .filter(item ->
+                                        item.sourceId().filter(sourceId::equals).isPresent())
+                                .findFirst();
+                if (source.isEmpty()) return false;
+                var expected = source.orElseThrow();
+                if (expected.revision().isPresent())
+                    return expected.revision().equals(opened.revision());
+                return expected.fileVersion().isPresent();
+            }
+
+            @Override
+            public CompletionStage<DefinitionResult> resolve(
+                    Position position, BooleanSupplier cancelled) {
+                return CompletableFuture.supplyAsync(
+                        () -> {
+                            int from = offset(lines(revision.text()), revision.text(), position);
+                            if (from < 0)
+                                return new DefinitionResult(DefinitionStatus.INVALID_POSITION);
+                            var snapshot = bridge.capture(revision.document(), cancelled);
+                            if (snapshot.isEmpty()
+                                    || cancelled.getAsBoolean()
+                                    || !snapshot.get().document().text().equals(revision.text()))
+                                return new DefinitionResult(DefinitionStatus.UNAVAILABLE);
+                            var view = snapshot.orElseThrow();
+                            captured.set(view);
+                            capturedView.set(bridge.view(view).orElse(null));
+                            var result =
+                                    provider.resolve(
+                                            new DeclarationSnapshot(
+                                                    view, from, bridge.isComplete(view)),
+                                            cancelled);
+                            if (!bridge.isCurrent(view))
+                                return new DefinitionResult(DefinitionStatus.STALE);
+                            if (result.status() != DeclarationStatus.FOUND) {
+                                return new DefinitionResult(
+                                        switch (result.status()) {
+                                            case ALREADY_DECLARATION ->
+                                                    DefinitionStatus.ALREADY_DECLARATION;
+                                            case PRIMITIVE -> DefinitionStatus.PRIMITIVE;
+                                            case NO_RESULT -> DefinitionStatus.NO_RESULT;
+                                            case PARTIAL -> DefinitionStatus.PARTIAL;
+                                            case FAILED -> DefinitionStatus.FAILED;
+                                            case CANCELLED -> DefinitionStatus.STALE;
+                                            default -> DefinitionStatus.UNAVAILABLE;
+                                        });
+                            }
+                            var targets = new ArrayList<ProjectLanguageService.DefinitionTarget>();
+                            for (var destination : result.targets()) {
+                                var source = bridge.source(view, destination.sourceKey());
+                                if (source.isEmpty()
+                                        || source.get().request().isEmpty()
+                                        || source.get().sourceId().isEmpty())
+                                    return new DefinitionResult(DefinitionStatus.UNAVAILABLE);
+                                var item = source.orElseThrow();
+                                var text = item.text();
+                                if (destination.endUtf16() > text.length())
+                                    return new DefinitionResult(DefinitionStatus.INVALID_POSITION);
+                                int startOffset = navigationOffset(text, destination.startUtf16());
+                                int endOffset = navigationOffset(text, destination.endUtf16());
+                                if (startOffset < 0 || endOffset < startOffset)
+                                    return new DefinitionResult(DefinitionStatus.INVALID_POSITION);
+                                var normalized =
+                                        text.startsWith("\ufeff") ? text.substring(1) : text;
+                                normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
+                                var offsets = lines(normalized);
+                                var start = diagnosticPosition(offsets, normalized, startOffset);
+                                var end = diagnosticPosition(offsets, normalized, endOffset);
+                                String presentation =
+                                        appearance.text(
+                                                        "code.navigation.kind."
+                                                                + destination
+                                                                        .kind()
+                                                                        .name()
+                                                                        .toLowerCase(Locale.ROOT))
+                                                + " · "
+                                                + destination.label()
+                                                + " · "
+                                                + item.origin()
+                                                + " · "
+                                                + item.sourceId().orElseThrow();
+                                targets.add(
+                                        new ProjectLanguageService.DefinitionTarget(
+                                                item.sourceId().orElseThrow(),
+                                                presentation,
+                                                item.request().orElseThrow(),
+                                                text,
+                                                start,
+                                                end));
+                            }
+                            return targets.isEmpty()
+                                    ? new DefinitionResult(DefinitionStatus.UNAVAILABLE)
+                                    : new DefinitionResult(DefinitionStatus.FOUND, targets);
                         },
                         worker);
+            }
+        };
+    }
+
+    static int navigationOffset(String text, int offset) {
+        if (offset < 0 || offset > text.length()) return -1;
+        if (offset > 0
+                && offset < text.length()
+                && (Character.isSurrogatePair(text.charAt(offset - 1), text.charAt(offset))
+                        || text.charAt(offset - 1) == '\r' && text.charAt(offset) == '\n'))
+            return -1;
+        int first = text.startsWith("\ufeff") ? 1 : 0;
+        if (offset < first) return -1;
+        return text.substring(first, offset).replace("\r\n", "\n").replace('\r', '\n').length();
     }
 
     private void prepareNavigation() {

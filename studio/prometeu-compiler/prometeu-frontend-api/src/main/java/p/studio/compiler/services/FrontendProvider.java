@@ -36,6 +36,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendDeclarationProvider> declarationProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendHighlightProvider> highlightProvider() {
         return Optional.empty();
     }

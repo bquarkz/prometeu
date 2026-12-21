@@ -151,6 +151,7 @@ final class PbsFlowCallableResolutionAnalyzer {
                 argumentType,
                 context.expectedType(),
                 context.diagnostics(),
+                context.model(),
                 PbsDiagnosticFacts.symbol(callExpr.callee()));
     }
 
@@ -248,6 +249,7 @@ final class PbsFlowCallableResolutionAnalyzer {
                 argument,
                 context.expectedType(),
                 context.diagnostics(),
+                context.model(),
                 PbsDiagnosticFacts.symbol(applyExpr.callee()));
     }
 
@@ -525,6 +527,7 @@ final class PbsFlowCallableResolutionAnalyzer {
             final TypeView argumentType,
             final TypeView expectedType,
             final DiagnosticSink diagnostics,
+            final PbsFlowSemanticSupport.Model model,
             final String requestedSymbol) {
         final var candidates = callee.callables();
         if (candidates.isEmpty()) {
@@ -577,6 +580,8 @@ final class PbsFlowCallableResolutionAnalyzer {
                                     typeOps.compatible(candidate.outputType(), expectedType))
                             .toList();
             if (narrowed.size() == 1) {
+                if (model.callableSelection != null)
+                    model.callableSelection.accept(calleeSpan, narrowed.getFirst().span());
                 return narrowed.getFirst().callResult();
             }
             if (!narrowed.isEmpty()) {
@@ -600,6 +605,8 @@ final class PbsFlowCallableResolutionAnalyzer {
             return ExprResult.type(TypeView.unknown());
         }
 
+        if (model.callableSelection != null)
+            model.callableSelection.accept(calleeSpan, compatible.getFirst().span());
         return compatible.getFirst().callResult();
     }
 

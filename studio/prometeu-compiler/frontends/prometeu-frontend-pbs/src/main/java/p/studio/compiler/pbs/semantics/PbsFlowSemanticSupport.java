@@ -2,6 +2,7 @@ package p.studio.compiler.pbs.semantics;
 
 import java.util.*;
 import java.util.IdentityHashMap;
+import java.util.function.BiConsumer;
 import lombok.experimental.UtilityClass;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsContractTypes;
@@ -250,6 +251,7 @@ final class PbsFlowSemanticSupport {
     record ContractInfo(Map<String, List<CallableSymbol>> methods) {}
 
     static final class Model {
+        BiConsumer<Span, Span> callableSelection;
         PbsSourceBindings sourceBindings;
         java.util.Set<PbsRejectedTypeOccurrence> rejectedTypes = java.util.Set.of();
         FileId authoredFileId;

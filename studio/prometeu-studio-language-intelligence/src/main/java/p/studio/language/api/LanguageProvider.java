@@ -19,4 +19,8 @@ public interface LanguageProvider {
     default Optional<HighlightLanguage> highlight() {
         return Optional.empty();
     }
+
+    default Optional<DeclarationLanguage> declaration() {
+        return Optional.empty();
+    }
 }

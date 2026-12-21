@@ -49,6 +49,17 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         return highlightLifecycle;
     }
 
+    java.util.Optional<p.studio.document.api.TextDocument> highlightDocument(
+            java.util.UUID bindingId, String sourceId, String origin) {
+        return bindings.stream()
+                .filter(binding ->
+                        binding.bindingId().equals(bindingId)
+                                && binding.sourceSnapshot().id().equals(sourceId)
+                                && binding.sourceSnapshot().origin().name().equals(origin))
+                .map(ProjectDocumentBinding::textDocument)
+                .findFirst();
+    }
+
     java.util.Map<p.studio.document.api.TextDocument, Long> highlightDocumentStamps() {
         var stamps = new java.util.HashMap<p.studio.document.api.TextDocument, Long>();
         for (var binding : bindings) {
@@ -65,6 +76,8 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     private final java.util.Map<ProjectDocumentBinding, Runnable> highlightSubscriptions =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final DefaultDocumentSession documents;
+    private final HighlightProjectSourceVersions highlightSourceVersions =
+            new HighlightProjectSourceVersions();
     private final Supplier<ManualLease> manual;
     private final InstalledDocumentOrigins installed;
     private ProjectDraftPublication draftPublication;
@@ -224,11 +237,27 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     }
 
     java.util.Map<String, p.vfs.api.VfsSnapshot> highlightSourceSnapshots() {
-        return documents.sourceSnapshots();
+        var snapshots = new java.util.HashMap<>(documents.sourceSnapshots());
+        snapshots.computeIfPresent(
+                "project", (name, snapshot) -> highlightSourceVersions.project(snapshot));
+        return java.util.Map.copyOf(snapshots);
     }
 
     AutoCloseable observeHighlightSources(Runnable listener) {
-        return documents.observeSources(listener);
+        var observedProject = new HighlightProjectSourceVersions();
+        var initial = documents.sourceSnapshots().get("project");
+        var previous =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        initial == null ? null : observedProject.project(initial));
+        return documents.observeSources((origin, event) -> {
+            if (!origin.equals("project")) {
+                listener.run();
+                return;
+            }
+            var next = observedProject.project(event.snapshot());
+            var old = previous.getAndSet(next);
+            if (!next.equals(old)) listener.run();
+        });
     }
 
     AutoCloseable observeHighlightDocuments(Runnable listener) {

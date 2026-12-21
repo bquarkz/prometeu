@@ -330,6 +330,28 @@ public final class PbsEditorialSupportService {
                 .definitionAt(offset);
     }
 
+    public List<PbsEditorialLocation> definition(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            int offset,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        final var context = new DocumentContext(sourceText, ast, supplemental, surface, check);
+        var bindings =
+                new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>(
+                        sourceBindings.declarations());
+        var locals = new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>();
+        for (var declaration : ast.topDecls()) {
+            check.run();
+            PbsSourceBindings.add(locals, context.topDeclName(declaration), declaration);
+        }
+        bindings.putAll(locals);
+        context.model.applySourceBindings(new PbsSourceBindings(bindings), ast);
+        return context.definitionAt(offset);
+    }
+
     public List<PbsEditorialLocation> references(
             final String sourceText,
             final PbsAst.File ast,
@@ -2018,6 +2040,10 @@ public final class PbsEditorialSupportService {
             }
             final var scopeState = scopeStateAt(offset);
             final var token = token(tokenIndex);
+            if (model.sourceBindings != null) {
+                var selectedCall = selectedCallAt(offset, scopeState);
+                if (selectedCall != null) return selectedCall;
+            }
             var parameter = typeParameterAt(token.lexeme(), offset);
             if (parameter != null) return List.of(new PbsEditorialLocation(parameter.span()));
             final Integer previousTokenIndex = previousSignificantTokenIndex(tokenIndex);
@@ -2063,6 +2089,60 @@ public final class PbsEditorialSupportService {
                 return resolveMemberDefinition(receiverType, token.lexeme());
             }
             return resolveSymbolDefinition(token.lexeme(), tokenIndex, scopeState, offset);
+        }
+
+        private List<PbsEditorialLocation> selectedCallAt(int offset, ScopeState scopeState) {
+            var calls = new ArrayList<PbsAst.Expression>();
+            var tokenEnd = token(identifierTokenIndexAt(offset)).end();
+            var expectedTypes = new ArrayList<TypeView>();
+            var returned = new ArrayList<Span>();
+            new PbsAstRewriter() {
+                @Override
+                public PbsAst.Statement statement(PbsAst.Statement statement) {
+                    if (statement instanceof PbsAst.ReturnStatement r && r.value() != null)
+                        returned.add(r.value().span());
+                    return super.statement(statement);
+                }
+
+                @Override
+                public PbsAst.Expression expression(PbsAst.Expression e, PbsAst.TypeRef expected) {
+                    check.run();
+                    if (e instanceof PbsAst.CallExpr call
+                                    && call.callee().span().getEnd() == tokenEnd
+                            || e instanceof PbsAst.ApplyExpr apply
+                                    && apply.callee().span().getEnd() == tokenEnd) {
+                        calls.add(e);
+                        expectedTypes.add(expected == null ? null : model.typeFrom(expected));
+                    }
+                    return super.expression(e, expected);
+                }
+            }.file(semanticAst);
+            if (calls.isEmpty()) return null;
+            var call = calls.getLast();
+            var selected = new ArrayList<Span>();
+            var expected = expectedTypes.getLast();
+            if (expected == null
+                    && returned.stream()
+                            .anyMatch(span ->
+                                    span.getStart() == call.span().getStart()
+                                            && span.getEnd() == call.span().getEnd()))
+                expected = scopeState.returnType();
+            model.callableSelection =
+                    (callee, declaration) -> {
+                        if (callee.contains(offset)) selected.add(declaration);
+                    };
+            try {
+                analyzeExpressionType(
+                        call,
+                        scopeState.scope(),
+                        expected,
+                        scopeState.returnType(),
+                        scopeState.resultErrorName(),
+                        scopeState.receiverType());
+            } finally {
+                model.callableSelection = null;
+            }
+            return selected.size() == 1 ? locations(selected.getFirst()) : List.of();
         }
 
         private PbsAst.TypeParameter typeParameterAt(String name, long offset) {
@@ -2210,6 +2290,20 @@ public final class PbsEditorialSupportService {
                 return localLocations(symbolName, offset);
             }
             final Integer previousTokenIndex = previousSignificantTokenIndex(tokenIndex);
+            if (model.sourceBindings != null) {
+                var declarations =
+                        model.sourceBindings.declarations().getOrDefault(symbolName, List.of());
+                var locations = new ArrayList<PbsEditorialLocation>();
+                for (var declaration : declarations) {
+                    var symbol = new TopDeclSymbol(symbolName, declaration, "");
+                    locations.addAll(
+                            previousTokenIndex != null
+                                            && token(previousTokenIndex).kind() == PbsTokenKind.NEW
+                                    ? constructorLocations(symbol)
+                                    : topDeclLocations(symbol));
+                }
+                return List.copyOf(locations);
+            }
             if (previousTokenIndex != null
                     && token(previousTokenIndex).kind() == PbsTokenKind.NEW) {
                 return constructorLocations(resolveTopDeclSymbol(symbolName));

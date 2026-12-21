@@ -8,10 +8,12 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.*;
 import p.studio.api.project.ProjectGroupCoordinates;
+import p.studio.api.project.SourceRevision;
+import p.studio.api.session.ProjectHighlightFileVersion;
 import p.studio.api.session.ProjectHighlightSourceRole;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.document.api.DocumentKey;
@@ -33,6 +37,14 @@ import p.studio.document.impl.FileDraftStore;
 import p.vfs.impl.LocalVfs;
 
 final class DefaultProjectHighlightContextTest {
+    @Test
+    void comparesDisplayedTextAfterBomAndLineEndingNormalization() {
+        assertTrue(
+                DefaultProjectHighlightContext.sameDisplayText("\ufeffone\r\ntwo\r", "one\ntwo\n"));
+        assertFalse(
+                DefaultProjectHighlightContext.sameDisplayText("\ufeffone\r\ntwo", "one\nchanged"));
+    }
+
     @Test
     void invalidatesOpenBufferAndObservedClosedFile(@TempDir Path temporary) throws Exception {
         temporary = temporary.toRealPath();
@@ -141,7 +153,12 @@ final class DefaultProjectHighlightContextTest {
                                                     LineEndings.NONE,
                                                     false,
                                                     "",
-                                                    sdkText.get().length()));
+                                                    sdkText.get().length()),
+                                            Optional.of(
+                                                    new SourceRevision(
+                                                            UUID.fromString(
+                                                                    "00000000-0000-0000-0000-000000000123"),
+                                                            7)));
                                 }
                                 var id = ((SolutionSource) request).sourceId();
                                 if ((id.equals("other.pbs") && failOther.get())
@@ -149,7 +166,7 @@ final class DefaultProjectHighlightContextTest {
                                     return new Problem(Issue.READ_FAILED);
                                 var text = Files.readString(root.resolve(id));
                                 return new Snapshot(
-                                        id,
+                                        id.equals("other.pbs") ? "local:other.pbs" : id,
                                         id,
                                         Origin.PROJECT,
                                         "pbs",
@@ -241,14 +258,40 @@ final class DefaultProjectHighlightContextTest {
                 } while (captured.isEmpty() && System.nanoTime() < deadline);
                 var first = captured.orElseThrow();
                 assertTrue(context.isCurrent(first));
+                // Persisting editor state must not invalidate an otherwise coherent source view.
+                Files.createDirectory(root.resolve(".studio"));
+                Files.writeString(root.resolve(".studio/state.json"), "{}");
+                vfs.refresh();
+                var delivered = new CountDownLatch(1);
+                var stateObservation = vfs.observe(event -> delivered.countDown());
+                var temporaryState = root.resolve(".studio/state.json.tmp");
+                Files.writeString(temporaryState, "{\"tab\": 1}");
+                Files.move(
+                        temporaryState,
+                        root.resolve(".studio/state.json"),
+                        StandardCopyOption.REPLACE_EXISTING);
+                vfs.refresh();
+                assertTrue(delivered.await(5, TimeUnit.SECONDS));
+                stateObservation.subscription().close();
+                assertTrue(context.isCurrent(first));
                 assertFalse(first.availability().projectComplete());
                 assertTrue(first.availability().missingSources().contains("other.pbs"));
                 assertTrue(first.availability().missingSources().contains("main.pbs"));
                 assertEquals("main", first.targetSource().text());
                 assertEquals("game", first.targetSource().moduleProject());
                 assertEquals(ProjectHighlightSourceRole.SOURCE, first.targetSource().role());
+                assertEquals(Optional.of("main.pbs"), first.targetSource().sourceId());
+                assertEquals(
+                        Optional.of(new ProjectSourceReader.SolutionSource("main.pbs")),
+                        first.targetSource().request());
+                assertEquals(editor.snapshot(), first.targetSource().openDocument().orElseThrow());
                 assertTrue(
                         first.sources().stream().anyMatch(item -> item.name().equals("main.pbs")));
+                Files.writeString(root.resolve("other.pbs"), "changed");
+                vfs.refresh();
+                assertFalse(context.isCurrent(first));
+                Files.writeString(root.resolve("other.pbs"), "other");
+                vfs.refresh();
                 failOther.set(false);
                 failMain.set(false);
                 var recoveryDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -261,7 +304,69 @@ final class DefaultProjectHighlightContextTest {
                 } while (recovered.isEmpty() && System.nanoTime() < recoveryDeadline);
                 assertTrue(recovered.isPresent());
                 assertFalse(context.isCurrent(first));
+                var beforeOpen = recovered.orElseThrow();
+                var otherSource =
+                        beforeOpen.sources().stream()
+                                .filter(item ->
+                                        item.sourceId().equals(Optional.of("local:other.pbs")))
+                                .findFirst()
+                                .orElseThrow();
+                assertEquals(
+                        Optional.of(new ProjectSourceReader.SolutionSource("other.pbs")),
+                        otherSource.request());
+                var otherSnapshot =
+                        (ProjectSourceReader.Snapshot)
+                                reader.read(
+                                        new ProjectSourceReader.SolutionSource("other.pbs"),
+                                        () -> false);
+                var otherAdmission =
+                        new ProjectDocumentAdmission(
+                                adapter,
+                                otherSnapshot,
+                                docs.openForAdmission(
+                                        new DocumentKey("project", Path.of("other.pbs")),
+                                        () -> false));
+                var otherEditor = adapter.open(otherAdmission);
+                assertTrue(
+                        context.isCurrentAfterOpening(
+                                beforeOpen, otherSource, otherEditor.snapshot()));
+                assertFalse(context.isCurrent(beforeOpen));
+                var editedOther = otherEditor.replace(otherEditor.snapshot().revision(), 0, 0, "z");
+                assertFalse(context.isCurrentAfterOpening(beforeOpen, otherSource, editedOther));
+                assertTrue(otherEditor.close(otherEditor.snapshot().revision(), true));
+                var afterCloseDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                do {
+                    recovered = context.capture(editor.snapshot(), () -> false);
+                    if (recovered.isEmpty()) Thread.sleep(10);
+                } while (recovered.isEmpty() && System.nanoTime() < afterCloseDeadline);
                 var beforeAssetChange = recovered.orElseThrow();
+                var entry = vfs.snapshot().entries().get(Path.of("other.pbs"));
+                var closedSource =
+                        beforeAssetChange.sources().stream()
+                                .filter(item ->
+                                        item.sourceId().equals(Optional.of("local:other.pbs")))
+                                .findFirst()
+                                .orElseThrow();
+                assertEquals(
+                        new ProjectHighlightFileVersion(entry.id(), entry.revision()),
+                        closedSource.fileVersion().orElseThrow());
+                assertTrue(closedSource.openDocument().isEmpty());
+                assertEquals(
+                        Optional.of(new SourceRevision(entry.id(), entry.revision())),
+                        context.backingVersion(
+                                closedSource.request().orElseThrow(), closedSource.path()));
+                assertEquals(
+                        context.backingVersion(
+                                closedSource.request().orElseThrow(), closedSource.path()),
+                        context.backingVersion(new ProjectSourceReader.FileEntry("other.pbs")));
+                assertTrue(
+                        context.backingVersion(new ProjectSourceReader.FileEntry("../other.pbs"))
+                                .isEmpty());
+                assertTrue(
+                        context.backingVersion(
+                                        new ProjectSourceReader.SolutionSource("main.pbs"),
+                                        closedSource.path())
+                                .isEmpty());
                 var oldInputs = beforeAssetChange.projectInputs().orElseThrow();
                 var unregistered = new AtomicBoolean();
                 var registration = oldInputs.onClose(() -> unregistered.set(true));
@@ -355,11 +460,34 @@ final class DefaultProjectHighlightContextTest {
                     if (withSdk.isEmpty()) Thread.sleep(10);
                 } while (withSdk.isEmpty() && System.nanoTime() < sdkDeadline);
                 var beforeSdkChange = withSdk.orElseThrow();
+                var sdkSource =
+                        beforeSdkChange.sources().stream()
+                                .filter(item -> item.sourceId().equals(Optional.of("sdk-id")))
+                                .findFirst()
+                                .orElseThrow();
+                assertEquals(Optional.of("sdk-id"), sdkSource.sourceId());
+                assertEquals(
+                        Optional.of(new ProjectSourceReader.InstalledSource("sdk-id")),
+                        sdkSource.request());
+                assertEquals(
+                        new ProjectHighlightFileVersion(
+                                UUID.fromString("00000000-0000-0000-0000-000000000123"), 7),
+                        sdkSource.fileVersion().orElseThrow());
+                assertEquals(
+                        sdkSource.revision(),
+                        context.backingVersion(
+                                sdkSource.request().orElseThrow(), sdkSource.path()));
+                assertEquals(
+                        sdkSource.revision(),
+                        context.backingVersion(sdkSource.request().orElseThrow()));
                 assertTrue(
                         beforeSdkChange.sources().stream()
                                 .anyMatch(item -> item.text().equals("sdk one")));
                 sdkText.set("sdk two");
                 sdkListener.get().run();
+                assertTrue(
+                        context.backingVersion(sdkSource.request().orElseThrow(), sdkSource.path())
+                                .isEmpty());
                 assertFalse(context.isCurrent(beforeSdkChange));
                 var updated = editor.replace(1, 0, 0, "new ");
                 assertFalse(context.isCurrent(first));

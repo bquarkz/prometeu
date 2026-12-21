@@ -12,6 +12,26 @@ public interface ProjectHighlightContext extends AutoCloseable {
     /** Checks the complete view before applying or repainting a result. */
     boolean isCurrent(ProjectHighlightView view);
 
+    /** In-memory observed identity/version for an admitted source; empty when unavailable. */
+    default Optional<p.studio.api.project.SourceRevision> backingVersion(
+            p.studio.api.project.ProjectSourceReader.Request request,
+            java.nio.file.Path sourceKey) {
+        return Optional.empty();
+    }
+
+    default Optional<p.studio.api.project.SourceRevision> backingVersion(
+            p.studio.api.project.ProjectSourceReader.Request request) {
+        return Optional.empty();
+    }
+
+    /** Validates a view after exactly one new target document was opened from it. */
+    default boolean isCurrentAfterOpening(
+            ProjectHighlightView view,
+            ProjectHighlightSource source,
+            ProjectDocuments.Document opened) {
+        return false;
+    }
+
     /** Registers a change signal. Callbacks can run on any thread. */
     AutoCloseable observe(Runnable changed);
 

@@ -58,10 +58,15 @@ public final class DefaultDocumentSession implements AutoCloseable {
     }
 
     /** Observes source tree publications without performing filesystem I/O. */
-    public AutoCloseable observeSources(Runnable changed) {
+    public AutoCloseable observeSources(
+            java.util.function.BiConsumer<String, p.vfs.api.VfsEvent> changed) {
         var observations =
-                origins.values().stream()
-                        .map(origin -> origin.vfs().observe(event -> changed.run()).subscription())
+                origins.entrySet().stream()
+                        .map(entry ->
+                                entry.getValue()
+                                        .vfs()
+                                        .observe(event -> changed.accept(entry.getKey(), event))
+                                        .subscription())
                         .toList();
         return () -> observations.forEach(VfsSubscription::close);
     }

@@ -29,7 +29,7 @@ public final class CatalogVfs implements Vfs {
     private final Set<Path> watched = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final CatalogVfsEvents events = new CatalogVfsEvents(this);
     private Map<Path, CatalogVfsSource> sources = Map.of();
-    private volatile VfsSnapshot current = new VfsSnapshot(0, Map.of(), true);
+    private volatile VfsSnapshot current = new VfsSnapshot(0, Map.of(), true, 0);
     private long revision;
     private volatile boolean closed;
 
@@ -92,7 +92,12 @@ public final class CatalogVfs implements Vfs {
                                     bytes.length,
                                     0,
                                     prior.fileKey()));
-                    current = new VfsSnapshot(++revision, entries, current.degraded());
+                    current =
+                            new VfsSnapshot(
+                                    ++revision,
+                                    entries,
+                                    current.degraded(),
+                                    current.healthRevision());
                     enqueue(VfsEventKind.CHANGED, "");
                 }
                 entry = current.entries().get(path);
@@ -147,7 +152,7 @@ public final class CatalogVfs implements Vfs {
             } catch (IOException | RuntimeException failure) {
                 synchronized (this) {
                     if (!closed && !current.degraded()) {
-                        current = new VfsSnapshot(++revision, current.entries(), true);
+                        current = new VfsSnapshot(++revision, current.entries(), true, revision);
                         enqueue(VfsEventKind.DEGRADED, "Catalogue refresh failed");
                     }
                     result = current;
@@ -201,7 +206,8 @@ public final class CatalogVfs implements Vfs {
         });
         if (changed) {
             boolean recovered = current.degraded();
-            current = new VfsSnapshot(++revision, entries, false);
+            long healthRevision = recovered ? revision + 1 : current.healthRevision();
+            current = new VfsSnapshot(++revision, entries, false, healthRevision);
             enqueue(recovered ? VfsEventKind.RECOVERED : VfsEventKind.CHANGED, "");
         }
     }

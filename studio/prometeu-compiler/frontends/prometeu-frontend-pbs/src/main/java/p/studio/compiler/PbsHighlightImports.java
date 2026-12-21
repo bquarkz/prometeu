@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsSemanticKind;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -30,6 +31,14 @@ import p.studio.utilities.structures.ReadOnlyList;
 final class PbsHighlightImports {
     static Map<Integer, PbsSemanticKind> resolve(
             FrontendHighlightSnapshot snapshot, PbsAst.File current, Runnable check) {
+        return resolve(snapshot, current, check, ignored -> {});
+    }
+
+    static Map<Integer, PbsSemanticKind> resolve(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File current,
+            Runnable check,
+            Consumer<PbsDeclarationContext> capture) {
         var sources =
                 new HashMap<List<String>, ArrayList<PbsModuleVisibilityValidator.SourceFile>>();
         var barrels =
@@ -289,7 +298,16 @@ final class PbsHighlightImports {
                 selectedKinds.put(name, siblingKinds.get(name));
             }
         }
-        if (selected.isEmpty()) return result;
+        if (selected.isEmpty()) {
+            capture.accept(
+                    new PbsDeclarationContext(
+                            List.of(),
+                            new PbsSourceBindings(Map.of()),
+                            Map.copyOf(paths),
+                            Map.of(),
+                            !invalid.isEmpty()));
+            return result;
+        }
         var dependencies =
                 PbsHighlightDependencyIndex.build(
                         units, bound, importBindings, ambiguousNames, check);
@@ -366,7 +384,16 @@ final class PbsHighlightImports {
                         }
                     }
                 }
-        if (supplemental.isEmpty()) return result;
+        if (supplemental.isEmpty()) {
+            capture.accept(
+                    new PbsDeclarationContext(
+                            List.of(),
+                            new PbsSourceBindings(Map.of()),
+                            Map.copyOf(paths),
+                            Map.copyOf(selected),
+                            !invalid.isEmpty()));
+            return result;
+        }
         var sourceBindings = new HashMap<String, List<PbsAst.TopDecl>>();
         var declarationsBySpan = new HashMap<Span, PbsAst.TopDecl>();
         for (var unit : units)
@@ -383,6 +410,13 @@ final class PbsHighlightImports {
                     PbsSourceBindings.add(sourceBindings, entry.getKey(), declaration);
             }
         }
+        capture.accept(
+                new PbsDeclarationContext(
+                        List.copyOf(supplemental),
+                        new PbsSourceBindings(sourceBindings),
+                        Map.copyOf(paths),
+                        Map.copyOf(selected),
+                        !invalid.isEmpty()));
         var members = new HashMap<Span, PbsSemanticKind>();
         var memberNames = new HashSet<String>();
         for (var declaration : supplemental) {

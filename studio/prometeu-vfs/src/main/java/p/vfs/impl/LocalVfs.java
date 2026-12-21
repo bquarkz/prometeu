@@ -33,7 +33,7 @@ public final class LocalVfs implements Vfs {
     private final LocalVfsWatcher watcher;
     private long cachedBytes;
     private long nextRevision;
-    volatile VfsSnapshot current = new VfsSnapshot(0, Map.of(), true);
+    volatile VfsSnapshot current = new VfsSnapshot(0, Map.of(), true, 0);
     private volatile boolean closed;
     private volatile boolean closing;
     private volatile boolean watcherHealthy;
@@ -172,7 +172,8 @@ public final class LocalVfs implements Vfs {
             }
             boolean recovered = current.degraded() && watcherHealthy;
             if (changed || recovered) {
-                current = new VfsSnapshot(++nextRevision, entries, !watcherHealthy);
+                long healthRevision = recovered ? nextRevision + 1 : current.healthRevision();
+                current = new VfsSnapshot(++nextRevision, entries, !watcherHealthy, healthRevision);
                 scanned.clear();
                 scanned.putAll(observed);
                 publish(
@@ -307,7 +308,7 @@ public final class LocalVfs implements Vfs {
     synchronized void degrade(String detail) {
         if (closed) return;
         clearCache();
-        current = new VfsSnapshot(++nextRevision, current.entries(), true);
+        current = new VfsSnapshot(++nextRevision, current.entries(), true, nextRevision);
         publish(VfsEventKind.DEGRADED, detail);
     }
 

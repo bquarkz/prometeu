@@ -30,11 +30,14 @@ class LocalVfsTest {
             assertTrue(vfs.snapshot().degraded());
             var degraded = vfs.refresh();
             assertTrue(degraded.degraded());
+            assertTrue(degraded.healthRevision() > before.healthRevision());
             assertEquals(
                     before.entries().get(Path.of("a.bin")).revision(),
                     degraded.entries().get(Path.of("a.bin")).revision());
             vfs.markWatcherReady();
-            assertFalse(vfs.refresh().degraded());
+            var recovered = vfs.refresh();
+            assertFalse(recovered.degraded());
+            assertTrue(recovered.healthRevision() > degraded.healthRevision());
             assertArrayEquals(new byte[] {0, 1, -1}, vfs.read(Path.of("a.bin")));
         }
     }

@@ -24,6 +24,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private Optional<ProjectAnalysisInputs> inputsCache = Optional.empty();
     private volatile boolean closed;
     private volatile long generation;
+    private volatile ProjectHighlightBackingInventory backingInventory;
     private long inventoryGeneration;
     private Map<String, ProjectHighlightSource> inventory;
     private Map<String, p.vfs.api.VfsSnapshot> inventoryVersions;
@@ -73,6 +74,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             if (closed) return;
             notify = inventory != null;
             inventory = null;
+            backingInventory = null;
             generation++;
             inventoryGeneration++;
         }
@@ -104,6 +106,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 if (unchanged && !inventoryIncomplete) return;
                 if (inventory != null && !unchanged) {
                     inventory = null;
+                    backingInventory = null;
                     generation++;
                     invalidated = true;
                 }
@@ -184,7 +187,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                                     p.studio.api.project.ProjectGroupCoordinates
                                                             ::segments)
                                             .orElse(List.of()),
-                                    role);
+                                    role,
+                                    new ProjectSourceReader.SolutionSource(source.id()));
                     var previous = sources.get(id);
                     if (previous != null
                             && (!Objects.equals(previous.moduleProject(), candidate.moduleProject())
@@ -201,7 +205,10 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                         candidate.readOnly(),
                                         null,
                                         List.of(),
-                                        ProjectHighlightSourceRole.UNKNOWN);
+                                        ProjectHighlightSourceRole.UNKNOWN,
+                                        candidate.sourceId(),
+                                        candidate.request(),
+                                        candidate.revision());
                     sources.put(id, candidate);
                 } catch (java.io.IOException | RuntimeException failure) {
                     projectComplete = false;
@@ -235,7 +242,11 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                     roles.size() == 1
                                             ? ProjectHighlightSourceRole.valueOf(
                                                     roles.getFirst().name())
-                                            : ProjectHighlightSourceRole.UNKNOWN));
+                                            : ProjectHighlightSourceRole.UNKNOWN,
+                                    Optional.of(source.id()),
+                                    Optional.of(
+                                            new ProjectSourceReader.SolutionSource(source.id())),
+                                    Optional.empty()));
                 }
             }
             var installedIds = new HashSet<String>();
@@ -291,7 +302,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                             root.family().name().toLowerCase(Locale.ROOT),
                                             module.pathSegments(),
                                             ProjectHighlightSourceRole.valueOf(
-                                                    source.role().name())));
+                                                    source.role().name()),
+                                            new ProjectSourceReader.InstalledSource(source.id())));
                         } catch (RuntimeException failure) {
                             familyIncomplete = true;
                             missing.add(source.id());
@@ -314,6 +326,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 || !missingMetadata.equals(missingProjectSources);
                 inventory = Map.copyOf(sources);
                 inventoryVersions = versions;
+                backingInventory =
+                        new ProjectHighlightBackingInventory(inventory, Map.copyOf(versions));
                 inventoryCatalogue = catalogue;
                 inventoryIncomplete = incomplete;
                 inventoryAvailability = availability;
@@ -332,6 +346,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             synchronized (this) {
                 different = inventory != null;
                 inventory = null;
+                backingInventory = null;
                 if (different) generation++;
             }
             if (different)
@@ -369,7 +384,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             ProjectSourceReader.Snapshot source,
             String moduleProject,
             List<String> modulePath,
-            ProjectHighlightSourceRole role) {
+            ProjectHighlightSourceRole role,
+            ProjectSourceReader.Request originalRequest) {
         var path = Path.of(source.path());
         var name = path.getFileName().toString();
         if (source.origin() == ProjectSourceReader.Origin.SDK
@@ -394,7 +410,10 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 source.origin() != ProjectSourceReader.Origin.PROJECT,
                 moduleProject,
                 modulePath,
-                role);
+                role,
+                Optional.of(source.id()),
+                Optional.of(originalRequest),
+                source.revision());
     }
 
     private static String key(ProjectSourceReader.Origin origin, String id) {
@@ -425,6 +444,31 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         var open = documents.highlightDocuments();
         if (!open.contains(target)) return Optional.empty();
         var sources = new LinkedHashMap<>(base);
+        var projectVersion = versions.get("project");
+        if (projectVersion != null) {
+            sources.replaceAll((key, source) -> {
+                if (!source.origin().equals("PROJECT")
+                        || !source.path().startsWith(project.rootPath())) return source;
+                var entry =
+                        projectVersion.entries().get(project.rootPath().relativize(source.path()));
+                if (entry == null || entry.kind() != p.vfs.api.VfsEntryKind.FILE) return source;
+                return new ProjectHighlightSource(
+                        source.path(),
+                        source.text(),
+                        source.origin(),
+                        source.name(),
+                        source.languageId(),
+                        source.readOnly(),
+                        source.moduleProject(),
+                        source.modulePath(),
+                        source.role(),
+                        source.sourceId(),
+                        source.request(),
+                        source.revision(),
+                        Optional.of(new ProjectHighlightFileVersion(entry.id(), entry.revision())),
+                        Optional.empty());
+            });
+        }
         for (var document : open) {
             if (!document.bound() || document.sourceId() == null) continue;
             var origin = documents.highlightOrigin(document);
@@ -444,7 +488,12 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 old.readOnly(),
                                 old.moduleProject(),
                                 old.modulePath(),
-                                old.role()));
+                                old.role(),
+                                old.sourceId(),
+                                old.request(),
+                                old.revision(),
+                                old.fileVersion(),
+                                Optional.of(document)));
         }
         var origin = documents.highlightOrigin(target);
         var targetSource =
@@ -557,6 +606,112 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     }
 
     @Override
+    public Optional<SourceRevision> backingVersion(ProjectSourceReader.Request request) {
+        var backing = backingInventory;
+        if (closed || backing == null || request == null) return Optional.empty();
+        var matches =
+                backing.sources().values().stream()
+                        .filter(source -> {
+                            if (source.request().filter(request::equals).isPresent()) return true;
+                            if (!(request instanceof ProjectSourceReader.FileEntry file)
+                                    || !source.origin().equals("PROJECT")) return false;
+                            var relative = Path.of(file.relativePath());
+                            return !relative.isAbsolute()
+                                    && !relative.normalize().startsWith("..")
+                                    && project.rootPath()
+                                            .resolve(relative)
+                                            .normalize()
+                                            .equals(source.path());
+                        })
+                        .toList();
+        if (matches.size() != 1 || matches.getFirst().request().isEmpty()) return Optional.empty();
+        var source = matches.getFirst();
+        return backingVersion(source.request().orElseThrow(), source.path());
+    }
+
+    @Override
+    public Optional<SourceRevision> backingVersion(
+            ProjectSourceReader.Request request, Path sourceKey) {
+        var backing = backingInventory;
+        if (closed
+                || backing == null
+                || request == null
+                || sourceKey == null
+                || !backing.versions().equals(documents.highlightSourceSnapshots()))
+            return Optional.empty();
+        var key = sourceKey.toAbsolutePath().normalize();
+        var matches =
+                backing.sources().values().stream()
+                        .filter(s ->
+                                s.path().equals(key)
+                                        && s.request().filter(request::equals).isPresent())
+                        .toList();
+        if (matches.size() != 1) return Optional.empty();
+        var source = matches.getFirst();
+        Optional<SourceRevision> result;
+        if (request instanceof ProjectSourceReader.InstalledSource) {
+            result = source.revision();
+        } else if (request instanceof ProjectSourceReader.SolutionSource
+                && key.startsWith(project.rootPath())) {
+            var snapshot = backing.versions().get("project");
+            var entry =
+                    snapshot == null || snapshot.degraded()
+                            ? null
+                            : snapshot.entries().get(project.rootPath().relativize(key));
+            result =
+                    entry == null || entry.kind() != p.vfs.api.VfsEntryKind.FILE
+                            ? Optional.empty()
+                            : Optional.of(new SourceRevision(entry.id(), entry.revision()));
+        } else result = Optional.empty();
+        return !closed
+                        && backingInventory == backing
+                        && backing.versions().equals(documents.highlightSourceSnapshots())
+                ? result
+                : Optional.empty();
+    }
+
+    @Override
+    public boolean isCurrentAfterOpening(
+            ProjectHighlightView view,
+            ProjectHighlightSource source,
+            ProjectDocuments.Document opened) {
+        if (!(view instanceof ProjectHighlightCapturedView v)
+                || v.owner() != this
+                || closed
+                || source == null
+                || opened == null
+                || source.openDocument().isPresent()
+                || source.sourceId().isEmpty()
+                || !source.sourceId().get().equals(opened.sourceId())
+                || !opened.bound()
+                || !opened.available()
+                || !sameDisplayText(source.text(), opened.text())
+                || v.sources().stream().noneMatch(source::equals)) return false;
+        long lifecycle = documents.highlightLifecycle();
+        if (lifecycle != v.lifecycle() + 2
+                || generation != v.generation() + 1
+                || !v.versions().equals(documents.highlightSourceSnapshots())) return false;
+        var current = documents.highlightDocumentStamps();
+        if (current.size() != v.documentStamps().size() + 1) return false;
+        var added =
+                documents.highlightDocument(opened.binding(), opened.sourceId(), source.origin());
+        if (added.isEmpty()
+                || v.documentStamps().containsKey(added.get())
+                || !current.containsKey(added.get())) return false;
+        for (var entry : v.documentStamps().entrySet())
+            if (!Objects.equals(current.get(entry.getKey()), entry.getValue())) return false;
+        return !closed
+                && lifecycle == documents.highlightLifecycle()
+                && generation == v.generation() + 1
+                && v.versions().equals(documents.highlightSourceSnapshots());
+    }
+
+    static boolean sameDisplayText(String source, String displayed) {
+        var text = source.startsWith("\ufeff") ? source.substring(1) : source;
+        return text.replace("\r\n", "\n").replace('\r', '\n').equals(displayed);
+    }
+
+    @Override
     public AutoCloseable observe(Runnable listener) {
         listeners.add(listener);
         return () -> listeners.remove(listener);
@@ -567,6 +722,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         synchronized (this) {
             if (closed) return;
             closed = true;
+            backingInventory = null;
             generation++;
             inventoryGeneration++;
         }

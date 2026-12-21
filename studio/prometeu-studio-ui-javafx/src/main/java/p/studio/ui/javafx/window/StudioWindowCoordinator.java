@@ -2247,6 +2247,8 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                 start(navigation);
                 return;
             }
+            if (navigation != null && !navigation.abandoned())
+                navigation.navigation.complete().accept(DefinitionStatus.STALE);
             var next = waiting.pollFirstEntry();
             if (next != null) {
                 start(new Read(next.getKey(), next.getValue()));
@@ -2358,7 +2360,12 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                 if (!reader.publishCurrentInstalled(
                         installed, revision, () -> complete(job, result, true))) {
                     releaseAdmission(result);
-                    start(job);
+                    if (job.navigation != null) {
+                        active = null;
+                        if (!job.abandoned())
+                            job.navigation.complete().accept(DefinitionStatus.STALE);
+                        startNext();
+                    } else start(job);
                 }
                 return;
             }
@@ -2369,7 +2376,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                     if (job.navigation != null) {
                         if (show && job.navigation.current().getAsBoolean()) {
                             completeDefinition(job, result);
-                        }
+                        } else job.navigation.complete().accept(DefinitionStatus.STALE);
                         trimClosedDocuments();
                         startNext();
                         return;

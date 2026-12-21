@@ -11,6 +11,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import javafx.application.Platform
 import javafx.scene.control.ButtonBase
+import javafx.scene.control.ContextMenu
 import javafx.scene.control.Label
 import javafx.scene.control.ListView
 import javafx.scene.control.TabPane
@@ -20,6 +21,9 @@ import javafx.scene.control.TreeCell
 import javafx.scene.control.TreeView
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
+import javafx.scene.input.MouseButton
+import javafx.scene.input.MouseEvent
+import javafx.scene.input.PickResult
 import javafx.scene.paint.Color
 import javafx.scene.text.Font
 import javafx.scene.text.FontPosture
@@ -120,6 +124,8 @@ class StudioEditorIntegrationSpec extends Specification {
 					Optional.of(highlightGate.wrap(realHighlightGate.wrap(provider.highlight().orElseThrow())))
 				}, diagnostics: {
 					provider.diagnostics().map { diagnosticGate.wrap(it) }
+				}, declaration: {
+					provider.declaration()
 				}, highlightThemes: {
 					provider.highlightThemes()
 				}] as LanguageProvider
@@ -174,6 +180,149 @@ class StudioEditorIntegrationSpec extends Specification {
 			'code-token-' + UUID.nameUUIDFromBytes(('key:' + key).getBytes('UTF-8'))
 		}
 		def session = fx { window.projectSession() }
+		def navigateWithStaleRetry = { int position, Closure arrived ->
+			boolean done = false
+			for (int attempt = 0; attempt < 3 && !done; attempt++) {
+				fx {
+					editor.moveTo(position)
+					def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+					editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.B, false, !mac, false, mac))
+				}
+				await {
+					fx {
+						arrived() || stage.scene.root.lookupAll('.label').any {
+							it.text in [
+								'The source changed. Please try navigation again.',
+								'O código mudou. Tente navegar novamente.'
+							]
+						}
+					}
+				}
+				done = fx { arrived() }
+			}
+			assert done
+		}
+		// Navigate from an unsaved buffer to a declaration in another source.
+		def navigationText = 'import { target } from @Editor:math;\nfn navigate() -> int { return target(); }\n'
+		fx { editor.replaceText(navigationText) }
+		await {
+			fx {
+				editor.text == navigationText && editor.getStyleOfChar(navigationText.lastIndexOf('target')).contains(semanticClass('pbs-function'))
+			}
+		}
+		navigateWithStaleRetry(navigationText.lastIndexOf('target') + 1) {
+			activeTab(stage)?.tooltip?.text?.contains('src/math/types.pbs')
+		}
+		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
+		await { fx { activeTab(stage).is(tab) } }
+		// Navigate to a real installed CORE source using its source identity.
+		def sdkNavigationText = 'import { Color } from @core:color; fn navigate() -> Color { return Color.rgb(1, 2, 3); }\n'
+		fx { editor.replaceText(sdkNavigationText) }
+		await {
+			fx {
+				editor.getStyleOfChar(sdkNavigationText.lastIndexOf('Color')).contains(semanticClass('pbs-struct')) || editor.getStyleOfChar(sdkNavigationText.lastIndexOf('Color')).contains(semanticClass('pbs-builtin-type'))
+			}
+		}
+		fx {
+			editor.moveTo(sdkNavigationText.lastIndexOf('Color') + 1)
+			def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.B, false, !mac, false, mac))
+		}
+		await {
+			fx {
+				def destination = activeTab(stage); def targetEditor = destination?.content?.lookup('.code-editor')
+				(targetEditor != null && !targetEditor.editable && targetEditor.text.contains('declare builtin type Color')) || stage.scene.root.lookupAll('.label').any {
+					it.text in [
+						'The source changed. Please try navigation again.',
+						'O código mudou. Tente navegar novamente.'
+					]
+				}
+			}
+		}
+		assert fx {
+			def t = activeTab(stage); def e = t?.content?.lookup('.code-editor'); t?.tooltip?.text?.startsWith('Core / color/main.pbs ·') && e != null && !e.editable && e.text.contains('declare builtin type Color') && e.caretPosition == e.text.indexOf('Color')
+		}
+		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
+		await { fx { activeTab(stage).is(tab) } }
+		// A real SDK target reached by the platform shortcut mouse gesture.
+		def gfxText = 'import { Gfx } from @sdk:gfx; fn navigate() { Gfx.clear(0); }\n'
+		fx { editor.replaceText(gfxText) }
+		await {
+			fx {
+				editor.getStyleOfChar(gfxText.lastIndexOf('Gfx')).contains(semanticClass('pbs-service'))
+			}
+		}
+		fx {
+			def observed = []
+			def observer = { MouseEvent event ->
+				observed << [event.button, event.consumed]
+			} as javafx.event.EventHandler<MouseEvent>
+			editor.addEventFilter(MouseEvent.ANY, observer)
+			def sendPress = { target, bounds, MouseButton button ->
+				double sx = (bounds.minX + bounds.maxX) / 2
+				double sy = (bounds.minY + bounds.maxY) / 2
+				def scene = target.screenToLocal(sx, sy).with { target.localToScene(it) }
+				def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+				target.fireEvent(new MouseEvent(MouseEvent.MOUSE_PRESSED, scene.x, scene.y, sx, sy,
+						button, 1, false, !mac, false, mac, button == MouseButton.PRIMARY, false,
+						button == MouseButton.SECONDARY, false, false, true, new PickResult(target, scene.x, scene.y)))
+			}
+			def glyph = editor.getCharacterBoundsOnScreen(gfxText.lastIndexOf('Gfx'), gfxText.lastIndexOf('Gfx') + 1).orElseThrow()
+			sendPress(editor, glyph, MouseButton.SECONDARY)
+			def gutter = editor.lookup('.lineno')
+			assert gutter != null
+			sendPress(gutter, gutter.localToScreen(gutter.boundsInLocal), MouseButton.PRIMARY)
+			editor.removeEventFilter(MouseEvent.ANY, observer)
+			assert observed == [
+				[MouseButton.SECONDARY, false],
+				[MouseButton.PRIMARY, false]
+			]
+			assert activeTab(stage).is(tab)
+		}
+		fx {
+			int offset = gfxText.lastIndexOf('Gfx')
+			def bounds = editor.getCharacterBoundsOnScreen(offset, offset + 1).orElseThrow()
+			double sx = (bounds.minX + bounds.maxX) / 2
+			double sy = (bounds.minY + bounds.maxY) / 2
+			def scene = editor.localToScene(editor.screenToLocal(sx, sy))
+			def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+			def propagated = []
+			def observer = { MouseEvent event ->
+				propagated << event.consumed
+			} as javafx.event.EventHandler<MouseEvent>
+			editor.addEventFilter(MouseEvent.ANY, observer)
+			editor.fireEvent(new MouseEvent(MouseEvent.MOUSE_PRESSED, scene.x, scene.y, sx, sy,
+					MouseButton.PRIMARY, 1, false, !mac, false, mac, true, false, false,
+					false, false, true, new PickResult(editor, scene.x, scene.y)))
+			editor.removeEventFilter(MouseEvent.ANY, observer)
+			assert propagated == [true]
+		}
+		await {
+			fx {
+				def destination = activeTab(stage); def targetEditor = destination?.content?.lookup('.code-editor')
+				destination?.tooltip?.text?.startsWith('SDK / gfx/main.pbs ·') && targetEditor != null && !targetEditor.editable && targetEditor.text.contains('declare service Gfx') && targetEditor.caretPosition == targetEditor.text.indexOf('Gfx', targetEditor.text.indexOf('declare service'))
+			}
+		}
+		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
+		await { fx { activeTab(stage).is(tab) } }
+		def aliasText = 'import { target as chosen } from @Editor:math; fn navigate() -> int { return chosen(); }\n'
+		fx { editor.replaceText(aliasText) }
+		await {
+			fx {
+				editor.getStyleOfChar(aliasText.lastIndexOf('chosen')).contains(semanticClass('pbs-function'))
+			}
+		}
+		navigateWithStaleRetry(aliasText.lastIndexOf('chosen') + 1) {
+			Window.windows.any {
+				it instanceof ContextMenu && it.showing && it.id == 'code-definition-targets' && it.items.size() == 2
+			}
+		}
+		fx {
+			((ContextMenu) Window.windows.find {
+				it instanceof ContextMenu && it.showing && it.id == 'code-definition-targets'
+			}).hide()
+		}
+		fx { editor.replaceText(original) }
 		assert session.documents().orElseThrow().class.name == 'p.studio.core.session.ProjectDocumentAdapter'
 		await {
 			fx {
@@ -666,6 +815,14 @@ fn project(x: float, y: float) -> Vec2 {
 		def taskId = acquired.path('result').path('structuredContent').path('value').path('taskId').asText()
 		assert taskId == activity.task().value()
 		await { fx { !editor.editable } }
+		fx {
+			editor.moveTo(changed.indexOf('value +') + 1)
+			def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.B, false, !mac, false, mac))
+		}
+		assert fx {
+			activeTab(stage).is(tab) && editor.caretPosition == changed.indexOf('value +') + 1
+		}
 		fx {
 			editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, 'x', 'x', KeyCode.UNDEFINED, false, false, false, false))
 		}

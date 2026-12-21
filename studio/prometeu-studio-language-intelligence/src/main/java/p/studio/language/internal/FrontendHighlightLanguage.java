@@ -39,7 +39,7 @@ final class FrontendHighlightLanguage implements HighlightLanguage {
                         .toList());
     }
 
-    private static FrontendSourceDocument source(HighlightSource source) {
+    static FrontendSourceDocument source(HighlightSource source) {
         return new FrontendSourceDocument(
                 source.path(),
                 source.text(),

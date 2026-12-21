@@ -16,6 +16,8 @@ public final class FrontendLanguageProvider implements LanguageProvider {
     private final FrontendSemanticPresentationSpec presentation;
     private Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics =
             Optional.empty();
+    private Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations =
+            Optional.empty();
 
     public FrontendLanguageProvider(String id, FrontendLexicalScanner scanner) {
         this(id, Optional.of(scanner));
@@ -58,6 +60,23 @@ public final class FrontendLanguageProvider implements LanguageProvider {
             p.studio.language.spi.FrontendDiagnosticRunner runner) {
         this(id, scanner, highlighter, presentation, diagnostics);
         this.runner = java.util.Objects.requireNonNull(runner);
+    }
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
+            p.studio.language.spi.FrontendDiagnosticRunner runner,
+            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations) {
+        this(id, scanner, highlighter, presentation, diagnostics, runner);
+        this.declarations = java.util.Objects.requireNonNull(declarations);
+    }
+
+    @Override
+    public Optional<p.studio.language.api.DeclarationLanguage> declaration() {
+        return declarations.map(FrontendDeclarationLanguage::new);
     }
 
     @Override

@@ -76,6 +76,28 @@ final class CodeHighlightContext implements AutoCloseable {
         return capture != null && isCurrent(snapshot) && capture.availability().complete();
     }
 
+    Optional<ProjectHighlightSource> source(HighlightSnapshot snapshot, java.nio.file.Path key) {
+        var view = current.get(snapshot.contextIdentity());
+        if (view == null || !isCurrent(snapshot)) return Optional.empty();
+        return view.sources().stream().filter(source -> source.path().equals(key)).findFirst();
+    }
+
+    Optional<ProjectHighlightView> view(HighlightSnapshot snapshot) {
+        return Optional.ofNullable(current.get(snapshot.contextIdentity()));
+    }
+
+    boolean currentAfterOpening(
+            ProjectHighlightView view,
+            ProjectHighlightSource source,
+            ProjectDocuments.Document opened) {
+        return !closed.get() && context.isCurrentAfterOpening(view, source, opened);
+    }
+
+    Optional<p.studio.api.project.SourceRevision> backingVersion(
+            p.studio.api.project.ProjectSourceReader.Request request) {
+        return closed.get() ? Optional.empty() : context.backingVersion(request);
+    }
+
     Optional<DiagnosticProjectInputs> projectInputs(HighlightSnapshot snapshot) {
         var view = current.get(snapshot.contextIdentity());
         if (view == null) return Optional.empty();

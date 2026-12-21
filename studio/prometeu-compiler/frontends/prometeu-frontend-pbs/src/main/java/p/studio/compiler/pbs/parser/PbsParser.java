@@ -101,11 +101,19 @@ public final class PbsParser {
 
     public static PresentedSource parseForPresentation(
             ReadOnlyList<PbsToken> tokens, ParseMode parseMode, Runnable checkCancelled) {
+        return parseForPresentation(tokens, FileId.none(), parseMode, checkCancelled);
+    }
+
+    public static PresentedSource parseForPresentation(
+            ReadOnlyList<PbsToken> tokens,
+            FileId fileId,
+            ParseMode parseMode,
+            Runnable checkCancelled) {
         final var names = new HashMap<Integer, PbsSemanticKind>();
         final var file =
                 new PbsParser(
                                 tokens,
-                                FileId.none(),
+                                fileId,
                                 DiagnosticSink.empty(),
                                 parseMode,
                                 names,

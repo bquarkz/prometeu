@@ -2,7 +2,11 @@
 
 ## Objetivo e estado
 
-**Plano para revisão; implementação ainda não iniciada.** Implementar navegação para declaração no novo núcleo de inteligência do Studio, usando PBS como primeiro frontend e [FINDINGS-29](FINDINGS-29.md) como base de engenharia. A consulta deve funcionar sobre o documento em memória e uma visão coerente das fontes do projeto e do CORE/SDK, sem reintroduzir o LSP no build ou no runtime.
+**Implementação integrada; limitações de validação abaixo.** A navegação para declaração usa o novo núcleo de inteligência do Studio, com PBS como primeiro frontend e [FINDINGS-29](FINDINGS-29.md) como base de engenharia. A consulta usa o documento em memória e uma visão de fontes do projeto e do CORE/SDK, sem reintroduzir o LSP no build ou no runtime.
+
+No macOS, o Spock gráfico cobre atalho em fonte local com buffer não salvo, abertura de fonte CORE real, escolha de alias e bloqueio durante controle da IA. Também cobre a navegação por evento JavaFX sintético com Cmd+clique até uma fonte SDK real, conferindo identidade apresentada, conteúdo, posição do caret e modo somente leitura; cliques secundários e na margem não são consumidos pelo filtro de navegação. O clique nativo pelo Robot não foi validado: a janela de teste não obteve foco do sistema. Não foram executados testes gráficos em Linux ou Windows.
+
+Durante a investigação da falha intermitente na abertura do CORE, confirmou-se que a gravação do estado privado em `.studio/` invalidava indevidamente a visão de análise, mesmo sem alteração dos fontes. A projeção de análise agora ignora essa árvore na raiz, mantendo a observação de fontes, SDK e assets; uma revisão de saúde do VFS também detecta perda e recuperação do watcher entre leituras. O teste gráfico abriu o CORE sem repetição automática. A execução que falhou anteriormente não registrou qual verificação rejeitou a navegação, portanto não é possível afirmar que essa era a única causa da intermitência. Resultados obsoletos continuam rejeitados. Chamadas cujo overload não puder ser confirmado pelo contexto semântico disponível permanecem sem destino confirmado.
 
 O Studio mantém uma linguagem por projeto e uma única aba por fonte. A nova capacidade deve ser opcional por linguagem. Esta fatia não implementa busca de referências, completion, rename, correções automáticas ou navegação de fontes geradas/assets cuja origem ainda não possa ser identificada com segurança.
 

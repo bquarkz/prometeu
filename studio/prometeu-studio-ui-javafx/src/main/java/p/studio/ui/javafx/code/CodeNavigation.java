@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -22,11 +23,14 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.input.ContextMenuEvent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.TwoDimensional.Bias;
 import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.project.SourceRevision;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectLanguageService.DefinitionResult;
 import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
@@ -60,10 +64,24 @@ final class CodeNavigation {
             String sourceText,
             int anchor,
             int caret,
-            Point2D scroll) {
-        static Location capture(Document document) {
+            Point2D scroll,
+            ProjectDocuments.Document revision,
+            Optional<SourceRevision> backingVersion) {
+        Location(
+                String id,
+                ProjectSourceReader.Request request,
+                String text,
+                String sourceText,
+                int anchor,
+                int caret,
+                Point2D scroll) {
+            this(id, request, text, sourceText, anchor, caret, scroll, null, Optional.empty());
+        }
+
+        static Location capture(Document document, CodeNavigationVersionLookup versions) {
             if (document == null || document.request() == null) return null;
             final var area = document.area();
+            final var revision = document.navigationRevision();
             return new Location(
                     document.id(),
                     document.request(),
@@ -73,16 +91,32 @@ final class CodeNavigation {
                     area.getCaretPosition(),
                     new Point2D(
                             area.estimatedScrollXProperty().getValue(),
-                            area.estimatedScrollYProperty().getValue()));
+                            area.estimatedScrollYProperty().getValue()),
+                    revision,
+                    revision == null || revision.path() == null
+                            ? Optional.empty()
+                            : versions.lookup(document.request(), document.id(), revision.path()));
         }
     }
 
     @FunctionalInterface
     interface DefinitionQuery {
         CompletionStage<DefinitionResult> resolve(Position position, BooleanSupplier cancelled);
+
+        default boolean current() {
+            return true;
+        }
+
+        default boolean currentAfterOpening(String sourceId, ProjectDocuments.Document opened) {
+            return false;
+        }
+
+        default boolean accepts(String sourceId, ProjectSourceReader.Snapshot snapshot) {
+            return true;
+        }
     }
 
-    private static final class Pending {
+    private final class Pending {
         final Document origin;
         final Location location;
         final ProjectDocuments.Document revision;
@@ -94,10 +128,13 @@ final class CodeNavigation {
         boolean choosing;
         boolean verifyConsultation;
         boolean fromInspector;
+        DefinitionQuery operation;
+        String openingId;
+        Location expectedHistory;
 
         Pending(Document origin, Node owner, Point2D screen) {
             this.origin = origin;
-            this.location = Location.capture(origin);
+            this.location = Location.capture(origin, versionLookup);
             this.revision = origin == null ? null : origin.navigationRevision();
             this.context = origin == null ? null : origin.navigationContext();
             this.owner = owner;
@@ -120,6 +157,23 @@ final class CodeNavigation {
     private Executor executor;
     private long generation;
     private boolean visible;
+    private CodeNavigationVersionLookup versionLookup = (request, id, path) -> Optional.empty();
+
+    void versionLookup(CodeNavigationVersionLookup lookup) {
+        versionLookup = Objects.requireNonNull(lookup);
+    }
+
+    private BooleanSupplier allowed = () -> true;
+
+    void allowed(BooleanSupplier allowed) {
+        this.allowed = Objects.requireNonNull(allowed);
+        refreshButtons();
+    }
+
+    void accessChanged() {
+        if (!allowed.getAsBoolean()) cancel();
+        refreshButtons();
+    }
 
     CodeNavigation(
             AppearanceContext appearance,
@@ -170,6 +224,41 @@ final class CodeNavigation {
     void observe(Document document, Supplier<DefinitionQuery> query) {
         final var area = document.area();
         area.addEventFilter(
+                KeyEvent.KEY_PRESSED,
+                event -> {
+                    if (!event.isShortcutDown()
+                            || event.getCode() != KeyCode.B
+                            || event.isAltDown()
+                            || event.isShiftDown()) return;
+                    event.consume();
+                    cancel();
+                    if (!visible
+                            || !allowed.getAsBoolean()
+                            || active.get() != document
+                            || executor == null) return;
+                    var operation = query.get();
+                    if (operation == null) {
+                        report(DefinitionStatus.UNSUPPORTED);
+                        return;
+                    }
+                    int caret = area.getCaretPosition();
+                    var offset = area.offsetToPosition(caret, Bias.Forward);
+                    var point =
+                            area.getCaretBounds()
+                                    .map(bounds -> new Point2D(bounds.getMinX(), bounds.getMaxY()))
+                                    .orElseGet(() -> {
+                                        var bounds = area.localToScreen(area.getBoundsInLocal());
+                                        return bounds == null
+                                                ? null
+                                                : new Point2D(bounds.getMinX(), bounds.getMinY());
+                                    });
+                    resolve(
+                            document,
+                            operation,
+                            new Position(offset.getMajor(), offset.getMinor()),
+                            point);
+                });
+        area.addEventFilter(
                 MouseEvent.ANY,
                 new EventHandler<MouseEvent>() {
                     private MouseButton gesture;
@@ -181,17 +270,14 @@ final class CodeNavigation {
                             gesture = null;
                             suppressMenu = false;
                             final var button = event.getButton();
-                            if (!event.isControlDown()
-                                    || button != MouseButton.PRIMARY
-                                            && !(MAC && button == MouseButton.SECONDARY)) {
+                            if (!event.isShortcutDown() || button != MouseButton.PRIMARY) {
                                 if (event.getButton() != MouseButton.NONE) cancel();
                                 return;
                             }
-                            gesture = button;
-                            suppressMenu = true;
-                            event.consume();
-                            cancel();
-                            if (!visible || active.get() != document || executor == null) return;
+                            if (!visible
+                                    || !allowed.getAsBoolean()
+                                    || active.get() != document
+                                    || executor == null) return;
                             final var local =
                                     area.sceneToLocal(event.getSceneX(), event.getSceneY());
                             final var hit =
@@ -215,6 +301,10 @@ final class CodeNavigation {
                                                     bounds.contains(
                                                             event.getScreenX(), event.getScreenY()))
                                             .isEmpty()) return;
+                            gesture = button;
+                            suppressMenu = true;
+                            event.consume();
+                            cancel();
                             final var offset = area.offsetToPosition(start, Bias.Forward);
                             final var position = new Position(offset.getMajor(), offset.getMinor());
                             final var operation = query.get();
@@ -260,6 +350,7 @@ final class CodeNavigation {
     private void resolve(
             Document source, DefinitionQuery operation, Position position, Point2D screen) {
         final var next = new Pending(source, source.area(), screen);
+        next.operation = operation;
         if (next.location == null) {
             report(DefinitionStatus.UNSUPPORTED);
             return;
@@ -269,7 +360,7 @@ final class CodeNavigation {
 
     void resolveDeclaration(Function<BooleanSupplier, CompletionStage<DefinitionResult>> query) {
         cancel();
-        if (!visible || executor == null) {
+        if (!visible || !allowed.getAsBoolean() || executor == null) {
             report(DefinitionStatus.UNSUPPORTED);
             return;
         }
@@ -298,15 +389,17 @@ final class CodeNavigation {
                     .whenComplete((result, failure) ->
                             Platform.runLater(() -> {
                                 if (!current(next)) {
-                                    if (pending == next) finish(next);
+                                    if (pending == next) {
+                                        boolean stale =
+                                                next.operation != null && !next.operation.current();
+                                        finish(next);
+                                        if (stale) report(DefinitionStatus.STALE);
+                                    }
                                     return;
                                 }
                                 if (failure != null || result == null) {
                                     finish(next);
-                                    report(
-                                            unwrap(failure) instanceof CancellationException
-                                                    ? DefinitionStatus.STALE
-                                                    : DefinitionStatus.UNAVAILABLE);
+                                    report(failureStatus(failure));
                                 } else if (result.intent() == NavigationIntent.USAGES
                                         && (result.status() == DefinitionStatus.FOUND
                                                 || result.status() == DefinitionStatus.NO_RESULT)) {
@@ -320,14 +413,17 @@ final class CodeNavigation {
                                     choose(next, result.targets(), false);
                                 }
                             }));
-        } catch (RuntimeException unavailable) {
+        } catch (RuntimeException failure) {
             finish(next);
-            report(DefinitionStatus.UNAVAILABLE);
+            report(failureStatus(failure));
         }
     }
 
-    private static Throwable unwrap(Throwable failure) {
-        return failure instanceof CompletionException ? failure.getCause() : failure;
+    static DefinitionStatus failureStatus(Throwable failure) {
+        while (failure instanceof CompletionException && failure.getCause() != null)
+            failure = failure.getCause();
+        if (failure instanceof CancellationException) return DefinitionStatus.STALE;
+        return failure == null ? DefinitionStatus.UNAVAILABLE : DefinitionStatus.FAILED;
     }
 
     private void choose(Pending next, List<DefinitionTarget> targets, boolean usages) {
@@ -365,7 +461,9 @@ final class CodeNavigation {
                     next.choosing = false;
                     visit(next, target);
                 } else if (pending == next) {
+                    boolean stale = next.operation != null && !next.operation.current();
                     finish(next);
+                    if (stale) report(DefinitionStatus.STALE);
                 }
             });
             chooser.getItems().add(item);
@@ -395,7 +493,7 @@ final class CodeNavigation {
 
     void visitLine(int line) {
         cancel();
-        if (!visible) return;
+        if (!visible || !allowed.getAsBoolean()) return;
         var next = new Pending(active.get(), null, null);
         if (next.location == null || line < 0 || line >= next.origin.area().getParagraphs().size())
             return;
@@ -424,7 +522,7 @@ final class CodeNavigation {
 
     void visitSymbol(DefinitionTarget target) {
         cancel();
-        if (!visible) return;
+        if (!visible || !allowed.getAsBoolean()) return;
         var next = new Pending(active.get(), null, null);
         next.verifyConsultation = true;
         pending = next;
@@ -483,7 +581,9 @@ final class CodeNavigation {
                                                 null,
                                                 location.anchor(),
                                                 location.caret(),
-                                                location.scroll()))
+                                                location.scroll(),
+                                                location.revision(),
+                                                location.backingVersion()))
                         .toList();
         history.clear();
         history.addAll(updated);
@@ -500,8 +600,25 @@ final class CodeNavigation {
     private void history(ArrayDeque<Location> from, ArrayDeque<Location> to) {
         cancel();
         final var location = from.peekLast();
-        if (!visible || location == null) return;
+        if (!visible || !allowed.getAsBoolean() || location == null) return;
+        var existing = lookup.apply(location.id());
+        var existingRevision = existing == null ? null : existing.navigationRevision();
+        boolean sameBinding =
+                location.revision() != null && location.revision().equals(existingRevision);
+        var currentVersion =
+                location.revision() == null || location.revision().path() == null
+                        ? Optional.<SourceRevision>empty()
+                        : versionLookup.lookup(
+                                location.request(), location.id(), location.revision().path());
+        if (!CodeNavigationHistory.accepts(
+                location.revision(), existingRevision, location.backingVersion(), currentVersion)) {
+            from.removeLast();
+            refreshButtons();
+            report(DefinitionStatus.STALE);
+            return;
+        }
         final var next = new Pending(active.get(), null, null);
+        if (!sameBinding) next.expectedHistory = location;
         pending = next;
         notice.accept(null);
         open(
@@ -536,16 +653,24 @@ final class CodeNavigation {
         } else {
             // The request is accepted only with the exact source identity and text used for
             // resolution.
+            next.openingId = destination.id();
             opener.open(
                     destination.request(),
                     () -> current(next),
                     () -> next.cancelled,
-                    snapshot -> accepts(destination, snapshot),
+                    snapshot ->
+                            (next.operation == null
+                                    ? accepts(destination, snapshot)
+                                    : snapshot.id().equals(destination.id())
+                                            && normalized(snapshot.text())
+                                                    .equals(destination.text())
+                                            && next.operation.accepts(destination.id(), snapshot)),
                     status -> {
                         if (pending != next || next.cancelled) return;
                         // Opening from empty history may have admitted and selected the first tab.
-                        if (next.origin != null && !current(next)) {
+                        if (!current(next)) {
                             finish(next);
+                            report(DefinitionStatus.STALE);
                             return;
                         }
                         if (status == DefinitionStatus.FOUND) {
@@ -619,9 +744,28 @@ final class CodeNavigation {
     }
 
     private boolean current(Pending request) {
+        var opened = request.openingId == null ? null : lookup.apply(request.openingId);
+        boolean validOperation =
+                request.operation == null
+                        || request.operation.current()
+                        || opened != null
+                                && request.operation.currentAfterOpening(
+                                        request.openingId, opened.navigationRevision());
+        boolean validHistory =
+                request.expectedHistory == null
+                        || request.expectedHistory
+                                .backingVersion()
+                                .equals(
+                                        versionLookup.lookup(
+                                                request.expectedHistory.request(),
+                                                request.expectedHistory.id(),
+                                                request.expectedHistory.revision().path()));
         return pending == request
                 && !request.cancelled
                 && visible
+                && allowed.getAsBoolean()
+                && validOperation
+                && validHistory
                 && active.get() == request.origin
                 && (request.origin == null
                         || Objects.equals(request.revision, request.origin.navigationRevision())
@@ -642,6 +786,15 @@ final class CodeNavigation {
         if (pending != null) finish(pending);
     }
 
+    void cancelStale() {
+        // Admission of a destination can itself publish document and VFS events. The
+        // opening callback revalidates the captured context, including that admission.
+        if (pending != null && pending.openingId != null) return;
+        boolean hadPending = pending != null;
+        cancel();
+        if (hadPending) report(DefinitionStatus.STALE);
+    }
+
     private void finish(Pending request) {
         pending = null;
         request.cancelled = true;
@@ -650,7 +803,7 @@ final class CodeNavigation {
     }
 
     private void refreshButtons() {
-        canBack.set(visible && !back.isEmpty());
-        canForward.set(visible && !forward.isEmpty());
+        canBack.set(visible && allowed.getAsBoolean() && !back.isEmpty());
+        canForward.set(visible && allowed.getAsBoolean() && !forward.isEmpty());
     }
 }

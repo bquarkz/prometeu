@@ -70,6 +70,10 @@ final class ProjectDocumentBinding implements ProjectDocuments.Editor {
         return document;
     }
 
+    UUID bindingId() {
+        return binding;
+    }
+
     @Override
     public Document snapshot() {
         return translate(document.snapshot());
