@@ -6,7 +6,7 @@ import java.util.*;
 import java.util.Collections;
 import java.util.function.Function;
 import p.studio.AppMode;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.messages.FrontendPhaseContext;
@@ -213,8 +213,18 @@ final class PbsModuleAssemblyService {
                                             ReadOnlyList.wrap(unit.barrels)),
                                     nameTable)));
             var files = ReadOnlyList.wrap(parsedSourceFiles);
-            var scopes = semanticContexts.build(files, moduleTable, siblings);
-            var mixins = PBSFrontendPhaseService.mixins(files, scopes, moduleTable, diagnostics);
+            var liveModules = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>();
+            modulesByCoordinates.forEach((key, unit) ->
+                    liveModules.add(
+                            new PbsModuleVisibilityValidator.ModuleUnit(
+                                    key,
+                                    ReadOnlyList.wrap(unit.sources),
+                                    ReadOnlyList.wrap(unit.barrels))));
+            var exports =
+                    PbsPublicExports.capture(
+                            ReadOnlyList.wrap(liveModules), moduleTable, nameTable, () -> {});
+            var scopes = semanticContexts.build(files, moduleTable, siblings, exports, () -> {});
+            var mixins = PbsFrontendPhaseService.mixins(files, scopes, moduleTable, diagnostics);
             var bindings =
                     PbsSceneBindings.generate(
                             files, moduleTable, mixins, ctx.feSurfaceContext(), diagnostics);
@@ -307,7 +317,7 @@ final class PbsModuleAssemblyService {
         final var inventory =
                 ProjectOrganization.fromAdmittedSources(project, List.copyOf(sources.values()));
         final var organization =
-                PBSDefinitions.PBS.getProjectPolicy().orElseThrow().describe(inventory, () -> {});
+                PbsDefinitions.PBS.getProjectPolicy().orElseThrow().describe(inventory, () -> {});
         final var units = new HashSet<ProjectOrganization.GroupKey>();
         for (final var group : organization.groups()) {
             if (group.kind() == ProjectOrganization.GroupKind.UNIT

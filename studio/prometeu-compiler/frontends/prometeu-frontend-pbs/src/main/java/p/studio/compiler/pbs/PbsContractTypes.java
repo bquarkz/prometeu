@@ -30,6 +30,7 @@ public final class PbsContractTypes {
     private final List<PbsAst.ImplementsDecl> implementations = new ArrayList<>();
     private final Set<String> reported = new HashSet<>();
     private final DiagnosticSink diagnostics;
+    private final Runnable check;
     private final PbsInstantiationBudget sharedBudget;
     private long keyChars;
     private int work;
@@ -48,12 +49,23 @@ public final class PbsContractTypes {
             ReadOnlyList<PbsAst.TopDecl> supplemental,
             DiagnosticSink diagnostics,
             PbsInstantiationBudget sharedBudget) {
+        this(ast, supplemental, diagnostics, sharedBudget, () -> {});
+    }
+
+    public PbsContractTypes(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            DiagnosticSink diagnostics,
+            PbsInstantiationBudget sharedBudget,
+            Runnable check) {
         this.diagnostics = diagnostics;
+        this.check = check;
         this.sharedBudget = sharedBudget;
         supplemental.forEach(this::index);
         ast.topDecls().forEach(this::index);
         for (var imported : ast.imports())
             for (var item : imported.items()) {
+                check.run();
                 if (item.alias() != null
                         && !item.alias().isBlank()
                         && !declarations.containsKey(item.alias())) {
@@ -64,6 +76,7 @@ public final class PbsContractTypes {
     }
 
     public void index(PbsAst.TopDecl declaration) {
+        check.run();
         if (declaration instanceof PbsAst.TypeBindingDecl binding) {
             index(binding.declaration());
             declarations.put(binding.name(), binding.declaration());
@@ -299,6 +312,7 @@ public final class PbsContractTypes {
     public void validate(PbsAst.File ast) {
         try {
             for (var declaration : ast.topDecls()) {
+                check.run();
                 activeDeclaration = declaration;
                 if (declaration instanceof PbsAst.ContractDecl contract) {
                     var parameters = new HashSet<String>();

@@ -55,9 +55,12 @@ public final class PbsArenaRomAuthoring {
 
     public PbsArenaRomAuthoring(
             Path projectRoot, FESurfaceContext surface, ArenaBehaviourProvider behaviours) {
+        this(surface, ProjectSceneFiles.list(projectRoot, behaviours));
+    }
+
+    public PbsArenaRomAuthoring(FESurfaceContext surface, List<EditorScene> scenes) {
         this.surface = surface;
-        ProjectSceneFiles.list(projectRoot, behaviours)
-                .forEach(arena -> arenas.put(arena.name(), arena));
+        scenes.forEach(arena -> arenas.put(arena.name(), arena));
         surface.assets()
                 .forEach(asset -> {
                     usedIds.add(asset.assetId());

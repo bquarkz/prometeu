@@ -49,6 +49,34 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
         return project(load(checkCancelled), Optional.of(sourceId), checkCancelled).member();
     }
 
+    java.util.Map<String, InstalledMember> findSources(
+            java.util.Set<String> sourceIds, Runnable checkCancelled) throws IOException {
+        var modules = load(checkCancelled);
+        project(modules, Optional.empty(), checkCancelled);
+        var members = new java.util.HashMap<String, InstalledMember>();
+        for (var module : modules) {
+            checkCancelled.run();
+            var family = Family.valueOf(module.family().name());
+            var base = moduleId(family, module.pathSegments());
+            var prefix = String.join("/", module.pathSegments());
+            for (var source : module.sources()) {
+                checkCancelled.run();
+                var id = appendId(base + ":source", source.name());
+                if (!sourceIds.contains(id)) continue;
+                var path = prefix.isEmpty() ? source.name() : prefix + "/" + source.name();
+                members.put(
+                        id,
+                        new InstalledMember(
+                                family,
+                                path,
+                                source.opener(),
+                                new InstalledSelection(
+                                        module.family(), module.pathSegments(), source.name())));
+            }
+        }
+        return java.util.Map.copyOf(members);
+    }
+
     public Optional<InstalledSelection> installedSelection(String sourceId, Runnable checkCancelled)
             throws IOException {
         return findSource(sourceId, checkCancelled)

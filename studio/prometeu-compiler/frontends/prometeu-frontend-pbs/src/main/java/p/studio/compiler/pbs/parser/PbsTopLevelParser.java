@@ -41,12 +41,20 @@ final class PbsTopLevelParser {
             }
 
             if (cursor.match(PbsTokenKind.FN)) {
-                topDecls.add(declarationParser.parseFunction(cursor.previous(), pendingAttributes));
+                var start = cursor.previous();
+                if (!cursor.check(PbsTokenKind.IDENTIFIER)
+                        && !cursor.check(PbsTokenKind.NEW)
+                        && !cursor.check(PbsTokenKind.OK))
+                    topDecls.add(declarationParser.missingName(start, "function"));
+                else topDecls.add(declarationParser.parseFunction(start, pendingAttributes));
                 continue;
             }
 
             if (cursor.check(PbsTokenKind.IDENTIFIER) && "rom".equals(cursor.peek().lexeme())) {
-                topDecls.add(declarationParser.parseRom(cursor.advance(), pendingAttributes));
+                var start = cursor.advance();
+                if (!cursor.check(PbsTokenKind.IDENTIFIER))
+                    topDecls.add(declarationParser.missingName(start, "ROM model"));
+                else topDecls.add(declarationParser.parseRom(start, pendingAttributes));
                 continue;
             }
 

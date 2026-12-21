@@ -348,6 +348,7 @@ final class PbsExprPrimaryParser {
                 ReadOnlyList.wrap(arguments),
                 explicitType,
                 diamond,
+                context.span(typeName.start(), typeName.end()),
                 context.span(newToken.start(), close.end()));
     }
 

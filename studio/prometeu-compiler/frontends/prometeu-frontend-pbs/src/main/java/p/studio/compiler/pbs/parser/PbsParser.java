@@ -31,9 +31,23 @@ public final class PbsParser {
             final DiagnosticSink diagnostics,
             final ParseMode parseMode,
             final Map<Integer, PbsSemanticKind> presentation) {
+        this(tokens, fileId, diagnostics, parseMode, presentation, () -> {});
+    }
+
+    private PbsParser(
+            final ReadOnlyList<PbsToken> tokens,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            final ParseMode parseMode,
+            final Map<Integer, PbsSemanticKind> presentation,
+            final Runnable checkCancelled) {
         this.context =
                 new PbsParserContext(
-                        new PbsTokenCursor(tokens), fileId, diagnostics, parseMode, presentation);
+                        new PbsTokenCursor(tokens, checkCancelled),
+                        fileId,
+                        diagnostics,
+                        parseMode,
+                        presentation);
         this.cursor = context.cursor();
 
         final var exprParser = new PbsExprParser(context, this::parseExpressionSurfaceBlock);
@@ -70,11 +84,32 @@ public final class PbsParser {
         return new PbsParser(tokens, fileId, diagnostics, parseMode, null).parseFile();
     }
 
+    public static PbsAst.File parse(
+            final ReadOnlyList<PbsToken> tokens,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            final ParseMode parseMode,
+            final Runnable checkCancelled) {
+        return new PbsParser(tokens, fileId, diagnostics, parseMode, null, checkCancelled)
+                .parseFile();
+    }
+
     public static PresentedSource parseForPresentation(
             ReadOnlyList<PbsToken> tokens, ParseMode parseMode) {
+        return parseForPresentation(tokens, parseMode, () -> {});
+    }
+
+    public static PresentedSource parseForPresentation(
+            ReadOnlyList<PbsToken> tokens, ParseMode parseMode, Runnable checkCancelled) {
         final var names = new HashMap<Integer, PbsSemanticKind>();
         final var file =
-                new PbsParser(tokens, FileId.none(), DiagnosticSink.empty(), parseMode, names)
+                new PbsParser(
+                                tokens,
+                                FileId.none(),
+                                DiagnosticSink.empty(),
+                                parseMode,
+                                names,
+                                checkCancelled)
                         .parseFile();
         return new PresentedSource(file, Map.copyOf(names));
     }

@@ -12,3 +12,7 @@ the task as complete.
 
 Do not modify formatter configuration or suppress formatting
 violations to accommodate newly generated code.
+
+## Java naming
+
+Use PascalCase for acronyms in Java type names, for example `PbsFrontendProvider`.

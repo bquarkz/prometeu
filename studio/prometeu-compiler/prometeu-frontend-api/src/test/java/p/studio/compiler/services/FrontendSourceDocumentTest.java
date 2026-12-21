@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class FrontendSourceDocumentTest {
@@ -34,5 +36,60 @@ class FrontendSourceDocumentTest {
                                 true,
                                 context)
                         .revision());
+    }
+
+    @Test
+    void moduleCoordinatesAreImmutableAndUnknownIsDistinctFromRoot() {
+        var context = new FrontendEditorialContext(null, null, null);
+        var segments = new ArrayList<>(List.of("graphics"));
+        var source =
+                new FrontendSourceDocument(
+                        Path.of("/project/a.pbs"),
+                        "",
+                        "project",
+                        "a.pbs",
+                        "pbs",
+                        false,
+                        context,
+                        List.of(),
+                        "",
+                        "game",
+                        segments);
+        segments.clear();
+        assertEquals(List.of("graphics"), source.modulePath());
+        assertThrows(UnsupportedOperationException.class, () -> source.modulePath().clear());
+        var unknown =
+                new FrontendSourceDocument(
+                        Path.of("/project/a.pbs"), "", "project", "a.pbs", "pbs", false, context);
+        assertNull(unknown.moduleProject());
+        var root =
+                new FrontendSourceDocument(
+                        Path.of("/project/a.pbs"),
+                        "",
+                        "project",
+                        "a.pbs",
+                        "pbs",
+                        false,
+                        context,
+                        List.of(),
+                        "",
+                        "game",
+                        List.of());
+        assertEquals("game", root.moduleProject());
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new FrontendSourceDocument(
+                                Path.of("/project/a.pbs"),
+                                "",
+                                "project",
+                                "a.pbs",
+                                "pbs",
+                                false,
+                                context,
+                                List.of(),
+                                "",
+                                null,
+                                List.of("graphics")));
     }
 }

@@ -22,8 +22,26 @@ public interface FrontendProvider {
                         + " does not provide a ROM authoring adapter");
     }
 
+    /** Project authoring using only the captured editorial source revisions. */
+    default FESurfaceContext projectAuthoredRom(
+            Path projectRoot, FESurfaceContext surface, List<FrontendSourceDocument> sources) {
+        throw new UnsupportedOperationException("Captured authoring projection is not available");
+    }
+
     default List<DataModel> dataModels(List<Path> projects, int stdlib, AppMode target) {
         return List.of();
+    }
+
+    default Optional<FrontendDiagnosticProvider> diagnosticProvider() {
+        return Optional.empty();
+    }
+
+    default Optional<FrontendHighlightProvider> highlightProvider() {
+        return Optional.empty();
+    }
+
+    default Optional<FrontendLexicalScanner> lexicalScanner() {
+        return Optional.empty();
     }
 
     default Optional<FrontendLanguageService> languageService() {

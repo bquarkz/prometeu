@@ -1,5 +1,30 @@
 # Local VFS
 
+## Tests
+
+Run the unit and integration suites directly from the repository root with JDK 25:
+
+```sh
+./studio/gradlew -p studio :prometeu-vfs:test
+./integration-tests/gradlew -p integration-tests vfsTest
+```
+
+Both suites use the host filesystem and do not require Docker. See the
+[integration test guide](../../integration-tests/README.md) for Studio and desktop tests.
+
+## Implementation
+
+`LocalVfs` coordinates snapshots and serializes operations. `LocalVfsMutations`
+contains the write, create, move and delete protocols; it runs under the
+coordinator's monitor. `LocalVfsScanner`, `LocalVfsPaths` and `LocalVfsWatcher`
+handle filesystem traversal, path checks and change observation respectively.
+`LocalVfsStaging` and `LocalVfsAccessAttributes` manage staged writes.
+
+`CatalogVfs` owns catalogue snapshots and revision checks. `CatalogVfsLoading`
+performs catalogue I/O and validation; `CatalogVfsEvents` delivers changes in
+order. Catalogue I/O runs outside the snapshot monitor, and event callbacks run
+outside it as well.
+
 `p.vfs.api.Vfs` is independent of Studio and language services. `LocalVfs.open` opens a local root; `LocalVfsOptions` configures the content cache, degraded retry interval and safety scan interval. The default cache is 64 MiB. Snapshots and entries are immutable. Paths are normalized paths relative to the root. Links are represented, but not followed intentionally; this implementation is not a security sandbox against a hostile process racing path resolution.
 
 `observe` returns a baseline and registers a listener in the same serialized operation. Events carry a complete snapshot, may coalesce intermediate disk states, and run in order on a separate delivery thread. One listener cannot prevent delivery to others by throwing. Delivery is sequential through an unbounded queue: a slow listener delays other listeners and can cause snapshots to accumulate in memory. Closing a subscription prevents future deliveries, but a callback already selected or executing can still run. VFS close cancels pending delivery and signals scans to stop; a callback already executing or a filesystem call blocked in the operating system may continue. Calls after closing are rejected.

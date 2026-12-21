@@ -60,10 +60,21 @@ public final class PbsDeclarationSemanticsValidator {
             final ModuleId currentModuleId,
             final ReadOnlyList<PbsFrontendCompiler.ImportedGlobalSurface> importedGlobals,
             final DiagnosticSink diagnostics) {
+        validate(ast, sourceKind, currentModuleId, importedGlobals, diagnostics, () -> {});
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            SourceKind sourceKind,
+            ModuleId currentModuleId,
+            ReadOnlyList<PbsFrontendCompiler.ImportedGlobalSurface> importedGlobals,
+            DiagnosticSink diagnostics,
+            Runnable check) {
         final var binder = new PbsNamespaceBinder(nameTable, diagnostics);
         final var interfaceModule = sourceKind == SourceKind.SDK_INTERFACE;
 
         for (final var topDecl : ast.topDecls()) {
+            check.run();
             final var declarationDiagnostics =
                     PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics);
             final var rules = new PbsDeclarationRuleValidator(nameTable, declarationDiagnostics);

@@ -102,6 +102,11 @@ public final class CodeWorkspace extends BorderPane {
     private final CodeSplit columns = new CodeSplit("code-split", Orientation.HORIZONTAL);
     private final BorderPane editorColumn = new BorderPane();
     private final CodeDocuments canvas;
+
+    public void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
+        canvas.setLanguageCatalog(catalog);
+    }
+
     private final DebugInspectionView debugInspection;
     private boolean debugSourcesNeedRebinding;
     private final CodeDocumentDiagnostics documentDiagnostics = new CodeDocumentDiagnostics();
@@ -1986,12 +1991,26 @@ public final class CodeWorkspace extends BorderPane {
     }
 
     /** Save feedback receives a message key or null to clear the previous document notice. */
+    /** Transitional handoff prompt; remove when automation confirmation is owned by the editor. */
+    public java.util.concurrent.CompletionStage<Boolean> confirmHandoffLineEndings(
+            java.util.List<String> paths) {
+        return canvas.confirmHandoffLineEndings(paths);
+    }
+
+    public void configureInstalledSources(ProjectSourceReader reader, Executor executor) {
+        canvas.configureInstalledSources(reader, executor, this::showDocumentOpenFailure);
+    }
+
     public void configureDocumentEditing(
             Executor executor,
             javafx.stage.Window owner,
             Supplier<AppearanceContext> dialogs,
             Consumer<String> saveFeedback) {
         canvas.configureEditing(executor, owner, dialogs, saveFeedback);
+    }
+
+    public void configureHighlightContext(p.studio.api.session.ProjectHighlightContext context) {
+        canvas.configureHighlightContext(context);
     }
 
     public void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {
@@ -2152,7 +2171,8 @@ public final class CodeWorkspace extends BorderPane {
                                 null,
                                 prepared.language,
                                 prepared.displayed,
-                                binding == null,
+                                binding == null
+                                        || source.origin() != ProjectSourceReader.Origin.PROJECT,
                                 source.origin()),
                         reference,
                         preferredOrder,

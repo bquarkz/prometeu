@@ -596,6 +596,58 @@ class PbsParserTest {
     }
 
     @Test
+    void shouldRecoverMissingTopLevelNamesWithoutSwallowingFollowingFunctions() {
+        for (var prefix :
+                new String[] {
+                    "declare struct",
+                    "declare mixin",
+                    "declare contract",
+                    "declare service",
+                    "declare error",
+                    "declare enum",
+                    "declare global",
+                    "declare const",
+                    "fn",
+                    "rom"
+                }) {
+            for (var suffix : new String[] {" ", " {} ", " (x: int) { fn hidden() {} } "}) {
+                var source = prefix + suffix + "fn after() {}";
+                var diagnostics = DiagnosticSink.empty();
+                var fileId = new FileId(0);
+                var ast =
+                        PbsParser.parse(
+                                PbsLexer.lex(source, fileId, diagnostics), fileId, diagnostics);
+                assertEquals(2, ast.topDecls().size(), source);
+                var invalid = assertInstanceOf(PbsAst.InvalidDecl.class, ast.topDecls().get(0));
+                var function = assertInstanceOf(PbsAst.FunctionDecl.class, ast.topDecls().get(1));
+                assertEquals("after", function.name(), source);
+                assertTrue(invalid.span().getEnd() <= function.span().getStart(), source);
+                assertTrue(
+                        diagnostics.stream()
+                                .anyMatch(d ->
+                                        d.getCode()
+                                                .equals(ParseErrors.E_PARSE_EXPECTED_TOKEN.name())),
+                        source);
+            }
+        }
+    }
+
+    @Test
+    void shouldKeepByteOffsetsWhenRecoveringAfterUnicodeText() {
+        var source = "declare service { fn café() {} } fn after() {}";
+        var diagnostics = DiagnosticSink.empty();
+        var fileId = new FileId(0);
+        var ast = PbsParser.parse(PbsLexer.lex(source, fileId, diagnostics), fileId, diagnostics);
+        assertEquals(2, ast.topDecls().size());
+        assertInstanceOf(PbsAst.InvalidDecl.class, ast.topDecls().get(0));
+        assertEquals(
+                source.substring(0, source.indexOf("fn after"))
+                        .getBytes(StandardCharsets.UTF_8)
+                        .length,
+                ast.topDecls().get(1).span().getStart());
+    }
+
+    @Test
     void shouldRecoverWithInvalidDeclarationNode() {
         final var source =
                 """

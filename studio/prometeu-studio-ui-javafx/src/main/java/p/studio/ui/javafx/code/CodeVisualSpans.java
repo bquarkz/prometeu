@@ -5,6 +5,7 @@ import static org.fxmisc.richtext.model.TwoDimensional.Bias.Forward;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.StyleSpans;
@@ -16,7 +17,7 @@ final class CodeVisualSpans {
     private CodeVisualSpans() {}
 
     static void apply(CodeArea area, List<CodeMarkup.Span> highlights) {
-        apply(area, highlights, List.of());
+        apply(area, highlights, List.of(), null, false);
     }
 
     static void apply(
@@ -29,6 +30,15 @@ final class CodeVisualSpans {
             List<CodeMarkup.Span> highlights,
             List<CodeMarkup.Span> diagnostics,
             Runnable updateStylesheet) {
+        apply(area, highlights, diagnostics, updateStylesheet, true);
+    }
+
+    private static void apply(
+            CodeArea area,
+            List<CodeMarkup.Span> highlights,
+            List<CodeMarkup.Span> diagnostics,
+            Runnable updateStylesheet,
+            boolean replaceDiagnostics) {
         var updates = new ArrayList<StyleUpdate>();
         int length = area.getLength();
         if (length > 0) {
@@ -46,6 +56,11 @@ final class CodeVisualSpans {
                                                             : List.of(
                                                                     token.iterator().next(),
                                                                     issue.iterator().next()));
+            desired =
+                    desired.overlay(
+                            area.getStyleSpans(0, length),
+                            (replacement, existing) ->
+                                    mergeStyles(replacement, existing, replaceDiagnostics));
             var position = desired.offsetToPosition(0, Forward);
             Position changedStart = null;
             Position changedEnd = null;
@@ -92,6 +107,157 @@ final class CodeVisualSpans {
                         }
                     });
         }
+    }
+
+    static void clearLexicalSuffix(CodeArea area, int start) {
+        int length = area.getLength();
+        if (start <= 0 || start >= length) return;
+        var builder = new StyleSpansBuilder<Collection<String>>();
+        for (var span : area.getStyleSpans(start, length)) {
+            var styles = new ArrayList<String>();
+            for (var style : span.getStyle()) {
+                if (!style.startsWith("code-token-")) styles.add(style);
+            }
+            builder.add(styles, span.getLength());
+        }
+        var replacement = builder.create();
+        preserveViewport(area, () -> area.setStyleSpans(start, replacement));
+    }
+
+    static void restoreLexical(CodeArea area, List<CodeMarkup.Span> spans) {
+        int length = area.getLength();
+        if (length == 0) return;
+        var desired =
+                build(length, spans)
+                        .overlay(
+                                area.getStyleSpans(0, length),
+                                (color, existing) -> {
+                                    var styles = new ArrayList<String>();
+                                    for (var style : existing) {
+                                        if (!style.startsWith("code-token-")) styles.add(style);
+                                    }
+                                    styles.addAll(color);
+                                    return styles;
+                                });
+        preserveViewport(area, () -> area.setStyleSpans(0, desired));
+    }
+
+    static void applyDiagnostics(CodeArea area, List<CodeMarkup.Span> diagnostics) {
+        int length = area.getLength();
+        if (length == 0) return;
+        var desired =
+                area.getStyleSpans(0, length)
+                        .overlay(
+                                build(length, diagnostics),
+                                (existing, added) -> {
+                                    var styles = new ArrayList<String>();
+                                    for (var style : existing)
+                                        if (!style.startsWith("code-diagnostic-"))
+                                            styles.add(style);
+                                    styles.addAll(added);
+                                    return styles;
+                                });
+        var updates = new ArrayList<StyleUpdate>();
+        var position = desired.offsetToPosition(0, Forward);
+        Position changedStart = null;
+        Position changedEnd = null;
+        int offset = 0;
+        int updateOffset = 0;
+        for (int line = 0; line < area.getParagraphs().size(); line++) {
+            int width = area.getParagraph(line).length();
+            var end = position.offsetBy(width, Backward);
+            boolean changed =
+                    width > 0
+                            && !desired.subView(position, end)
+                                    .equals(area.getStyleSpans(line, 0, width));
+            if (changed) {
+                if (changedStart == null) {
+                    changedStart = position;
+                    updateOffset = offset;
+                }
+                changedEnd = end;
+            } else if (changedStart != null) {
+                updates.add(
+                        new StyleUpdate(updateOffset, desired.subView(changedStart, changedEnd)));
+                changedStart = null;
+            }
+            if (line + 1 < area.getParagraphs().size()) {
+                position = end.offsetBy(1, Forward);
+                offset += width + 1;
+            }
+        }
+        if (changedStart != null)
+            updates.add(new StyleUpdate(updateOffset, desired.subView(changedStart, changedEnd)));
+        if (!updates.isEmpty())
+            preserveViewport(
+                    area,
+                    () -> {
+                        for (var update : updates)
+                            area.setStyleSpans(update.offset(), update.spans());
+                    });
+    }
+
+    static void applyDiagnostics(
+            CodeArea area, List<CodeMarkup.Span> diagnostics, List<CodeMarkup.Span> previous) {
+        int length = area.getLength();
+        var ranges = new ArrayList<CodeMarkup.Span>();
+        ranges.addAll(previous);
+        ranges.addAll(diagnostics);
+        ranges.sort(Comparator.comparingInt(CodeMarkup.Span::start));
+        int start = -1;
+        int end = -1;
+        for (var range : ranges) {
+            int a = Math.max(0, Math.min(length, range.start()));
+            int b = Math.max(0, Math.min(length, range.end()));
+            if (a >= b) continue;
+            if (start >= 0 && a > end) {
+                applyDiagnosticRange(area, diagnostics, start, end);
+                start = -1;
+            }
+            if (start < 0) {
+                start = a;
+                end = b;
+            } else end = Math.max(end, b);
+        }
+        if (start >= 0) applyDiagnosticRange(area, diagnostics, start, end);
+    }
+
+    private static void applyDiagnosticRange(
+            CodeArea area, List<CodeMarkup.Span> diagnostics, int start, int end) {
+        var shifted = new ArrayList<CodeMarkup.Span>();
+        for (var span : diagnostics) {
+            int a = Math.max(start, span.start());
+            int b = Math.min(end, span.end());
+            if (a < b) shifted.add(new CodeMarkup.Span(a - start, b - start, span.style()));
+        }
+        var existing = area.getStyleSpans(start, end);
+        var desired =
+                existing.overlay(
+                        build(end - start, shifted),
+                        (old, added) -> {
+                            var styles = new ArrayList<String>();
+                            for (var style : old)
+                                if (!style.startsWith("code-diagnostic-")) styles.add(style);
+                            styles.addAll(added);
+                            return styles;
+                        });
+        if (!desired.equals(existing))
+            preserveViewport(area, () -> area.setStyleSpans(start, desired));
+    }
+
+    static Collection<String> mergeStyles(
+            Collection<String> replacement,
+            Collection<String> existing,
+            boolean replaceDiagnostics) {
+        var combined = new ArrayList<String>();
+        for (var style : existing) {
+            if (!style.startsWith("code-token-")
+                    && !(replaceDiagnostics && style.startsWith("code-diagnostic-"))) {
+                combined.add(style);
+            }
+        }
+        combined.addAll(replacement);
+        return combined;
     }
 
     private record StyleUpdate(int offset, StyleSpans<Collection<String>> spans) {}

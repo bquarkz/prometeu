@@ -32,7 +32,8 @@ public final class DefaultProjectSession implements ProjectSession {
     private final Optional<ProjectBundledSources> bundledSources;
     private final Optional<ProjectSourceReader> sourceReader;
     private final Optional<ProjectSourceCreation> sourceCreation;
-    private final Optional<DefaultProjectDocuments> documents;
+    private final Optional<ProjectDocuments> documents;
+    private final Optional<p.studio.api.session.ProjectHighlightContext> highlightContext;
     private final ProjectLocalStudioStateStore stateStore;
     private final ProjectLocalStudioSetup setup;
     private final ExecutionSession execution;
@@ -148,7 +149,7 @@ public final class DefaultProjectSession implements ProjectSession {
             Optional<ProjectSolution> solution,
             Optional<ProjectBundledSources> bundledSources,
             Optional<ProjectSourceReader> sourceReader,
-            Optional<DefaultProjectDocuments> documents,
+            Optional<? extends ProjectDocuments> documents,
             Optional<ProjectSourceCreation> sourceCreation) {
         this.project = Objects.requireNonNull(project, "project");
         this.arenaBehaviours = ArenaBehaviourProvider.forLanguage(project.languageId());
@@ -170,6 +171,42 @@ public final class DefaultProjectSession implements ProjectSession {
                             }
 
                             @Override
+                            public AutoCloseable observeInstalled(
+                                    InstalledSource source, Runnable changed) {
+                                if (closing || closed) return () -> {};
+                                return service.observeInstalled(
+                                        source,
+                                        () -> {
+                                            if (!closing && !closed) changed.run();
+                                        });
+                            }
+
+                            @Override
+                            public boolean isCurrentInstalled(
+                                    InstalledSource source,
+                                    p.studio.api.project.SourceRevision revision) {
+                                return !closing
+                                        && !closed
+                                        && service.isCurrentInstalled(source, revision);
+                            }
+
+                            @Override
+                            public boolean publishCurrentInstalled(
+                                    InstalledSource source,
+                                    p.studio.api.project.SourceRevision revision,
+                                    Runnable publish) {
+                                return !closing
+                                        && !closed
+                                        && service.publishCurrentInstalled(
+                                                source, revision, publish);
+                            }
+
+                            @Override
+                            public void close() {
+                                service.close();
+                            }
+
+                            @Override
                             public Prepared readPrepared(
                                     Request request, BooleanSupplier cancelled) {
                                 return scanWhileOpen(
@@ -177,7 +214,21 @@ public final class DefaultProjectSession implements ProjectSession {
                                         gate -> service.readPrepared(request, gate));
                             }
                         });
-        this.documents = documents;
+        this.documents = documents.map(value -> value);
+        this.highlightContext =
+                this.documents.flatMap(value -> {
+                    if (!(value instanceof ProjectDocumentAdapter adapter)
+                            || this.solution.isEmpty()
+                            || this.bundledSources.isEmpty()
+                            || this.sourceReader.isEmpty()) return Optional.empty();
+                    return Optional.of(
+                            new DefaultProjectHighlightContext(
+                                    project,
+                                    adapter,
+                                    this.solution.get(),
+                                    this.bundledSources.get(),
+                                    this.sourceReader.get()));
+                });
         this.sourceCreation = sourceCreation;
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.setup = Objects.requireNonNull(setup, "setup");
@@ -248,12 +299,19 @@ public final class DefaultProjectSession implements ProjectSession {
         final var language = lsp.language(project);
         return closing || closed
                 ? p.studio.api.session.ProjectLanguageService.unavailable()
-                : language;
+                : documents.orElse(null) instanceof ProjectDocumentAdapter
+                        ? new ProjectAssetLanguageFacade(language)
+                        : language;
     }
 
     @Override
     public Optional<ProjectDocuments> documents() {
         return documents.map(value -> value);
+    }
+
+    @Override
+    public Optional<p.studio.api.session.ProjectHighlightContext> highlightContext() {
+        return highlightContext;
     }
 
     @Override
@@ -325,7 +383,11 @@ public final class DefaultProjectSession implements ProjectSession {
             failure = attempt(() -> lsp.shutdown(project), failure);
             if (failure != null) throw failure;
             accessRegistration.unsubscribe();
-            documents.ifPresent(DefaultProjectDocuments::dispose);
+            highlightContext.ifPresent(p.studio.api.session.ProjectHighlightContext::close);
+            documents.ifPresent(value -> {
+                if (value instanceof ProjectDocumentAdapter current) current.dispose();
+            });
+            sourceReader.ifPresent(ProjectSourceReader::close);
             closed = true;
         } finally {
             closing = false;

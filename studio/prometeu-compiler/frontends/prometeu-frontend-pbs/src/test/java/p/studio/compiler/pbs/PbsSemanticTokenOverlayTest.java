@@ -7,8 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.PBSFrontendLanguageService;
-import p.studio.compiler.PBSSemanticTokenProvider;
+import p.studio.compiler.PbsFrontendLanguageService;
+import p.studio.compiler.PbsSemanticTokenProvider;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.models.FrontendSemanticToken;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -39,7 +39,7 @@ class PbsSemanticTokenOverlayTest {
                         PbsLexer.lex(source, FileId.none(), DiagnosticSink.empty()),
                         FileId.none(),
                         DiagnosticSink.empty());
-        final var service = new PBSFrontendLanguageService();
+        final var service = new PbsFrontendLanguageService();
         final var tokens =
                 service.semanticTokens(
                         new FrontendDocumentRequest(Path.of("."), Path.of("demo.pbs"), source),
@@ -74,7 +74,7 @@ class PbsSemanticTokenOverlayTest {
                         PbsLexer.lex(source, FileId.none(), DiagnosticSink.empty()),
                         FileId.none(),
                         DiagnosticSink.empty());
-        final var service = new PBSFrontendLanguageService();
+        final var service = new PbsFrontendLanguageService();
         final var request = new FrontendDocumentRequest(Path.of("."), Path.of("demo.pbs"), source);
         final var overlaid =
                 service.semanticTokens(
@@ -100,7 +100,7 @@ class PbsSemanticTokenOverlayTest {
                         + "rom Demo { [Doc(markdown = \"Campo\")] setting: int; }\n"
                         + "[Doc(markdown = \"Example\")]\nfn probe() -> int { let rom = 1; return rom; }\n"
                         + "implements Updatable for Demo using demo { fn update() {} }\n";
-        final var tokens = new PBSSemanticTokenProvider().tokenize(source);
+        final var tokens = new PbsSemanticTokenProvider().tokenize(source);
 
         assertRole(source, tokens, "@core:scene/arena", "core", PbsSemanticKind.MODULE);
         assertRole(source, tokens, "@core:scene/arena", "scene", PbsSemanticKind.MODULE);
@@ -137,9 +137,9 @@ class PbsSemanticTokenOverlayTest {
     void brokenTextStillKeepsTheLexicalBaseline() {
         final String broken = "fn main( {";
         final List<FrontendSemanticToken> baseline =
-                new PBSSemanticTokenProvider().tokenize(broken);
+                new PbsSemanticTokenProvider().tokenize(broken);
         final List<FrontendSemanticToken> withoutContext =
-                new PBSFrontendLanguageService()
+                new PbsFrontendLanguageService()
                         .semanticTokens(
                                 new FrontendDocumentRequest(
                                         Path.of("."), Path.of("broken.pbs"), broken));

@@ -23,8 +23,9 @@ public final class PbsBarrelParser {
     private PbsBarrelParser(
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
-            final DiagnosticSink diagnostics) {
-        this.cursor = new PbsTokenCursor(tokens);
+            final DiagnosticSink diagnostics,
+            final Runnable checkCancelled) {
+        this.cursor = new PbsTokenCursor(tokens, checkCancelled);
         this.fileId = fileId;
         this.diagnostics = diagnostics;
     }
@@ -33,7 +34,15 @@ public final class PbsBarrelParser {
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
             final DiagnosticSink diagnostics) {
-        return new PbsBarrelParser(tokens, fileId, diagnostics).parseFile();
+        return parse(tokens, fileId, diagnostics, () -> {});
+    }
+
+    public static PbsAst.BarrelFile parse(
+            final ReadOnlyList<PbsToken> tokens,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            final Runnable checkCancelled) {
+        return new PbsBarrelParser(tokens, fileId, diagnostics, checkCancelled).parseFile();
     }
 
     private PbsAst.BarrelFile parseFile() {

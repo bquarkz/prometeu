@@ -14,6 +14,7 @@ import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.ExprResult;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Kind;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.TupleField;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.TypeView;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
 
 final class PbsFlowStructuralExpressionAnalyzer {
@@ -233,27 +234,86 @@ final class PbsFlowStructuralExpressionAnalyzer {
                 return ExprResult.type(localType);
             }
 
-            final var serviceType = model.serviceSingletons.get(identifierExpr.name());
-            if (serviceType != null) {
-                return ExprResult.type(serviceType);
-            }
-
             if (receiverType != null && receiverType.kind() == Kind.SERVICE) {
                 var member =
                         model.constTypes.get(receiverType.name() + "." + identifierExpr.name());
                 if (member != null) return ExprResult.type(member);
             }
-            final var constType = model.constTypes.get(identifierExpr.name());
+            var bindingName = identifierExpr.authoredName();
+            if (model.sourceBindings != null
+                    && identifierExpr.span().getFileId().equals(model.authoredFileId)
+                    && !model.sourceBindings.declarations().containsKey(bindingName)) {
+                Diagnostics.error(
+                        diagnostics,
+                        context.scope().rejectUnknown
+                                ? "E_SEM_CAPTURE_REQUIRED"
+                                : "E_SEM_UNKNOWN_NAME",
+                        "Unknown name: " + identifierExpr.name(),
+                        identifierExpr.span());
+                return ExprResult.type(TypeView.unknown());
+            }
+
+            if (model.sourceBindings != null
+                    && identifierExpr.span().getFileId().equals(model.authoredFileId)
+                    && model.sourceBindings.declarations().containsKey(bindingName)) {
+                var declarations = model.sourceBindings.declarations().get(bindingName);
+                var constants =
+                        declarations.stream()
+                                .filter(PbsAst.ConstDecl.class::isInstance)
+                                .map(PbsAst.ConstDecl.class::cast)
+                                .toList();
+                if (constants.size() == 1 && constants.getFirst().explicitType() != null)
+                    return ExprResult.type(model.typeFrom(constants.getFirst().explicitType()));
+                var globals =
+                        declarations.stream()
+                                .filter(PbsAst.GlobalDecl.class::isInstance)
+                                .map(PbsAst.GlobalDecl.class::cast)
+                                .toList();
+                if (globals.size() == 1 && globals.getFirst().explicitType() != null)
+                    return ExprResult.type(model.typeFrom(globals.getFirst().explicitType()));
+            }
+
+            final var allowed =
+                    model.sourceBindings == null
+                                    || !identifierExpr
+                                            .span()
+                                            .getFileId()
+                                            .equals(model.authoredFileId)
+                            ? null
+                            : model.sourceBindings.declarations().get(bindingName);
+            final var serviceType =
+                    allowed == null
+                                    || allowed.stream()
+                                            .anyMatch(d ->
+                                                    d instanceof PbsAst.ServiceDecl
+                                                            || d instanceof PbsAst.HostDecl)
+                            ? model.serviceSingletons.get(identifierExpr.name())
+                            : null;
+            if (serviceType != null) {
+                return ExprResult.type(serviceType);
+            }
+            final var constType =
+                    allowed == null ? model.constTypes.get(identifierExpr.name()) : null;
             if (constType != null) {
                 return ExprResult.type(constType);
             }
 
-            final var globalType = model.globalTypes.get(identifierExpr.name());
+            final var globalType =
+                    allowed == null ? model.globalTypes.get(identifierExpr.name()) : null;
             if (globalType != null) {
                 return ExprResult.type(globalType);
             }
 
-            final var callables = model.topLevelCallables.get(identifierExpr.name());
+            var callables = model.topLevelCallables.get(identifierExpr.name());
+            if (callables != null && allowed != null)
+                callables =
+                        callables.stream()
+                                .filter(c ->
+                                        allowed.stream()
+                                                .anyMatch(d ->
+                                                        d instanceof PbsAst.FunctionDecl
+                                                                && d.span().equals(c.span())))
+                                .toList();
             if (callables != null && !callables.isEmpty()) {
                 if (context.use() == PbsFlowSemanticSupport.ExprUse.VALUE) {
                     var candidates =
@@ -282,11 +342,16 @@ final class PbsFlowStructuralExpressionAnalyzer {
                 return ExprResult.callables(callables, false);
             }
 
-            if (model.enums.containsKey(identifierExpr.name())) {
+            if (model.enums.containsKey(identifierExpr.name())
+                    && (allowed == null
+                            || allowed.stream().anyMatch(PbsAst.EnumDecl.class::isInstance))) {
                 return ExprResult.type(TypeView.typeRef(identifierExpr.name()));
             }
 
-            if (model.knownBuiltinTypeNames.contains(identifierExpr.name())) {
+            if (model.knownBuiltinTypeNames.contains(identifierExpr.name())
+                    && (allowed == null
+                            || allowed.stream()
+                                    .anyMatch(PbsAst.BuiltinTypeDecl.class::isInstance))) {
                 return ExprResult.type(TypeView.typeRef(identifierExpr.name()));
             }
 
@@ -295,6 +360,12 @@ final class PbsFlowStructuralExpressionAnalyzer {
                         diagnostics,
                         "E_SEM_CAPTURE_REQUIRED",
                         "Unknown binding or missing explicit capture: " + identifierExpr.name(),
+                        identifierExpr.span());
+            else
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_UNKNOWN_NAME",
+                        "Unknown name: " + identifierExpr.name(),
                         identifierExpr.span());
             return ExprResult.type(TypeView.unknown());
         }
@@ -389,9 +460,56 @@ final class PbsFlowStructuralExpressionAnalyzer {
                     TypeView.optional(payloadExpected == null ? payload : payloadExpected));
         }
         if (expression instanceof PbsAst.NewExpr newExpr) {
+            if (model.sourceBindings != null
+                    && newExpr.typeNameSpan().getFileId().equals(model.authoredFileId)
+                    && model
+                            .sourceBindings
+                            .declarations()
+                            .getOrDefault(newExpr.authoredTypeName(), List.of())
+                            .stream()
+                            .noneMatch(d ->
+                                    d instanceof PbsAst.StructDecl
+                                            || d instanceof PbsAst.BuiltinTypeDecl)) {
+                reportUnresolvedConstruction(newExpr, model, diagnostics);
+                for (var argument : newExpr.arguments())
+                    analyzeValueExpression(argument, context, null);
+                return ExprResult.type(TypeView.unknown());
+            }
             var declaredType =
                     model.contractTypes.declaration(
                             PbsAst.TypeRef.simple(newExpr.typeName(), newExpr.span()));
+            boolean inferredConstruction = false;
+            if (declaredType == null && expectedType != null && expectedType.sourceType() != null) {
+                var expectedDeclaration =
+                        model.contractTypes.declaration(expectedType.sourceType());
+                if (expectedDeclaration instanceof PbsAst.StructDecl specialized
+                        && specialized.applicationOrigin() != null
+                        && specialized.applicationOrigin().declaration()
+                                instanceof PbsAst.StructDecl template) {
+                    boolean matches =
+                            model.sourceBindings == null
+                                    ? template.name().equals(newExpr.authoredTypeName())
+                                            && template.span()
+                                                    .getFileId()
+                                                    .equals(newExpr.typeNameSpan().getFileId())
+                                    : model
+                                            .sourceBindings
+                                            .declarations()
+                                            .getOrDefault(newExpr.authoredTypeName(), List.of())
+                                            .stream()
+                                            .anyMatch(d -> d.span().equals(template.span()));
+                    if (matches) {
+                        declaredType = specialized;
+                        inferredConstruction = true;
+                    }
+                }
+            }
+            if (declaredType == null && !model.structs.containsKey(newExpr.typeName())) {
+                reportUnresolvedConstruction(newExpr, model, diagnostics);
+                for (var argument : newExpr.arguments())
+                    analyzeValueExpression(argument, context, null);
+                return ExprResult.type(TypeView.unknown());
+            }
             if (PbsSdkSceneRef.isReference(declaredType)) {
                 Diagnostics.error(
                         diagnostics,
@@ -448,6 +566,16 @@ final class PbsFlowStructuralExpressionAnalyzer {
                         newExpr.span());
                 return ExprResult.type(TypeView.unknown());
             }
+            if (declaredType instanceof PbsAst.StructDecl struct
+                    && newExpr.ctorName() != null
+                    && struct.ctors().stream()
+                            .noneMatch(c -> c.name().equals(newExpr.ctorName()))) {
+                Diagnostics.error(
+                        diagnostics,
+                        "E_SEM_UNKNOWN_NAME",
+                        "Unknown constructor: " + newExpr.ctorName(),
+                        newExpr.span());
+            }
             if (declaredType instanceof PbsAst.StructDecl struct && newExpr.ctorName() == null) {
                 boolean defaultConstruction =
                         newExpr.arguments().isEmpty()
@@ -494,7 +622,42 @@ final class PbsFlowStructuralExpressionAnalyzer {
                 for (int i = count; i < newExpr.arguments().size(); i++) {
                     analyzeValueExpression(newExpr.arguments().get(i), context, null);
                 }
+            } else {
+                List<PbsAst.TypeRef> argumentTypes = List.of();
+                if (declaredType instanceof PbsAst.BuiltinTypeDecl builtin
+                        && newExpr.ctorName() == null)
+                    argumentTypes =
+                            builtin.fields().stream()
+                                    .map(PbsAst.BuiltinFieldDecl::typeRef)
+                                    .toList();
+                else if (declaredType instanceof PbsAst.StructDecl struct
+                        && newExpr.ctorName() != null) {
+                    var ctors =
+                            struct.ctors().stream()
+                                    .filter(c ->
+                                            c.name().equals(newExpr.ctorName())
+                                                    && c.parameters().size()
+                                                            == newExpr.arguments().size())
+                                    .toList();
+                    if (ctors.size() == 1)
+                        argumentTypes =
+                                ctors.getFirst().parameters().stream()
+                                        .map(PbsAst.Parameter::typeRef)
+                                        .toList();
+                }
+                for (int i = 0; i < newExpr.arguments().size(); i++) {
+                    var expected =
+                            i < argumentTypes.size()
+                                    ? typeOps.typeFromTypeRef(
+                                            PbsTypeSubstitution.replaceSelf(
+                                                    argumentTypes.get(i), newExpr.typeName()),
+                                            model,
+                                            null)
+                                    : null;
+                    analyzeValueExpression(newExpr.arguments().get(i), context, expected);
+                }
             }
+            if (inferredConstruction) return ExprResult.type(expectedType);
             if (model.structs.containsKey(newExpr.typeName())) {
                 return ExprResult.type(
                         typeOps.typeFromTypeRef(
@@ -607,6 +770,19 @@ final class PbsFlowStructuralExpressionAnalyzer {
                     "E_SEM_ARRAY_INDEX_TYPE",
                     "Array index and length require int or long",
                     expression.span());
+    }
+
+    private static void reportUnresolvedConstruction(
+            PbsAst.NewExpr expression,
+            PbsFlowSemanticSupport.Model model,
+            DiagnosticSink diagnostics) {
+        var occurrence = PbsRejectedTypeOccurrence.of(expression.typeNameSpan());
+        if (occurrence == null || !model.rejectedTypes.contains(occurrence))
+            Diagnostics.error(
+                    diagnostics,
+                    "E_SEM_UNKNOWN_NAME",
+                    "Unknown type: " + expression.authoredTypeName(),
+                    expression.typeNameSpan());
     }
 
     private ExprResult analyzeValueExpression(

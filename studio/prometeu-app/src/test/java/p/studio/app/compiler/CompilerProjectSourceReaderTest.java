@@ -22,9 +22,7 @@ import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectTarget;
 import p.studio.api.session.ProjectLanguageService.Position;
-import p.studio.api.session.ProjectLanguageService.ThemeTone;
 import p.studio.api.session.ProjectLanguageService.ViewPresentation;
-import p.studio.api.session.ProjectLanguageService.ViewTheme;
 import p.studio.compiler.FrontendRegistryService;
 import p.studio.compiler.models.FrontendBundledSources;
 import p.studio.compiler.models.FrontendSemanticToken;
@@ -127,7 +125,7 @@ class CompilerProjectSourceReaderTest {
     }
 
     @Test
-    void preparesExactUtf16RangesAndProviderThemesForTheAdmittedSnapshot() throws IOException {
+    void preparesAdmittedSnapshotWithoutSynchronousPresentation() throws IOException {
         write("prometeu.json", MANIFEST);
         final var text =
                 "\"astral 😀\" let answer = 42;\r\n"
@@ -143,22 +141,7 @@ class CompilerProjectSourceReaderTest {
         assertEquals(LineEndings.MIXED, source.format().lineEndings());
         assertEquals("\ufeff" + text, Files.readString(path));
 
-        final var initial = prepared.initial().orElseThrow();
-        assertSpan(initial, 0, 0, 11, "pbs-string");
-        assertSpan(initial, 0, 12, 15, "pbs-keyword");
-        assertSpan(initial, 1, 0, 8, "pbs-string");
-        assertSpan(initial, 2, 0, 5, "pbs-string");
-        assertSpan(initial, 3, 0, 10, "pbs-string");
-        assertSpan(initial, 4, 0, 6, "pbs-keyword");
-        assertEquals("pbs-default", initial.defaultThemeId());
-        assertEquals(
-                List.of(ThemeTone.DARK, ThemeTone.LIGHT),
-                initial.themes().stream().map(ViewTheme::tone).toList());
-        assertEquals(
-                "#7fb8ff",
-                initial.themes().getFirst().stylesBySemanticKey().get("pbs-keyword").foreground());
-        assertFalse(initial.diagnosticsAvailable());
-        assertTrue(initial.diagnostics().isEmpty());
+        assertTrue(prepared.initial().isEmpty());
         assertTrue(
                 reader.readPrepared(new FileEntry("prometeu.json"), () -> false)
                         .initial()
@@ -195,10 +178,10 @@ class CompilerProjectSourceReaderTest {
         assertTrue(sdkBarrel.text().startsWith("mod host LowGfx;"));
         assertTrue(coreSource.text().contains("Represents a packed RGBA color."));
         assertTrue(coreBarrel.text().startsWith("pub struct Color;"));
-        assertSpan(sdkMain.initial().orElseThrow(), 0, 0, 6, "pbs-keyword");
-        assertSpan(sdkExports.initial().orElseThrow(), 0, 0, 3, "pbs-keyword");
-        assertSpan(coreMain.initial().orElseThrow(), 4, 0, 7, "pbs-keyword");
-        assertSpan(coreExports.initial().orElseThrow(), 0, 0, 3, "pbs-keyword");
+        assertTrue(sdkMain.initial().isEmpty());
+        assertTrue(sdkExports.initial().isEmpty());
+        assertTrue(coreMain.initial().isEmpty());
+        assertTrue(coreExports.initial().isEmpty());
         assertEquals(
                 4L,
                 List.of(sdkSource, sdkBarrel, coreSource, coreBarrel).stream()
@@ -211,7 +194,7 @@ class CompilerProjectSourceReaderTest {
     }
 
     @Test
-    void preparesOnlyAfterAnAdmittedReadAndKeepsRawReadsAndFailureIndependent() {
+    void preparesOnlyAfterAnAdmittedReadWithoutInvokingPresentation() {
         final var languageId = "initial-source-fixture";
         final var opened = new AtomicInteger();
         final var closed = new AtomicInteger();
@@ -286,8 +269,8 @@ class CompilerProjectSourceReaderTest {
             final var raw = snapshot(reader, request);
             assertEquals(0, initialCalls.get());
             final var prepared = reader.readPrepared(request, () -> false);
-            assertEquals(raw, prepared.result());
-            assertSpan(prepared.initial().orElseThrow(), 0, 0, 2, "pbs-keyword");
+            assertEquals(raw.text(), assertInstanceOf(Snapshot.class, prepared.result()).text());
+            assertTrue(prepared.initial().isEmpty());
             assertEquals(2, opened.get());
             assertEquals(2, closed.get());
 
@@ -295,15 +278,15 @@ class CompilerProjectSourceReaderTest {
                 throw new IllegalStateException("presentation unavailable");
             });
             final var fallback = reader.readPrepared(request, () -> false);
-            assertEquals(raw, fallback.result());
+            assertEquals(raw.text(), assertInstanceOf(Snapshot.class, fallback.result()).text());
             assertTrue(fallback.initial().isEmpty());
-            duringInitial.set(() -> cancelled.set(true));
+            cancelled.set(true);
             assertThrows(
                     CancellationException.class,
                     () -> reader.readPrepared(request, cancelled::get));
-            assertEquals(3, initialCalls.get());
-            assertEquals(4, opened.get());
-            assertEquals(4, closed.get());
+            assertEquals(0, initialCalls.get());
+            assertEquals(3, opened.get());
+            assertEquals(3, closed.get());
         } finally {
             FrontendRegistryService.unregister(languageId);
         }

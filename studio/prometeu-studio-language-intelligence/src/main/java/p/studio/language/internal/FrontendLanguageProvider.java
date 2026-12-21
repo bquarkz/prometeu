@@ -1,0 +1,110 @@
+package p.studio.language.internal;
+
+import java.util.Optional;
+import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendHighlightProvider;
+import p.studio.compiler.services.FrontendLexicalScanner;
+import p.studio.language.api.HighlightLanguage;
+import p.studio.language.api.HighlightTheme;
+import p.studio.language.api.LanguageProvider;
+import p.studio.language.api.LexicalLanguage;
+
+public final class FrontendLanguageProvider implements LanguageProvider {
+    private final String id;
+    private final Optional<FrontendLexicalScanner> scanner;
+    private final Optional<FrontendHighlightProvider> highlighter;
+    private final FrontendSemanticPresentationSpec presentation;
+    private Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics =
+            Optional.empty();
+
+    public FrontendLanguageProvider(String id, FrontendLexicalScanner scanner) {
+        this(id, Optional.of(scanner));
+    }
+
+    public FrontendLanguageProvider(String id, Optional<FrontendLexicalScanner> scanner) {
+        this(id, scanner, Optional.empty(), FrontendSemanticPresentationSpec.empty());
+    }
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation) {
+        this.id = id;
+        this.scanner = java.util.Objects.requireNonNull(scanner);
+        this.highlighter = java.util.Objects.requireNonNull(highlighter);
+        this.presentation = java.util.Objects.requireNonNull(presentation);
+    }
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics) {
+        this(id, scanner, highlighter, presentation);
+        this.diagnostics = java.util.Objects.requireNonNull(diagnostics);
+    }
+
+    private p.studio.language.spi.FrontendDiagnosticRunner runner =
+            (provider, input, snapshot, cancelled) -> provider.analyze(input, cancelled);
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
+            p.studio.language.spi.FrontendDiagnosticRunner runner) {
+        this(id, scanner, highlighter, presentation, diagnostics);
+        this.runner = java.util.Objects.requireNonNull(runner);
+    }
+
+    @Override
+    public Optional<p.studio.language.api.DiagnosticLanguage> diagnostics() {
+        return diagnostics.map(provider -> FrontendDiagnostics.language(provider, runner));
+    }
+
+    public java.util.List<HighlightTheme> highlightThemes() {
+        return presentation.themes().stream()
+                .filter(theme ->
+                        theme.tone()
+                                != p.studio.compiler.models.FrontendVisualThemeSpec.ThemeTone
+                                        .UNSPECIFIED)
+                .map(theme -> {
+                    var styles =
+                            new java.util.HashMap<String, p.studio.language.api.HighlightStyle>();
+                    for (var style : theme.tokenStyles())
+                        styles.put(
+                                style.semanticKey(),
+                                new p.studio.language.api.HighlightStyle(
+                                        style.foreground(),
+                                        style.italic(),
+                                        style.bold(),
+                                        style.underline()));
+                    return new HighlightTheme(
+                            theme.themeId(),
+                            theme.tone()
+                                    == p.studio.compiler.models.FrontendVisualThemeSpec.ThemeTone
+                                            .DARK,
+                            styles,
+                            new p.studio.language.api.HighlightEditorPalette(
+                                    theme.editorPalette().baseForeground(),
+                                    theme.editorPalette().selectionBackground(),
+                                    theme.editorPalette().lineNumberForeground()));
+                })
+                .toList();
+    }
+
+    public Optional<HighlightLanguage> highlight() {
+        return highlighter.map(FrontendHighlightLanguage::new);
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public Optional<LexicalLanguage> lexical() {
+        return scanner.map(FrontendLexicalLanguage::new);
+    }
+}

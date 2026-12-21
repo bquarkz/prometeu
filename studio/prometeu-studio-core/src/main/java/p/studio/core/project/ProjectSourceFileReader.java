@@ -90,12 +90,15 @@ public final class ProjectSourceFileReader {
         ExclusiveSourceRename.makePrivateDirectory(root, rootKey, ".studio");
     }
 
-    /** Rejects extended access grants which can bypass private POSIX modes on macOS. */
+    /** Rejects extended access grants which can bypass private recovery permissions. */
     public static void verifyPrivateRecoveryAccess(Path path, Object key, boolean directory)
             throws IOException {
-        if ("Mac OS X".equals(System.getProperty("os.name"))) {
-            ExclusiveSourceRename.requireNoExtendedAcl(path, key, directory);
-        }
+        ExclusiveSourceRename.requireNoExtendedAcl(path, key, directory);
+    }
+
+    /** Checks a recovery lock before opening the descriptor that will hold its POSIX lock. */
+    public static void verifyPrivateRecoveryLockAccess(Path path, Object key) throws IOException {
+        ExclusiveSourceRename.requireLockAccess(path, key);
     }
 
     private static Root capture(Path projectRoot) {
@@ -640,14 +643,46 @@ public final class ProjectSourceFileReader {
     public LocalSource write(
             LocalSource baseline, String text, Format format, BooleanSupplier cancelled)
             throws IOException {
-        final var relative = relativePath(baseline.snapshot().path());
         final var bytes = SourceText.encodeEditor(text, format, cancelled);
+        return writeBytes(baseline, bytes, cancelled);
+    }
+
+    /** Publishes already encoded editor bytes with the same identity and durability checks. */
+    public LocalSource writeBytes(LocalSource baseline, byte[] bytes, BooleanSupplier cancelled)
+            throws IOException {
+        return writeBytesInternal(baseline, bytes, ignored -> {}, cancelled, false);
+    }
+
+    /** Persists publication intent after staging and before the final guarded replacement. */
+    public LocalSource writeBytes(
+            LocalSource baseline, byte[] bytes, BeforePublication intent, BooleanSupplier cancelled)
+            throws IOException {
+        return writeBytesInternal(baseline, bytes, intent, cancelled, true);
+    }
+
+    private LocalSource writeBytesInternal(
+            LocalSource baseline,
+            byte[] bytes,
+            BeforePublication intent,
+            BooleanSupplier cancelled,
+            boolean strictSync)
+            throws IOException {
+        Objects.requireNonNull(intent, "intent");
+        final var relative = relativePath(baseline.snapshot().path());
         final var published = new Publication[1];
         try {
             return withTarget(
                     relative,
                     cancelled,
-                    target -> writeTarget(target, baseline, bytes, published, cancelled));
+                    target ->
+                            writeTarget(
+                                    target,
+                                    baseline,
+                                    bytes,
+                                    intent,
+                                    published,
+                                    cancelled,
+                                    strictSync));
         } catch (IOException | RuntimeException failure) {
             if (published[0] != null) {
                 throw new WriteFailure(
@@ -790,6 +825,22 @@ public final class ProjectSourceFileReader {
     public LocalSource reconcileWritten(
             LocalSource baseline, Publication publication, BooleanSupplier cancelled)
             throws IOException {
+        return reconcileWrittenInternal(baseline, publication, cancelled, false);
+    }
+
+    /** Reconciles a journaled replacement with mandatory directory synchronization. */
+    public LocalSource reconcileWrittenDurably(
+            LocalSource baseline, Publication publication, BooleanSupplier cancelled)
+            throws IOException {
+        return reconcileWrittenInternal(baseline, publication, cancelled, true);
+    }
+
+    private LocalSource reconcileWrittenInternal(
+            LocalSource baseline,
+            Publication publication,
+            BooleanSupplier cancelled,
+            boolean strictSync)
+            throws IOException {
         final var relative = relativePath(baseline.snapshot().path());
         final var language = baseline.snapshot().languageId();
         try {
@@ -803,8 +854,8 @@ public final class ProjectSourceFileReader {
                         if (!publication.matches(prior)) throw unreconciledPublication();
                         writableMode(target, prior.fileKey());
                         nativeMetadata(target, prior.fileKey(), cancelled);
-                        directorySync.sync(
-                                target.directory(), target.name().getFileSystem().getPath("."));
+                        var sync = strictSync ? firstDirectorySync : directorySync;
+                        sync.sync(target.directory(), target.name().getFileSystem().getPath("."));
                         final var observed = observe(target, language, cancelled);
                         if (!publication.matches(observed)) throw unreconciledPublication();
                         return observed;
@@ -1120,8 +1171,10 @@ public final class ProjectSourceFileReader {
             Target target,
             LocalSource baseline,
             byte[] bytes,
+            BeforePublication intent,
             Publication[] publicationAttempted,
-            BooleanSupplier cancelled)
+            BooleanSupplier cancelled,
+            boolean strictSync)
             throws IOException {
         if (isManaged(target.relative())) throw unsupported("Studio-managed files are read-only");
         if (!target.directoryKeys().equals(baseline.directoryKeys())) throw conflict();
@@ -1173,6 +1226,8 @@ public final class ProjectSourceFileReader {
             if (!Objects.equals(stagedKey, staged.fileKey())
                     || !staged.snapshot().format().sha256().equals(fingerprint)) throw conflict();
             verifyUnixIdentity(root.path().resolve(stageTarget.relative()), stagedKey);
+            final var candidate = new Publication(stagedKey, fingerprint, target.directoryKeys());
+            intent.authorize(candidate);
             requireEqualMetadata(metadata, nativeMetadata(target, baseline.fileKey(), cancelled));
             final var current = observe(target, baseline.snapshot().languageId(), cancelled);
             if (!sameBaseline(current, baseline)) throw conflict();
@@ -1184,11 +1239,11 @@ public final class ProjectSourceFileReader {
             if (!Objects.equals(attributes(directory, staging).fileKey(), stagedKey))
                 throw conflict();
             checkCancelled(cancelled);
-            publicationAttempted[0] =
-                    new Publication(stagedKey, fingerprint, target.directoryKeys());
+            publicationAttempted[0] = candidate;
             directory.move(staging, directory, name);
             stagedKey = null;
-            directorySync.sync(directory, name.getFileSystem().getPath("."));
+            if (strictSync) firstDirectorySync.sync(directory, name.getFileSystem().getPath("."));
+            else directorySync.sync(directory, name.getFileSystem().getPath("."));
             final var result = observe(target, baseline.snapshot().languageId(), () -> false);
             if (!publicationAttempted[0].matches(result)) {
                 throw conflict();
@@ -1301,7 +1356,7 @@ public final class ProjectSourceFileReader {
         requireNoAcl(target.directory(), target.name());
         final SourceFileMetadata.Observation observation;
         try {
-            observation = metadataProbe.inspect(path, inode, cancelled);
+            observation = metadataProbe.inspect(path, key, inode, cancelled);
         } catch (SourceFileMetadata.Unavailable unavailable) {
             throw unsupported(unavailable.getMessage());
         }

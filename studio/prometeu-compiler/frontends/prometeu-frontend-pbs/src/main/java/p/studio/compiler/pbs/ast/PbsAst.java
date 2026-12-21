@@ -48,7 +48,11 @@ public final class PbsAst {
 
     public record ImportDecl(ReadOnlyList<ImportItem> items, ModuleRef moduleRef, Span span) {}
 
-    public record ImportItem(String name, String alias, Span span) {}
+    public record ImportItem(String name, String alias, Span span, Span internalDeclaration) {
+        public ImportItem(String name, String alias, Span span) {
+            this(name, alias, span, null);
+        }
+    }
 
     public record ModuleRef(String project, ReadOnlyList<String> pathSegments, Span span) {}
 
@@ -768,8 +772,17 @@ public final class PbsAst {
     }
 
     public record IdentifierExpr(
-            String name, ReadOnlyList<TypeRef> typeArguments, boolean applied, Span span)
+            String name,
+            ReadOnlyList<TypeRef> typeArguments,
+            boolean applied,
+            Span span,
+            String authoredName)
             implements Expression {
+        public IdentifierExpr(
+                String name, ReadOnlyList<TypeRef> typeArguments, boolean applied, Span span) {
+            this(name, typeArguments, applied, span, name);
+        }
+
         public IdentifierExpr(String name, Span span) {
             this(name, ReadOnlyList.empty(), false, span);
         }
@@ -872,11 +885,42 @@ public final class PbsAst {
             ReadOnlyList<Expression> arguments,
             TypeRef explicitType,
             boolean diamond,
-            Span span)
+            Span typeNameSpan,
+            Span span,
+            String authoredTypeName)
             implements Expression {
         public NewExpr(
+                String typeName,
+                String ctorName,
+                ReadOnlyList<Expression> arguments,
+                TypeRef explicitType,
+                boolean diamond,
+                Span typeNameSpan,
+                Span span) {
+            this(
+                    typeName,
+                    ctorName,
+                    arguments,
+                    explicitType,
+                    diamond,
+                    typeNameSpan,
+                    span,
+                    typeName);
+        }
+
+        public NewExpr(
+                String typeName,
+                String ctorName,
+                ReadOnlyList<Expression> arguments,
+                TypeRef explicitType,
+                boolean diamond,
+                Span span) {
+            this(typeName, ctorName, arguments, explicitType, diamond, span, span);
+        }
+
+        public NewExpr(
                 String typeName, String ctorName, ReadOnlyList<Expression> arguments, Span span) {
-            this(typeName, ctorName, arguments, null, false, span);
+            this(typeName, ctorName, arguments, null, false, span, span);
         }
     }
 

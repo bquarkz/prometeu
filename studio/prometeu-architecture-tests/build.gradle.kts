@@ -31,8 +31,6 @@ dependencies {
     testImplementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
     testImplementation(project(":prometeu-compiler:prometeu-deps"))
     testImplementation(project(":prometeu-infra"))
-    testImplementation(project(":prometeu-lsp:prometeu-lsp-api"))
-    testImplementation(project(":prometeu-lsp:prometeu-lsp-v1"))
     testImplementation(project(":prometeu-packer:prometeu-packer-api"))
     testImplementation(project(":prometeu-packer:prometeu-packer-v1"))
     testImplementation(project(":prometeu-studio-api"))

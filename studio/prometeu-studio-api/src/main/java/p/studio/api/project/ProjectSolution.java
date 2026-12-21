@@ -52,13 +52,23 @@ public interface ProjectSolution {
             Optional<String> parentId,
             String name,
             GroupKind kind,
-            GroupPresentation presentation) {
+            GroupPresentation presentation,
+            Optional<ProjectGroupCoordinates> coordinates) {
         public Group {
             Objects.requireNonNull(presentation, "presentation");
         }
 
+        public Group(
+                String id,
+                Optional<String> parentId,
+                String name,
+                GroupKind kind,
+                GroupPresentation presentation) {
+            this(id, parentId, name, kind, presentation, Optional.empty());
+        }
+
         public Group(String id, Optional<String> parentId, String name, GroupKind kind) {
-            this(id, parentId, name, kind, GroupPresentation.GROUP_NODE);
+            this(id, parentId, name, kind, GroupPresentation.GROUP_NODE, Optional.empty());
         }
     }
 

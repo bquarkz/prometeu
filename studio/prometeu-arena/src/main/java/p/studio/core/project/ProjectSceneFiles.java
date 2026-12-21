@@ -92,6 +92,12 @@ public final class ProjectSceneFiles {
         return list(projectRoot, BehaviourSchemas.forProvider(provider));
     }
 
+    public static List<EditorScene> listWithSchemas(
+            Path projectRoot, Map<String, ArenaBehaviourProvider.Schema> schemas) {
+        var captured = Map.copyOf(schemas);
+        return list(projectRoot, (project, descriptor) -> captured);
+    }
+
     private static List<EditorScene> list(Path projectRoot, BehaviourSchemas.Source schemas) {
         Path directory = projectRoot.resolve("scenes");
         try (var entries = Files.list(directory)) {

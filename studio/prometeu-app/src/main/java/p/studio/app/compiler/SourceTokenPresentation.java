@@ -1,3 +1,4 @@
+// PLAN-17: retained for consultation only; remove when the replacement language service is ready.
 package p.studio.app.compiler;
 
 import java.util.ArrayList;

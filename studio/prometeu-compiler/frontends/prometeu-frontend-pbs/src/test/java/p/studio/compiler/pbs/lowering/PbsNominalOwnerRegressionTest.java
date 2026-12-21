@@ -14,7 +14,7 @@ import p.studio.compiler.models.*;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
-import p.studio.compiler.services.PBSFrontendPhaseService;
+import p.studio.compiler.services.PbsFrontendPhaseService;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.tables.*;
@@ -75,7 +75,7 @@ class PbsNominalOwnerRegressionTest {
                             1,
                             AppMode.Game);
             var supplemental =
-                    PBSFrontendPhaseService.importedSupplementalTopDeclsByFile(
+                    PbsFrontendPhaseService.importedSupplementalTopDeclsByFile(
                                     context, DiagnosticSink.empty(), BuildingIssueSink.empty())
                             .get(main);
             var diagnostics = DiagnosticSink.empty();

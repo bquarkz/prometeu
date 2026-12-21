@@ -19,15 +19,74 @@ import p.studio.core.project.SourceText;
 /**
  * Opens project and installed sources using the identities exposed by their respective navigators.
  */
-public final class CompilerProjectSourceReader implements ProjectSourceReader {
+public final class CompilerProjectSourceReader
+        implements ProjectSourceReader, p.studio.core.session.InstalledDocumentOrigins {
     private final ProjectReference project;
     private final ProjectSourceFileReader files;
     private final CompilerProjectBundledSources installed;
+    private InstalledSourceObservations observations;
 
     public CompilerProjectSourceReader(ProjectReference project) {
         this.project = Objects.requireNonNull(project);
         files = new ProjectSourceFileReader(project.rootPath());
         installed = new CompilerProjectBundledSources(project);
+    }
+
+    @Override
+    public p.vfs.api.Vfs installedDocumentVfs() {
+        return observations().documentVfs();
+    }
+
+    @Override
+    public Path registerInstalledDocument(String sourceId) throws IOException {
+        return observations().registerDocument(sourceId);
+    }
+
+    @Override
+    public void releaseInstalledDocument(Path path) {
+        observations().releaseDocument(path);
+    }
+
+    @Override
+    public synchronized AutoCloseable observeInstalled(InstalledSource source, Runnable changed) {
+        if (observations == null) observations = new InstalledSourceObservations(project);
+        return observations.observe(source.sourceId(), changed);
+    }
+
+    @Override
+    public boolean isCurrentInstalled(
+            InstalledSource source, p.studio.api.project.SourceRevision revision) {
+        InstalledSourceObservations active;
+        synchronized (this) {
+            active = observations;
+        }
+        return active != null && active.isCurrent(source.sourceId(), revision);
+    }
+
+    @Override
+    public boolean publishCurrentInstalled(
+            InstalledSource source,
+            p.studio.api.project.SourceRevision revision,
+            Runnable publish) {
+        InstalledSourceObservations active;
+        synchronized (this) {
+            active = observations;
+        }
+        return active != null && active.publishIfCurrent(source.sourceId(), revision, publish);
+    }
+
+    private synchronized InstalledSourceObservations observations() {
+        if (observations == null) observations = new InstalledSourceObservations(project);
+        return observations;
+    }
+
+    @Override
+    public void close() {
+        InstalledSourceObservations active;
+        synchronized (this) {
+            active = observations;
+        }
+        if (active != null) active.close();
     }
 
     @Override
@@ -46,20 +105,8 @@ public final class CompilerProjectSourceReader implements ProjectSourceReader {
 
     @Override
     public Prepared readPrepared(Request request, BooleanSupplier cancelled) {
-        final var result = read(request, cancelled);
-        if (!(result instanceof Snapshot source)) return new Prepared(result, Optional.empty());
-        final var checkCancelled = CompilerProjectBundledSources.cancellationCheck(cancelled);
-        try {
-            final var initial = SourceTokenPresentation.initial(source, checkCancelled);
-            checkCancelled.run();
-            return new Prepared(source, initial);
-        } catch (CancellationException cancellation) {
-            throw cancellation;
-        } catch (RuntimeException unavailable) {
-            // Optional presentation failure must not invalidate an admitted text snapshot.
-            checkCancelled.run();
-            return new Prepared(source, Optional.empty());
-        }
+        // PLAN-17: initial presentation is deferred until the replacement editor pipeline is ready.
+        return new Prepared(read(request, cancelled), Optional.empty());
     }
 
     private Result readFile(FileEntry file, BooleanSupplier cancelled, Runnable checkCancelled) {
@@ -182,13 +229,48 @@ public final class CompilerProjectSourceReader implements ProjectSourceReader {
         if (member.isEmpty()) {
             return new Problem(Issue.NOT_ADMITTED);
         }
-        final var selected = member.orElseThrow();
+        return readInstalledMember(source, member.orElseThrow(), cancelled, checkCancelled);
+    }
+
+    @Override
+    public java.util.Map<String, Result> readInstalledBatch(
+            java.util.Collection<String> ids, BooleanSupplier cancelled) {
+        var check = CompilerProjectBundledSources.cancellationCheck(cancelled);
+        var result = new java.util.LinkedHashMap<String, Result>();
+        try {
+            var members = installed.findSources(java.util.Set.copyOf(ids), check);
+            for (var id : ids) {
+                check.run();
+                var member = members.get(id);
+                result.put(
+                        id,
+                        member == null
+                                ? new Problem(Issue.NOT_ADMITTED)
+                                : readInstalledMember(
+                                        new InstalledSource(id), member, cancelled, check));
+            }
+        } catch (CancellationException cancelledScan) {
+            throw cancelledScan;
+        } catch (IOException | RuntimeException unavailable) {
+            for (var id : ids) result.put(id, new Problem(Issue.UNAVAILABLE));
+        }
+        return java.util.Map.copyOf(result);
+    }
+
+    private Result readInstalledMember(
+            InstalledSource source,
+            CompilerProjectBundledSources.InstalledMember selected,
+            BooleanSupplier cancelled,
+            Runnable checkCancelled) {
         if (selected.opener().isEmpty()) {
             return new Problem(Issue.UNAVAILABLE);
         }
         checkCancelled.run();
-        try (var stream = selected.opener().orElseThrow().open()) {
-            final var content = SourceText.readViewer(stream, cancelled);
+        try {
+            var read = observations().readForOpening(source.sourceId());
+            var content =
+                    SourceText.readViewer(
+                            new java.io.ByteArrayInputStream(read.bytes()), cancelled);
             final var origin =
                     switch (selected.family()) {
                         case SDK -> Origin.SDK;
@@ -200,7 +282,10 @@ public final class CompilerProjectSourceReader implements ProjectSourceReader {
                     origin,
                     project.languageId(),
                     content.text(),
-                    content.format());
+                    content.format(),
+                    Optional.of(
+                            new p.studio.api.project.SourceRevision(
+                                    read.entry().id(), read.entry().revision())));
         } catch (CancellationException cancellation) {
             throw cancellation;
         } catch (SourceText.ReadFailure failure) {

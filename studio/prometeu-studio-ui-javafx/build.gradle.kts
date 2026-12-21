@@ -25,6 +25,8 @@ tasks.named<JavaExec>("run") {
 
 dependencies {
     implementation(project(":prometeu-studio-api"))
+    implementation(project(":prometeu-studio-language-intelligence"))
+    implementation(project(":prometeu-studio-ui-editor"))
     testImplementation(project(":prometeu-studio-core"))
     testImplementation(libs.jackson.databind)
     implementation(libs.richtextfx)

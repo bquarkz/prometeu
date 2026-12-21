@@ -10,6 +10,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Tooltip;
 import org.fxmisc.richtext.model.TwoDimensional.Bias;
 import p.studio.api.session.ProjectLanguageService.SourceRange;
+import p.studio.editor.StudioEditorArea;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeFolding {
@@ -25,13 +26,13 @@ final class CodeFolding {
         }
     }
 
-    private final CodeAuthoringArea area;
+    private final StudioEditorArea area;
     private final AppearanceContext appearance;
     private List<Fold> ranges = List.of();
     private final Set<Fold> collapsed = new HashSet<>();
     private boolean[] styled = new boolean[0];
 
-    CodeFolding(CodeAuthoringArea area, AppearanceContext appearance) {
+    CodeFolding(StudioEditorArea area, AppearanceContext appearance) {
         this.area = area;
         this.appearance = appearance;
         area.foldControl(this::control);

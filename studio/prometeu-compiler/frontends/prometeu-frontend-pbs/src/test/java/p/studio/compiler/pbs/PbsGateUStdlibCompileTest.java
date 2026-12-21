@@ -21,7 +21,7 @@ import p.studio.compiler.models.BuildStack;
 import p.studio.compiler.models.ProjectDescriptor;
 import p.studio.compiler.models.SourceHandle;
 import p.studio.compiler.models.SourceKind;
-import p.studio.compiler.services.PBSFrontendPhaseService;
+import p.studio.compiler.services.PbsFrontendPhaseService;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.ProjectId;
 import p.studio.compiler.source.tables.FileTable;
@@ -84,7 +84,7 @@ class PbsGateUStdlibCompileTest {
                         AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
 
-        new PBSFrontendPhaseService()
+        new PbsFrontendPhaseService()
                 .compile(context, diagnostics, LogAggregator.empty(), BuildingIssueSink.empty());
 
         assertEquals(

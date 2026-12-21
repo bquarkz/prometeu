@@ -29,6 +29,7 @@ pub global bankPool;
 pub contract SceneBinder;
 pub struct LiveScene;
 pub struct SceneInstance;
+mod struct PlaySessionSeal;
 
 pub struct SceneOperations;
 pub global scenes;

@@ -1,5 +1,7 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import p.studio.compiler.pbs.PbsDiagnosticFacts;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -138,7 +140,8 @@ final class PbsFlowAssignmentAnalyzer {
                 return new AssignmentTargetResolution(localType, true);
             }
 
-            final var globalType = model.globalTypes.get(rootName);
+            final var globalType =
+                    visibleGlobal(rootName, model) ? model.globalTypes.get(rootName) : null;
             if (globalType != null) {
                 return new AssignmentTargetResolution(globalType, true);
             }
@@ -189,11 +192,13 @@ final class PbsFlowAssignmentAnalyzer {
             final var localType = scope.resolve(rootName);
             if (localType != null) {
                 currentType = localType;
-            } else if (model.globalTypes.containsKey(rootName)) {
+            } else if (visibleGlobal(rootName, model) && model.globalTypes.containsKey(rootName)) {
                 currentType = model.globalTypes.get(rootName);
-            } else if (model.serviceSingletons.containsKey(rootName)) {
+            } else if (visibleKind(rootName, model, PbsAst.ServiceDecl.class, PbsAst.HostDecl.class)
+                    && model.serviceSingletons.containsKey(rootName)) {
                 currentType = model.serviceSingletons.get(rootName);
-            } else if (model.constTypes.containsKey(rootName)) {
+            } else if (visibleKind(rootName, model, PbsAst.ConstDecl.class)
+                    && model.constTypes.containsKey(rootName)) {
                 currentType = model.constTypes.get(rootName);
             } else {
                 PbsDiagnosticFacts.error(
@@ -327,6 +332,7 @@ final class PbsFlowAssignmentAnalyzer {
     }
 
     private boolean isKnownNonAssignableRoot(final String rootName, final Model model) {
+        if (!visible(rootName, model)) return false;
         return model.serviceSingletons.containsKey(rootName)
                 || model.constTypes.containsKey(rootName)
                 || model.topLevelCallables.containsKey(rootName)
@@ -335,5 +341,22 @@ final class PbsFlowAssignmentAnalyzer {
                 || model.structs.containsKey(rootName)
                 || model.services.containsKey(rootName)
                 || model.contracts.containsKey(rootName);
+    }
+
+    private static boolean visible(String name, Model model) {
+        return model.sourceBindings == null
+                || model.sourceBindings.declarations().containsKey(name);
+    }
+
+    private static boolean visibleGlobal(String name, Model model) {
+        return model.sourceBindings == null
+                || model.sourceBindings.declarations().getOrDefault(name, List.of()).stream()
+                        .anyMatch(PbsAst.GlobalDecl.class::isInstance);
+    }
+
+    private static boolean visibleKind(String name, Model model, Class<?>... kinds) {
+        return model.sourceBindings == null
+                || model.sourceBindings.declarations().getOrDefault(name, List.of()).stream()
+                        .anyMatch(d -> Arrays.stream(kinds).anyMatch(k -> k.isInstance(d)));
     }
 }

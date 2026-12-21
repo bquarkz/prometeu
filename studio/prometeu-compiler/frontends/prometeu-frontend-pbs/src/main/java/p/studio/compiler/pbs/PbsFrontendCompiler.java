@@ -30,6 +30,9 @@ import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.pbs.semantics.PbsDeclarationSemanticsValidator;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticsValidator;
 import p.studio.compiler.pbs.semantics.PbsLifecycleSemanticsValidator;
+import p.studio.compiler.pbs.semantics.PbsRejectedTypeOccurrence;
+import p.studio.compiler.pbs.semantics.PbsSourceBindings;
+import p.studio.compiler.pbs.semantics.PbsSourceNominalVisibility;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.CallableId;
@@ -96,6 +99,10 @@ public final class PbsFrontendCompiler {
                         ? PbsParser.ParseMode.INTERFACE_MODULE
                         : PbsParser.ParseMode.ORDINARY;
         var ast = PbsParser.parse(tokens, fileId, diagnostics, parseMode);
+        var nominalDiagnostics = DiagnosticSink.empty();
+        PbsSourceNominalVisibility.validate(
+                ast, ReadOnlyList.empty(), nominalDiagnostics, () -> {});
+        for (var diagnostic : nominalDiagnostics) diagnostics.report(diagnostic);
         if (PbsMixins.needed(ast)) {
             var sourceUnit =
                     new PbsMixins.Source(ast, ReadOnlyList.empty(), fileId, false, false, false);
@@ -112,7 +119,14 @@ public final class PbsFrontendCompiler {
                         ReadOnlyList.empty(),
                         hostAdmissionContext,
                         feSurfaceContext,
-                        nameTable);
+                        nameTable,
+                        ReadOnlyList.empty(),
+                        ReadOnlyList.empty(),
+                        ReadOnlyList.empty(),
+                        IRReservedMetadata.empty(),
+                        Map.of(),
+                        null,
+                        PbsRejectedTypeOccurrence.from(nominalDiagnostics));
         if (diagnostics.errorCount() > admissionBaseline) {
             return IRBackendFile.empty(fileId);
         }
@@ -161,6 +175,76 @@ public final class PbsFrontendCompiler {
             final ReadOnlyList<ImportedGlobalSurface> importedGlobals,
             final IRReservedMetadata importedReservedMetadata,
             final Map<String, IRGlobalVisibility> declaredGlobalVisibilityByName) {
+        return compileParsedFile(
+                fileId,
+                sourceAst,
+                diagnostics,
+                sourceKind,
+                moduleId,
+                modulePool,
+                hostAdmissionContext,
+                feSurfaceContext,
+                nameTable,
+                supplementalTopDecls,
+                importedCallables,
+                importedGlobals,
+                importedReservedMetadata,
+                declaredGlobalVisibilityByName,
+                null);
+    }
+
+    public IRBackendFile compileParsedFile(
+            final FileId fileId,
+            final PbsAst.File sourceAst,
+            final DiagnosticSink diagnostics,
+            final SourceKind sourceKind,
+            final ModuleId moduleId,
+            final ReadOnlyList<ModuleReference> modulePool,
+            final HostAdmissionContext hostAdmissionContext,
+            final FESurfaceContext feSurfaceContext,
+            final NameTable nameTable,
+            final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            final ReadOnlyList<ImportedCallableSurface> importedCallables,
+            final ReadOnlyList<ImportedGlobalSurface> importedGlobals,
+            final IRReservedMetadata importedReservedMetadata,
+            final Map<String, IRGlobalVisibility> declaredGlobalVisibilityByName,
+            final PbsSourceBindings bindings) {
+        return compileParsedFile(
+                fileId,
+                sourceAst,
+                diagnostics,
+                sourceKind,
+                moduleId,
+                modulePool,
+                hostAdmissionContext,
+                feSurfaceContext,
+                nameTable,
+                supplementalTopDecls,
+                importedCallables,
+                importedGlobals,
+                importedReservedMetadata,
+                declaredGlobalVisibilityByName,
+                bindings,
+                Set.of());
+    }
+
+    public IRBackendFile compileParsedFile(
+            final FileId fileId,
+            final PbsAst.File sourceAst,
+            final DiagnosticSink diagnostics,
+            final SourceKind sourceKind,
+            final ModuleId moduleId,
+            final ReadOnlyList<ModuleReference> modulePool,
+            final HostAdmissionContext hostAdmissionContext,
+            final FESurfaceContext feSurfaceContext,
+            final NameTable nameTable,
+            final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            final ReadOnlyList<ImportedCallableSurface> importedCallables,
+            final ReadOnlyList<ImportedGlobalSurface> importedGlobals,
+            final IRReservedMetadata importedReservedMetadata,
+            final Map<String, IRGlobalVisibility> declaredGlobalVisibilityByName,
+            final PbsSourceBindings bindings,
+            final Set<PbsRejectedTypeOccurrence> rejectedTypes) {
         final PbsAst.File ast;
         if (PbsGenericInstantiation.needed(sourceAst)) {
             var before = diagnostics.errorCount();
@@ -222,7 +306,13 @@ public final class PbsFrontendCompiler {
                         effectiveImportedGlobals,
                         diagnosticView);
         flowSemanticsValidator.validate(
-                ast, effectiveSupplementalTopDecls, effectiveFESurfaceContext, diagnosticView);
+                ast,
+                effectiveSupplementalTopDecls,
+                effectiveFESurfaceContext,
+                diagnosticView,
+                () -> {},
+                bindings,
+                rejectedTypes);
         lifecycleSemanticsValidator.validate(ast, effectiveSupplementalTopDecls, diagnosticView);
         if (diagnostics.errorCount() > semanticsErrorBaseline) {
             return IRBackendFile.empty(fileId);

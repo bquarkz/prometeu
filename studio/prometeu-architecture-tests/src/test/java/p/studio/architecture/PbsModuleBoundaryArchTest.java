@@ -9,8 +9,8 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
-import p.studio.compiler.PBSDefinitions;
-import p.studio.compiler.PBSFrontendProvider;
+import p.studio.compiler.PbsDefinitions;
+import p.studio.compiler.PbsFrontendProvider;
 
 @AnalyzeClasses(packages = "p.studio", importOptions = ImportOption.DoNotIncludeTests.class)
 class PbsModuleBoundaryArchTest {
@@ -34,10 +34,10 @@ class PbsModuleBoundaryArchTest {
                             fromPbsModule()
                                     .and(
                                             DescribedPredicates.notBelongingTo(
-                                                    PBSFrontendProvider.class,
-                                                    PBSDefinitions.class)))
+                                                    PbsFrontendProvider.class,
+                                                    PbsDefinitions.class)))
                     .because(
-                            "DEC-0050: registry may depend only on PBSFrontendProvider and PBSDefinitions");
+                            "DEC-0050: registry may depend only on PbsFrontendProvider and PbsDefinitions");
 
     @ArchTest
     static final ArchRule irBackendModelsMustNotDependOnPbsModuleTypes =

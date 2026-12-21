@@ -4,6 +4,8 @@ plugins {
 
 dependencies {
     implementation(project(":prometeu-infra"))
+    implementation(project(":prometeu-vfs"))
+    implementation(project(":prometeu-studio-document"))
     api(project(":prometeu-studio-api"))
     implementation(project(":prometeu-packer:prometeu-packer-api"))
     implementation(libs.jackson.databind)

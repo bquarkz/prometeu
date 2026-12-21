@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.models.FrontendSemanticToken;
 import p.studio.compiler.models.FrontendTokenStyleSpec;
 import p.studio.compiler.models.FrontendVisualThemeSpec;
@@ -20,7 +20,7 @@ final class PbsSemanticPresentationContractTest {
 
     @Test
     void shouldPublishSemanticPresentationContractThroughFrontendSpec() {
-        final var presentation = PBSDefinitions.PBS.getSemanticPresentation();
+        final var presentation = PbsDefinitions.PBS.getSemanticPresentation();
 
         assertFalse(presentation.semanticKeys().isEmpty());
         assertEquals(PbsSemanticKind.semanticKeys(), presentation.semanticKeys());
@@ -69,7 +69,7 @@ final class PbsSemanticPresentationContractTest {
 
     @Test
     void explicitVariantsKeepTheExistingLegendOrdinalsAndDarkTokenStyles() {
-        final var presentation = PBSDefinitions.PBS.getSemanticPresentation();
+        final var presentation = PbsDefinitions.PBS.getSemanticPresentation();
         final var originalKeys =
                 """
                 comment string number literal lifecycle keyword operator punctuation function method constructor
@@ -151,7 +151,7 @@ final class PbsSemanticPresentationContractTest {
 
     @Test
     void shouldCoverTheWholePbsSemanticVocabularyInTheDefaultTheme() {
-        final var presentation = PBSDefinitions.PBS.getSemanticPresentation();
+        final var presentation = PbsDefinitions.PBS.getSemanticPresentation();
         final var defaultTheme = presentation.defaultTheme();
 
         assertEquals(
@@ -164,7 +164,7 @@ final class PbsSemanticPresentationContractTest {
     @Test
     void shouldPublishPbsOwnedSemanticTokenProvider() {
         final List<FrontendSemanticToken> semanticTokens =
-                PBSDefinitions.PBS
+                PbsDefinitions.PBS
                         .getSemanticTokenProvider()
                         .tokenize(
                                 """
@@ -227,7 +227,7 @@ final class PbsSemanticPresentationContractTest {
 
     @Test
     void firstPaintClassifiesLexicalTokensBeforeSyntaxAndImportResolution() {
-        final var provider = PBSDefinitions.PBS.getSemanticTokenProvider();
+        final var provider = PbsDefinitions.PBS.getSemanticTokenProvider();
         final var text =
                 """
                 import { Log } from @sdk:log;
@@ -249,7 +249,7 @@ final class PbsSemanticPresentationContractTest {
 
     @Test
     void firstPaintStopsAtWholeTokensAndCanCancelWithinALongToken() {
-        final var provider = PBSDefinitions.PBS.getSemanticTokenProvider();
+        final var provider = PbsDefinitions.PBS.getSemanticTokenProvider();
         assertEquals(
                 List.of(
                         new FrontendSemanticToken(0, 3, "pbs-keyword"),
@@ -271,7 +271,7 @@ final class PbsSemanticPresentationContractTest {
     @Test
     void shouldClassifyStdlibImportsUsingTheirPublishedBarrelKinds() {
         final List<FrontendSemanticToken> semanticTokens =
-                PBSDefinitions.PBS
+                PbsDefinitions.PBS
                         .getSemanticTokenProvider()
                         .tokenize(
                                 """
@@ -300,7 +300,7 @@ final class PbsSemanticPresentationContractTest {
     @Test
     void shouldClassifyAssetRootedAliasesUsingDedicatedSemanticKind() {
         final List<FrontendSemanticToken> semanticTokens =
-                PBSDefinitions.PBS
+                PbsDefinitions.PBS
                         .getSemanticTokenProvider()
                         .tokenize(
                                 """
@@ -323,7 +323,7 @@ final class PbsSemanticPresentationContractTest {
     @Test
     void shouldClassifyBuiltinTypesExposedByImportedStdlibModules() {
         final List<FrontendSemanticToken> semanticTokens =
-                PBSDefinitions.PBS
+                PbsDefinitions.PBS
                         .getSemanticTokenProvider()
                         .tokenize(
                                 """

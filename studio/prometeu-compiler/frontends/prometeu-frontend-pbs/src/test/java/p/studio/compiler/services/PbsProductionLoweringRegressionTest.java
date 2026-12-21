@@ -176,7 +176,7 @@ class PbsProductionLoweringRegressionTest {
         }
         var diagnostics = DiagnosticSink.empty();
         var backend =
-                new PBSFrontendPhaseService()
+                new PbsFrontendPhaseService()
                         .compile(
                                 new FrontendPhaseContext(
                                         projects,

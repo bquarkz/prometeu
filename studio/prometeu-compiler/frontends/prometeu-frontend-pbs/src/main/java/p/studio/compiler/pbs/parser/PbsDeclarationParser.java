@@ -143,39 +143,50 @@ final class PbsDeclarationParser {
     PbsAst.TopDecl parseDeclareTopDecl(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> pendingAttributes) {
         if (cursor.matchWord("mixin")) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "mixin");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "mixin declarations");
             return parseStructDeclaration(declareToken, pendingAttributes, true);
         }
         if (cursor.match(PbsTokenKind.STRUCT)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "struct");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "struct declarations");
             return parseStructDeclaration(declareToken, pendingAttributes, false);
         }
         if (cursor.match(PbsTokenKind.CONTRACT)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER))
+                return missingName(declareToken, "contract");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "contract declarations");
             return parseContractDeclaration(declareToken, pendingAttributes);
         }
         if (cursor.match(PbsTokenKind.SERVICE)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "service");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "service declarations");
             return parseServiceDeclaration(declareToken, pendingAttributes);
         }
         if (cursor.match(PbsTokenKind.ERROR)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "error");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "error declarations");
             return parseErrorDeclaration(declareToken, pendingAttributes);
         }
         if (cursor.match(PbsTokenKind.ENUM)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "enum");
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "enum declarations");
             return parseEnumDeclaration(declareToken, pendingAttributes);
         }
 
         if (cursor.match(PbsTokenKind.GLOBAL)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "global");
             rejectAttributesBeforeUnsupportedTopDecl(pendingAttributes, "global declarations");
             return parseGlobalDeclaration(declareToken);
         }
         if (cursor.match(PbsTokenKind.CONST)) {
+            if (!cursor.check(PbsTokenKind.IDENTIFIER))
+                return missingName(declareToken, "constant");
             return parseConstDeclaration(declareToken, pendingAttributes);
         }
         if (cursor.match(PbsTokenKind.HOST)) {
             rejectUnsupportedDeclarationAttributes(pendingAttributes, "host declarations");
+            if (!cursor.check(PbsTokenKind.IDENTIFIER)) return missingName(declareToken, "host");
             if (isNotInterfaceMode()) {
                 final var end = declarationTerminatorDelegate.consume();
                 report(
@@ -189,6 +200,8 @@ final class PbsDeclarationParser {
         }
         if (cursor.match(PbsTokenKind.BUILTIN)) {
             consume(PbsTokenKind.TYPE, "Expected 'type' in 'declare builtin type' declaration");
+            if (!cursor.check(PbsTokenKind.IDENTIFIER))
+                return missingName(declareToken, "builtin type");
             if (isNotInterfaceMode()) {
                 final var end = declarationTerminatorDelegate.consume();
                 report(
@@ -214,6 +227,51 @@ final class PbsDeclarationParser {
         final var token = cursor.previous();
         return new PbsAst.InvalidDecl(
                 "invalid declare form", span(declareToken.start(), token.end()));
+    }
+
+    PbsAst.InvalidDecl missingName(final PbsToken start, final String kind) {
+        report(cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected " + kind + " name");
+        long end = cursor.previous().end();
+        int parens = 0;
+        int braces = 0;
+        while (!cursor.isAtEnd()) {
+            var token = cursor.peek();
+            if (parens == 0 && braces == 0 && isRecoveryBoundary()) break;
+            if (token.kind() == PbsTokenKind.LEFT_PAREN) parens++;
+            else if (token.kind() == PbsTokenKind.RIGHT_PAREN && parens > 0) parens--;
+            else if (token.kind() == PbsTokenKind.LEFT_BRACE) braces++;
+            else if (token.kind() == PbsTokenKind.RIGHT_BRACE) {
+                if (braces == 0) break;
+                braces--;
+                end = cursor.advance().end();
+                if (braces == 0 && parens == 0) {
+                    if (cursor.match(PbsTokenKind.SEMICOLON)) end = cursor.previous().end();
+                    break;
+                }
+                continue;
+            }
+            end = cursor.advance().end();
+            if (token.kind() == PbsTokenKind.SEMICOLON && parens == 0 && braces == 0) break;
+        }
+        return new PbsAst.InvalidDecl("missing " + kind + " name", span(start.start(), end));
+    }
+
+    private boolean isRecoveryBoundary() {
+        var token = cursor.peek();
+        var kind = token.kind();
+        if (kind == PbsTokenKind.FN
+                || kind == PbsTokenKind.IMPORT
+                || kind == PbsTokenKind.DECLARE
+                || kind == PbsTokenKind.IMPLEMENTS
+                || kind == PbsTokenKind.LEFT_BRACKET) return true;
+        if (kind != PbsTokenKind.IDENTIFIER) return false;
+        if (token.lexeme().equals("rom")) return cursor.peek(1).kind() == PbsTokenKind.IDENTIFIER;
+        if (token.lexeme().equals("sealed"))
+            return cursor.peek(1).kind() == PbsTokenKind.IMPLEMENTS;
+        return token.lexeme().equals("override")
+                && (cursor.peek(1).kind() == PbsTokenKind.IMPLEMENTS
+                        || cursor.peek(1).lexeme().equals("sealed")
+                                && cursor.peek(2).kind() == PbsTokenKind.IMPLEMENTS);
     }
 
     PbsAst.FunctionDecl parseFunction(
@@ -356,6 +414,7 @@ final class PbsDeclarationParser {
     private PbsAst.HostDecl parseHostDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected host declaration name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER) context.presentName(name, PbsSemanticKind.HOST);
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start host declaration body");
         final var signatures = new ArrayList<PbsAst.FunctionSignature>();
         while (!cursor.check(PbsTokenKind.RIGHT_BRACE) && !cursor.isAtEnd()) {
@@ -386,6 +445,8 @@ final class PbsDeclarationParser {
             final PbsToken declareToken,
             final ReadOnlyList<PbsAst.Attribute> declarationAttributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected builtin type name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.BUILTIN_TYPE);
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' in builtin type declaration");
         final var fields = parseBuiltinTypeFields();
         consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after builtin type fields");
@@ -470,6 +531,8 @@ final class PbsDeclarationParser {
             final ReadOnlyList<PbsAst.Attribute> attributes,
             boolean mixin) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected declaration name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.STRUCT);
         final var typeParameters = typeParser.parseTypeParameters();
         if (mixin && !typeParameters.isEmpty())
             report(
@@ -652,6 +715,8 @@ final class PbsDeclarationParser {
 
     private PbsAst.CtorDecl parseCtorDeclarationInBody(final PbsToken ctorToken) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected constructor name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER && cursor.check(PbsTokenKind.LEFT_PAREN))
+            context.presentName(name, PbsSemanticKind.CONSTRUCTOR);
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after constructor name");
         final var parameters = typeParser.parseParametersUntilRightParen();
         consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after constructor parameters");
@@ -666,6 +731,8 @@ final class PbsDeclarationParser {
     private PbsAst.ContractDecl parseContractDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected contract name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.CONTRACT);
         final var typeParameters = typeParser.parseTypeParameters();
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start contract body");
         final var signatures = new ArrayList<PbsAst.FunctionSignature>();
@@ -703,6 +770,8 @@ final class PbsDeclarationParser {
     private PbsAst.ServiceDecl parseServiceDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected service name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.SERVICE);
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start service body");
         final var methods = new ArrayList<PbsAst.FunctionDecl>();
         final var constants = new ArrayList<PbsAst.ConstDecl>();
@@ -758,6 +827,8 @@ final class PbsDeclarationParser {
     private PbsAst.ErrorDecl parseErrorDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected error name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.ERROR);
         consume(PbsTokenKind.LEFT_BRACE, "Expected '{' to start error body");
         final var cases = new ArrayList<String>();
         while (!cursor.check(PbsTokenKind.RIGHT_BRACE) && !cursor.isAtEnd()) {
@@ -776,6 +847,7 @@ final class PbsDeclarationParser {
     private PbsAst.EnumDecl parseEnumDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected enum name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER) context.presentName(name, PbsSemanticKind.ENUM);
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after enum name");
 
         final var cases = new ArrayList<PbsAst.EnumCase>();
@@ -875,6 +947,8 @@ final class PbsDeclarationParser {
             lifecycleMarker = PbsAst.LifecycleMarker.NONE;
         }
         final var name = consumeCallableName();
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, topLevel ? PbsSemanticKind.FUNCTION : PbsSemanticKind.METHOD);
         final var typeParameters = typeParser.parseTypeParameters();
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after function name");
         final var parameters = typeParser.parseParametersUntilRightParen();
@@ -900,6 +974,8 @@ final class PbsDeclarationParser {
     private PbsAst.FunctionSignature parseFunctionSignature(
             final PbsToken fnToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consumeCallableName();
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.METHOD);
         consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after function name");
         final var parameters = typeParser.parseParametersUntilRightParen();
         final var rightParen =
@@ -940,6 +1016,8 @@ final class PbsDeclarationParser {
     private PbsAst.ConstDecl parseConstDeclaration(
             final PbsToken declareToken, final ReadOnlyList<PbsAst.Attribute> attributes) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected constant name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.CONST);
         consume(PbsTokenKind.COLON, "Expected ':' after constant name");
         final var typeRef = typeParser.parseTypeRef();
 
@@ -960,6 +1038,8 @@ final class PbsDeclarationParser {
 
     private PbsAst.GlobalDecl parseGlobalDeclaration(final PbsToken declareToken) {
         final var name = consume(PbsTokenKind.IDENTIFIER, "Expected global name");
+        if (name.kind() == PbsTokenKind.IDENTIFIER)
+            context.presentName(name, PbsSemanticKind.GLOBAL);
         consume(PbsTokenKind.COLON, "Expected ':' after global name");
         final var explicitType = typeParser.parseTypeRef();
         consume(PbsTokenKind.EQUAL, "Expected '=' after global type annotation");

@@ -52,7 +52,7 @@ class CompilerProjectKnowledgeTest {
         assertEquals("1", language.sdkVersion().value());
         assertTrue(language.sdkVersion().source().contains("supported by installed"));
         assertSupport(language, "build", ProjectKnowledge.Support.SUPPORTED);
-        assertSupport(language, "definition", ProjectKnowledge.Support.SUPPORTED);
+        assertSupport(language, "definition", ProjectKnowledge.Support.UNSUPPORTED);
         assertSupport(language, "editorLayout", ProjectKnowledge.Support.SUPPORTED);
         assertSupport(language, "typeHierarchy", ProjectKnowledge.Support.UNSUPPORTED);
         assertEquals(List.of(root), result.editableRoots());
@@ -290,10 +290,13 @@ class CompilerProjectKnowledgeTest {
             Path root = project("alternate", id, "1", "[]");
             access.register(root, () -> () -> {}, () -> true);
             var result = knowledge().context(root);
-            assertSupport(result.languages().getFirst(), "lsp", ProjectKnowledge.Support.UNKNOWN);
+            assertSupport(
+                    result.languages().getFirst(), "lsp", ProjectKnowledge.Support.UNSUPPORTED);
             assertTrue(
                     result.limitations().stream()
-                            .anyMatch(value -> value.contains("cannot describe LSP")));
+                            .anyMatch(value ->
+                                    value.contains(
+                                            "Language queries are temporarily unavailable")));
         } finally {
             FrontendRegistryService.unregister(id);
         }

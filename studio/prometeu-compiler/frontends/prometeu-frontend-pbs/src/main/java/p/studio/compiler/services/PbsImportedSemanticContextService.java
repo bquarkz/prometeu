@@ -8,6 +8,7 @@ import p.studio.compiler.pbs.PbsReservedMetadataExtractor;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lowering.PbsExecutableCallableRegistryFactory;
 import p.studio.compiler.pbs.semantics.PbsGlobalDependencySupport;
+import p.studio.compiler.pbs.semantics.PbsSourceBindings;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.identifiers.ModuleId;
@@ -30,8 +31,26 @@ final class PbsImportedSemanticContextService {
             final ReadOnlyList<PbsParsedSourceFile> parsedSourceFiles,
             final ModuleTable moduleTable,
             final Map<ModuleId, Set<Span>> siblingDeclarationsByModule) {
+        return build(parsedSourceFiles, moduleTable, siblingDeclarationsByModule, () -> {});
+    }
+
+    Map<FileId, PbsImportedSemanticContext> build(
+            ReadOnlyList<PbsParsedSourceFile> parsedSourceFiles,
+            ModuleTable moduleTable,
+            Map<ModuleId, Set<Span>> siblingDeclarationsByModule,
+            Runnable check) {
+        return build(parsedSourceFiles, moduleTable, siblingDeclarationsByModule, null, check);
+    }
+
+    Map<FileId, PbsImportedSemanticContext> build(
+            ReadOnlyList<PbsParsedSourceFile> parsedSourceFiles,
+            ModuleTable moduleTable,
+            Map<ModuleId, Set<Span>> siblingDeclarationsByModule,
+            Map<ModuleId, Map<String, Set<Span>>> publicExports,
+            Runnable check) {
         final Map<ModuleId, ArrayList<PbsParsedSourceFile>> sourcesByModule = new HashMap<>();
         for (final var parsedSource : parsedSourceFiles) {
+            check.run();
             sourcesByModule
                     .computeIfAbsent(parsedSource.moduleId(), ignored -> new ArrayList<>())
                     .add(parsedSource);
@@ -39,6 +58,7 @@ final class PbsImportedSemanticContextService {
 
         final Map<ModuleId, IRReservedMetadata> reservedMetadataByModule = new HashMap<>();
         for (final var entry : sourcesByModule.entrySet()) {
+            check.run();
             var merged = IRReservedMetadata.empty();
             for (final var source : entry.getValue()) {
                 final var extracted =
@@ -55,44 +75,45 @@ final class PbsImportedSemanticContextService {
         }
         var moduleBySource = new HashMap<FileId, ModuleId>();
         parsedSourceFiles.forEach(s -> moduleBySource.put(s.fileId(), s.moduleId()));
-        boolean exportedContractsChanged;
-        do {
-            exportedContractsChanged = false;
-            for (var source : parsedSourceFiles)
-                for (var imported : source.ast().imports()) {
-                    var target =
-                            moduleTable.register(
-                                    new ModuleReference(
-                                            imported.moduleRef().project(),
-                                            imported.moduleRef().pathSegments()));
-                    var importedIndex = topDeclsByNameByModule.getOrDefault(target, Map.of());
-                    var localIndex = topDeclsByNameByModule.get(source.moduleId());
-                    for (var item : imported.items())
-                        for (var declaration :
-                                new ArrayList<>(
-                                        importedIndex.getOrDefault(item.name(), new ArrayList<>())))
-                            if (declaration instanceof PbsAst.ContractDecl
-                                    || declaration instanceof PbsAst.RomDecl
-                                    || declaration instanceof PbsAst.StructDecl
-                                    || declaration instanceof PbsAst.BuiltinTypeDecl
-                                    || declaration instanceof PbsAst.FunctionDecl) {
-                                var candidates =
-                                        localIndex.computeIfAbsent(
-                                                importItemLocalName(item),
-                                                ignored -> new ArrayList<>());
-                                if (candidates.stream()
-                                        .noneMatch(d -> d.span().equals(declaration.span()))) {
-                                    candidates.add(declaration);
-                                    exportedContractsChanged = true;
-                                }
-                            }
-                }
-        } while (exportedContractsChanged);
+        var importEdges = new ArrayList<PbsImportEdge<ModuleId>>();
+        for (var source : parsedSourceFiles)
+            for (var imported : source.ast().imports()) {
+                var target =
+                        moduleTable.register(
+                                new ModuleReference(
+                                        imported.moduleRef().project(),
+                                        imported.moduleRef().pathSegments()));
+                for (var item : imported.items())
+                    importEdges.add(
+                            new PbsImportEdge<>(
+                                    source.moduleId(),
+                                    target,
+                                    item.name(),
+                                    importItemLocalName(item),
+                                    item.internalDeclaration()));
+            }
+        PbsImportIndex.propagate(
+                topDeclsByNameByModule,
+                importEdges,
+                (edge, declaration) ->
+                        publicExports == null
+                                || declaration.span().equals(edge.internalDeclaration())
+                                || publicExports
+                                        .getOrDefault(edge.target(), Map.of())
+                                        .getOrDefault(edge.importedName(), Set.of())
+                                        .contains(declaration.span()),
+                check);
         final var globalInfosByRef =
-                indexGlobalInfos(sourcesByModule, topDeclsByNameByModule, moduleTable);
+                indexGlobalInfos(
+                        sourcesByModule, topDeclsByNameByModule, moduleTable, moduleBySource);
 
         final Map<FileId, PbsImportedSemanticContext> contexts = new HashMap<>();
         for (final var parsedSource : parsedSourceFiles) {
+            check.run();
+            final Map<String, List<PbsAst.TopDecl>> sourceBindings =
+                    new java.util.LinkedHashMap<>();
+            for (var declaration : parsedSource.ast().topDecls())
+                PbsSourceBindings.add(sourceBindings, topDeclName(declaration), declaration);
             final var supplementalTopDecls = new ArrayList<PbsAst.TopDecl>();
             final var importedCallables =
                     new ArrayList<PbsFrontendCompiler.ImportedCallableSurface>();
@@ -113,7 +134,9 @@ final class PbsImportedSemanticContextService {
                                     .getOrDefault(parsedSource.moduleId(), Set.of())
                                     .contains(declaration.span());
                     if (admitted) {
-                        if (isTypeDecl(declaration)
+                        PbsSourceBindings.add(
+                                sourceBindings, topDeclName(declaration), declaration);
+                        if (PbsTypeDependencies.isTypeDecl(declaration)
                                 || declaration instanceof PbsAst.FunctionDecl f
                                         && !f.typeParameters().isEmpty())
                             appendSupplementalTopDecl(
@@ -128,6 +151,9 @@ final class PbsImportedSemanticContextService {
                             appendSupplementalTopDecl(
                                     declaration, supplementalTopDecls, supplementalKeys);
                         appendTypeDependencyDecls(
+                                moduleBySource,
+                                topDeclsByNameByModule,
+                                check,
                                 declaration,
                                 topDeclsByNameByModule.get(parsedSource.moduleId()),
                                 supplementalTopDecls,
@@ -206,6 +232,9 @@ final class PbsImportedSemanticContextService {
                             appendSupplementalTopDecl(
                                     implementation, supplementalTopDecls, supplementalKeys);
                             appendTypeDependencyDecls(
+                                    moduleBySource,
+                                    topDeclsByNameByModule,
+                                    check,
                                     implementation,
                                     topDeclsByNameByModule.get(parsedSource.moduleId()),
                                     supplementalTopDecls,
@@ -240,6 +269,14 @@ final class PbsImportedSemanticContextService {
                     final var directDecls =
                             importedTopDeclsByName.getOrDefault(importName, new ArrayList<>());
                     for (final var topDecl : directDecls) {
+                        if (publicExports != null
+                                && !topDecl.span().equals(importItem.internalDeclaration())
+                                && !publicExports
+                                        .getOrDefault(importedModuleId, Map.of())
+                                        .getOrDefault(importName, Set.of())
+                                        .contains(topDecl.span())) continue;
+                        if (importItem.internalDeclaration() == null)
+                            PbsSourceBindings.add(sourceBindings, localName, topDecl);
                         appendSupplementalTopDecl(topDecl, supplementalTopDecls, supplementalKeys);
                         if (!localName.equals(importName)
                                 && topDecl instanceof PbsAst.FunctionDecl f
@@ -259,7 +296,7 @@ final class PbsImportedSemanticContextService {
                                             f.span()),
                                     supplementalTopDecls,
                                     supplementalKeys);
-                        if (isTypeDecl(topDecl)
+                        if (PbsTypeDependencies.isTypeDecl(topDecl)
                                 || topDecl instanceof PbsAst.FunctionDecl f
                                         && !f.typeParameters().isEmpty())
                             appendSupplementalTopDecl(
@@ -271,6 +308,9 @@ final class PbsImportedSemanticContextService {
                                 moduleBySource.getOrDefault(
                                         topDecl.span().getFileId(), importedModuleId);
                         appendTypeDependencyDecls(
+                                moduleBySource,
+                                topDeclsByNameByModule,
+                                check,
                                 topDecl,
                                 topDeclsByNameByModule.getOrDefault(
                                         definingModule, importedTopDeclsByName),
@@ -290,6 +330,9 @@ final class PbsImportedSemanticContextService {
                                                 supplementalTopDecls,
                                                 supplementalKeys);
                                         appendTypeDependencyDecls(
+                                                moduleBySource,
+                                                topDeclsByNameByModule,
+                                                check,
                                                 implementation,
                                                 importedTopDeclsByName,
                                                 supplementalTopDecls,
@@ -304,7 +347,7 @@ final class PbsImportedSemanticContextService {
                                     importedCallables,
                                     importedCallableKeys,
                                     new PbsFrontendCompiler.ImportedCallableSurface(
-                                            importedModuleId,
+                                            definingModule,
                                             localName + ".$instance",
                                             0,
                                             1,
@@ -318,7 +361,7 @@ final class PbsImportedSemanticContextService {
                                         importedCallables,
                                         importedCallableKeys,
                                         new PbsFrontendCompiler.ImportedCallableSurface(
-                                                importedModuleId,
+                                                definingModule,
                                                 localName + "." + method.name(),
                                                 method.parameters().size(),
                                                 returnSlotsFor(method),
@@ -354,7 +397,7 @@ final class PbsImportedSemanticContextService {
                                         importedCallables,
                                         importedCallableKeys,
                                         new PbsFrontendCompiler.ImportedCallableSurface(
-                                                importedModuleId,
+                                                definingModule,
                                                 localName + "." + method.name(),
                                                 executable.parameters().size(),
                                                 returnSlotsFor(executable),
@@ -371,7 +414,7 @@ final class PbsImportedSemanticContextService {
                                     importedCallables,
                                     importedCallableKeys,
                                     new PbsFrontendCompiler.ImportedCallableSurface(
-                                            importedModuleId,
+                                            definingModule,
                                             localName,
                                             functionDecl.parameters().size(),
                                             returnSlotsFor(functionDecl),
@@ -385,7 +428,7 @@ final class PbsImportedSemanticContextService {
                             directlyVisibleGlobalRefs.putIfAbsent(
                                     localName,
                                     new PbsGlobalDependencySupport.GlobalRef(
-                                            importedModuleId, globalDecl.name()));
+                                            definingModule, globalDecl.name()));
                         }
                     }
                 }
@@ -420,7 +463,8 @@ final class PbsImportedSemanticContextService {
                             ReadOnlyList.wrap(supplementalTopDecls),
                             ReadOnlyList.wrap(importedCallables),
                             ReadOnlyList.wrap(importedGlobals),
-                            importedReservedMetadata));
+                            importedReservedMetadata,
+                            new PbsSourceBindings(sourceBindings)));
         }
 
         // Preserve lexical bindings of provider signatures, including transitive imported aliases.
@@ -468,7 +512,8 @@ final class PbsImportedSemanticContextService {
                                     ReadOnlyList.wrap(declarations),
                                     context.importedCallables(),
                                     context.importedGlobals(),
-                                    context.importedReservedMetadata()));
+                                    context.importedReservedMetadata(),
+                                    context.bindings()));
             }
         } while (changed);
         // Factories expose usable concrete values even when callers do not import the
@@ -502,6 +547,9 @@ final class PbsImportedSemanticContextService {
                 // An imported struct can itself be reached through another module's field or
                 // factory. Its layout still uses types visible in its own defining module.
                 appendTypeDependencyDecls(
+                        moduleBySource,
+                        topDeclsByNameByModule,
+                        check,
                         struct,
                         topDeclsByNameByModule.get(definingModule),
                         declarations,
@@ -548,6 +596,9 @@ final class PbsImportedSemanticContextService {
                             appendSupplementalTopDecl(
                                     implementation, declarations, declarationKeys);
                             appendTypeDependencyDecls(
+                                    moduleBySource,
+                                    topDeclsByNameByModule,
+                                    check,
                                     implementation,
                                     topDeclsByNameByModule.getOrDefault(definingModule, Map.of()),
                                     declarations,
@@ -560,7 +611,8 @@ final class PbsImportedSemanticContextService {
                             ReadOnlyList.wrap(declarations),
                             ReadOnlyList.wrap(callables),
                             context.importedGlobals(),
-                            context.importedReservedMetadata()));
+                            context.importedReservedMetadata(),
+                            context.bindings()));
         }
         return contexts;
     }
@@ -586,176 +638,24 @@ final class PbsImportedSemanticContextService {
     }
 
     private void appendTypeDependencyDecls(
+            Map<FileId, ModuleId> moduleBySource,
+            Map<ModuleId, Map<String, ArrayList<PbsAst.TopDecl>>> indexes,
+            Runnable check,
             final PbsAst.TopDecl rootDecl,
             final Map<String, ArrayList<PbsAst.TopDecl>> topDeclsByName,
             final ArrayList<PbsAst.TopDecl> supplementalTopDecls,
             final Set<String> supplementalKeys) {
-        final var pendingTypeNames = new ArrayDeque<String>();
-        final var visitedTypeNames = new HashSet<String>();
-        collectReferencedTypeNames(rootDecl, pendingTypeNames);
-        while (!pendingTypeNames.isEmpty()) {
-            final var typeName = pendingTypeNames.removeFirst();
-            if (!visitedTypeNames.add(typeName)) {
-                continue;
-            }
-            final var candidates = topDeclsByName.get(typeName);
-            if (candidates == null) {
-                continue;
-            }
-            for (final var candidate : candidates) {
-                if (!isTypeDecl(candidate)) {
-                    continue;
-                }
-                appendSupplementalTopDecl(candidate, supplementalTopDecls, supplementalKeys);
-                collectReferencedTypeNames(candidate, pendingTypeNames);
-            }
-        }
-    }
-
-    private void collectReferencedTypeNames(
-            final PbsAst.TopDecl topDecl, final ArrayDeque<String> sink) {
-        if (topDecl instanceof PbsAst.RomDecl rom) {
-            rom.fields().forEach(field -> collectReferencedTypeNames(field.typeRef(), sink));
-            return;
-        }
-        if (topDecl instanceof PbsAst.ImplementsDecl implementation) {
-            collectReferencedTypeNames(implementation.contractType(), sink);
-            sink.add(implementation.ownerName());
-            implementation.methods().forEach(m -> collectReferencedTypeNames(m, sink));
-            return;
-        }
-        if (topDecl instanceof PbsAst.StructDecl structDecl) {
-            for (final var field : structDecl.fields()) {
-                collectReferencedTypeNames(field.typeRef(), sink);
-            }
-            for (final var method : structDecl.methods()) {
-                collectReferencedTypeNames(method, sink);
-            }
-            for (final var ctor : structDecl.ctors()) {
-                for (final var parameter : ctor.parameters()) {
-                    collectReferencedTypeNames(parameter.typeRef(), sink);
-                }
-            }
-            return;
-        }
-        if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
-            for (final var field : builtinTypeDecl.fields()) {
-                collectReferencedTypeNames(field.typeRef(), sink);
-            }
-            for (final var signature : builtinTypeDecl.signatures()) {
-                collectReferencedTypeNames(signature, sink);
-            }
-            return;
-        }
-        if (topDecl instanceof PbsAst.ServiceDecl serviceDecl) {
-            for (final var method : serviceDecl.methods()) {
-                collectReferencedTypeNames(method, sink);
-            }
-            return;
-        }
-        if (topDecl instanceof PbsAst.HostDecl hostDecl) {
-            for (final var signature : hostDecl.signatures()) {
-                collectReferencedTypeNames(signature, sink);
-            }
-            return;
-        }
-        if (topDecl instanceof PbsAst.ContractDecl contractDecl) {
-            for (final var signature : contractDecl.signatures()) {
-                collectReferencedTypeNames(signature, sink);
-            }
-            return;
-        }
-
-        if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
-            collectReferencedTypeNames(functionDecl, sink);
-            return;
-        }
-        if (topDecl instanceof PbsAst.ConstDecl constDecl && constDecl.explicitType() != null) {
-            collectReferencedTypeNames(constDecl.explicitType(), sink);
-            return;
-        }
-        if (topDecl instanceof PbsAst.GlobalDecl globalDecl && globalDecl.explicitType() != null) {
-            collectReferencedTypeNames(globalDecl.explicitType(), sink);
-        }
-    }
-
-    private void collectReferencedTypeNames(
-            final PbsAst.FunctionDecl functionDecl, final ArrayDeque<String> sink) {
-        collectReferencedTypeNames(
-                functionDecl.parameters(),
-                functionDecl.returnType(),
-                functionDecl.resultErrorType(),
-                sink);
-    }
-
-    private void collectReferencedTypeNames(
-            final PbsAst.FunctionSignature functionSignature, final ArrayDeque<String> sink) {
-        collectReferencedTypeNames(
-                functionSignature.parameters(),
-                functionSignature.returnType(),
-                functionSignature.resultErrorType(),
-                sink);
-    }
-
-    private void collectReferencedTypeNames(
-            final ReadOnlyList<PbsAst.Parameter> parameters,
-            final PbsAst.TypeRef returnType,
-            final PbsAst.TypeRef resultErrorType,
-            final ArrayDeque<String> sink) {
-        for (final var parameter : parameters) {
-            collectReferencedTypeNames(parameter.typeRef(), sink);
-        }
-        collectReferencedTypeNames(returnType, sink);
-        collectReferencedTypeNames(resultErrorType, sink);
-    }
-
-    private void collectReferencedTypeNames(
-            final PbsAst.TypeRef typeRef, final ArrayDeque<String> sink) {
-        if (typeRef == null) {
-            return;
-        }
-        for (var argument : typeRef.arguments()) collectReferencedTypeNames(argument, sink);
-        switch (typeRef.kind()) {
-            case SIMPLE -> {
-                final var simpleName = typeRef.name();
-                if (!isPrimitiveTypeName(simpleName)) {
-                    sink.addLast(simpleName);
-                }
-            }
-            case FN -> {
-                collectReferencedTypeNames(typeRef.inner(), sink);
-                for (var parameter : typeRef.fields())
-                    collectReferencedTypeNames(parameter.typeRef(), sink);
-            }
-            case ARRAY, ROM_ARRAY, ROM_MAP, OPTIONAL, GROUP ->
-                    collectReferencedTypeNames(typeRef.inner(), sink);
-            case NAMED_TUPLE -> {
-                for (final var field : typeRef.fields()) {
-                    collectReferencedTypeNames(field.typeRef(), sink);
-                }
-            }
-            case UNIT, SELF, ERROR -> {}
-        }
-    }
-
-    private boolean isPrimitiveTypeName(final String typeName) {
-        return "long".equals(typeName)
-                || "int".equals(typeName)
-                || "float".equals(typeName)
-                || "bool".equals(typeName)
-                || "str".equals(typeName)
-                || "unit".equals(typeName);
-    }
-
-    private boolean isTypeDecl(final PbsAst.TopDecl topDecl) {
-        return topDecl instanceof PbsAst.RomDecl
-                || topDecl instanceof PbsAst.StructDecl
-                || topDecl instanceof PbsAst.BuiltinTypeDecl
-                || topDecl instanceof PbsAst.ServiceDecl
-                || topDecl instanceof PbsAst.HostDecl
-                || topDecl instanceof PbsAst.ContractDecl
-                || topDecl instanceof PbsAst.EnumDecl
-                || topDecl instanceof PbsAst.ErrorDecl;
+        PbsTypeDependencies.visit(
+                rootDecl,
+                (owner, name) ->
+                        indexes.getOrDefault(
+                                        moduleBySource.get(owner.span().getFileId()),
+                                        topDeclsByName)
+                                .get(name),
+                candidate ->
+                        appendSupplementalTopDecl(
+                                candidate, supplementalTopDecls, supplementalKeys),
+                check);
     }
 
     private void appendSupplementalTopDecl(
@@ -909,14 +809,16 @@ final class PbsImportedSemanticContextService {
     private Map<PbsGlobalDependencySupport.GlobalRef, GlobalInfo> indexGlobalInfos(
             final Map<ModuleId, ArrayList<PbsParsedSourceFile>> sourcesByModule,
             final Map<ModuleId, Map<String, ArrayList<PbsAst.TopDecl>>> topDeclsByNameByModule,
-            final ModuleTable moduleTable) {
+            final ModuleTable moduleTable,
+            final Map<FileId, ModuleId> moduleBySource) {
         final Map<PbsGlobalDependencySupport.GlobalRef, GlobalInfo> globalsByRef =
                 new LinkedHashMap<>();
         for (final var entry : sourcesByModule.entrySet()) {
             final var moduleId = entry.getKey();
             for (final var source : entry.getValue()) {
                 final var importedGlobalsByLocalName =
-                        directImportedGlobalsFor(source.ast(), topDeclsByNameByModule, moduleTable);
+                        directImportedGlobalsFor(
+                                source.ast(), topDeclsByNameByModule, moduleTable, moduleBySource);
                 for (final var topDecl : source.ast().topDecls()) {
                     if (topDecl instanceof PbsAst.GlobalDecl globalDecl) {
                         globalsByRef.putIfAbsent(
@@ -933,7 +835,8 @@ final class PbsImportedSemanticContextService {
     private Map<String, PbsGlobalDependencySupport.GlobalRef> directImportedGlobalsFor(
             final PbsAst.File ast,
             final Map<ModuleId, Map<String, ArrayList<PbsAst.TopDecl>>> topDeclsByNameByModule,
-            final ModuleTable moduleTable) {
+            final ModuleTable moduleTable,
+            final Map<FileId, ModuleId> moduleBySource) {
         final Map<String, PbsGlobalDependencySupport.GlobalRef> importedGlobalsByLocalName =
                 new LinkedHashMap<>();
         for (final var importDecl : ast.imports()) {
@@ -954,7 +857,9 @@ final class PbsImportedSemanticContextService {
                         importedGlobalsByLocalName.putIfAbsent(
                                 importItemLocalName(importItem),
                                 new PbsGlobalDependencySupport.GlobalRef(
-                                        importedModuleId, globalDecl.name()));
+                                        moduleBySource.getOrDefault(
+                                                globalDecl.span().getFileId(), importedModuleId),
+                                        globalDecl.name()));
                         break;
                     }
                 }

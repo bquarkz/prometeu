@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
@@ -31,6 +32,7 @@ public final class PbsLexer {
 
     private final ArrayList<LayoutToken> layoutTokens;
     private boolean openLiteralAtEnd;
+    private Predicate<LayoutToken> stopAfterToken;
 
     private int nextCancellationCheck = 4096;
     private int start;
@@ -88,6 +90,35 @@ public final class PbsLexer {
         return new LayoutLexing(List.copyOf(lexer.layoutTokens), lexer.openLiteralAtEnd);
     }
 
+    /** Lex a suffix beginning at a known default-state token boundary. */
+    public static LayoutLexing layoutTokensFrom(
+            String source, int offset, Runnable checkCancelled) {
+        return layoutTokensUntil(source, offset, checkCancelled, token -> false);
+    }
+
+    public static LayoutLexing layoutTokensUntil(
+            String source,
+            int offset,
+            Runnable checkCancelled,
+            Predicate<LayoutToken> stopAfterToken) {
+        if (offset < 0
+                || offset > source.length()
+                || (offset > 0
+                        && offset < source.length()
+                        && Character.isHighSurrogate(source.charAt(offset - 1))
+                        && Character.isLowSurrogate(source.charAt(offset)))) {
+            throw new IllegalArgumentException("Invalid UTF-16 boundary");
+        }
+        checkCancelled.run();
+        var lexer =
+                new PbsLexer(source, FileId.none(), DiagnosticSink.empty(), checkCancelled, true);
+        lexer.stopAfterToken = stopAfterToken;
+        lexer.current = offset;
+        lexer.lexInternal(Integer.MAX_VALUE);
+        checkCancelled.run();
+        return new LayoutLexing(List.copyOf(lexer.layoutTokens), lexer.openLiteralAtEnd);
+    }
+
     public static boolean isKeyword(final String text) {
         return text != null && KEYWORDS.containsKey(text);
     }
@@ -124,6 +155,11 @@ public final class PbsLexer {
                 case DOC_TEXT_BLOCK -> scanDocTextBlockState();
                 case LINE_COMMENT -> scanLineCommentState();
             }
+            if (state == LexerState.DEFAULT
+                    && stopAfterToken != null
+                    && !layoutTokens.isEmpty()
+                    && layoutTokens.getLast().end() == current
+                    && stopAfterToken.test(layoutTokens.getLast())) break;
         }
         tokens.add(new PbsToken(PbsTokenKind.EOF, "", currentByte, currentByte));
         return ReadOnlyList.wrap(tokens);

@@ -6,6 +6,7 @@ pub mixin Behaviour;
 pub contract BehaviourRef;
 pub struct LiveBehaviour;
 pub struct ObjectBehaviours;
+mod struct ArenaStructureSeal;
 pub struct BindingIssue;
 pub contract ArenaAssembly;
 pub struct Arena;

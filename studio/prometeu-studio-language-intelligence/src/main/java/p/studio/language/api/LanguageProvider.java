@@ -1,0 +1,22 @@
+package p.studio.language.api;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface LanguageProvider {
+    String id();
+
+    Optional<LexicalLanguage> lexical();
+
+    default Optional<DiagnosticLanguage> diagnostics() {
+        return Optional.empty();
+    }
+
+    default List<HighlightTheme> highlightThemes() {
+        return List.of();
+    }
+
+    default Optional<HighlightLanguage> highlight() {
+        return Optional.empty();
+    }
+}

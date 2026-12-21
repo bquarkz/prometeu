@@ -25,12 +25,23 @@ final class CodeProblems extends BorderPane {
     enum State {
         NO_DOCUMENT,
         PENDING,
+        PARTIAL,
+        FAILED,
+        CANCELLED,
         UNAVAILABLE,
         AVAILABLE
     }
 
     record Problem(
-            ViewDiagnostic diagnostic, int start, int end, ProjectDocuments.Document revision) {}
+            ViewDiagnostic diagnostic,
+            int start,
+            int end,
+            ProjectDocuments.Document revision,
+            p.studio.language.api.Diagnostic metadata) {
+        Problem(ViewDiagnostic diagnostic, int start, int end, ProjectDocuments.Document revision) {
+            this(diagnostic, start, end, revision, null);
+        }
+    }
 
     private final AppearanceContext appearance;
     private final ListView<Problem> list = new ListView<>();
@@ -46,6 +57,7 @@ final class CodeProblems extends BorderPane {
     private final ReadOnlyIntegerWrapper count = new ReadOnlyIntegerWrapper(-1);
     private State state = State.NO_DOCUMENT;
     private String path;
+    private List<String> limitations = List.of();
     private Runnable quickFixSelectionChanged = () -> {};
     private boolean publishing;
 
@@ -133,15 +145,47 @@ final class CodeProblems extends BorderPane {
         quickFixFeedback.setVisible(quickFixStatus != null);
     }
 
+    static State pendingForDocument(boolean available) {
+        return available ? State.PENDING : State.UNAVAILABLE;
+    }
+
+    static boolean provisional(State state, boolean hasRows) {
+        return hasRows && state != State.AVAILABLE && state != State.NO_DOCUMENT;
+    }
+
+    static State revalidate(State state, boolean contextCurrent) {
+        return !contextCurrent && (state == State.AVAILABLE || state == State.PARTIAL)
+                ? State.PENDING
+                : state;
+    }
+
+    static boolean permitsQuickFix(State state, Problem problem) {
+        return permitsQuickFix(state) && problem != null && problem.metadata() == null;
+    }
+
+    boolean permitsQuickFix(Problem problem) {
+        return permitsQuickFix(state, problem);
+    }
+
+    static boolean permitsQuickFix(State state) {
+        return state == State.AVAILABLE;
+    }
+
     boolean contains(Problem problem) {
         return list.getItems().stream().anyMatch(current -> current == problem);
     }
 
+    void limitations(List<String> values) {
+        limitations = List.copyOf(values);
+    }
+
     void show(String path, State state, List<Problem> problems) {
         this.path = path;
+        var previousState = this.state;
         this.state = state;
         if (!list.getItems().equals(problems)) publish(problems);
         count.set(state == State.AVAILABLE ? problems.size() : -1);
+        if (previousState != state) quickFixSelectionChanged.run();
         refresh();
     }
 
@@ -170,14 +214,56 @@ final class CodeProblems extends BorderPane {
         heading.setText(appearance.text("code.dock.debug.problems"));
         list.setAccessibleText(heading.getText());
         var scope = appearance.text("code.problems.scope");
-        context.setText(path == null ? scope : scope + " · " + path);
+        var stateText =
+                switch (state) {
+                    case PENDING -> appearance.text("code.language.diagnostics.pending");
+                    case PARTIAL -> appearance.text("code.language.diagnostics.partial");
+                    case FAILED -> appearance.text("code.language.diagnostics.failed");
+                    case CANCELLED -> appearance.text("code.language.diagnostics.cancelled");
+                    case UNAVAILABLE -> appearance.text("code.language.diagnostics.unavailable");
+                    default -> "";
+                };
+        context.setText(
+                (path == null ? scope : scope + " · " + path)
+                        + (stateText.isEmpty() ? "" : " · " + stateText));
+        if (provisional(state, !list.getItems().isEmpty()))
+            context.setText(
+                    context.getText()
+                            + " · "
+                            + appearance.text("code.language.diagnostics.provisional"));
         context.setAccessibleText(context.getText());
+        var reasons =
+                limitations.stream()
+                        .map(value ->
+                                switch (value) {
+                                    case "source-context-incomplete" ->
+                                            appearance.text(
+                                                    "code.language.diagnostics.reason.context");
+                                    case "project-surface-unavailable" ->
+                                            appearance.text(
+                                                    "code.language.diagnostics.reason.project");
+                                    case "analysis-incomplete" ->
+                                            appearance.text(
+                                                    "code.language.diagnostics.reason.incomplete");
+                                    default ->
+                                            appearance.text(
+                                                    "code.language.diagnostics.reason.unknown");
+                                })
+                        .distinct()
+                        .toList();
+        if (state == State.PARTIAL && !reasons.isEmpty())
+            context.setText(context.getText() + " · " + String.join(" ", reasons));
         contextHint.setText(context.getText());
+        context.setAccessibleText(context.getText());
+        context.setAccessibleHelp(contextHint.getText());
         status.setText(
                 appearance.text(
                         switch (state) {
                             case NO_DOCUMENT -> "code.problems.noDocument";
                             case PENDING -> "code.language.diagnostics.pending";
+                            case PARTIAL -> "code.language.diagnostics.partial";
+                            case FAILED -> "code.language.diagnostics.failed";
+                            case CANCELLED -> "code.language.diagnostics.cancelled";
                             case UNAVAILABLE -> "code.language.diagnostics.unavailable";
                             case AVAILABLE -> "code.problems.empty";
                         }));
@@ -238,10 +324,16 @@ final class CodeProblems extends BorderPane {
                             severity + " · " + localizedMessage(issue)));
             var code = issue.code();
             location.setText(
-                    (path == null ? "" : path + ":")
-                            + (issue.start().line() + 1)
-                            + ":"
-                            + (issue.start().character() + 1)
+                    (path == null ? "" : path)
+                            + (issue.start() == null
+                                    ? ""
+                                    : ":"
+                                            + (issue.start().line() + 1)
+                                            + ":"
+                                            + (issue.start().character() + 1))
+                            + (problem.start() >= 0 && problem.start() == problem.end()
+                                    ? " · ◇"
+                                    : "")
                             + (code == null || code.isBlank() ? "" : " · " + code));
             detail.setText(
                     CodeLanguagePresentation.boundedText(

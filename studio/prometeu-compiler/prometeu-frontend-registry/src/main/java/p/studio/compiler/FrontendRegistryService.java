@@ -16,7 +16,7 @@ public class FrontendRegistryService {
     }
 
     public static void bootstrapDefaults() {
-        registerIfAbsent(new PBSFrontendProvider());
+        registerIfAbsent(new PbsFrontendProvider());
     }
 
     public static FrontendSpec getDefaultFrontendSpec() {
@@ -25,12 +25,12 @@ public class FrontendRegistryService {
 
     public static String languageIdOrDefault(String languageId) {
         return languageId == null || languageId.isBlank()
-                ? PBSDefinitions.PBS.getLanguageId()
+                ? PbsDefinitions.PBS.getLanguageId()
                 : languageId;
     }
 
     public static FrontendProvider getDefaultProvider() {
-        return require(PBSDefinitions.PBS.getLanguageId());
+        return require(PbsDefinitions.PBS.getLanguageId());
     }
 
     public static Optional<FrontendSpec> getFrontendSpec(final String languageId) {
@@ -84,7 +84,7 @@ public class FrontendRegistryService {
         if (languageId == null || languageId.isBlank()) {
             return;
         }
-        if (PBSDefinitions.PBS.getLanguageId().equals(languageId)) {
+        if (PbsDefinitions.PBS.getLanguageId().equals(languageId)) {
             throw new IllegalArgumentException(
                     "Cannot unregister the default PBS frontend: " + languageId);
         }

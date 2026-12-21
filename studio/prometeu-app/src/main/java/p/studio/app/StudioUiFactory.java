@@ -18,10 +18,12 @@ import p.studio.api.project.ProjectReference;
 import p.studio.api.session.ProjectSessionFactory;
 import p.studio.api.shipper.Shipper;
 import p.studio.core.appearance.FileAppearanceLibrary;
+import p.studio.language.api.LanguageCatalog;
 import p.studio.ui.javafx.window.StudioWindowCoordinator;
 import p.studio.ui.javafx.window.WindowResources;
 
 public final class StudioUiFactory {
+    private LanguageCatalog editorLanguages;
     private final ProjectCatalog projectCatalog;
     private final KnownProjects knownProjects;
     private final ProjectLanguageCatalog languageCatalog;
@@ -53,6 +55,10 @@ public final class StudioUiFactory {
         this.executor = Objects.requireNonNull(executor);
         this.shipper = Objects.requireNonNull(shipper);
         this.windowStateStore = Objects.requireNonNull(windowStateStore);
+    }
+
+    public void setEditorLanguages(LanguageCatalog languages) {
+        editorLanguages = Objects.requireNonNull(languages);
     }
 
     public void setAgentSettings(AgentSettingsStore settings) {
@@ -97,6 +103,7 @@ public final class StudioUiFactory {
                         windowStateStore,
                         runtimeSettings,
                         initialRuntime);
+        if (editorLanguages != null) coordinator.setEditorLanguages(editorLanguages);
         if (agentConnections != null) coordinator.setAgentConnections(agentConnections);
         coordinator.setShipper(shipper);
         coordinator.setAgentSettings(agentSettings, initialAgent);

@@ -13,9 +13,38 @@ import p.studio.compiler.pbs.parser.PbsBarrelParser;
 import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
+import p.studio.compiler.source.tables.NameTable;
 import p.studio.utilities.structures.ReadOnlyList;
 
 class PbsModuleVisibilityTest {
+
+    @Test
+    void facadeCannotReexportPrivateOverload() {
+        var diagnostics = DiagnosticSink.empty();
+        var next = new AtomicInteger(0);
+        var provider =
+                module(
+                        "app",
+                        "provider",
+                        List.of(
+                                "fn pick(x: int) -> int { return x; } fn pick(x: bool) -> bool { return x; }"),
+                        "pub fn pick(x: int) -> int;",
+                        next,
+                        diagnostics);
+        var facade =
+                module(
+                        "app",
+                        "facade",
+                        List.of("import { pick } from @app:provider;"),
+                        "pub fn pick(x: bool) -> bool;",
+                        next,
+                        diagnostics);
+        var bound =
+                new PbsModuleVisibilityValidator()
+                        .boundBarrelDeclarations(
+                                ReadOnlyList.from(provider, facade), new NameTable());
+        assertTrue(!bound.containsKey(facade.barrelFiles().getFirst().ast().items().getFirst()));
+    }
 
     @Test
     void parameterizedExportsAndReexportsPreserveTheOriginalDeclaration() {

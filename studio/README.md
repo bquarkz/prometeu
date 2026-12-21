@@ -11,6 +11,11 @@ services and runtime orchestration in a multi-module Java/Gradle build.
 - A desktop environment capable of running JavaFX
 - A qualified native Prometeu runtime installation for running games
 
+On Linux, safe editing and document recovery require a filesystem and runtime that support
+`openat2`, exclusive `renameat2`, `/proc/self/fd`, and the metadata inspections used by the
+editor. Unsupported operations are rejected. Inspection of extended attributes covers those
+visible to the Studio process; the operating system may hide attributes it cannot access.
+
 ## Getting Started
 
 Run these commands from the Studio repository root:

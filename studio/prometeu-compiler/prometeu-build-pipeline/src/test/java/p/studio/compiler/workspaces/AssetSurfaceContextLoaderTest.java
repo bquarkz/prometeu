@@ -23,6 +23,23 @@ class AssetSurfaceContextLoaderTest {
     @TempDir Path tempDir;
 
     @Test
+    void sourceDiagnosticsPreserveAssetsWithoutLoadingAnimations() throws IOException {
+        var assets = tempDir.resolve("assets");
+        Files.writeString(
+                Files.createDirectories(assets.resolve(".prometeu")).resolve("index.json"),
+                "{\"assets\":[{\"asset_id\":1,\"root\":\"sprites\"}]}");
+        var bank = Files.createDirectories(assets.resolve("sprites"));
+        Files.writeString(bank.resolve("asset.json"), "{\"type\":\"glyph_bank\"}");
+        var loader = new AssetSurfaceContextLoader();
+        var provider = new SyntheticFrontendProvider();
+        var expected = loader.load(tempDir, provider).assets();
+        Files.writeString(bank.resolve("animations.studio.json"), "invalid");
+        var diagnostic = loader.loadForSourceDiagnostics(tempDir, provider, null);
+        assertEquals(expected, diagnostic.assets());
+        assertThrows(IllegalStateException.class, () -> loader.load(tempDir, provider));
+    }
+
+    @Test
     void derivesIndependentFamilyAddressesAndRejectsDuplicatePublicNames() throws IOException {
         var assets = tempDir.resolve("assets");
         var registry = Files.createDirectories(assets.resolve(".prometeu")).resolve("index.json");

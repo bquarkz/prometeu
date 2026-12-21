@@ -32,6 +32,7 @@ import p.studio.api.project.ScenePlayComposition;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.services.FrontendProvider;
+import p.studio.compiler.services.FrontendSourceDocument;
 import p.studio.utilities.structures.ReadOnlyList;
 
 public final class AssetSurfaceContextLoader {
@@ -71,6 +72,31 @@ public final class AssetSurfaceContextLoader {
             FrontendProvider provider,
             ScenePlayComposition scenePlay,
             boolean allowIncompleteAuthoring) {
+        return loadInternal(
+                projectRoot, provider, scenePlay, allowIncompleteAuthoring, false, null);
+    }
+
+    public FESurfaceContext loadForSourceDiagnostics(
+            Path projectRoot, FrontendProvider provider, ScenePlayComposition scenePlay) {
+        return loadForSourceDiagnostics(projectRoot, provider, scenePlay, null);
+    }
+
+    public FESurfaceContext loadForSourceDiagnostics(
+            Path projectRoot,
+            FrontendProvider provider,
+            ScenePlayComposition scenePlay,
+            List<FrontendSourceDocument> sources) {
+        return new FESurfaceContext(
+                loadInternal(projectRoot, provider, scenePlay, false, true, sources).assets());
+    }
+
+    private FESurfaceContext loadInternal(
+            Path projectRoot,
+            FrontendProvider provider,
+            ScenePlayComposition scenePlay,
+            boolean allowIncompleteAuthoring,
+            boolean sourceDiagnostics,
+            List<FrontendSourceDocument> sources) {
         Objects.requireNonNull(provider, "provider");
         final var registryPath =
                 Objects.requireNonNull(projectRoot, "projectRoot")
@@ -93,7 +119,7 @@ public final class AssetSurfaceContextLoader {
             if (document != null && document.assets != null) {
                 for (final var asset : document.assets) {
                     if (asset == null) continue;
-                    var relativeRoot = normalizeRoot(asset.root());
+                    var relativeRoot = normalizeAssetRoot(asset.root());
                     if (relativeRoot.isEmpty())
                         throw new AssetReadException(
                                 "E_ASSET_MANIFEST", "Asset registry root must not be blank");
@@ -257,7 +283,7 @@ public final class AssetSurfaceContextLoader {
                                     stable,
                                     legacy));
                     var definition = bankRoot.resolve(AnimationDocument.FILE_NAME);
-                    if (Files.isRegularFile(definition)) {
+                    if (!sourceDiagnostics && Files.isRegularFile(definition)) {
                         if (layouts == null)
                             throw new IllegalStateException(
                                     "E_ANIMATION_LAYOUT_RESOLVER: included animation bank requires GlyphBankLayoutSource");
@@ -295,7 +321,9 @@ public final class AssetSurfaceContextLoader {
                     && addressables.stream().noneMatch(asset -> !asset.authoring().isEmpty()))
                 return surface;
             try {
-                return provider.projectAuthoredRom(projectRoot, surface);
+                return sourceDiagnostics && sources != null
+                        ? provider.projectAuthoredRom(projectRoot, surface, sources)
+                        : provider.projectAuthoredRom(projectRoot, surface);
             } catch (IllegalArgumentException | UncheckedIOException failure) {
                 if (allowIncompleteAuthoring) return surface;
                 throw new AssetReadException("E_ROM_AUTHORING", failure.getMessage(), failure);
@@ -391,7 +419,7 @@ public final class AssetSurfaceContextLoader {
         return asset.includedInBuild() == null || asset.includedInBuild();
     }
 
-    private String normalizeRoot(final String root) {
+    public static String normalizeAssetRoot(final String root) {
         if (root == null) {
             return "";
         }

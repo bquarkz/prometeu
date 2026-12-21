@@ -9,6 +9,9 @@
 /integration-tests/.gradle/
 /integration-tests/build/
 
+/discussion
+/discussion/**
+
 .DS_Store
 
 # Generated execution evidence belongs in ignored build outputs or CI artifacts.

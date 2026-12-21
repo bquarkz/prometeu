@@ -1,0 +1,135 @@
+package p.studio.ui.javafx.code;
+
+import java.util.Collections;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import p.studio.api.session.ProjectDocuments;
+import p.studio.api.session.ProjectHighlightContext;
+import p.studio.api.session.ProjectHighlightSource;
+import p.studio.api.session.ProjectHighlightView;
+import p.studio.language.api.DiagnosticProjectInputs;
+import p.studio.language.api.HighlightSnapshot;
+import p.studio.language.api.HighlightSource;
+import p.studio.language.api.HighlightSourceRole;
+
+final class CodeHighlightContext implements AutoCloseable {
+    private final ProjectHighlightContext context;
+    private final AutoCloseable observation;
+    private final Map<String, ProjectHighlightView> current =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private final AtomicLong generation = new AtomicLong();
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    CodeHighlightContext(ProjectHighlightContext context, Runnable changed) {
+        this.context = context;
+        observation =
+                context.observe(() -> {
+                    generation.incrementAndGet();
+                    current.clear();
+                    if (!closed.get()) changed.run();
+                });
+    }
+
+    Optional<HighlightSnapshot> capture(
+            ProjectDocuments.Document document, BooleanSupplier cancelled) {
+        long version = generation.get();
+        var view = context.capture(document, cancelled);
+        if (view.isEmpty()
+                || cancelled.getAsBoolean()
+                || closed.get()
+                || generation.get() != version) return Optional.empty();
+        var captured = view.get();
+        var identity = UUID.randomUUID().toString();
+        var snapshot =
+                new HighlightSnapshot(
+                        source(captured.targetSource()),
+                        captured.sources().stream().map(CodeHighlightContext::source).toList(),
+                        identity);
+        current.put(identity, captured);
+        if (closed.get() || generation.get() != version) {
+            current.remove(identity);
+            return Optional.empty();
+        }
+        return Optional.of(snapshot);
+    }
+
+    boolean isCurrent(HighlightSnapshot snapshot) {
+        var capture = current.get(snapshot.contextIdentity());
+        return !closed.get() && capture != null && context.isCurrent(capture);
+    }
+
+    long generation() {
+        return generation.get();
+    }
+
+    boolean isGenerationCurrent(long value) {
+        return !closed.get() && generation.get() == value;
+    }
+
+    boolean isComplete(HighlightSnapshot snapshot) {
+        var capture = current.get(snapshot.contextIdentity());
+        return capture != null && isCurrent(snapshot) && capture.availability().complete();
+    }
+
+    Optional<DiagnosticProjectInputs> projectInputs(HighlightSnapshot snapshot) {
+        var view = current.get(snapshot.contextIdentity());
+        if (view == null) return Optional.empty();
+        return view.projectInputs()
+                .map(input ->
+                        new DiagnosticProjectInputs() {
+                            public Object identity() {
+                                return input.identity();
+                            }
+
+                            public Object sessionIdentity() {
+                                return input.sessionIdentity();
+                            }
+
+                            public AutoCloseable onClose(Runnable callback) {
+                                return input.onClose(callback);
+                            }
+
+                            public java.nio.file.Path projectRoot() {
+                                return input.projectRoot();
+                            }
+
+                            public java.util.Set<java.nio.file.Path> files() {
+                                return input.files();
+                            }
+
+                            public java.util.Set<java.nio.file.Path> symbolicLinks() {
+                                return input.symbolicLinks();
+                            }
+
+                            public byte[] read(java.nio.file.Path path) throws java.io.IOException {
+                                return input.read(path);
+                            }
+                        });
+    }
+
+    private static HighlightSource source(ProjectHighlightSource source) {
+        return new HighlightSource(
+                source.path(),
+                source.text(),
+                source.origin(),
+                source.name(),
+                source.languageId(),
+                source.readOnly(),
+                source.moduleProject(),
+                source.modulePath(),
+                HighlightSourceRole.valueOf(source.role().name()));
+    }
+
+    @Override
+    public void close() throws Exception {
+        closed.set(true);
+        generation.incrementAndGet();
+        current.clear();
+        observation.close();
+    }
+}

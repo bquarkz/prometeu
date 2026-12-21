@@ -128,6 +128,9 @@ final class ProjectBankRemoval implements BankRemoval {
         var result =
                 documents.publishResourceEdit(
                         edit,
+                        new p.studio.api.session.ResourceEditContext(
+                                "Delete " + family.name(),
+                                List.of(root.relativize(bank.root()).toString())),
                         () -> false,
                         () -> {
                             synchronized (ProjectSceneFiles.class) {

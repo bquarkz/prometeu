@@ -14,12 +14,12 @@ import org.springframework.context.ConfigurableApplicationContext;
 import p.packer.PackerWorkspaceService;
 import p.studio.api.operation.OperationExecutor;
 import p.studio.api.session.ProjectSessionFactory;
-import p.studio.app.lsp.InProcessLanguageWorkspace;
 import p.studio.app.mcp.LocalMcpServer;
 import p.studio.app.mcp.McpToolRegistry;
 import p.studio.app.runtime.HeadlessProcessGateway;
 import p.studio.core.runtime.HeadlessGateway;
 import p.studio.core.session.LspLifecyclePort;
+import p.studio.language.api.LanguageCatalog;
 
 @Tag("integration")
 class StudioApplicationConfigurationTest {
@@ -34,11 +34,11 @@ class StudioApplicationConfigurationTest {
         final var mcp = context.getBean(LocalMcpServer.class);
         try (context) {
             Assertions.assertEquals(1, context.getBeansOfType(LspLifecyclePort.class).size());
-            Assertions.assertSame(
-                    context.getBean(InProcessLanguageWorkspace.class),
-                    context.getBean(LspLifecyclePort.class));
             assertNotNull(context.getBean(ProjectSessionFactory.class));
             assertNotNull(context.getBean(StudioUiFactory.class));
+            var editorLanguages = context.getBean(LanguageCatalog.class);
+            assertTrue(editorLanguages.find("pbs").isPresent());
+            assertTrue(editorLanguages.find("unregistered-language").isEmpty());
             assertNotNull(context.getBean(PackerWorkspaceService.class));
             assertNotNull(context.getBean(OperationExecutor.class));
             assertFalse(context.getClass().getName().contains("WebServer"));

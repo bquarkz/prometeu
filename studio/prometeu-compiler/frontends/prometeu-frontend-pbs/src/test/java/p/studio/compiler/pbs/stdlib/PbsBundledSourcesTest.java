@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.models.FrontendBundledSources;
 import p.studio.utilities.structures.ReadOnlyList;
 
@@ -27,7 +27,7 @@ class PbsBundledSourcesTest {
     void publishesMetadataForTheSameInstalledPairsUsedByTheCompiler() throws IOException {
         final var resolver = new ResourceStdlibEnvironmentResolver();
         final var environment = resolver.resolve(1, AppMode.Game);
-        final var catalogue = PBSDefinitions.PBS.getBundledSources().orElseThrow();
+        final var catalogue = PbsDefinitions.PBS.getBundledSources().orElseThrow();
         final var modules = catalogue.modules(1, AppMode.Game, () -> {});
         assertEquals(
                 Set.of(FrontendBundledSources.Family.SDK, FrontendBundledSources.Family.CORE),

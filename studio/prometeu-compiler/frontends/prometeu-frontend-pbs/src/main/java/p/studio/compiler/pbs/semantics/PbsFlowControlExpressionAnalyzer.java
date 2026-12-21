@@ -1,8 +1,8 @@
 package p.studio.compiler.pbs.semantics;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.ExprResult;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.Kind;
@@ -178,10 +178,7 @@ final class PbsFlowControlExpressionAnalyzer {
 
         final var sourceErrorName =
                 sourceType.errorType() == null ? null : sourceType.errorType().name();
-        final var sourceCases =
-                sourceErrorName == null
-                        ? Set.<String>of()
-                        : model.errors.getOrDefault(sourceErrorName, Set.of());
+        final var sourceCases = PbsErrorPathVisibility.cases(sourceType.errorType(), model);
         final var sourcePayloadType =
                 sourceType.inner() == null ? TypeView.unknown() : sourceType.inner();
         final var matchedCases = new HashSet<String>();
@@ -196,7 +193,8 @@ final class PbsFlowControlExpressionAnalyzer {
                 if (segments.size() == 2) {
                     final var errorName = segments.getFirst();
                     final var caseName = segments.get(1);
-                    if (!errorName.equals(sourceErrorName) || !sourceCases.contains(caseName)) {
+                    if (!PbsErrorPathVisibility.sameError(errorName, sourceType.errorType(), model)
+                            || !sourceCases.contains(caseName)) {
                         diagnostics.error(
                                 PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
                                 "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.9",
@@ -215,7 +213,8 @@ final class PbsFlowControlExpressionAnalyzer {
             }
 
             if (arm.remapTarget() != null) {
-                if (!matchesTargetError(arm.remapTarget(), resultErrorName, model)) {
+                if (!matchesTargetError(
+                        arm.remapTarget(), context.returnType().errorType(), model)) {
                     diagnostics.error(
                             PbsSemanticsErrors.E_SEM_HANDLE_ERROR_MISMATCH.name(),
                             "pbs.semantic.E_SEM_HANDLE_ERROR_MISMATCH.11",
@@ -279,7 +278,8 @@ final class PbsFlowControlExpressionAnalyzer {
             final var statementsOnly = new PbsAst.Block(block.statements(), null, block.span());
             blockAnalysisDelegate.analyze(statementsOnly, context, false);
             if (resultErrorName != null
-                    && !matchesTargetError(errExpr.errorPath(), resultErrorName, model)) {
+                    && !matchesTargetError(
+                            errExpr.errorPath(), context.returnType().errorType(), model)) {
                 diagnostics.error(
                         PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name(),
                         "pbs.semantic.E_SEM_RESULT_ERROR_LABEL_INVALID.23",
@@ -331,7 +331,10 @@ final class PbsFlowControlExpressionAnalyzer {
             }
             final var enumName = segments.getFirst();
             final var caseName = segments.get(1);
-            final var enumCases = model.enums.get(enumName);
+            final var enumCases =
+                    visible(enumName, model, PbsAst.EnumDecl.class)
+                            ? model.enums.get(enumName)
+                            : null;
             if (enumCases == null || !enumCases.contains(caseName)) {
                 Diagnostics.error(
                         diagnostics,
@@ -363,17 +366,23 @@ final class PbsFlowControlExpressionAnalyzer {
 
     private boolean matchesTargetError(
             final PbsAst.ErrorPath path,
-            final String resultErrorName,
+            final TypeView resultErrorType,
             final PbsFlowSemanticSupport.Model model) {
-        if (path == null || resultErrorName == null || path.segments().size() != 2) {
+        if (path == null || resultErrorType == null || path.segments().size() != 2) {
             return false;
         }
         final var errorName = path.segments().getFirst();
         final var caseName = path.segments().get(1);
-        final var targetCases = model.errors.get(errorName);
-        return resultErrorName.equals(errorName)
+        final var targetCases = PbsErrorPathVisibility.cases(resultErrorType, model);
+        return PbsErrorPathVisibility.sameError(errorName, resultErrorType, model)
                 && targetCases != null
                 && targetCases.contains(caseName);
+    }
+
+    private static boolean visible(String name, PbsFlowSemanticSupport.Model model, Class<?> kind) {
+        return model.sourceBindings == null
+                || model.sourceBindings.declarations().getOrDefault(name, List.of()).stream()
+                        .anyMatch(kind::isInstance);
     }
 
     private PbsAst.Expression unwrapGroup(final PbsAst.Expression expression) {

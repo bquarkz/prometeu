@@ -39,34 +39,9 @@ public final class StudioRuntimeGateway implements RuntimeGateway {
                         != p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef.Kind
                                 .INSTALLED
                 || cancelled.getAsBoolean()) return Optional.empty();
-        try {
-            var selection =
-                    new p.studio.app.compiler.CompilerProjectBundledSources(project)
-                            .installedSelection(
-                                    reference.value(),
-                                    () -> {
-                                        if (cancelled.getAsBoolean())
-                                            throw new CancellationException();
-                                    });
-            if (selection.isEmpty()) return Optional.empty();
-            var member = selection.orElseThrow();
-            var context =
-                    new p.studio.lsp.messages.LspProjectContext(
-                            project.rootPath().toString(),
-                            project.languageId(),
-                            project.rootPath());
-            var exact =
-                    new p.studio.lsp.services.compiler.CompilerLanguageServiceBridge()
-                            .viewerBundledSource(
-                                    context, member.family(), member.module(), member.member());
-            if (cancelled.getAsBoolean()) throw new CancellationException();
-            return exact.map(view ->
-                    new InstalledSourceIdentity(view.source().path(), view.source().revision()));
-        } catch (IOException | RuntimeException unavailable) {
-            if (unavailable instanceof CancellationException cancelledFailure)
-                throw cancelledFailure;
-            return Optional.empty();
-        }
+        // PLAN-17: restore installed-source breakpoint binding when an independent
+        // compiler source identity resolver replaces the removed LSP bridge.
+        return Optional.empty();
     }
 
     @Override

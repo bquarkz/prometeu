@@ -54,6 +54,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
     private final Stage launcherStage = new Stage();
     private Stage loadingStage;
     private final ProjectLanguageCatalog languages;
+    private p.studio.language.api.LanguageCatalog editorLanguages;
     private final WindowStateStore windows;
     private final RuntimeSettingsStore runtimeSettings;
     private String defaultRuntime;
@@ -408,9 +409,16 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                                 chooser.feedback(
                                         cleanupRequired
                                                 ? "projects.cleanupFailed"
-                                                : createdProject == null
-                                                        ? "projects.openFailed"
-                                                        : "projects.createdOpenFailed",
+                                                : failure
+                                                                        instanceof
+                                                                        p.studio.api.session
+                                                                                        .ProjectDocumentStorageException
+                                                                                storage
+                                                                && storage.unsupportedPlatform()
+                                                        ? "projects.documentStorageUnsupported"
+                                                        : createdProject == null
+                                                                ? "projects.openFailed"
+                                                                : "projects.createdOpenFailed",
                                         cleanupRequired,
                                         detail);
                                 chooser.busy(cleanupRequired);
@@ -1318,6 +1326,10 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         refresh();
     }
 
+    public void setEditorLanguages(p.studio.language.api.LanguageCatalog languages) {
+        editorLanguages = java.util.Objects.requireNonNull(languages);
+    }
+
     private CodeWorkspace codeWorkspace(
             AppearanceContext view, ProjectSession owner, ExecutionLogConsole logConsole) {
         var save = new PauseTransition(Duration.millis(250));
@@ -1356,6 +1368,8 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                             }
                         },
                         logConsole);
+        owner.highlightContext().ifPresent(workspace::configureHighlightContext);
+        if (editorLanguages != null) workspace.setLanguageCatalog(editorLanguages);
         workspace.configureDocumentationProject(owner.projectReference().rootPath().toString());
         workspace.configureEditorIndentation(owner.projectLocalStudioSetup().editorIndentation());
         workspace.configureEditorZoom(
@@ -1425,6 +1439,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
             Runnable sourcesChanged) {
         owner.sourceReader()
                 .ifPresent(reader -> {
+                    workspace.configureInstalledSources(reader, executor);
                     var documents = owner.documents().orElse(null);
                     var requests =
                             new SourceReadPump(view, owner, code, workspace, reader, documents);
@@ -1472,7 +1487,12 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                                 notice::setText,
                                 result -> {
                                     if (!requests.live()) return;
-                                    if (result.effect() == ProjectDocuments.FileEffect.DELETED) {
+                                    if (result.effect() == ProjectDocuments.FileEffect.NONE
+                                            && result.status() == ProjectDocuments.SaveStatus.SAVED)
+                                        requests.retryRecoveryAfterReview();
+                                    if (result.effect() == ProjectDocuments.FileEffect.DELETED
+                                            && result.status()
+                                                    == ProjectDocuments.SaveStatus.SAVED) {
                                         requests.deletedFile(result.path(), result.sourceId());
                                     }
                                     result.relocation()
@@ -1600,6 +1620,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         private ProjectDocumentRecovery.Layout restoredLayout;
         private ProjectDocumentRecovery.Capture closeCapture;
         private boolean recoveryLoading;
+        private boolean retryRecoveryRequested;
         private boolean recoveryInstalling;
         private boolean recoveryWriting;
         private boolean recoveryChanged;
@@ -1638,6 +1659,8 @@ public final class StudioWindowCoordinator implements AutoCloseable {
             this.workspace = workspace;
             this.reader = reader;
             this.documents = documents;
+            if (documents != null)
+                documents.setHandoffConversionConfirmation(workspace::confirmHandoffLineEndings);
             recovery = documents == null ? null : documents.recovery().orElse(null);
             if (recovery != null) {
                 recoveryLoading = true;
@@ -1654,6 +1677,18 @@ public final class StudioWindowCoordinator implements AutoCloseable {
             }
             desired = owner.projectLocalStudioState().codeDocumentsState();
             savedOrder = desired.ordered();
+        }
+
+        void retryRecoveryAfterReview() {
+            if (recovery == null) return;
+            if (recoveryLoading) {
+                retryRecoveryRequested = true;
+                return;
+            }
+            if (!recoveryDegraded) return;
+            recoveryLoading = true;
+            workspace.setDocumentRecoveryRestoring(true);
+            beginRecovery();
         }
 
         void beginRecovery() {
@@ -1704,10 +1739,15 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                         showRecoveryStatus();
                         startNext();
                         finishRecoveryLoading();
+                        if (retryRecoveryRequested) {
+                            retryRecoveryRequested = false;
+                            retryRecoveryAfterReview();
+                        }
                     });
         }
 
         void stopRecovery() {
+            if (documents != null) documents.setHandoffConversionConfirmation(null);
             traceRecovery("session-stop", 0);
             recoveryTimer.stop();
             recoveryTimer.setOnFinished(null);
@@ -2260,8 +2300,6 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                             var admission =
                                     recovered != null && recovered.editor() != null
                                                     || documents == null
-                                                    || source.origin()
-                                                            != ProjectSourceReader.Origin.PROJECT
                                             ? null
                                             : documents.prepare(
                                                     job.request, source, job::abandoned);
@@ -2274,10 +2312,15 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                                     && !source.equals(reader.read(job.request, job::abandoned))) {
                                 return new Loaded(null, null, ProjectSourceReader.Issue.CHANGED);
                             }
-                            return new Loaded(
-                                    CodeWorkspace.prepareSource(source, prepared.initial()),
-                                    binding,
-                                    null);
+                            try {
+                                return new Loaded(
+                                        CodeWorkspace.prepareSource(source, prepared.initial()),
+                                        binding,
+                                        null);
+                            } catch (RuntimeException failure) {
+                                if (binding != null) binding.close();
+                                throw failure;
+                            }
                         }
                         var issue =
                                 prepared != null
@@ -2292,50 +2335,86 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         }
 
         private void complete(Read job, Loaded result) {
+            complete(job, result, false);
+        }
+
+        private void complete(Read job, Loaded result, boolean validated) {
             if (active != job) {
+                releaseAdmission(result);
                 return;
             }
             if (workspaceEditApplying) {
                 deferredRead = () -> complete(job, result);
                 return;
             }
-            active = null;
-            if (live() && !job.abandoned()) {
-                boolean show = job.intent == focusIntent && code.isSelected();
-                if (job.navigation != null) {
-                    if (show && job.navigation.current().getAsBoolean()) {
-                        completeDefinition(job, result);
-                    }
-                    trimClosedDocuments();
-                    startNext();
-                    return;
+            if (!validated
+                    && live()
+                    && !job.abandoned()
+                    && job.request instanceof ProjectSourceReader.InstalledSource installed
+                    && result != null
+                    && result.source() != null
+                    && result.source().snapshot().revision().isPresent()) {
+                var revision = result.source().snapshot().revision().orElseThrow();
+                if (!reader.publishCurrentInstalled(
+                        installed, revision, () -> complete(job, result, true))) {
+                    releaseAdmission(result);
+                    start(job);
                 }
-                if (result != null && result.source() != null) {
-                    if (show) {
-                        workspace.clearDocumentOpening();
-                    }
-                    var prepared = result.source();
-                    if (job.intent > lastClose.getOrDefault(prepared.snapshot().id(), 0L)) {
-                        if (result.binding() != null) workspace.cancelDefinitionOpening();
-                        if (!install(job, prepared, result.binding(), show)) {
-                            if (show) workspace.showDocumentOpenBusy();
-                            else if (job.intent == RESTORE_INTENT) restoreFailed = true;
-                        }
-                    } else if (job.reference != null) {
-                        discardReference(job.reference);
-                    }
-                } else if (installRecoveredFallback(job)) {
-                    if (show) workspace.clearDocumentOpening();
-                } else if (show) {
-                    var issue =
-                            result == null ? ProjectSourceReader.Issue.READ_FAILED : result.issue();
-                    workspace.showDocumentOpenFailure(issue);
-                } else if (job.intent == RESTORE_INTENT) {
-                    restoreFailed = true;
-                }
+                return;
             }
-            trimClosedDocuments();
-            startNext();
+            try {
+                active = null;
+                if (live() && !job.abandoned()) {
+                    boolean show = job.intent == focusIntent && code.isSelected();
+                    if (job.navigation != null) {
+                        if (show && job.navigation.current().getAsBoolean()) {
+                            completeDefinition(job, result);
+                        }
+                        trimClosedDocuments();
+                        startNext();
+                        return;
+                    }
+                    if (result != null && result.source() != null) {
+                        if (show) {
+                            workspace.clearDocumentOpening();
+                        }
+                        var prepared = result.source();
+                        if (job.intent > lastClose.getOrDefault(prepared.snapshot().id(), 0L)) {
+                            if (result.binding() != null) workspace.cancelDefinitionOpening();
+                            if (!install(job, prepared, result.binding(), show)) {
+                                if (show) workspace.showDocumentOpenBusy();
+                                else if (job.intent == RESTORE_INTENT) restoreFailed = true;
+                            }
+                        } else if (job.reference != null) {
+                            discardReference(job.reference);
+                        }
+                    } else if (installRecoveredFallback(job)) {
+                        if (show) workspace.clearDocumentOpening();
+                    } else if (show) {
+                        var issue =
+                                result == null
+                                        ? ProjectSourceReader.Issue.READ_FAILED
+                                        : result.issue();
+                        workspace.showDocumentOpenFailure(issue);
+                    } else if (job.intent == RESTORE_INTENT) {
+                        restoreFailed = true;
+                    }
+                }
+                trimClosedDocuments();
+                startNext();
+            } finally {
+                releaseAdmission(result);
+            }
+        }
+
+        private void releaseAdmission(Loaded result) {
+            if (result == null || result.binding() == null) return;
+            background(
+                    () -> {
+                        result.binding().close();
+                        return null;
+                    },
+                    (ignored, failure) -> {});
         }
 
         private boolean installRecoveredFallback(Read job) {

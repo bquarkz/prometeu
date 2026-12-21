@@ -2,11 +2,16 @@ package p.studio.app.compiler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
@@ -21,6 +26,82 @@ import p.studio.compiler.services.FrontendProvider;
 
 class CompilerProjectBundledSourcesTest {
     @TempDir Path root;
+
+    @Test
+    void batchResolvesMembersWithOneCatalogueLoadAndObservesReplacement() throws Exception {
+        var languageId = "batch-catalogue-fixture";
+        var loads = new AtomicInteger();
+        var version = new AtomicReference<>("first");
+        var spec =
+                FrontendSpec.builder()
+                        .languageId(languageId)
+                        .bundledSources(
+                                Optional.of((major, target, check) -> {
+                                    loads.incrementAndGet();
+                                    var value = version.get();
+                                    var source =
+                                            new FrontendBundledSources.Source(
+                                                    "main.pbs",
+                                                    FrontendBundledSources.Role.SOURCE,
+                                                    Optional.of(() ->
+                                                            new ByteArrayInputStream(
+                                                                    value.getBytes(
+                                                                            StandardCharsets
+                                                                                    .UTF_8))));
+                                    var barrel =
+                                            new FrontendBundledSources.Source(
+                                                    "mod.barrel",
+                                                    FrontendBundledSources.Role.MODULE_SURFACE);
+                                    return List.of(
+                                            new FrontendBundledSources.Module(
+                                                    FrontendBundledSources.Family.CORE,
+                                                    List.of("color"),
+                                                    List.of(source, barrel)));
+                                }))
+                        .build();
+        FrontendRegistryService.register(
+                new FrontendProvider() {
+                    public FrontendSpec specification() {
+                        return spec;
+                    }
+
+                    public FrontendPhaseService compiler() {
+                        throw new AssertionError();
+                    }
+                });
+        try {
+            var service =
+                    new CompilerProjectBundledSources(reference(languageId, 1, ProjectTarget.Game));
+            var ids =
+                    service
+                            .scan(() -> false)
+                            .roots()
+                            .getLast()
+                            .modules()
+                            .getFirst()
+                            .sources()
+                            .stream()
+                            .map(ProjectBundledSources.Source::id)
+                            .collect(Collectors.toSet());
+            loads.set(0);
+            var first = service.findSources(ids, () -> {});
+            assertEquals(1, loads.get());
+            assertEquals(2, first.size());
+            version.set("second");
+            var second = service.findSources(ids, () -> {});
+            assertEquals(2, loads.get());
+            var member =
+                    second.values().stream()
+                            .filter(m -> m.opener().isPresent())
+                            .findFirst()
+                            .orElseThrow();
+            try (var stream = member.opener().orElseThrow().open()) {
+                assertEquals("second", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            FrontendRegistryService.unregister(languageId);
+        }
+    }
 
     @Test
     void listsInstalledPbsWithoutReadingOrCreatingTheProjectWorkspace() {

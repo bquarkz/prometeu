@@ -483,7 +483,7 @@ final class PbsFlowStatementAnalyzer {
             return;
         }
 
-        if (!matchesTargetError(errExpr.errorPath(), resultErrorName, model)) {
+        if (!matchesTargetError(errExpr.errorPath(), returnType.errorType(), model)) {
             diagnostics.error(
                     PbsSemanticsErrors.E_SEM_RESULT_ERROR_LABEL_INVALID.name(),
                     "pbs.semantic.E_SEM_RESULT_ERROR_LABEL_INVALID.22",
@@ -501,14 +501,14 @@ final class PbsFlowStatementAnalyzer {
     }
 
     private boolean matchesTargetError(
-            final PbsAst.ErrorPath path, final String resultErrorName, final Model model) {
-        if (path == null || resultErrorName == null || path.segments().size() != 2) {
+            final PbsAst.ErrorPath path, final TypeView resultErrorType, final Model model) {
+        if (path == null || resultErrorType == null || path.segments().size() != 2) {
             return false;
         }
         final var errorName = path.segments().getFirst();
         final var caseName = path.segments().get(1);
-        final var targetCases = model.errors.get(errorName);
-        return resultErrorName.equals(errorName)
+        final var targetCases = PbsErrorPathVisibility.cases(resultErrorType, model);
+        return PbsErrorPathVisibility.sameError(errorName, resultErrorType, model)
                 && targetCases != null
                 && targetCases.contains(caseName);
     }

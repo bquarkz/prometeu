@@ -56,7 +56,6 @@ import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectSession;
 import p.studio.api.session.ProjectSessionFactory;
-import p.studio.app.lsp.InProcessLanguageWorkspace;
 import p.studio.app.mcp.LocalMcpServer;
 import p.studio.app.mcp.ProjectConnectionFiles;
 import p.studio.core.project.ProjectLocalStudioSetupStore;
@@ -93,7 +92,6 @@ public final class InstalledEditorProbe {
                 new Class<?>[] {
                     StudioApplicationConfiguration.class,
                     StudioWindowCoordinator.class,
-                    InProcessLanguageWorkspace.class,
                     ProjectLocalStudioSetupStore.class,
                     LocalMcpServer.class
                 }) {

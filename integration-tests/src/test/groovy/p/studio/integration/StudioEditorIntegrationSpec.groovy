@@ -1,0 +1,1060 @@
+package p.studio.integration
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import javafx.application.Platform
+import javafx.scene.control.ButtonBase
+import javafx.scene.control.Label
+import javafx.scene.control.ListView
+import javafx.scene.control.TabPane
+import javafx.scene.control.TextField
+import javafx.scene.control.ToggleButton
+import javafx.scene.control.TreeCell
+import javafx.scene.control.TreeView
+import javafx.scene.input.KeyCode
+import javafx.scene.input.KeyEvent
+import javafx.scene.paint.Color
+import javafx.scene.text.Font
+import javafx.scene.text.FontPosture
+import javafx.scene.text.Text
+import javafx.stage.Stage
+import javafx.stage.Window
+import org.springframework.boot.WebApplicationType
+import org.springframework.boot.builder.SpringApplicationBuilder
+import p.studio.api.operation.OperationExecutor
+import p.studio.api.preferences.RuntimeSettingsStore
+import p.studio.api.preferences.WindowStateStore
+import p.studio.api.project.KnownProjects
+import p.studio.api.project.ProjectCatalog
+import p.studio.api.project.ProjectCreationRequest
+import p.studio.api.project.ProjectLanguageCatalog
+import p.studio.api.project.ProjectTarget
+import p.studio.api.session.ProjectHighlightContext
+import p.studio.api.session.ProjectHighlightSource
+import p.studio.api.session.ProjectHighlightSourceRole
+import p.studio.api.session.ProjectHighlightView
+import p.studio.api.session.ProjectSessionFactory
+import p.studio.api.shipper.Shipper
+import p.studio.app.StudioApplicationConfiguration
+import p.studio.app.mcp.LocalMcpServer
+import p.studio.app.mcp.stdio.StudioMcpStdio
+import p.studio.app.runtime.studio.StudioRuntimeGateway
+import p.studio.core.execution.DefaultExecutionControllerFactory
+import p.studio.core.project.ProjectAccessRegistry
+import p.studio.core.project.ProjectLocalStudioSetupStore
+import p.studio.language.api.DiagnosticLanguage
+import p.studio.language.api.HighlightLanguage
+import p.studio.language.api.LanguageCatalog
+import p.studio.language.api.LanguageProvider
+import p.studio.language.api.LexicalDocument
+import p.studio.language.api.LexicalLanguage
+import p.studio.language.api.LexicalSegment
+import p.studio.ui.javafx.appearance.PresentationSettings
+import p.studio.ui.javafx.appearance.Theme
+import p.studio.ui.javafx.code.CodeWorkspace
+import p.studio.ui.javafx.preferences.SettingsStore
+import p.studio.ui.javafx.window.StudioWindowCoordinator
+import p.studio.ui.javafx.window.WindowResources
+import spock.lang.Requires
+import spock.lang.Specification
+
+/**
+ * Exercises the new editor in the real Studio window.
+ * Requires a graphical desktop session.
+ */
+@Requires({
+	System.getenv('PROMETEU_EDITOR_DESKTOP_TEST') == '1'
+})
+class StudioEditorIntegrationSpec extends Specification {
+	def 'new editor saves and follows external changes while MCP controls the project'() {
+		given:
+		def input = null
+		def inputReader = null
+		def output = null
+		def outputReader = null
+		def server = null
+		def activity = null
+		def automation = null
+		def returnedControl = false
+		def gate = new LexicalGate()
+		def highlightGate = new HighlightGate()
+		def realHighlightGate = new HighlightGate()
+		def diagnosticGate = new DiagnosticGate()
+		def root = Files.createTempDirectory('studio-editor-integration').toRealPath()
+		def original = 'fn sample(value: int) -> int { return value + missing; }\nfn original() -> void {}\nfn one() -> void {}\nfn two() -> void {}\nfn three() -> void {}\n[Frame] fn frame() -> void {}\n'
+		def changed = original.replace('original', 'edited')
+		def r2 = '// externalR2\n' + original
+		def r3 = original.replace('original', 'externalR3')
+		def oldHome = System.getProperty('user.home')
+		def oldLocale = Locale.default
+		Locale.setDefault(Locale.ENGLISH)
+		System.setProperty('user.home', root.toString())
+		def context = new SpringApplicationBuilder(StudioApplicationConfiguration).web(WebApplicationType.NONE).headless(false).run()
+		DesktopTestPlatform.start()
+		def catalog = context.getBean(ProjectCatalog)
+		def project = catalog.createProject(new ProjectCreationRequest('Editor', root, 'pbs', 1, ProjectTarget.Game, 'src', 4, null))
+		Path source = project.rootPath().resolve('src/main.pbs')
+		Files.writeString(source, original)
+		Files.writeString(project.rootPath().resolve('src/mod.barrel'), '')
+		def mathDir = Files.createDirectories(project.rootPath().resolve('src/math'))
+		def dependency = mathDir.resolve('types.pbs')
+		Files.writeString(dependency, 'declare struct Point(x: int);\nfn target() -> int { return 1; }\n')
+		Files.writeString(mathDir.resolve('mod.barrel'), 'pub struct Point;\npub fn target() -> int;\n')
+		def pair = fx {
+			def newStage = new Stage()
+			def factory = context.getBean(p.studio.app.StudioUiFactory)
+			def provider = context.getBean(LanguageCatalog).find('pbs').orElseThrow()
+			def language = provider.lexical().orElseThrow()
+			def wrapped = [id: {
+					'pbs'
+				}, lexical: {
+					Optional.of(gate.wrap(language))
+				}, highlight: {
+					Optional.of(highlightGate.wrap(realHighlightGate.wrap(provider.highlight().orElseThrow())))
+				}, diagnostics: {
+					provider.diagnostics().map { diagnosticGate.wrap(it) }
+				}, highlightThemes: {
+					provider.highlightThemes()
+				}] as LanguageProvider
+			factory.setEditorLanguages(new LanguageCatalog([wrapped]))
+			factory.prepareInteractive()
+			def newWindow = factory.createInteractive(newStage)
+			newWindow.showLauncher()
+			newWindow.openProject(project.rootPath())
+			[newStage, newWindow]
+		}
+		def stage = pair[0]
+		def window = pair[1]
+		await {
+			fx {
+				window.projectSession() != null && stage.scene.lookup('#project-tabs') != null
+			}
+		}
+		fx {
+			stage.width = 1250
+			stage.height = 900
+			def tabs = (TabPane) stage.scene.lookup('#project-tabs')
+			tabs.selectionModel.select(tabs.tabs.find { it.id == 'code-tab' })
+			def toggle = (ToggleButton) stage.scene.lookup('#code-show-sources')
+			if (!toggle.selected) toggle.fire()
+		}
+		await {
+			fx {
+				((TreeView) stage.scene.lookup('#code-sources-tree'))?.root?.children?.size() > 0
+			}
+		}
+		fx {
+			def tree = (TreeView) stage.scene.lookup('#code-sources-tree')
+			((TextField) tree.parent.lookup('.text-field')).text = 'main.pbs'
+			tree.scrollTo(0)
+		}
+		await { fx { row(stage) != null } }
+		fx {
+			def tree = (TreeView) stage.scene.lookup('#code-sources-tree')
+			tree.selectionModel.select(row(stage).index)
+			tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+		}
+		await {
+			fx {
+				activeTab(stage)?.tooltip?.text?.contains('src/main.pbs') && activeTab(stage)?.content?.lookup('.code-editor')?.editable
+			}
+		}
+		def tab = fx { activeTab(stage) }
+		def editor = fx { tab.content.lookup('.code-editor') }
+		def keywordClass = 'code-token-' + UUID.nameUUIDFromBytes('key:pbs-keyword'.getBytes('UTF-8'))
+		def commentClass = 'code-token-' + UUID.nameUUIDFromBytes('key:pbs-comment'.getBytes('UTF-8'))
+		def semanticClass = { String key ->
+			'code-token-' + UUID.nameUUIDFromBytes(('key:' + key).getBytes('UTF-8'))
+		}
+		def session = fx { window.projectSession() }
+		assert session.documents().orElseThrow().class.name == 'p.studio.core.session.ProjectDocumentAdapter'
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+		// Use the installed PBS sources through the actual project context.
+		def bundledReferences = 'import { RED, Color } from @core:color; import { Gfx } from @sdk:gfx; rom Sample {} fn f() -> Color { return Color.rgb(1, 2, 3); }\n'
+		fx { editor.replaceText(bundledReferences) }
+		await {
+			fx {
+				editor.getStyleOfChar(bundledReferences.indexOf('RED')).contains(semanticClass('pbs-const')) &&
+						editor.getStyleOfChar(bundledReferences.indexOf('Gfx')).contains(semanticClass('pbs-service')) &&
+						editor.getStyleOfChar(bundledReferences.indexOf('rom Sample')).contains(keywordClass) &&
+						editor.getStyleOfChar(bundledReferences.indexOf('rgb')).contains(semanticClass('pbs-method'))
+			}
+		}
+		// Vec2 must be imported explicitly even when GameObject's signatures refer to it.
+		def typesAndFields = '''import { GameObject } from @core:scene/arena;
+import { Vec2 } from @core:math;
+fn project(x: float, y: float) -> Vec2 {
+  let count: int = 1;
+  let label: str = "test";
+  let ss: Vec2 = new Vec2(x, y);
+  let left = ss.x;
+  let top = ss.y;
+  return ss;
+}
+'''
+		fx { editor.replaceText(typesAndFields) }
+		await {
+			fx {
+				def typeStyle = semanticClass('pbs-builtin-type')
+				def parameterStyle = semanticClass('pbs-parameter')
+				def fieldStyle = semanticClass('pbs-field')
+				['float', 'int', 'str', 'Vec2'].every {
+					editor.getStyleOfChar(typesAndFields.indexOf(it)).contains(typeStyle)
+				} &&
+				[
+					'x: float',
+					'y: float',
+					'x, y'
+				].every {
+					editor.getStyleOfChar(typesAndFields.indexOf(it)).contains(parameterStyle)
+				} &&
+				editor.getStyleOfChar(typesAndFields.indexOf('x, y') + 3).contains(parameterStyle) &&
+				editor.getStyleOfChar(typesAndFields.indexOf('ss.x') + 3).contains(fieldStyle) &&
+				editor.getStyleOfChar(typesAndFields.indexOf('ss.y') + 3).contains(fieldStyle)
+			}
+		}
+		fx { editor.replaceText(original) }
+		// The real diagnostics provider reports incomplete syntax and clears it after repair.
+		fx {
+			((ToggleButton) stage.scene.lookup('#code-show-problems')).fire()
+			editor.replaceText('fn broken(')
+		}
+		try {
+			await {
+				fx {
+					def list = (ListView) stage.scene.lookup('#code-problems-list')
+					list != null && !list.items.empty && partialState(((Label) stage.scene.lookup('#code-problems-context')).text)
+				}
+			}
+		} catch (AssertionError failure) {
+			def observed = fx {
+				[context: ((Label) stage.scene.lookup('#code-problems-context')).text, items: ((ListView) stage.scene.lookup('#code-problems-list')).items.toString(), calls: diagnosticGate.calls.get()]
+			}
+			throw new AssertionError("Diagnostics did not arrive: ${observed}", failure)
+		}
+		fx { editor.replaceText('fn repaired() {}\n') }
+		try {
+			await {
+				fx {
+					def state = ((Label) stage.scene.lookup('#code-problems-status')).text.toLowerCase()
+					((ListView) stage.scene.lookup('#code-problems-list')).items.empty &&
+							(partialState(state) || state.contains('no problems reported') || state.contains('nenhum problema relatado'))
+				}
+			}
+		} catch (AssertionError failure) {
+			def observed = fx {
+				[context: ((Label) stage.scene.lookup('#code-problems-context')).text, status: ((Label) stage.scene.lookup('#code-problems-status')).text, items: ((ListView) stage.scene.lookup('#code-problems-list')).items.toString(), calls: diagnosticGate.calls.get()]
+			}
+			throw new AssertionError("Repair diagnostics did not arrive: ${observed}", failure)
+		}
+		def missingImports = 'import { RED } from @core:color; import { GameObject } from @core:scene/arena; fn f(p: Vec2) -> Color { return Color.rgb(1, 2, 3); }\n'
+		fx { editor.replaceText(missingImports) }
+		await {
+			fx {
+				def list = (ListView) stage.scene.lookup('#code-problems-list')
+				list.items.any {
+					it.toString().contains('E_SEM_UNRESOLVED_TYPE') && it.toString().contains('Vec2')
+				} &&
+				list.items.any {
+					it.toString().contains('E_SEM_UNRESOLVED_TYPE') && it.toString().contains('Color')
+				} &&
+				!editor.getStyleOfChar(missingImports.indexOf('Vec2')).contains(semanticClass('pbs-builtin-type')) &&
+				!editor.getStyleOfChar(missingImports.indexOf('Color')).contains(semanticClass('pbs-builtin-type'))
+			}
+		}
+		def explicitImports = 'import { RED, Color } from @core:color; import { GameObject } from @core:scene/arena; import { Vec2 } from @core:math; fn f(p: Vec2) -> Color { return Color.rgb(1, 2, 3); }\n'
+		fx { editor.replaceText(explicitImports) }
+		await {
+			fx {
+				def list = (ListView) stage.scene.lookup('#code-problems-list')
+				!list.items.any { it.toString().contains('E_SEM_UNRESOLVED_TYPE') } &&
+				editor.getStyleOfChar(explicitImports.lastIndexOf('Vec2')).contains(semanticClass('pbs-builtin-type')) &&
+				editor.getStyleOfChar(explicitImports.lastIndexOf('Color')).contains(semanticClass('pbs-builtin-type')) &&
+				editor.getStyleOfChar(explicitImports.indexOf('rgb')).contains(semanticClass('pbs-method'))
+			}
+		}
+		// A type error must reach the real editor through the PBS semantic analysis.
+		fx { editor.replaceText('fn wrong() -> int { return true; }\n') }
+		await {
+			fx {
+				((ListView) stage.scene.lookup('#code-problems-list')).items.any {
+					it.toString().contains('E_SEM_RETURN_TYPE_MISMATCH')
+				}
+			}
+		}
+		fx { editor.replaceText('fn wrong() -> int { return 1; }\n') }
+		await {
+			fx {
+				((ListView) stage.scene.lookup('#code-problems-list')).items.empty
+			}
+		}
+		// Resolve the return type from a different source module in the real project.
+		fx {
+			editor.replaceText('import { target } from @Editor:math; fn wrong() -> bool { return target(); }\n')
+		}
+		await {
+			fx {
+				((ListView) stage.scene.lookup('#code-problems-list')).items.any {
+					it.toString().contains('E_SEM_RETURN_TYPE_MISMATCH')
+				}
+			}
+		}
+		fx {
+			editor.replaceText('import { target } from @Editor:math; fn wrong() -> int { return target(); }\n')
+		}
+		await {
+			fx {
+				((ListView) stage.scene.lookup('#code-problems-list')).items.empty
+			}
+		}
+		diagnosticGate.arm()
+		fx { editor.replaceText('fn broken(') }
+		assert diagnosticGate.oldReady.await(15, TimeUnit.SECONDS)
+		fx { editor.replaceText('fn repaired() {}\n') }
+		diagnosticGate.releaseOld.countDown()
+		assert diagnosticGate.latestReady.await(15, TimeUnit.SECONDS)
+		assert fx {
+			((ListView) stage.scene.lookup('#code-problems-list')).items.empty
+		}
+		diagnosticGate.releaseLatest.countDown()
+		await {
+			fx {
+				def state = ((Label) stage.scene.lookup('#code-problems-context')).text.toLowerCase()
+				((ListView) stage.scene.lookup('#code-problems-list')).items.empty && !state.contains('analyzing') && !state.contains('analisando')
+			}
+		}
+		fx { editor.replaceText(original) }
+		// Verify the actual JavaFX text and selection after CSS/layout, including a live theme change.
+		def paletteSource = 'fn f() { missing; 42; "hello"; } // comment\n'
+		fx { editor.replaceText(paletteSource) }
+		await {
+			fx {
+				editor.getStyleOfChar(paletteSource.indexOf('//')).contains(commentClass)
+			}
+		}
+		def contextField = window.class.getDeclaredField('context')
+		contextField.accessible = true
+		def appearance = contextField.get(window)
+		def italicFamily = fx {
+			Font.families.find {
+				Font.font(it, FontPosture.ITALIC, 14).style.toLowerCase().contains('italic')
+			}
+		}
+		assert italicFamily != null
+		for (def palette : [
+					[
+						Theme.DARK,
+						'#7fb8ff',
+						'#d8b86a',
+						'#ff8cc6',
+						'#8b949e',
+						'#d9e2ec',
+						'#2f3f5b',
+						'#6b7f99',
+						'#7ee787'
+					],
+					[
+						Theme.LIGHT,
+						'#155c9e',
+						'#6e4b10',
+						'#8a2456',
+						'#56606d',
+						'#302a3b',
+						'#e6dbed',
+						'#5f536a',
+						'#23613b'
+					]
+				]) {
+			fx {
+				appearance.update(appearance.settings().withTheme(palette[0]))
+				editor.selectRange(0, 2)
+				stage.scene.root.applyCss()
+				stage.scene.root.layout()
+			}
+			await {
+				fx {
+					renderedText(editor, 'fn')?.fill == Color.web(palette[1]) && renderedText(editor, 'f')?.fill == Color.web(palette[8])
+				}
+			}
+			fx {
+				// Check CSS using an italic-capable font in one FX turn: the Studio's
+				// asynchronous font configuration can otherwise overwrite this test style.
+				def previousStyle = editor.style
+				editor.style = "-fx-font-family: '${italicFamily.replace("'", "\\'")}';"
+				stage.scene.root.applyCss()
+				stage.scene.root.layout()
+				assert activeTab(stage).is(tab)
+				assert renderedText(editor, 'fn').fill == Color.web(palette[1])
+				assert renderedText(editor, 'f').fill == Color.web(palette[8])
+				assert renderedText(editor, '"hello"').fill == Color.web(palette[2])
+				assert renderedText(editor, '42').fill == Color.web(palette[3])
+				assert renderedText(editor, '// comment').fill == Color.web(palette[4])
+				assert renderedText(editor, '// comment').font.style.toLowerCase().contains('italic')
+				assert renderedText(editor, 'missing').fill == Color.web(palette[5])
+				assert editor.lookupAll('.selection').any {
+					it.fill == Color.web(palette[6])
+				}
+				assert editor.lookupAll('.lineno').any {
+					it instanceof Label && it.textFill == Color.web(palette[7])
+				}
+				editor.style = previousStyle
+			}
+		}
+		fx { editor.replaceText(original) }
+		await { fx { editor.getStyleOfChar(0).contains(keywordClass) } }
+
+		// The real opened document receives confirmed syntax and local-reference styling.
+		def parameterClass = semanticClass('pbs-parameter')
+		def functionClass = semanticClass('pbs-function')
+		await {
+			fx {
+				editor.getStyleOfChar(original.indexOf('sample')).contains(functionClass) &&
+						editor.getStyleOfChar(original.indexOf('value')).contains(parameterClass)
+						&& editor.getStyleOfChar(original.lastIndexOf('value')).contains(parameterClass)
+			}
+		}
+		assert fx {
+			def unresolved = editor.getStyleOfChar(original.indexOf('missing'))
+			!unresolved.contains(parameterClass) && !unresolved.contains(functionClass)
+		}
+		fx { editor.replaceText(editor.length, editor.length, '// pendingOld\n') }
+		assert gate.oldReady.await(15, TimeUnit.SECONDS)
+		fx { editor.replaceText(0, 0, '// latest\n') }
+		def pendingStyles = fx {
+			(0..<editor.length).collect {
+				editor.getStyleOfChar(it).toSet()
+			}
+		}
+		gate.releaseOld.countDown()
+		assert gate.latestReady.await(15, TimeUnit.SECONDS)
+		// Drain the FX queue while the latest result is held: the old result must not paint.
+		assert fx {
+			(0..<editor.length).collect {
+				editor.getStyleOfChar(it).toSet()
+			} == pendingStyles
+		}
+		gate.releaseLatest.countDown()
+		await {
+			fx {
+				editor.text.startsWith('// latest\n') && editor.getStyleOfChar(0).contains(commentClass)
+			}
+		}
+		fx {
+			editor.replaceText(0, '// latest\n'.length(), '')
+			editor.replaceText(editor.length - '// pendingOld\n'.length(), editor.length, '')
+		}
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+
+
+		// Exercise the session's real solution inventory and external source observation.
+		assert session.highlightContext().isPresent()
+		def realImport = 'import { Point } from @Editor:math; fn f(p: Point) {}\n'
+		def realStructClass = semanticClass('pbs-struct')
+		fx { editor.replaceText(realImport) }
+		await {
+			fx {
+				editor.getStyleOfChar(realImport.lastIndexOf('Point')).contains(realStructClass)
+			}
+		}
+		realHighlightGate.arm()
+		fx { editor.replaceText(editor.length, editor.length, ' ') }
+		assert realHighlightGate.oldReady.await(15, TimeUnit.SECONDS)
+		def dependencyChanged = new CountDownLatch(1)
+		def observation = session.highlightContext().orElseThrow().observe({
+			dependencyChanged.countDown()
+		} as Runnable)
+		Files.writeString(dependency, 'declare struct Other(x: int);\nfn target() -> int { return 1; }\n')
+		assert dependencyChanged.await(15, TimeUnit.SECONDS)
+		observation.close()
+		await {
+			fx {
+				((ListView) stage.scene.lookup('#code-problems-list')).items.any {
+					it.toString().contains('E_LINK_IMPORT_SYMBOL_UNRESOLVED')
+				}
+			}
+		}
+		realHighlightGate.releaseOld.countDown()
+		assert realHighlightGate.latestReady.await(15, TimeUnit.SECONDS)
+		assert fx {
+			editor.getStyleOfChar(realImport.lastIndexOf('Point')).contains(realStructClass)
+		}
+		realHighlightGate.releaseLatest.countDown()
+		await {
+			fx {
+				!editor.getStyleOfChar(realImport.lastIndexOf('Point')).contains(realStructClass) && editor.getStyleOfChar(realImport.indexOf('f(p')).contains(functionClass)
+			}
+		}
+		fx { editor.replaceText(original) }
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+
+		// Control the context independently of filesystem observation so stale analysis is deterministic.
+		def highlightContext = new ControlledHighlightContext()
+		def imported = 'import { Point } from @editor:math; fn f(p: Point) {}\n'
+		fx {
+			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureHighlightContext(highlightContext)
+			editor.replaceText(imported)
+		}
+		await { fx { editor.text == imported } }
+		await { highlightContext.captures> 0 }
+		def structClass = semanticClass('pbs-struct')
+		await {
+			fx {
+				editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
+			}
+		}
+		// A temporarily unavailable project snapshot must not erase confirmed paint.
+		highlightContext.unavailable = true
+		def capturesBeforeUnavailable = highlightContext.captures
+		fx { highlightContext.changed.run() }
+		await { highlightContext.captures> capturesBeforeUnavailable }
+		fx {
+			assert editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
+		}
+		highlightContext.unavailable = false
+		fx { highlightContext.changed.run() }
+		// Availability is unknown in this controlled view; a missing import is not confirmed as an error.
+		fx {
+			editor.replaceText('import { Missing } from @editor:math; fn f(p: Missing) {}\n')
+		}
+		await {
+			fx {
+				def state = ((Label) stage.scene.lookup('#code-problems-context')).text.toLowerCase()
+				partialState(state) && !((ListView) stage.scene.lookup('#code-problems-list')).items.any {
+					it.toString().contains('E_LINK_IMPORT_')
+				}
+			}
+		}
+		fx { editor.replaceText(imported) }
+		await {
+			fx {
+				editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
+			}
+		}
+		def replacementContext = new ControlledHighlightContext()
+		def oldNotification = highlightContext.changed
+		fx {
+			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureHighlightContext(replacementContext)
+		}
+		assert highlightContext.unsubscribed
+		// Highlight and diagnostics each capture the replacement context once.
+		await { replacementContext.captures >= 2 }
+		def baseline = replacementContext.captures
+		fx { oldNotification.run() }
+		fx { } // Drain the obsolete notification before checking for another capture.
+		assert replacementContext.captures == baseline
+		highlightContext = replacementContext
+		highlightGate.arm()
+		fx { editor.replaceText(editor.length, editor.length, ' ') }
+		assert highlightGate.oldReady.await(15, TimeUnit.SECONDS)
+		// Keep the confirmed paint visible and accept successive edits while analysis is blocked.
+		fx {
+			editor.moveTo(editor.length)
+			editor.replaceSelection('xy')
+			assert editor.text.endsWith(' xy')
+			assert editor.caretPosition == editor.length
+			assert editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
+		}
+		highlightContext.removePoint()
+		highlightGate.releaseOld.countDown()
+		assert highlightGate.latestReady.await(15, TimeUnit.SECONDS)
+		assert fx {
+			editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
+		}
+		highlightGate.releaseLatest.countDown()
+		await {
+			fx {
+				!editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass) && editor.getStyleOfChar(imported.indexOf('f(p')).contains(functionClass)
+			}
+		}
+		fx { editor.replaceText(original) }
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+
+		when:
+		fx {
+			// With no safe prefix, the prior painting remains provisional.
+			editor.replaceText(0, 1, 'x')
+			assert editor.getStyleOfChar(1).contains(keywordClass)
+			editor.replaceText(0, 1, 'f')
+		}
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+		fx {
+			// The worker cannot publish on the FX thread until this turn completes.
+			def frame = editor.text.indexOf('Frame')
+			def secondKeyword = editor.text.indexOf('fn frame')
+			assert editor.getStyleOfChar(secondKeyword).contains(keywordClass)
+			editor.replaceText(frame, frame + 1, 'f')
+			assert editor.getStyleOfChar(0).contains(keywordClass)
+			assert editor.getStyleOfChar(secondKeyword).contains(keywordClass)
+			editor.replaceText(frame, frame + 1, 'F')
+		}
+		await {
+			fx {
+				editor.text == original && editor.getStyleOfChar(editor.text.indexOf('fn frame')).contains(keywordClass)
+			}
+		}
+		fx {
+			// Exercise consecutive full replacements before either result can paint.
+			editor.replaceText(0, editor.text.length(), '// intermediate\n')
+			editor.replaceText(0, editor.text.length(), changed)
+		}
+		await {
+			fx {
+				editor.text == changed && editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+		await { fx { !stage.scene.lookup('#code-command-save').disabled } }
+		assert Files.readString(source) == original
+		fx { ((ButtonBase) stage.scene.lookup('#code-command-save')).fire() }
+		await {
+			Files.readString(source) == changed && fx {
+				stage.scene.lookup('#code-command-save').disabled
+			}
+		}
+		automation = session.automation()
+		assert automation.prepareIntegratedServices().success()
+		await {
+			activity = automation.beginIntegratedActivity().toCompletableFuture().get(15, TimeUnit.SECONDS)
+			activity.success() || activity.status().toString() != 'BUSY'
+		}
+		assert activity.success()
+		input = new PipedOutputStream()
+		inputReader = new PipedInputStream(input)
+		outputReader = new PipedInputStream(65536)
+		output = new PipedOutputStream(outputReader)
+		server = Thread.startDaemon {
+			StudioMcpStdio.run(project.rootPath().toRealPath(), inputReader, output)
+		}
+		def responseReader = outputReader.newReader('UTF-8')
+		def mapper = new ObjectMapper()
+		def call = { Map message ->
+			input.write((mapper.writeValueAsString(message) + '\n').getBytes('UTF-8'))
+			input.flush()
+			mapper.readTree(responseReader.readLine())
+		}
+		def init = call([jsonrpc: '2.0', id: 1, method: 'initialize', params: [protocolVersion: LocalMcpServer.PROTOCOL_VERSION, capabilities: [:], clientInfo: [name: 'editor-integration', version: '1']]])
+		assert !init.has('error')
+		input.write((mapper.writeValueAsString([jsonrpc: '2.0', method: 'notifications/initialized']) + '\n').getBytes('UTF-8'))
+		input.flush()
+		def acquired = call([jsonrpc: '2.0', id: 2, method: 'tools/call', params: [name: 'studio_control_acquire', arguments: [projectRoot: project.rootPath().toRealPath().toString()]]])
+		def taskId = acquired.path('result').path('structuredContent').path('value').path('taskId').asText()
+		assert taskId == activity.task().value()
+		await { fx { !editor.editable } }
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, 'x', 'x', KeyCode.UNDEFINED, false, false, false, false))
+		}
+		def blocked = fx {
+			!editor.editable && activeTab(stage).is(tab) && editor.text == changed
+		}
+		Files.writeString(source, r2)
+		await {
+			fx {
+				editor.text == r2 && !editor.editable && activeTab(stage).is(tab) &&
+						editor.getStyleOfChar(0).contains(commentClass)
+			}
+		}
+		Files.writeString(source, r3)
+		await {
+			fx {
+				editor.text == r3 && !editor.editable && activeTab(stage).is(tab) &&
+						editor.getStyleOfChar(0).contains(keywordClass)
+			}
+		}
+		def release = call([jsonrpc: '2.0', id: 3, method: 'tools/call', params: [name: 'studio_control_release', arguments: [projectRoot: project.rootPath().toRealPath().toString(), taskId: taskId]]])
+		assert !release.has('error') && !release.path('result').path('isError').asBoolean()
+		assert fx {
+			editor.text == r3 && !editor.editable && activeTab(stage).is(tab)
+		}
+		def returned = automation.finishIntegratedActivity(activity.task(), false).toCompletableFuture().get(30, TimeUnit.SECONDS)
+		returnedControl = true
+		await { fx { editor.editable } }
+
+		then:
+		editor.class.name == 'p.studio.editor.StudioEditorArea'
+		blocked
+		returned.success()
+		fx {
+			editor.text == r3 && activeTab(stage).is(tab) &&
+					editor.styleClass.contains('code-editor') &&
+					!editor.lookupAll('.code-editor-gutter').empty
+		}
+		Files.readString(source) == r3
+
+		when: 'disk changes while the editor has an unsaved draft'
+		def draft = r3.replace('externalR3', 'localDraft')
+		def disk = r3.replace('externalR3', 'externalConflict')
+		fx { editor.replaceText(0, editor.text.length(), draft) }
+		assert fx { editor.undoAvailable }
+		Files.writeString(source, disk)
+		await { fx { stage.scene.lookup('#code-document-recovery-review')?.visible } }
+		assert fx { editor.text == draft && editor.undoAvailable }
+		fx {
+			((ButtonBase) stage.scene.lookup('#code-document-recovery-review')).fire()
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.root?.lookupAll('.button')?.any { button ->
+						button instanceof ButtonBase && button.text in [
+							'Load disk version',
+							'Carregar versão do disco'
+						]
+					}
+				}
+			}
+		}
+		// A decision made against one disk version must not discard the draft
+		// after a second writer has changed that version.
+		def newerDisk = r3.replace('externalR3', 'externalConflictAgain')
+		Files.writeString(source, newerDisk)
+		fx {
+			def button = Window.windows.findAll {
+				it.showing && it.scene != null
+			}.collectMany {
+				it.scene.root.lookupAll('.button')
+			}.find {
+				it instanceof ButtonBase && it.text in [
+					'Load disk version',
+					'Carregar versão do disco'
+				]
+			}
+			((ButtonBase) button).fire()
+		}
+		await {
+			fx {
+				stage.scene.lookup('#code-document-recovery-review')?.visible &&
+						!Window.windows.any {
+							it.showing && it.scene?.root?.lookupAll('.button')?.any { button ->
+								button instanceof ButtonBase && button.text in [
+									'Load disk version',
+									'Carregar versão do disco'
+								]
+							}
+						}
+			}
+		}
+		assert fx { editor.text == draft }
+		assert Files.readString(source) == newerDisk
+		await {
+			fx {
+				((ButtonBase) stage.scene.lookup('#code-document-recovery-review')).fire()
+				def dialogWindow = Window.windows.find {
+					it.showing && it.scene?.root?.lookupAll('.tab-pane')?.any { pane ->
+						((TabPane) pane).tabs.any { it.id == 'code-recovery-disk' }
+					}
+				}
+				if (dialogWindow == null) return false
+				def pane = dialogWindow.scene.root.lookupAll('.tab-pane').find { candidate ->
+					((TabPane) candidate).tabs.any { it.id == 'code-recovery-disk' }
+				}
+				def diskTab = ((TabPane) pane).tabs.find { it.id == 'code-recovery-disk' }
+				if (((javafx.scene.control.TextArea) diskTab.content).text == newerDisk) return true
+				dialogWindow.scene.root.lookupAll('.button').find {
+					it instanceof ButtonBase && it.text in ['Cancel', 'Cancelar']
+				}.fire()
+				false
+			}
+		}
+		fx {
+			def button = Window.windows.findAll {
+				it.showing && it.scene != null
+			}.collectMany {
+				it.scene.root.lookupAll('.button')
+			}.find {
+				it instanceof ButtonBase && it.text in [
+					'Load disk version',
+					'Carregar versão do disco'
+				]
+			}
+			((ButtonBase) button).fire()
+		}
+		await {
+			fx {
+				editor.text == newerDisk && !stage.scene.lookup('#code-document-recovery-review').visible
+			}
+		}
+
+		then:
+		Files.readString(source) == newerDisk
+
+		when: 'a writer outside the VFS replaces the clean file and then removes it'
+		def replacement = source.resolveSibling('replacement.tmp')
+		def r4 = original.replace('original', 'atomicR4')
+		Files.writeString(replacement, r4)
+		Files.move(replacement, source, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+		await { fx { editor.text == r4 && activeTab(stage).is(tab) } }
+		Files.delete(source)
+		await {
+			fx {
+				!((TabPane) stage.scene.lookup('#code-document-tabs'))?.tabs?.contains(tab)
+			}
+		}
+
+		then:
+		!Files.exists(source)
+
+		cleanup:
+		gate.releaseOld.countDown()
+		gate.releaseLatest.countDown()
+		highlightGate.releaseOld.countDown()
+		highlightGate.releaseLatest.countDown()
+		realHighlightGate.releaseOld.countDown()
+		realHighlightGate.releaseLatest.countDown()
+		try {
+			input?.close()
+			server?.join(5000)
+			inputReader?.close()
+			output?.close()
+			outputReader?.close()
+			if (activity?.task() != null && !returnedControl) automation.finishIntegratedActivity(activity.task(), true).toCompletableFuture().get(30, TimeUnit.SECONDS)
+			if (window != null) {
+				def close = fx { window.closeAsync() }
+				def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+				while (!close.toCompletableFuture().isDone() && System.nanoTime() <deadline) {
+					fx {
+						Window.windows.find {
+							it.showing && it.scene?.lookup('#code-document-close-discard') != null
+						}?.scene?.lookup('#code-document-close-discard')?.fire()
+					}
+					Thread.sleep(25)
+				}
+				close.toCompletableFuture().get(5, TimeUnit.SECONDS)
+			}
+		} finally {
+			context?.close()
+
+			Locale.setDefault(oldLocale)
+			if (oldHome != null) System.setProperty('user.home', oldHome)
+			if (root != null) {
+				def paths = Files.walk(root)
+				try {
+					paths.sorted(Comparator.reverseOrder()).forEach {
+						Files.deleteIfExists(it)
+					}
+				} finally {
+					paths.close()
+				}
+			}
+		}
+	}
+
+
+	private static class DiagnosticGate {
+		final oldReady = new CountDownLatch(1)
+		final releaseOld = new CountDownLatch(1)
+		final latestReady = new CountDownLatch(1)
+		final releaseLatest = new CountDownLatch(1)
+		final count = new java.util.concurrent.atomic.AtomicInteger()
+		final calls = new java.util.concurrent.atomic.AtomicInteger()
+		volatile boolean armed
+		void arm() {
+			armed = true
+		}
+		DiagnosticLanguage wrap(DiagnosticLanguage delegate) {
+			[analyze: { snapshot, cancelled ->
+					calls.incrementAndGet()
+					def result = delegate.analyze(snapshot, cancelled)
+					if (armed) {
+						int order = count.incrementAndGet()
+						if (order == 1) {
+							oldReady.countDown()
+							awaitRelease(releaseOld)
+						} else if (order == 2) {
+							latestReady.countDown()
+							if (!releaseLatest.await(15, TimeUnit.SECONDS)) throw new AssertionError('Latest diagnostic held')
+						}
+					}
+					result
+				}] as DiagnosticLanguage
+		}
+		private static void awaitRelease(CountDownLatch latch) {
+			def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+			boolean interrupted = false
+			try {
+				while (latch.count> 0) {
+					def remaining = deadline - System.nanoTime()
+					if (remaining <= 0) throw new AssertionError('Old diagnostic held')
+					try {
+						latch.await(remaining, TimeUnit.NANOSECONDS)
+					}
+					catch (InterruptedException ignored) {
+						interrupted = true
+					}
+				}
+			} finally {
+				if (interrupted) Thread.currentThread().interrupt()
+			}
+		}
+	}
+
+	private static class HighlightGate {
+		final oldReady = new CountDownLatch(1)
+		final releaseOld = new CountDownLatch(1)
+		final latestReady = new CountDownLatch(1)
+		final releaseLatest = new CountDownLatch(1)
+		final count = new java.util.concurrent.atomic.AtomicInteger()
+		volatile boolean armed
+		void arm() {
+			armed = true
+		}
+		HighlightLanguage wrap(HighlightLanguage delegate) {
+			[analyze: { snapshot, cancelled ->
+					def result = delegate.analyze(snapshot, cancelled)
+					if (armed) {
+						int order = count.incrementAndGet()
+						if (order == 1) {
+							oldReady.countDown()
+							if (!releaseOld.await(15, TimeUnit.SECONDS)) throw new AssertionError('Old highlight held')
+						} else if (order == 2) {
+							latestReady.countDown()
+							if (!releaseLatest.await(15, TimeUnit.SECONDS)) throw new AssertionError('Latest highlight held')
+						}
+					}
+					result
+				}] as HighlightLanguage
+		}
+	}
+
+	private static class ControlledHighlightContext implements ProjectHighlightContext {
+		volatile boolean present = true
+		volatile boolean unavailable
+		volatile int captures
+		volatile Runnable changed
+		volatile boolean unsubscribed
+		Optional<ProjectHighlightView> capture(p.studio.api.session.ProjectDocuments.Document document, java.util.function.BooleanSupplier cancelled) {
+			boolean state = present
+			captures++
+			if (unavailable) return Optional.empty()
+			def target = new ProjectHighlightSource(Path.of('/fixture/main.pbs'), document.text(), 'PROJECT', 'main.pbs', 'pbs', false, 'editor', [], ProjectHighlightSourceRole.SOURCE)
+			def module = new ProjectHighlightSource(Path.of('/fixture/math/types.pbs'), state ? 'declare struct Point(x: int);' : '', 'PROJECT', 'types.pbs', 'pbs', false, 'editor', ['math'], ProjectHighlightSourceRole.SOURCE)
+			def barrel = new ProjectHighlightSource(Path.of('/fixture/math/mod.barrel'), state ? 'pub struct Point;' : '', 'PROJECT', 'mod.barrel', 'pbs', false, 'editor', ['math'], ProjectHighlightSourceRole.MODULE_SURFACE)
+			Optional.of([target: {
+					document
+				}, targetSource: {
+					target
+				}, sources: {
+					[module, barrel]
+				}] as ProjectHighlightView)
+		}
+		boolean isCurrent(ProjectHighlightView view) {
+			view.sources()[0].text().contains('Point') == present
+		}
+		AutoCloseable observe(Runnable callback) {
+			changed = callback; return {
+				unsubscribed = true; changed = null
+			} as AutoCloseable
+		}
+		void removePoint() {
+			present = false; changed.run()
+		}
+		void close() {}
+	}
+
+	private static class LexicalGate {
+		final oldReady = new CountDownLatch(1)
+		final releaseOld = new CountDownLatch(1)
+		final latestReady = new CountDownLatch(1)
+		final releaseLatest = new CountDownLatch(1)
+
+		LexicalLanguage wrap(LexicalLanguage language) {
+			def gate = this
+			[
+				create: {
+					def document = language.create()
+					[
+						analyze: { String text, Runnable check -> document.analyze(text, check) },
+						update: { String text, int offset, int removed, int inserted, Runnable check ->
+							document.update(text, offset, removed, inserted, check)
+						},
+						analyzeResult: { String text, Runnable check ->
+							gate.hold(text, document.analyzeResult(text, check))
+						},
+						updateResult: { String text, int offset, int removed, int inserted, Runnable check ->
+							gate.hold(text, document.updateResult(text, offset, removed, inserted, check))
+						},
+						close: { document.close() }
+					] as LexicalDocument
+				},
+				safeRestart: { String text, List<LexicalSegment> segments, int offset ->
+					language.safeRestart(text, segments, offset)
+				}
+			] as LexicalLanguage
+		}
+
+		def hold(String text, def result) {
+			if (text.startsWith('// latest\n')) {
+				latestReady.countDown()
+				if (!releaseLatest.await(15, TimeUnit.SECONDS)) throw new AssertionError('Latest lexical result was not released')
+			} else if (text.endsWith('// pendingOld\n')) {
+				oldReady.countDown()
+				if (!releaseOld.await(15, TimeUnit.SECONDS)) throw new AssertionError('Old lexical result was not released')
+			}
+			result
+		}
+	}
+
+	private static Text renderedText(editor, String fragment) {
+		editor.lookupAll('.text').find {
+			it instanceof Text && (it.text == fragment || (fragment != 'f' && it.text.contains(fragment)))
+		} as Text
+	}
+
+	private static def activeTab(stage) {
+		((TabPane) stage.scene.lookup('#code-document-tabs'))?.selectionModel?.selectedItem
+	}
+
+	private static def row(stage) {
+		def tree = (TreeView) stage.scene.lookup('#code-sources-tree')
+		tree.scene.root.applyCss()
+		tree.scene.root.layout()
+		tree.lookupAll('.tree-cell').find {
+			it instanceof TreeCell && !it.empty && (it.text == 'main.pbs' || it.text?.endsWith('/main.pbs'))
+		}
+	}
+
+	private static def fx(Closure action) {
+		def task = new FutureTask(action as Callable)
+		Platform.runLater(task)
+		task.get(15, TimeUnit.SECONDS)
+	}
+
+	private static boolean partialState(String text) {
+		def state = text.toLowerCase(Locale.ROOT)
+		state.contains('partial') || state.contains('parciais')
+	}
+
+	private static void await(Closure condition) {
+		def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+		while (System.nanoTime() <deadline) {
+			if (condition()) return
+				Thread.sleep(25)
+		}
+		throw new AssertionError('Timed out waiting for Studio UI')
+	}
+}

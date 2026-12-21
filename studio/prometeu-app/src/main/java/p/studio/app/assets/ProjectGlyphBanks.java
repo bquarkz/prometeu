@@ -865,6 +865,11 @@ public final class ProjectGlyphBanks implements GlyphBanks {
         var result =
                 documents.publishResourceEdit(
                         edit,
+                        new p.studio.api.session.ResourceEditContext(
+                                "Move glyph bank",
+                                List.of(
+                                        path.relativize(originalRoot).toString(),
+                                        path.relativize(target).toString())),
                         () -> false,
                         () -> {
                             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS))

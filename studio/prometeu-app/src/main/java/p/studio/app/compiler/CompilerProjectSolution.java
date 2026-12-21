@@ -248,7 +248,11 @@ public final class CompilerProjectSolution implements ProjectSolution {
                                         switch (group.presentation()) {
                                             case GROUP_NODE -> GroupPresentation.GROUP_NODE;
                                             case ROOT_CONTENTS -> GroupPresentation.ROOT_CONTENTS;
-                                        }))
+                                        },
+                                        Optional.of(
+                                                new p.studio.api.project.ProjectGroupCoordinates(
+                                                        group.key().owner().name(),
+                                                        group.key().segments()))))
                         .sorted(
                                 Comparator.comparing(Group::name, String.CASE_INSENSITIVE_ORDER)
                                         .thenComparing(Group::id))

@@ -13,8 +13,17 @@ public final class PbsLifecycleSemanticsValidator {
             final PbsAst.File ast,
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final DiagnosticSink diagnostics) {
+        validate(ast, supplementalTopDecls, diagnostics, () -> {});
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            DiagnosticSink diagnostics,
+            Runnable check) {
         final var initFunctions = new ArrayList<PbsAst.FunctionDecl>();
         for (final var topDecl : ast.topDecls()) {
+            check.run();
             if (!(topDecl instanceof PbsAst.FunctionDecl functionDecl)) {
                 continue;
             }

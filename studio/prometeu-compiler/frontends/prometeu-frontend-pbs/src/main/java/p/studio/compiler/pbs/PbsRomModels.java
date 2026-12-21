@@ -12,7 +12,13 @@ public final class PbsRomModels {
     private final Map<FileId, Map<String, PbsAst.RomDecl>> bindings = new HashMap<>();
 
     public PbsRomModels(PbsAst.File ast, ReadOnlyList<PbsAst.TopDecl> supplemental) {
+        this(ast, supplemental, () -> {});
+    }
+
+    public PbsRomModels(
+            PbsAst.File ast, ReadOnlyList<PbsAst.TopDecl> supplemental, Runnable check) {
         for (var declaration : supplemental) {
+            check.run();
             if (declaration instanceof PbsAst.TypeBindingDecl binding
                     && binding.declaration() instanceof PbsAst.RomDecl rom) {
                 declarations.put(rom.name(), rom);
@@ -23,6 +29,7 @@ public final class PbsRomModels {
             }
         }
         for (var declaration : ast.topDecls()) {
+            check.run();
             if (declaration instanceof PbsAst.RomDecl rom) declarations.put(rom.name(), rom);
         }
     }

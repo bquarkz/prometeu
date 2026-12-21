@@ -1,0 +1,600 @@
+package p.studio.core.session;
+
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+import p.studio.api.project.*;
+import p.studio.api.session.*;
+
+/** Maintains a worker-observed source inventory for editor highlighting. */
+final class DefaultProjectHighlightContext implements ProjectHighlightContext {
+    private final ProjectReference project;
+    private final ProjectDocumentAdapter documents;
+    private final ProjectSolution solution;
+    private final ProjectBundledSources bundled;
+    private final ProjectSourceReader reader;
+    private final ScheduledExecutorService worker;
+    private final AutoCloseable documentObservation;
+    private final AutoCloseable sourceObservation;
+    private final Set<Runnable> listeners = new CopyOnWriteArraySet<>();
+    private final Set<Runnable> closeListeners = new CopyOnWriteArraySet<>();
+    private final Object sessionIdentity = new Object();
+    private Map<String, p.vfs.api.VfsSnapshot> inputsVersions;
+    private Optional<ProjectAnalysisInputs> inputsCache = Optional.empty();
+    private volatile boolean closed;
+    private volatile long generation;
+    private long inventoryGeneration;
+    private Map<String, ProjectHighlightSource> inventory;
+    private Map<String, p.vfs.api.VfsSnapshot> inventoryVersions;
+    private ProjectBundledSources.Snapshot inventoryCatalogue;
+    private boolean inventoryIncomplete;
+    private ProjectHighlightAvailability inventoryAvailability;
+    private Map<String, ProjectHighlightSource> missingProjectSources;
+    private final Map<String, AutoCloseable> installedLeases = new ConcurrentHashMap<>();
+
+    DefaultProjectHighlightContext(
+            ProjectReference project,
+            ProjectDocumentAdapter documents,
+            ProjectSolution solution,
+            ProjectBundledSources bundled,
+            ProjectSourceReader reader) {
+        this.project = project;
+        this.documents = documents;
+        this.solution = solution;
+        this.bundled = bundled;
+        this.reader = reader;
+        documentObservation = documents.observeHighlightDocuments(this::changed);
+        worker =
+                Executors.newSingleThreadScheduledExecutor(r -> {
+                    var thread = new Thread(r, "project-highlight-inventory");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        sourceObservation = documents.observeHighlightSources(this::sourcesChanged);
+        worker.scheduleWithFixedDelay(this::refresh, 0, 500, TimeUnit.MILLISECONDS);
+    }
+
+    private void changed() {
+        synchronized (this) {
+            generation++;
+        }
+        listeners.forEach(listener -> {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+            }
+        });
+    }
+
+    private void sourcesChanged() {
+        boolean notify;
+        synchronized (this) {
+            if (closed) return;
+            notify = inventory != null;
+            inventory = null;
+            generation++;
+            inventoryGeneration++;
+        }
+        if (!notify) return;
+        listeners.forEach(listener -> {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+            }
+        });
+    }
+
+    private void refresh() {
+        long before;
+        synchronized (this) {
+            before = inventoryGeneration;
+        }
+        var versions = documents.highlightSourceSnapshots();
+
+        try {
+            var catalogue = bundled.scan(() -> closed);
+            boolean invalidated = false;
+            synchronized (this) {
+                if (closed || inventoryGeneration != before) return;
+                boolean unchanged =
+                        inventory != null
+                                && versions.equals(inventoryVersions)
+                                && catalogue.equals(inventoryCatalogue);
+                if (unchanged && !inventoryIncomplete) return;
+                if (inventory != null && !unchanged) {
+                    inventory = null;
+                    generation++;
+                    invalidated = true;
+                }
+                before = inventoryGeneration;
+            }
+            if (invalidated)
+                listeners.forEach(listener -> {
+                    try {
+                        listener.run();
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+            var sources = new LinkedHashMap<String, ProjectHighlightSource>();
+            var ambiguous = new HashSet<String>();
+            var missingMetadata = new LinkedHashMap<String, ProjectHighlightSource>();
+            var scan = solution.scan(() -> closed);
+            boolean projectComplete =
+                    scan.state() == ProjectSolution.State.COMPLETE
+                            && !(versions.containsKey("project")
+                                    && versions.get("project").degraded());
+            var missing = new ArrayList<String>();
+            var families = new LinkedHashMap<String, Boolean>();
+            for (var family : ProjectBundledSources.Family.values())
+                families.put(family.name(), false);
+            var groups = new HashMap<String, ProjectSolution.Group>();
+            for (var group : scan.groups()) groups.put(group.id(), group);
+            for (var occurrence : scan.occurrences()) {
+                var source = occurrence.source();
+                try {
+                    var read =
+                            reader.read(
+                                    new ProjectSourceReader.SolutionSource(source.id()),
+                                    () -> closed);
+                    if (!(read instanceof ProjectSourceReader.Snapshot snapshot))
+                        throw new IllegalStateException();
+                    if (snapshot.origin() == ProjectSourceReader.Origin.PROJECT) {
+                        var bytes = documents.readHighlightProjectSource(snapshot.path());
+                        var decoder = java.nio.charset.StandardCharsets.UTF_8.newDecoder();
+                        var text = decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+                        if (text.startsWith("\ufeff")) text = text.substring(1);
+                        text = text.replace("\r\n", "\n").replace('\r', '\n');
+                        snapshot =
+                                new ProjectSourceReader.Snapshot(
+                                        snapshot.id(),
+                                        snapshot.path(),
+                                        snapshot.origin(),
+                                        snapshot.languageId(),
+                                        text,
+                                        snapshot.format(),
+                                        snapshot.revision());
+                    }
+                    var coordinates =
+                            occurrence
+                                    .groupId()
+                                    .map(groups::get)
+                                    .flatMap(ProjectSolution.Group::coordinates);
+                    var roles =
+                            occurrence.participations().stream()
+                                    .map(ProjectSolution.Participation::role)
+                                    .flatMap(Optional::stream)
+                                    .distinct()
+                                    .toList();
+                    var role =
+                            roles.size() == 1
+                                    ? ProjectHighlightSourceRole.valueOf(roles.getFirst().name())
+                                    : ProjectHighlightSourceRole.UNKNOWN;
+                    var id = key(snapshot.origin(), snapshot.id());
+                    var candidate =
+                            convert(
+                                    snapshot,
+                                    coordinates
+                                            .map(
+                                                    p.studio.api.project.ProjectGroupCoordinates
+                                                            ::owner)
+                                            .orElse(null),
+                                    coordinates
+                                            .map(
+                                                    p.studio.api.project.ProjectGroupCoordinates
+                                                            ::segments)
+                                            .orElse(List.of()),
+                                    role);
+                    var previous = sources.get(id);
+                    if (previous != null
+                            && (!Objects.equals(previous.moduleProject(), candidate.moduleProject())
+                                    || !previous.modulePath().equals(candidate.modulePath())
+                                    || previous.role() != candidate.role())) ambiguous.add(id);
+                    if (ambiguous.contains(id))
+                        candidate =
+                                new ProjectHighlightSource(
+                                        candidate.path(),
+                                        candidate.text(),
+                                        candidate.origin(),
+                                        candidate.name(),
+                                        candidate.languageId(),
+                                        candidate.readOnly(),
+                                        null,
+                                        List.of(),
+                                        ProjectHighlightSourceRole.UNKNOWN);
+                    sources.put(id, candidate);
+                } catch (java.io.IOException | RuntimeException failure) {
+                    projectComplete = false;
+                    missing.add(source.id());
+                    var coordinates =
+                            occurrence
+                                    .groupId()
+                                    .map(groups::get)
+                                    .flatMap(ProjectSolution.Group::coordinates);
+                    var roles =
+                            occurrence.participations().stream()
+                                    .map(ProjectSolution.Participation::role)
+                                    .flatMap(Optional::stream)
+                                    .distinct()
+                                    .toList();
+                    var path = Path.of(source.relativePath());
+                    if (!path.isAbsolute()) path = project.rootPath().resolve(path);
+                    missingMetadata.put(
+                            key(ProjectSourceReader.Origin.PROJECT, source.id()),
+                            new ProjectHighlightSource(
+                                    path,
+                                    "",
+                                    "PROJECT",
+                                    source.name(),
+                                    project.languageId(),
+                                    false,
+                                    coordinates.map(ProjectGroupCoordinates::owner).orElse(null),
+                                    coordinates
+                                            .map(ProjectGroupCoordinates::segments)
+                                            .orElse(List.of()),
+                                    roles.size() == 1
+                                            ? ProjectHighlightSourceRole.valueOf(
+                                                    roles.getFirst().name())
+                                            : ProjectHighlightSourceRole.UNKNOWN));
+                }
+            }
+            var installedIds = new HashSet<String>();
+            for (var root : catalogue.roots())
+                if (root.state() == ProjectBundledSources.State.AVAILABLE)
+                    for (var module : root.modules())
+                        for (var source : module.sources()) installedIds.add(source.id());
+            for (var id : installedLeases.keySet()) {
+                if (!installedIds.contains(id)) {
+                    var lease = installedLeases.remove(id);
+                    if (lease != null)
+                        try {
+                            lease.close();
+                        } catch (Exception ignored) {
+                        }
+                }
+            }
+            boolean incomplete = false;
+            boolean installedDegraded =
+                    versions.containsKey("installed") && versions.get("installed").degraded();
+            for (var root : catalogue.roots()) {
+                if (root.state() != ProjectBundledSources.State.AVAILABLE) continue;
+                for (var module : root.modules())
+                    for (var source : module.sources()) if (!observeInstalled(source.id())) return;
+            }
+            var installedReads = reader.readInstalledBatch(installedIds, () -> closed);
+            for (var root : catalogue.roots()) {
+                if (root.state() != ProjectBundledSources.State.AVAILABLE) continue;
+                var familySources = new LinkedHashMap<String, ProjectHighlightSource>();
+                boolean familyIncomplete = installedDegraded;
+                for (var module : root.modules())
+                    for (var source : module.sources()) {
+                        try {
+                            if (closed) {
+                                var lease = installedLeases.remove(source.id());
+                                if (lease != null)
+                                    try {
+                                        lease.close();
+                                    } catch (Exception ignored) {
+                                    }
+                                return;
+                            }
+                            var read = installedReads.get(source.id());
+                            if (!(read instanceof ProjectSourceReader.Snapshot snapshot)) {
+                                familyIncomplete = true;
+                                missing.add(source.id());
+                                continue;
+                            }
+                            familySources.put(
+                                    key(snapshot.origin(), snapshot.id()),
+                                    convert(
+                                            snapshot,
+                                            root.family().name().toLowerCase(Locale.ROOT),
+                                            module.pathSegments(),
+                                            ProjectHighlightSourceRole.valueOf(
+                                                    source.role().name())));
+                        } catch (RuntimeException failure) {
+                            familyIncomplete = true;
+                            missing.add(source.id());
+                        }
+                    }
+                families.put(root.family().name(), !familyIncomplete);
+                if (familyIncomplete) incomplete = true;
+                sources.putAll(familySources);
+            }
+            var availability = new ProjectHighlightAvailability(projectComplete, families, missing);
+            incomplete |= !availability.complete();
+            boolean different;
+            if (!versions.equals(documents.highlightSourceSnapshots())) return;
+            synchronized (this) {
+                if (closed || inventoryGeneration != before) return;
+                different =
+                        !sources.equals(inventory)
+                                || !catalogue.equals(inventoryCatalogue)
+                                || !availability.equals(inventoryAvailability)
+                                || !missingMetadata.equals(missingProjectSources);
+                inventory = Map.copyOf(sources);
+                inventoryVersions = versions;
+                inventoryCatalogue = catalogue;
+                inventoryIncomplete = incomplete;
+                inventoryAvailability = availability;
+                missingProjectSources = Map.copyOf(missingMetadata);
+                if (different) generation++;
+            }
+            if (different)
+                listeners.forEach(listener -> {
+                    try {
+                        listener.run();
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+        } catch (RuntimeException failure) {
+            boolean different;
+            synchronized (this) {
+                different = inventory != null;
+                inventory = null;
+                if (different) generation++;
+            }
+            if (different)
+                listeners.forEach(listener -> {
+                    try {
+                        listener.run();
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+        }
+    }
+
+    private boolean observeInstalled(String id) {
+        synchronized (this) {
+            if (closed) return false;
+            if (installedLeases.containsKey(id)) return true;
+        }
+        var lease =
+                reader.observeInstalled(
+                        new ProjectSourceReader.InstalledSource(id), this::sourcesChanged);
+        synchronized (this) {
+            if (!closed) {
+                installedLeases.put(id, lease);
+                return true;
+            }
+        }
+        try {
+            lease.close();
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private ProjectHighlightSource convert(
+            ProjectSourceReader.Snapshot source,
+            String moduleProject,
+            List<String> modulePath,
+            ProjectHighlightSourceRole role) {
+        var path = Path.of(source.path());
+        var name = path.getFileName().toString();
+        if (source.origin() == ProjectSourceReader.Origin.SDK
+                || source.origin() == ProjectSourceReader.Origin.CORE) {
+            var encoded =
+                    Base64.getUrlEncoder()
+                            .withoutPadding()
+                            .encodeToString(
+                                    source.id().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            path =
+                    project.rootPath()
+                            .resolve(".highlight-installed")
+                            .resolve(source.origin().name())
+                            .resolve(encoded);
+        } else if (!path.isAbsolute()) path = project.rootPath().resolve(path);
+        return new ProjectHighlightSource(
+                path,
+                source.text(),
+                source.origin().name(),
+                name,
+                source.languageId(),
+                source.origin() != ProjectSourceReader.Origin.PROJECT,
+                moduleProject,
+                modulePath,
+                role);
+    }
+
+    private static String key(ProjectSourceReader.Origin origin, String id) {
+        return origin.name() + "\0" + id;
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> capture(
+            ProjectDocuments.Document target, BooleanSupplier cancelled) {
+        long version;
+        Map<String, ProjectHighlightSource> base;
+        Map<String, p.vfs.api.VfsSnapshot> versions;
+        ProjectHighlightAvailability availability;
+        Map<String, ProjectHighlightSource> missingMetadata;
+        synchronized (this) {
+            if (closed || inventory == null) return Optional.empty();
+            version = generation;
+            base = inventory;
+            versions = inventoryVersions;
+            availability = inventoryAvailability;
+            missingMetadata = missingProjectSources;
+        }
+        if (cancelled.getAsBoolean() || !target.bound() || !target.available())
+            return Optional.empty();
+        var lifecycle = documents.highlightLifecycle();
+        if ((lifecycle & 1) != 0) return Optional.empty();
+        var stamps = documents.highlightDocumentStamps();
+        var open = documents.highlightDocuments();
+        if (!open.contains(target)) return Optional.empty();
+        var sources = new LinkedHashMap<>(base);
+        for (var document : open) {
+            if (!document.bound() || document.sourceId() == null) continue;
+            var origin = documents.highlightOrigin(document);
+            if (origin.isEmpty()) continue;
+            var key = key(origin.get(), document.sourceId());
+            var old = sources.get(key);
+            if (old == null) old = missingMetadata.get(key);
+            if (old != null)
+                sources.put(
+                        key,
+                        new ProjectHighlightSource(
+                                old.path(),
+                                document.text(),
+                                old.origin(),
+                                old.name(),
+                                old.languageId(),
+                                old.readOnly(),
+                                old.moduleProject(),
+                                old.modulePath(),
+                                old.role()));
+        }
+        var origin = documents.highlightOrigin(target);
+        var targetSource =
+                origin.isEmpty() || target.sourceId() == null
+                        ? null
+                        : sources.get(key(origin.get(), target.sourceId()));
+        if (!versions.equals(documents.highlightSourceSnapshots())
+                || !open.equals(documents.highlightDocuments())
+                || !stamps.equals(documents.highlightDocumentStamps())
+                || lifecycle != documents.highlightLifecycle()) return Optional.empty();
+        synchronized (this) {
+            if (closed || cancelled.getAsBoolean() || generation != version || targetSource == null)
+                return Optional.empty();
+            return Optional.of(
+                    new ProjectHighlightCapturedView(
+                            this,
+                            version,
+                            target,
+                            targetSource,
+                            List.copyOf(sources.values()),
+                            projectInputs(versions),
+                            availability,
+                            open,
+                            versions,
+                            lifecycle,
+                            stamps));
+        }
+    }
+
+    private synchronized Optional<ProjectAnalysisInputs> projectInputs(
+            Map<String, p.vfs.api.VfsSnapshot> versions) {
+        if (versions.equals(inputsVersions)) return inputsCache;
+        var baseline = versions.get("project");
+        inputsVersions = versions;
+        if (baseline == null || baseline.degraded()) {
+            inputsCache = Optional.empty();
+            return inputsCache;
+        }
+        var files = new HashSet<Path>();
+        var links = new HashSet<Path>();
+        baseline.entries()
+                .values()
+                .forEach(entry -> {
+                    if (entry.kind() == p.vfs.api.VfsEntryKind.FILE) files.add(entry.path());
+                    if (entry.kind() == p.vfs.api.VfsEntryKind.SYMLINK) links.add(entry.path());
+                });
+        var immutableFiles = Set.copyOf(files);
+        var immutableLinks = Set.copyOf(links);
+        var identity = List.of(sessionIdentity, baseline.revision());
+        inputsCache =
+                Optional.of(
+                        new ProjectAnalysisInputs() {
+                            public Object identity() {
+                                return identity;
+                            }
+
+                            public Object sessionIdentity() {
+                                return sessionIdentity;
+                            }
+
+                            public AutoCloseable onClose(Runnable callback) {
+                                synchronized (DefaultProjectHighlightContext.this) {
+                                    if (!closed) {
+                                        closeListeners.add(callback);
+                                        return () -> closeListeners.remove(callback);
+                                    }
+                                }
+                                callback.run();
+                                return () -> {};
+                            }
+
+                            public Path projectRoot() {
+                                return project.rootPath();
+                            }
+
+                            public Set<Path> files() {
+                                return immutableFiles;
+                            }
+
+                            public Set<Path> symbolicLinks() {
+                                return immutableLinks;
+                            }
+
+                            public byte[] read(Path path) throws java.io.IOException {
+                                if (!immutableFiles.contains(path)
+                                        || closed
+                                        || !versions.equals(documents.highlightSourceSnapshots()))
+                                    throw new java.io.IOException(
+                                            "Project analysis inputs are no longer current");
+                                var bytes = documents.readHighlightProjectSource(path.toString());
+                                if (closed
+                                        || !versions.equals(documents.highlightSourceSnapshots()))
+                                    throw new java.io.IOException(
+                                            "Project analysis inputs changed during read");
+                                return bytes;
+                            }
+                        });
+        return inputsCache;
+    }
+
+    @Override
+    public boolean isCurrent(ProjectHighlightView view) {
+        if (!(view instanceof ProjectHighlightCapturedView v) || v.owner() != this) return false;
+        if (closed || v.generation() != generation) return false;
+        if (v.lifecycle() != documents.highlightLifecycle()
+                || !v.documentStamps().equals(documents.highlightDocumentStamps())
+                || !v.versions().equals(documents.highlightSourceSnapshots())
+                || v.lifecycle() != documents.highlightLifecycle()) return false;
+        return !closed && v.generation() == generation;
+    }
+
+    @Override
+    public AutoCloseable observe(Runnable listener) {
+        listeners.add(listener);
+        return () -> listeners.remove(listener);
+    }
+
+    @Override
+    public void close() {
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            generation++;
+            inventoryGeneration++;
+        }
+        worker.shutdownNow();
+        closeListeners.forEach(listener -> {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+            }
+        });
+        closeListeners.clear();
+        installedLeases
+                .values()
+                .forEach(lease -> {
+                    try {
+                        lease.close();
+                    } catch (Exception ignored) {
+                    }
+                });
+        installedLeases.clear();
+        try {
+            documentObservation.close();
+        } catch (Exception ignored) {
+        }
+        try {
+            sourceObservation.close();
+        } catch (Exception ignored) {
+        }
+        listeners.clear();
+    }
+}

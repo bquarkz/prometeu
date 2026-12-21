@@ -13,7 +13,12 @@ public final class PbsTypeTraversal {
             case PbsAst.ContractDecl c -> c.signatures().forEach(s -> signature(s, visitor));
             case PbsAst.HostDecl h -> h.signatures().forEach(s -> signature(s, visitor));
             case PbsAst.StructDecl s -> {
-                s.fields().forEach(f -> type(f.typeRef(), visitor));
+                if (s.composition() != null) type(s.composition().base(), visitor);
+                s.fields()
+                        .forEach(f -> {
+                            type(f.typeRef(), visitor);
+                            expression(f.defaultValue(), visitor);
+                        });
                 s.methods().forEach(f -> function(f, visitor));
                 s.ctors()
                         .forEach(c -> {
@@ -111,7 +116,17 @@ public final class PbsTypeTraversal {
                 expression(a.expression(), visitor);
             }
             case PbsAst.NewExpr n -> {
-                type(n.explicitType(), visitor);
+                if (n.explicitType() != null
+                        && n.explicitType().kind() == PbsAst.TypeRefKind.SIMPLE)
+                    type(
+                            PbsAst.TypeRef.applied(
+                                    n.explicitType().name(),
+                                    n.explicitType().arguments(),
+                                    n.typeNameSpan()),
+                            visitor);
+                else type(n.explicitType(), visitor);
+                if (n.explicitType() == null && !"array".equals(n.typeName()))
+                    type(PbsAst.TypeRef.simple(n.typeName(), n.typeNameSpan()), visitor);
                 n.arguments().forEach(a -> expression(a, visitor));
             }
             case PbsAst.LambdaExpr l -> {

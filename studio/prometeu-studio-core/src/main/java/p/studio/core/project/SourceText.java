@@ -162,7 +162,7 @@ public final class SourceText {
         return encodeEditor(text, format, cancelled).length;
     }
 
-    static byte[] encodeEditor(String text, Format format, BooleanSupplier cancelled)
+    public static byte[] encodeEditor(String text, Format format, BooleanSupplier cancelled)
             throws IOException {
         final String separator =
                 switch (format.lineEndings()) {

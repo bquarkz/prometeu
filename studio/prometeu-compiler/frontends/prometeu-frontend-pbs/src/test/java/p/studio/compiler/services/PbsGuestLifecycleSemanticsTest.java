@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.PBSSemanticTokenProvider;
+import p.studio.compiler.PbsSemanticTokenProvider;
 import p.studio.compiler.models.SourceKind;
 import p.studio.compiler.pbs.PbsFrontendCompiler;
 import p.studio.compiler.pbs.lexer.PbsLexer;
@@ -23,7 +23,7 @@ class PbsGuestLifecycleSemanticsTest {
                 diagnostics.hasErrors(),
                 diagnostics.stream().map(d -> d.getMessage()).toList().toString());
         assertTrue(
-                new PBSSemanticTokenProvider()
+                new PbsSemanticTokenProvider()
                         .tokenize(valid).stream()
                                 .anyMatch(t -> t.semanticKey().equals("pbs-lifecycle")));
         for (var source :
@@ -71,7 +71,7 @@ class PbsGuestLifecycleSemanticsTest {
         assertFalse(
                 diagnostics.hasErrors(),
                 () -> diagnostics.stream().map(d -> d.getMessage()).toList().toString());
-        var tokens = new PBSSemanticTokenProvider().tokenize(source);
+        var tokens = new PbsSemanticTokenProvider().tokenize(source);
         for (var name : List.of("BeforePause", "BeforeResume")) {
             assertTrue(
                     tokens.stream()

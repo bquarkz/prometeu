@@ -22,6 +22,7 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
@@ -85,6 +86,7 @@ final class CodeFileActions {
         this.solutionImpact = solutionImpact;
         this.relocationFence = relocationFence;
         this.canRelocate = canRelocate;
+        Platform.runLater(this::reviewPendingFileIntent);
         appearance.onClose(() -> {
             closed.set(true);
             if (activeDialog != null) activeDialog.close();
@@ -539,12 +541,170 @@ final class CodeFileActions {
                     undo.addFirst(new UndoAction(receipt, effect, path));
                 });
         if (result.effect() != ProjectDocuments.FileEffect.NONE) changed.accept(result);
+        if (result.status() == ProjectDocuments.SaveStatus.UNCERTAIN) reviewPendingFileIntent();
         if (result.status() != ProjectDocuments.SaveStatus.SAVED) {
             feedback.accept(appearance.text("code.fileActions.rejected", result.message()));
         } else {
             var action = result.effect().name().toLowerCase(Locale.ROOT);
             feedback.accept(appearance.text("code.fileActions.result." + action, result.path()));
         }
+    }
+
+    private void reviewPendingFileIntent() {
+        if (documents == null || closed.get()) return;
+        background(
+                () -> {
+                    try {
+                        return documents.reviewFileIntents(closed::get);
+                    } catch (IOException failure) {
+                        return null;
+                    }
+                },
+                reviews -> {
+                    if (reviews == null) {
+                        feedback.accept(appearance.text("code.fileActions.reviewFailed"));
+                        return;
+                    }
+                    if (reviews.isEmpty() || closed.get()) return;
+                    var review = reviews.getFirst();
+                    if (review.operation().startsWith("resource-")) {
+                        reviewResourceIntent(review);
+                        return;
+                    }
+                    var details =
+                            new StringBuilder()
+                                    .append(review.operation())
+                                    .append(": ")
+                                    .append(review.path())
+                                    .append("\n\n");
+                    if (review.current().isPresent()) {
+                        details.append(appearance.text("code.fileActions.reviewCurrent"))
+                                .append("\n")
+                                .append(review.current().orElseThrow().text());
+                    } else details.append(appearance.text("code.fileActions.reviewMissing"));
+                    review.destinationPath()
+                            .ifPresent(path -> {
+                                details.append("\n\n")
+                                        .append(
+                                                appearance.text(
+                                                        "code.fileActions.reviewDestination"))
+                                        .append(" ")
+                                        .append(path)
+                                        .append("\n");
+                                if (review.destinationCurrent().isPresent())
+                                    details.append(
+                                                    appearance.text(
+                                                            "code.fileActions.reviewCurrent"))
+                                            .append("\n")
+                                            .append(
+                                                    review.destinationCurrent()
+                                                            .orElseThrow()
+                                                            .text());
+                                else
+                                    details.append(
+                                            appearance.text("code.fileActions.reviewMissing"));
+                            });
+                    var text = new TextArea(details.toString());
+                    text.setEditable(false);
+                    text.setPrefRowCount(20);
+                    var dialog = new Dialog<ButtonType>();
+                    dialog.getDialogPane()
+                            .getButtonTypes()
+                            .setAll(ButtonType.OK, ButtonType.CANCEL);
+                    dialog.getDialogPane().setContent(text);
+                    if (show(
+                                            dialog,
+                                            "review",
+                                            "reviewAccept",
+                                            appearance.text("code.fileActions.reviewPrompt"))
+                                    .orElse(ButtonType.CANCEL)
+                            != ButtonType.OK) return;
+                    if (review.operation().equals("adopt-move")
+                            || review.operation().equals("resolve-no-move")
+                            || review.operation().equals("move")) {
+                        background(
+                                () ->
+                                        !review.operation().equals("move")
+                                                ? documents.retryFileRelocation(
+                                                        review.path(), closed::get)
+                                                : documents.resolveFileRelocation(
+                                                        review, closed::get),
+                                adopted -> {
+                                    if (adopted != null && adopted.success()) {
+                                        changed.accept(adopted);
+                                        changed.accept(
+                                                new ProjectDocuments.FileResult(
+                                                        ProjectDocuments.SaveStatus.SAVED,
+                                                        "",
+                                                        ProjectDocuments.FileEffect.NONE,
+                                                        review.path(),
+                                                        "",
+                                                        Optional.empty()));
+                                        reviewPendingFileIntent();
+                                    } else
+                                        feedback.accept(
+                                                appearance.text("code.fileActions.reviewStale"));
+                                });
+                    } else {
+                        background(
+                                () -> documents.resolveFileIntent(review, closed::get),
+                                accepted -> {
+                                    if (Boolean.TRUE.equals(accepted)) {
+                                        changed.accept(
+                                                new ProjectDocuments.FileResult(
+                                                        ProjectDocuments.SaveStatus.SAVED,
+                                                        "",
+                                                        ProjectDocuments.FileEffect.NONE,
+                                                        review.path(),
+                                                        "",
+                                                        Optional.empty()));
+                                        reviewPendingFileIntent();
+                                    } else
+                                        feedback.accept(
+                                                appearance.text("code.fileActions.reviewStale"));
+                                });
+                    }
+                });
+    }
+
+    private void reviewResourceIntent(ProjectDocuments.FileIntentReview review) {
+        var details = new StringBuilder(review.resourceLabel().orElse(""));
+        details.append("\n\n")
+                .append(appearance.text("code.fileActions.resourcePaths"))
+                .append("\n");
+        review.resourcePaths().forEach(path -> details.append(path).append("\n"));
+        details.append("\n").append(appearance.text("code.fileActions.sourcePaths")).append("\n");
+        review.sourcePaths().forEach(path -> details.append(path).append("\n"));
+        details.append("\n").append(appearance.text("code.fileActions.observedPaths")).append("\n");
+        review.resourceObservedEntries().forEach(entry -> details.append(entry).append("\n"));
+        var text = new TextArea(details.toString());
+        text.setEditable(false);
+        text.setPrefRowCount(20);
+        var dialog = new Dialog<ButtonType>();
+        dialog.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+        dialog.getDialogPane().setContent(text);
+        if (show(
+                                dialog,
+                                "resourceReview",
+                                "resourceAccept",
+                                appearance.text("code.fileActions.resourceReviewPrompt"))
+                        .orElse(ButtonType.CANCEL)
+                != ButtonType.OK) return;
+        background(
+                () -> documents.resolveFileIntent(review, closed::get),
+                accepted -> {
+                    if (Boolean.TRUE.equals(accepted)) {
+                        changed.accept(
+                                new ProjectDocuments.FileResult(
+                                        ProjectDocuments.SaveStatus.SAVED,
+                                        "",
+                                        ProjectDocuments.FileEffect.NONE,
+                                        "",
+                                        "",
+                                        Optional.empty()));
+                        reviewPendingFileIntent();
+                    } else feedback.accept(appearance.text("code.fileActions.reviewStale"));
+                });
     }
 
     private <T> Optional<T> show(Dialog<T> dialog, String purpose, String confirm, String header) {

@@ -228,7 +228,11 @@ public class PbsAstRewriter {
         return switch (e) {
             case PbsAst.IdentifierExpr i ->
                     new PbsAst.IdentifierExpr(
-                            i.name(), map(i.typeArguments(), this::type), i.applied(), i.span());
+                            i.name(),
+                            map(i.typeArguments(), this::type),
+                            i.applied(),
+                            i.span(),
+                            i.authoredName());
             case PbsAst.NewExpr n ->
                     new PbsAst.NewExpr(
                             n.typeName(),
@@ -236,7 +240,9 @@ public class PbsAstRewriter {
                             map(n.arguments(), this::expression),
                             type(n.explicitType()),
                             n.diamond(),
-                            n.span());
+                            n.typeNameSpan(),
+                            n.span(),
+                            n.authoredTypeName());
             case PbsAst.LambdaExpr l ->
                     new PbsAst.LambdaExpr(
                             l.captures(),

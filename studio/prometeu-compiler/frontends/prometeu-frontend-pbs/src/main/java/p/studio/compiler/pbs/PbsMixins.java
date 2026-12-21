@@ -5,6 +5,7 @@ import java.util.stream.Collectors;
 import p.studio.compiler.pbs.ast.PbsAst.*;
 import p.studio.compiler.pbs.ast.PbsAstRewriter;
 import p.studio.compiler.pbs.semantics.PbsFlowSemanticsValidator;
+import p.studio.compiler.pbs.semantics.PbsSourceBindings;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
@@ -20,13 +21,24 @@ public final class PbsMixins {
             Object module,
             boolean core,
             boolean behaviourModule,
-            boolean behaviourUIModule) {}
+            boolean behaviourUIModule,
+            PbsSourceBindings bindings) {
+        public Source(
+                File ast,
+                ReadOnlyList<TopDecl> visible,
+                Object module,
+                boolean core,
+                boolean behaviourModule,
+                boolean behaviourUIModule) {
+            this(ast, visible, module, core, behaviourModule, behaviourUIModule, null);
+        }
+    }
 
     private final Map<FileId, Source> sources = new LinkedHashMap<>();
     private final Map<FileId, Map<String, TopDecl>> names = new HashMap<>();
     private final Map<Span, List<ImplementsDecl>> implementations = new HashMap<>();
     private final DiagnosticSink diagnostics;
-    private final Map<FileId, Map<ModuleReference, Map<String, String>>> generatedImports =
+    private final Map<FileId, Map<ModuleReference, Map<String, ImportItem>>> generatedImports =
             new HashMap<>();
     private final Map<Span, Map<Span, FunctionSignature>> receivedSignatures = new HashMap<>();
     private PbsContractTypes contractTypes;
@@ -68,8 +80,15 @@ public final class PbsMixins {
             var file = source.ast().span().getFileId();
             sources.put(file, source);
             var scope = new HashMap<String, TopDecl>();
-            for (var d : source.visible())
-                if (d instanceof TypeBindingDecl b) scope.put(b.name(), b.declaration());
+            if (source.bindings() != null)
+                source.bindings()
+                        .declarations()
+                        .forEach((name, declarations) -> {
+                            if (declarations.size() == 1) scope.put(name, declarations.getFirst());
+                        });
+            if (source.bindings() == null)
+                for (var d : source.visible())
+                    if (d instanceof TypeBindingDecl b) scope.put(b.name(), b.declaration());
             for (var d : source.ast().topDecls()) {
                 var name = PbsGenericInstantiation.name(d);
                 if (name != null) {
@@ -83,23 +102,26 @@ public final class PbsMixins {
         }
         for (var source : program) {
             var scope = names.get(source.ast().span().getFileId());
-            moduleNames.getOrDefault(source.module(), Map.of()).forEach(scope::putIfAbsent);
+            if (source.bindings() == null)
+                moduleNames.getOrDefault(source.module(), Map.of()).forEach(scope::putIfAbsent);
         }
         // Includes aliases of ordinary functions and values, which have no TypeBindingDecl.
         for (var source : program)
-            for (var imported : source.ast().imports()) {
-                var module =
-                        new ModuleReference(
-                                imported.moduleRef().project(),
-                                imported.moduleRef().pathSegments());
-                var scope = names.get(source.ast().span().getFileId());
-                for (var item : imported.items()) {
-                    var declaration = moduleNames.getOrDefault(module, Map.of()).get(item.name());
-                    if (declaration != null)
-                        scope.putIfAbsent(
-                                item.alias() == null ? item.name() : item.alias(), declaration);
+            if (source.bindings() == null)
+                for (var imported : source.ast().imports()) {
+                    var module =
+                            new ModuleReference(
+                                    imported.moduleRef().project(),
+                                    imported.moduleRef().pathSegments());
+                    var scope = names.get(source.ast().span().getFileId());
+                    for (var item : imported.items()) {
+                        var declaration =
+                                moduleNames.getOrDefault(module, Map.of()).get(item.name());
+                        if (declaration != null)
+                            scope.putIfAbsent(
+                                    item.alias() == null ? item.name() : item.alias(), declaration);
+                    }
                 }
-            }
         for (var source : program)
             for (var d : source.ast().topDecls()) {
                 if (d instanceof ImplementsDecl i
@@ -395,10 +417,7 @@ public final class PbsMixins {
             for (var entry :
                     generatedImports.getOrDefault(file.span().getFileId(), Map.of()).entrySet()) {
                 var module = entry.getKey();
-                var items =
-                        entry.getValue().entrySet().stream()
-                                .map(e -> new ImportItem(e.getKey(), e.getValue(), file.span()))
-                                .toList();
+                var items = entry.getValue().entrySet().stream().map(Map.Entry::getValue).toList();
                 imports.add(
                         new ImportDecl(
                                 ReadOnlyList.wrap(items),
@@ -681,8 +700,17 @@ public final class PbsMixins {
                         .computeIfAbsent(leaf.span().getFileId(), ignored -> new LinkedHashMap<>())
                         .computeIfAbsent(module, ignored -> new LinkedHashMap<>());
         return bindings.computeIfAbsent(
-                declared,
-                ignored -> "$mixinRef$" + declaration.span().getFileId().getId() + "$" + declared);
+                        declared,
+                        ignored ->
+                                new ImportItem(
+                                        declared,
+                                        "$mixinRef$"
+                                                + declaration.span().getFileId().getId()
+                                                + "$"
+                                                + declared,
+                                        usage,
+                                        declaration.span()))
+                .alias();
     }
 
     private class BaseRewriter extends PbsAstRewriter {
@@ -944,7 +972,8 @@ public final class PbsMixins {
                         importedName(id.name(), id.span(), leaf),
                         map(id.typeArguments(), this::type),
                         id.applied(),
-                        id.span());
+                        id.span(),
+                        id.authoredName());
             if (expr instanceof NewExpr n)
                 return new NewExpr(
                         importedName(n.typeName(), n.span(), leaf),
@@ -952,7 +981,9 @@ public final class PbsMixins {
                         map(n.arguments(), this::expression),
                         type(n.explicitType()),
                         n.diamond(),
-                        n.span());
+                        n.typeNameSpan(),
+                        n.span(),
+                        n.authoredTypeName());
             return super.expression(expr, expected);
         }
 

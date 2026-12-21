@@ -1,11 +1,14 @@
 package p.studio.ui.javafx.code;
 
+import java.nio.file.Path;
 import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -19,7 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import javafx.animation.Animation;
@@ -43,15 +49,35 @@ import org.slf4j.LoggerFactory;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.session.ProjectDocuments;
+import p.studio.api.session.ProjectHighlightContext;
 import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectLanguageService.DefinitionResult;
 import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
 import p.studio.api.session.ProjectLanguageService.EditorLayout;
+import p.studio.api.session.ProjectLanguageService.EditorPalette;
 import p.studio.api.session.ProjectLanguageService.Position;
 import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
 import p.studio.api.session.ProjectLanguageService.Severity;
+import p.studio.api.session.ProjectLanguageService.ThemeTone;
+import p.studio.api.session.ProjectLanguageService.TokenStyle;
 import p.studio.api.session.ProjectLanguageService.ViewDiagnostic;
 import p.studio.api.session.ProjectLanguageService.ViewPresentation;
+import p.studio.api.session.ProjectLanguageService.ViewTheme;
+import p.studio.api.session.ProjectTextChange;
+import p.studio.editor.StudioEditorArea;
+import p.studio.language.api.DiagnosticResult;
+import p.studio.language.api.DiagnosticSnapshot;
+import p.studio.language.api.DiagnosticStatus;
+import p.studio.language.api.HighlightResult;
+import p.studio.language.api.HighlightSnapshot;
+import p.studio.language.api.HighlightSource;
+import p.studio.language.api.HighlightSourceRole;
+import p.studio.language.api.HighlightStyle;
+import p.studio.language.api.LanguageCatalog;
+import p.studio.language.api.LanguageProvider;
+import p.studio.language.api.LexicalDocument;
+import p.studio.language.api.LexicalLanguage;
+import p.studio.language.api.LexicalSegment;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.Theme;
 import p.studio.ui.javafx.components.MarkdownView;
@@ -84,6 +110,13 @@ final class CodeLanguagePresentation {
         ProjectDocuments.Document edited;
         private InitialPaint initialPaint;
         boolean lexicalNeeded = true;
+        LexicalDocument localLexer;
+        String localText;
+        long localRevision = -1;
+        String localLanguage;
+        Object localIdentity;
+        long localCatalogVersion;
+        final AtomicReference<ProjectTextChange> textChange = new AtomicReference<>();
         boolean retired;
         EditorLayout layout;
         int insertedOpeningEnd = -1;
@@ -94,6 +127,22 @@ final class CodeLanguagePresentation {
         CodeTokenStyles styles;
         Theme styledTheme;
         String stylesheet;
+        List<CodeMarkup.Span> provisionalPaint = List.of();
+        List<CodeMarkup.Span> provisionalStructural = List.of();
+        long provisionalStructuralCatalogVersion = -1;
+        HighlightResult confirmedHighlights;
+        List<CodeProblems.Problem> modernProblems = List.of();
+        boolean hasDiagnosticPaint;
+        List<CodeMarkup.Span> diagnosticPaint = List.of();
+        HighlightSnapshot modernSnapshot;
+        boolean modernCapabilityRemoved;
+        List<String> modernLimitations = List.of();
+        CodeProblems.State modernState = CodeProblems.State.PENDING;
+        String visualText;
+        int visualValidEnd;
+        List<LexicalSegment> visualSegments = List.of();
+        LexicalLanguage visualProvider;
+        long visualCatalogVersion;
         Paint lexical;
         Paint semantic;
         CodeTokenStyles retainedStyles;
@@ -201,15 +250,547 @@ final class CodeLanguagePresentation {
             List<CodeMarkup.Span> spans) {}
 
     private record Lexical(
-            Revision revision, EditorIndentationSetup indentation, AtomicBoolean cancelled) {}
+            Revision revision,
+            EditorIndentationSetup indentation,
+            AtomicBoolean cancelled,
+            String language,
+            Object identity,
+            LexicalLanguage localProvider,
+            long catalogVersion) {}
 
     private record LexicalPaint(
             Paint paint,
             List<CodeMarkup.Span> markup,
             EditorLayout layout,
-            StyleWarnings warnings) {}
+            StyleWarnings warnings,
+            List<LexicalSegment> segments) {}
 
     private record Pointer(Editor editor, ReadOnlyView view, Position position, Point2D screen) {}
+
+    private Function<Editor, Function<BooleanSupplier, Optional<HighlightSnapshot>>>
+            highlightSnapshot = ignored -> cancelled -> Optional.empty();
+    private Predicate<HighlightSnapshot> highlightCurrent = ignored -> false;
+    private final ExecutorService highlightWorker =
+            Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().daemon().name("studio-code-highlight").factory());
+    private AtomicBoolean highlightCancellation;
+    private AtomicBoolean diagnosticCancellation;
+    private long diagnosticGeneration;
+    private final ExecutorService diagnosticWorker =
+            Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().daemon().name("studio-code-diagnostics").factory());
+    private long highlightGeneration;
+
+    void configureHighlight(
+            Function<Editor, Function<BooleanSupplier, Optional<HighlightSnapshot>>> snapshot,
+            Predicate<HighlightSnapshot> current) {
+        highlightSnapshot = Objects.requireNonNull(snapshot);
+        highlightCurrent = Objects.requireNonNull(current);
+        invalidateHighlights();
+    }
+
+    private CodeHighlightContext highlightContext;
+    private Function<Editor, Function<BooleanSupplier, Optional<HighlightSnapshot>>>
+            localHighlightSnapshot;
+    private Predicate<HighlightSnapshot> localHighlightCurrent;
+    private long highlightContextGeneration;
+
+    void configureHighlightContext(ProjectHighlightContext context) {
+        if (localHighlightSnapshot == null) {
+            localHighlightSnapshot = highlightSnapshot;
+            localHighlightCurrent = highlightCurrent;
+        }
+        long generation = ++highlightContextGeneration;
+        closeHighlightContext();
+        var bridge =
+                new CodeHighlightContext(
+                        context,
+                        () ->
+                                Platform.runLater(() -> {
+                                    if (!closed && generation == highlightContextGeneration)
+                                        invalidateHighlights();
+                                }));
+        highlightContext = bridge;
+        var fallbackCapture = localHighlightSnapshot;
+        var fallbackCurrent = localHighlightCurrent;
+        configureHighlight(
+                target -> {
+                    var fallback = fallbackCapture.apply(target);
+                    var document = target.currentEdit == null ? null : target.currentEdit.get();
+                    if (usesLocalHighlight(document)) return fallback;
+                    return cancelled -> bridge.capture(document, cancelled);
+                },
+                snapshot -> fallbackCurrent.test(snapshot) || bridge.isCurrent(snapshot));
+    }
+
+    static boolean usesLocalHighlight(ProjectDocuments.Document document) {
+        return document == null || !document.bound();
+    }
+
+    private void closeHighlightContext() {
+        if (highlightContext != null) {
+            try {
+                highlightContext.close();
+            } catch (Exception failure) {
+                LOG.warn("Could not close highlight observation", failure);
+            }
+            highlightContext = null;
+        }
+    }
+
+    void invalidateHighlights() {
+        highlightGeneration++;
+        if (highlightCancellation != null) highlightCancellation.set(true);
+        if (editor != null) {
+            editor.confirmedHighlights = null;
+        }
+        openHighlights();
+        openDiagnostics();
+    }
+
+    private boolean hasModernDiagnostics(Editor target) {
+        var id = languageId(target);
+        return id != null && catalog.find(id).flatMap(LanguageProvider::diagnostics).isPresent();
+    }
+
+    private void mapModernProblems(Editor target, String text, PlainTextChange change) {
+        var edit =
+                new CodeTextSplice(
+                        change.getPosition(),
+                        change.getPosition() + change.getRemoved().length(),
+                        change.getInserted());
+        var offsets = lines(text);
+        var mapped = new ArrayList<CodeProblems.Problem>();
+        for (var problem : target.modernProblems) {
+            var range =
+                    CodeDiagnosticEdits.map(
+                            new CodeDiagnosticRange(problem.start(), problem.end()), edit);
+            if (range == null) continue;
+            var issue = problem.diagnostic();
+            var start = diagnosticPosition(offsets, text, range.start());
+            var end = diagnosticPosition(offsets, text, range.end());
+            mapped.add(
+                    new CodeProblems.Problem(
+                            new ViewDiagnostic(
+                                    start,
+                                    end,
+                                    issue.severity(),
+                                    issue.code(),
+                                    issue.message(),
+                                    issue.language(),
+                                    issue.template(),
+                                    issue.parameters()),
+                            range.start(),
+                            range.end(),
+                            null,
+                            problem.metadata()));
+        }
+        target.modernProblems = List.copyOf(mapped);
+        target.modernState = CodeProblems.State.PENDING;
+    }
+
+    private static Position diagnosticPosition(int[] offsets, String text, int offset) {
+        if (offset < 0 || offset > text.length()) return null;
+        int line = Arrays.binarySearch(offsets, offset);
+        if (line < 0) line = -line - 2;
+        return new Position(line, offset - offsets[line]);
+    }
+
+    private void openDiagnostics() {
+        if (diagnosticCancellation != null) diagnosticCancellation.set(true);
+        long generation = ++diagnosticGeneration;
+        if (closed || editor == null || !hasModernDiagnostics(editor)) return;
+        var target = editor;
+        if (target.edited != null && !target.edited.available()) {
+            target.modernProblems = List.of();
+            target.modernSnapshot = null;
+            target.modernState = CodeProblems.State.UNAVAILABLE;
+            publishModern(target);
+            return;
+        }
+        target.modernState = CodeProblems.State.PENDING;
+        publishModern(target);
+        var provider =
+                catalog.find(languageId(target))
+                        .flatMap(LanguageProvider::diagnostics)
+                        .orElseThrow();
+        var capture = highlightSnapshot.apply(target);
+        var revision = new Revision(target);
+        var cancelled = new AtomicBoolean();
+        diagnosticCancellation = cancelled;
+        var bridge = highlightContext;
+        long contextGeneration = bridge == null ? 0 : bridge.generation();
+        var capturedSnapshot = new AtomicReference<HighlightSnapshot>();
+        var version = catalogVersion;
+        CompletableFuture.supplyAsync(
+                        () -> {
+                            var snapshot = capture.apply(cancelled::get);
+                            if (cancelled.get()
+                                    || snapshot.isEmpty()
+                                    || !snapshot.get().document().text().equals(revision.text()))
+                                return null;
+                            var value = snapshot.get();
+                            capturedSnapshot.set(value);
+                            if (!diagnosticRoleKnown(value.document().role()))
+                                return new SimpleImmutableEntry<>(
+                                        value,
+                                        new DiagnosticResult(
+                                                DiagnosticStatus.UNAVAILABLE,
+                                                List.of(),
+                                                List.of()));
+                            boolean complete = bridge != null && bridge.isComplete(value);
+                            var request =
+                                    new DiagnosticSnapshot(
+                                            value.document(),
+                                            value.sources(),
+                                            value.contextIdentity(),
+                                            complete,
+                                            bridge == null
+                                                    ? Optional.empty()
+                                                    : bridge.projectInputs(value));
+                            return new SimpleImmutableEntry<>(
+                                    value, provider.analyze(request, cancelled::get));
+                        },
+                        diagnosticWorker)
+                .whenComplete((result, failure) ->
+                        Platform.runLater(() -> {
+                            if (closed
+                                    || cancelled.get()
+                                    || generation != diagnosticGeneration
+                                    || version != catalogVersion
+                                    || !revision.current(editor)) return;
+                            var captured = capturedSnapshot.get();
+                            if (!acceptDiagnosticPublication(
+                                    bridge == null || bridge.isGenerationCurrent(contextGeneration),
+                                    captured != null,
+                                    captured == null || highlightCurrent.test(captured))) return;
+                            if (failure != null || result == null || result.getValue() == null) {
+                                target.modernState =
+                                        failure != null || result != null
+                                                ? CodeProblems.State.FAILED
+                                                : CodeProblems.State.UNAVAILABLE;
+                                publishModern(target);
+                                return;
+                            }
+                            if (!highlightCurrent.test(result.getKey())) return;
+                            var response = result.getValue();
+                            if (response.status() == DiagnosticStatus.CANCELLED) {
+                                target.modernState = CodeProblems.State.CANCELLED;
+                                publishModern(target);
+                                return;
+                            }
+                            if (response.status() == DiagnosticStatus.FAILED
+                                    || response.status() == DiagnosticStatus.UNAVAILABLE) {
+                                target.modernState =
+                                        response.status() == DiagnosticStatus.FAILED
+                                                ? CodeProblems.State.FAILED
+                                                : CodeProblems.State.UNAVAILABLE;
+                                publishModern(target);
+                                return;
+                            }
+                            var rows = new ArrayList<CodeProblems.Problem>();
+                            int[] diagnosticLines = lines(revision.text());
+                            for (var item : response.diagnostics()) {
+                                if (!item.origin().equals(result.getKey().document().origin())
+                                        || !item.sourcePath()
+                                                .toAbsolutePath()
+                                                .normalize()
+                                                .equals(result.getKey().document().path()))
+                                    continue;
+                                int from = -1, to = -1;
+                                if (item.location().isPresent()) {
+                                    var location = item.location().get();
+                                    if (!location.path()
+                                            .normalize()
+                                            .equals(result.getKey().document().path().normalize()))
+                                        continue;
+                                    from = location.startOffset();
+                                    to = location.endOffset();
+                                    if (from < 0 || to < from || to > revision.text().length())
+                                        continue;
+                                }
+                                Severity severity;
+                                try {
+                                    severity =
+                                            Severity.valueOf(
+                                                    item.severity().toUpperCase(Locale.ROOT));
+                                } catch (IllegalArgumentException ex) {
+                                    continue;
+                                }
+                                var issue =
+                                        new ViewDiagnostic(
+                                                diagnosticPosition(
+                                                        diagnosticLines, revision.text(), from),
+                                                diagnosticPosition(
+                                                        diagnosticLines, revision.text(), to),
+                                                severity,
+                                                item.code(),
+                                                item.message(),
+                                                languageId(target),
+                                                item.messageTemplate(),
+                                                item.parameters());
+                                rows.add(
+                                        new CodeProblems.Problem(
+                                                issue, from, to, target.edited, item));
+                            }
+                            target.modernProblems = List.copyOf(rows);
+                            target.modernSnapshot = result.getKey();
+                            var limitations = new ArrayList<>(response.limitations());
+                            if ((bridge == null || !bridge.isComplete(result.getKey()))
+                                    && !limitations.contains("source-context-incomplete"))
+                                limitations.add("source-context-incomplete");
+                            target.modernLimitations = List.copyOf(limitations);
+                            target.modernState =
+                                    response.status() == DiagnosticStatus.COMPLETE
+                                                    && response.limitations().isEmpty()
+                                                    && bridge != null
+                                                    && bridge.isComplete(result.getKey())
+                                            ? CodeProblems.State.AVAILABLE
+                                            : CodeProblems.State.PARTIAL;
+                            publishModern(target);
+                        }));
+    }
+
+    private List<CodeMarkup.Span> modernSpans(Editor target) {
+        var issues = new ArrayList<ViewDiagnostic>();
+        int[] diagnosticLines = lines(target.displayed);
+        for (var problem : target.modernProblems) {
+            var issue = problem.diagnostic();
+            if (problem.start() >= 0
+                    && problem.start() == problem.end()
+                    && !target.displayed.isEmpty()) {
+                int from = Math.min(problem.start(), target.displayed.length() - 1);
+                if (from > 0
+                        && Character.isLowSurrogate(target.displayed.charAt(from))
+                        && Character.isHighSurrogate(target.displayed.charAt(from - 1))) from--;
+                int end = from + Character.charCount(target.displayed.codePointAt(from));
+                issue =
+                        new ViewDiagnostic(
+                                diagnosticPosition(diagnosticLines, target.displayed, from),
+                                diagnosticPosition(diagnosticLines, target.displayed, end),
+                                issue.severity(),
+                                issue.code(),
+                                issue.message(),
+                                issue.language(),
+                                issue.template(),
+                                issue.parameters());
+            }
+            issues.add(issue);
+        }
+        if (target.styleWarnings != null)
+            issues.addAll(target.styleWarnings.presentation().diagnostics());
+        return diagnosticSpans(
+                new ViewPresentation(List.of(), issues, true), diagnosticLines, target.displayed);
+    }
+
+    static boolean diagnosticRoleKnown(HighlightSourceRole role) {
+        return role == HighlightSourceRole.SOURCE || role == HighlightSourceRole.MODULE_SURFACE;
+    }
+
+    static boolean acceptDiagnosticPublication(
+            boolean generationCurrent, boolean hasCapture, boolean captureCurrent) {
+        return generationCurrent && (!hasCapture || captureCurrent);
+    }
+
+    private boolean revalidateModern(Editor target) {
+        var previous = target.modernState;
+        target.modernState =
+                CodeProblems.revalidate(
+                        previous,
+                        target.modernSnapshot == null
+                                || highlightCurrent.test(target.modernSnapshot));
+        return previous != target.modernState;
+    }
+
+    private void publishModern(Editor target) {
+        if (editor != target || closed) return;
+        revalidateModern(target);
+        var rows = new ArrayList<>(target.modernProblems);
+        if (target.styleWarnings != null)
+            for (var issue : target.styleWarnings.presentation().diagnostics()) {
+                int[] offsets = lines(target.displayed);
+                rows.add(
+                        new CodeProblems.Problem(
+                                issue,
+                                offset(offsets, target.displayed, issue.start()),
+                                offset(offsets, target.displayed, issue.end()),
+                                target.edited));
+            }
+        problems.limitations(target.modernLimitations);
+        problems.show(target.path(), target.modernState, rows);
+        if (target.modernState != CodeProblems.State.AVAILABLE)
+            problems.updateQuickFix(false, null);
+        var spans = modernSpans(target);
+        if (target.hasDiagnosticPaint || !spans.isEmpty()) {
+            CodeVisualSpans.applyDiagnostics(target.area, spans, target.diagnosticPaint);
+            target.hasDiagnosticPaint = !spans.isEmpty();
+            target.diagnosticPaint = spans;
+        }
+        target.area.pseudoClassStateChanged(
+                DIAGNOSTICS_CURRENT, target.modernState == CodeProblems.State.AVAILABLE);
+    }
+
+    private void openHighlights() {
+        if (closed || editor == null || editor.markup != null) return;
+        var target = editor;
+        var id = languageId(target);
+        var provider =
+                id == null
+                        ? null
+                        : catalog.find(id).flatMap(LanguageProvider::highlight).orElse(null);
+        if (provider == null) return;
+        var capture = highlightSnapshot.apply(target);
+        var text = target.displayed;
+        var revision = new Revision(target);
+        var cancelled = new AtomicBoolean();
+        highlightCancellation = cancelled;
+        long generation = highlightGeneration;
+        long version = catalogVersion;
+        CompletableFuture.supplyAsync(
+                        () -> {
+                            var captured = capture.apply(cancelled::get);
+                            if (cancelled.get()
+                                    || captured.isEmpty()
+                                    || !captured.get().document().text().equals(text)) return null;
+                            var result = provider.analyze(captured.get(), cancelled::get);
+                            return result != null && captured.get().equals(result.snapshot())
+                                    ? result
+                                    : null;
+                        },
+                        highlightWorker)
+                .whenComplete((result, failure) ->
+                        Platform.runLater(() -> {
+                            if (failure != null
+                                    || result == null
+                                    || cancelled.get()
+                                    || closed
+                                    || generation != highlightGeneration
+                                    || version != catalogVersion
+                                    || !revision.current(editor)
+                                    || !highlightCurrent.test(result.snapshot())) return;
+                            target.confirmedHighlights = result;
+                            paintHighlights(target);
+                        }));
+    }
+
+    private void paintHighlights(Editor target) {
+        var result = target.confirmedHighlights;
+        if (result == null
+                || !highlightCurrent.test(result.snapshot())
+                || target.visualText == null
+                || !target.visualText.equals(target.displayed)
+                || target.visualValidEnd != target.displayed.length()
+                || !result.snapshot().document().text().equals(target.displayed)) return;
+        var styles = target.styles;
+        if (styles == null) return;
+        var provider = catalog.find(languageId(target)).orElse(null);
+        if (provider == null || provider.highlightThemes().isEmpty()) return;
+        var available = provider.highlightThemes().getFirst().styles();
+        target.provisionalStructural =
+                CodeHighlightLayers.resolve(
+                        target.displayed,
+                        result.spans(),
+                        kind -> available.containsKey(kind) ? styles.register(kind, null) : null);
+        target.provisionalStructuralCatalogVersion = catalogVersion;
+        var composed =
+                CodeHighlightLayers.composeResolved(
+                        target.provisionalPaint, target.provisionalStructural);
+        target.styledTheme = null;
+        var update = stylesheetUpdate(target);
+        if (update != null) CodeVisualSpans.preserveViewport(target.area, update);
+        CodeVisualSpans.apply(target.area, composed);
+    }
+
+    private CodeTokenStyles localStyles(Editor target) {
+        var provider = catalog.find(languageId(target)).orElse(null);
+        var themes =
+                provider == null
+                        ? List.<ViewTheme>of()
+                        : provider.highlightThemes().stream()
+                                .map(theme -> {
+                                    var styles = new HashMap<String, TokenStyle>();
+                                    theme.styles()
+                                            .forEach((key, style) ->
+                                                    styles.put(
+                                                            key,
+                                                            new TokenStyle(
+                                                                    style.foreground(),
+                                                                    style.italic(),
+                                                                    style.bold(),
+                                                                    style.underline())));
+                                    var palette = theme.editorPalette();
+                                    return new ViewTheme(
+                                            theme.id(),
+                                            theme.dark() ? ThemeTone.DARK : ThemeTone.LIGHT,
+                                            palette == null
+                                                    ? null
+                                                    : new EditorPalette(
+                                                            palette.baseForeground(),
+                                                            palette.selectionBackground(),
+                                                            palette.lineNumberForeground()),
+                                            styles);
+                                })
+                                .toList();
+        return new CodeTokenStyles(themes, themes.isEmpty() ? "" : themes.getFirst().id());
+    }
+
+    private List<CodeMarkup.Span> localSpans(
+            Editor target, List<LexicalSegment> segments, CodeTokenStyles styles) {
+        var provider = catalog.find(languageId(target)).orElse(null);
+        var available =
+                provider == null || provider.highlightThemes().isEmpty()
+                        ? Map.<String, HighlightStyle>of()
+                        : provider.highlightThemes().getFirst().styles();
+        return localSpans(segments, styles, available);
+    }
+
+    static List<CodeMarkup.Span> localSpans(
+            List<LexicalSegment> segments,
+            CodeTokenStyles styles,
+            Map<String, HighlightStyle> available) {
+        var spans = new ArrayList<CodeMarkup.Span>();
+        for (var segment : segments) {
+            var category = segment.category();
+            if (category.equals("plain")) continue;
+            var key = segment.styleKey();
+            if (key == null || !available.containsKey(key)) key = category;
+            var css =
+                    available.containsKey(key)
+                            ? styles.register(key, null)
+                            : "code-token-" + category;
+            if (css != null) spans.add(new CodeMarkup.Span(segment.start(), segment.end(), css));
+        }
+        return List.copyOf(spans);
+    }
+
+    private long catalogVersion;
+    private LanguageCatalog catalog = new LanguageCatalog(List.of());
+
+    void setLanguageCatalog(LanguageCatalog catalog) {
+        boolean hadModern = editor != null && hasModernDiagnostics(editor);
+        this.catalog = Objects.requireNonNull(catalog);
+        catalogVersion++;
+        invalidateHighlights();
+        if (editor != null && hasModernDiagnostics(editor)) editor.modernCapabilityRemoved = false;
+        if (hadModern && editor != null && !hasModernDiagnostics(editor)) {
+            editor.modernCapabilityRemoved = true;
+            editor.modernProblems = List.of();
+            editor.modernSnapshot = null;
+            editor.modernState = CodeProblems.State.UNAVAILABLE;
+            editor.modernLimitations = List.of();
+            problems.show(editor.path(), CodeProblems.State.UNAVAILABLE, List.of());
+            CodeVisualSpans.applyDiagnostics(editor.area, List.of());
+        }
+        if (editor != null && editor.visualProvider != null) {
+            editor.styles = localStyles(editor);
+            editor.styledTheme = null;
+            var update = stylesheetUpdate(editor);
+            if (update != null) CodeVisualSpans.preserveViewport(editor.area, update);
+        }
+        if (lexing != null) lexing.cancelled().set(true);
+        if (editor != null) editor.lexicalNeeded = true;
+        openLexical();
+    }
 
     private final AppearanceContext appearance;
     private final CodeProblems problems;
@@ -264,6 +845,22 @@ final class CodeLanguagePresentation {
 
     CodeLanguagePresentation(AppearanceContext appearance, Runnable requestTabLayout) {
         this.requestTabLayout = requestTabLayout;
+        highlightSnapshot =
+                target -> {
+                    if (target.snapshot == null || target.displayed == null)
+                        return cancelled -> Optional.empty();
+                    var source =
+                            new HighlightSource(
+                                    Path.of("/", "__studio_local__", "source"),
+                                    target.displayed,
+                                    target.snapshot.origin().name(),
+                                    "source",
+                                    languageId(target),
+                                    target.snapshot.origin() == ProjectSourceReader.Origin.SDK);
+                    var snapshot = new HighlightSnapshot(source, List.of(), "local-only");
+                    return cancelled -> Optional.of(snapshot);
+                };
+        highlightCurrent = snapshot -> snapshot.contextIdentity().equals("local-only");
         this.appearance = appearance;
         problems = new CodeProblems(appearance, this::navigate);
         hoverContent.setId("code-language-hover");
@@ -322,7 +919,8 @@ final class CodeLanguagePresentation {
             editor.styleWarnings = null;
             if (view == null) {
                 hideCurrentPresentation(editor);
-                problems.show(editor.path(), CodeProblems.State.PENDING, List.of());
+                if (hasModernDiagnostics(editor)) publishModern(editor);
+                else problems.show(editor.path(), CodeProblems.State.PENDING, List.of());
             } else {
                 var presentation = view.presentation();
                 paint(
@@ -344,7 +942,18 @@ final class CodeLanguagePresentation {
 
     void retire(Editor target) {
         target.retired = true;
+        if (target == editor) {
+            highlightGeneration++;
+            if (highlightCancellation != null) highlightCancellation.set(true);
+        }
         if (target == editor) invalidate();
+        if (!lexicalWorker.isShutdown()) {
+            lexicalWorker.execute(() -> {
+                if (target.localLexer != null) target.localLexer.close();
+                target.localLexer = null;
+                target.localText = null;
+            });
+        }
         if (target.snapshot != null) diagnosticsRetired.accept(target.snapshot);
     }
 
@@ -592,6 +1201,13 @@ final class CodeLanguagePresentation {
             hideCurrentPresentation(editor);
         }
         editor = active;
+        if (active != null && active.modernSnapshot != null && !hasModernDiagnostics(active)) {
+            active.modernCapabilityRemoved = true;
+            active.modernSnapshot = null;
+            active.modernProblems = List.of();
+            active.modernState = CodeProblems.State.UNAVAILABLE;
+            CodeVisualSpans.applyDiagnostics(active.area, List.of());
+        }
         attempted = null;
         prepareNavigation();
         problems.show(
@@ -602,6 +1218,8 @@ final class CodeLanguagePresentation {
                                 ? CodeProblems.State.PENDING
                                 : CodeProblems.State.UNAVAILABLE,
                 List.of());
+        if (active != null && active.modernCapabilityRemoved)
+            problems.show(active.path(), CodeProblems.State.UNAVAILABLE, List.of());
         styleActive();
         if (active != null && active.styleWarnings != null) {
             if (!active.styleWarnings.indentation().equals(indentation)) {
@@ -613,6 +1231,7 @@ final class CodeLanguagePresentation {
         }
         openLexical();
         open();
+        invalidateHighlights();
     }
 
     void update(Editor target, ProjectDocuments.Document state, PlainTextChange change) {
@@ -621,12 +1240,93 @@ final class CodeLanguagePresentation {
         if (before != null && sameRevision(before, state)) {
             return;
         }
+        boolean sameSource =
+                before != null
+                        && before.binding().equals(state.binding())
+                        && before.id().equals(state.id())
+                        && Objects.equals(before.path(), state.path())
+                        && before.languageId().equals(state.languageId())
+                        && state.available();
+        if (!sameSource) {
+            target.modernProblems = List.of();
+            target.modernSnapshot = null;
+        } else if (!target.displayed.equals(state.text())) {
+            if (change != null
+                    && state.revision() > before.revision()
+                    && matchesChange(target.displayed, state.text(), change))
+                mapModernProblems(target, state.text(), change);
+            else {
+                target.modernProblems = List.of();
+                target.modernSnapshot = null;
+            }
+        }
         advanceLayout(target, before, state, change);
         retainAfterEdit(target, before, state, change);
-        if (target.preparing() && !target.displayed.equals(state.text())) {
-            CodeVisualSpans.apply(target.area, List.of());
+        if (!target.displayed.equals(state.text())) {
+            var language = languageId(target);
+            var provider =
+                    language == null
+                            ? null
+                            : catalog.find(language)
+                                    .flatMap(LanguageProvider::lexical)
+                                    .orElse(null);
+            boolean exactChange =
+                    change != null && matchesChange(target.displayed, state.text(), change);
+            var splice =
+                    exactChange
+                            ? CodeTextSplice.fromChange(change)
+                            : CodeTextSplice.between(target.displayed, state.text());
+            if (target.hasDiagnosticPaint) {
+                if (!exactChange) {
+                    CodeVisualSpans.applyDiagnostics(target.area, List.of());
+                    target.diagnosticPaint = List.of();
+                    target.hasDiagnosticPaint = false;
+                } else {
+                    var previous =
+                            new ArrayList<>(
+                                    CodeProvisionalPaint.after(target.diagnosticPaint, splice));
+                    int start = splice.start();
+                    int end = Math.min(state.text().length(), start + splice.inserted().length());
+                    if (start < end) previous.add(new CodeMarkup.Span(start, end, ""));
+                    target.diagnosticPaint = List.copyOf(previous);
+                }
+            }
+            if (target.visualText != null
+                    && target.visualText.equals(target.displayed)
+                    && target.visualCatalogVersion == catalogVersion
+                    && target.visualProvider != null
+                    && provider != null
+                    && before != null
+                    && before.binding().equals(state.binding())
+                    && before.id().equals(state.id())
+                    && before.languageId().equals(state.languageId())) {
+                int restart =
+                        Math.min(
+                                target.visualValidEnd,
+                                target.visualProvider.safeRestart(
+                                        target.visualText, target.visualSegments, splice.start()));
+                target.visualValidEnd = restart;
+                target.provisionalPaint =
+                        CodeProvisionalPaint.after(target.provisionalPaint, splice);
+                target.provisionalStructural =
+                        exactChange
+                                ? CodeProvisionalPaint.after(target.provisionalStructural, splice)
+                                : List.of();
+                target.visualSegments =
+                        target.visualSegments.stream()
+                                .filter(segment -> segment.end() <= restart)
+                                .toList();
+                target.visualText = state.text();
+            } else {
+                target.visualText = null;
+                target.visualSegments = List.of();
+                target.provisionalPaint = List.of();
+                target.provisionalStructural = List.of();
+            }
         }
         target.displayed = state.text();
+        target.confirmedHighlights = null;
+        if (target == editor) invalidateHighlights();
         invalidateDocumentation.run();
         target.lexicalNeeded = true;
         target.styleWarnings = null;
@@ -641,12 +1341,20 @@ final class CodeLanguagePresentation {
                 opening.cancel();
             }
             attempted = null;
-            problems.show(
-                    target.path(),
-                    hasLanguageService(target)
-                            ? CodeProblems.State.PENDING
-                            : CodeProblems.State.UNAVAILABLE,
-                    List.of());
+            if (target.modernCapabilityRemoved) {
+                problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
+                CodeVisualSpans.applyDiagnostics(target.area, List.of());
+            } else if (hasModernDiagnostics(target)) {
+                target.modernState = CodeProblems.pendingForDocument(state.available());
+                publishModern(target);
+            } else {
+                problems.show(
+                        target.path(),
+                        hasLanguageService(target)
+                                ? CodeProblems.State.PENDING
+                                : CodeProblems.State.UNAVAILABLE,
+                        List.of());
+            }
             openLexical();
             // An armed eligibility edge stays fixed while new edits replace the pending revision.
             if (hasLanguageService(target) && refresh.getStatus() != Animation.Status.RUNNING) {
@@ -725,7 +1433,7 @@ final class CodeLanguagePresentation {
         target.retained = List.copyOf(updated);
     }
 
-    private static boolean matchesChange(String before, String after, PlainTextChange change) {
+    static boolean matchesChange(String before, String after, PlainTextChange change) {
         int start = change.getPosition();
         int removed = change.getRemoved().length();
         int inserted = change.getInserted().length();
@@ -857,7 +1565,9 @@ final class CodeLanguagePresentation {
 
     private void unavailable(Editor target) {
         if (editor == target && navigationReady != null) navigationReady.complete(null);
-        if (target.styleWarnings == null) {
+        if (hasModernDiagnostics(target)) {
+            publishModern(target);
+        } else if (target.styleWarnings == null) {
             problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
         } else {
             publishStyleWarnings(target);
@@ -885,9 +1595,12 @@ final class CodeLanguagePresentation {
                                 ? result.diagnostics()
                                 : diagnosticSpans(merged, target.lines, target.displayed));
                 target.area.pseudoClassStateChanged(SEMANTIC_CURRENT, true);
-                target.area.pseudoClassStateChanged(DIAGNOSTICS_CURRENT, true);
+                target.area.pseudoClassStateChanged(
+                        DIAGNOSTICS_CURRENT,
+                        !hasModernDiagnostics(target)
+                                || target.modernState == CodeProblems.State.AVAILABLE);
                 showProblems(merged, target);
-                if (presentation.diagnosticsAvailable()) {
+                if (!hasModernDiagnostics(target) && presentation.diagnosticsAvailable()) {
                     diagnosticsCompleted.accept(target.snapshot, presentation);
                 }
                 target.present(InitialPaint.DISPLAYED);
@@ -911,11 +1624,31 @@ final class CodeLanguagePresentation {
         var target = editor;
         var markup = target.markup;
         if (markup == null
+                && !hasLocalLanguage(target)
                 && (target.edited == null || !target.edited.available() || service == null)) {
             return;
         }
         target.lexicalNeeded = false;
-        var job = new Lexical(new Revision(target), indentation, new AtomicBoolean());
+        var id = languageId(target);
+        var localProvider =
+                id == null
+                        ? null
+                        : catalog.find(id).flatMap(LanguageProvider::lexical).orElse(null);
+        Object identity =
+                target.edited != null
+                        ? target.edited.binding()
+                        : target.snapshot == null
+                                ? null
+                                : target.snapshot.origin() + ":" + target.snapshot.id();
+        var job =
+                new Lexical(
+                        new Revision(target),
+                        indentation,
+                        new AtomicBoolean(),
+                        id,
+                        identity,
+                        localProvider,
+                        catalogVersion);
         lexing = job;
         var provider = service;
         CompletableFuture.supplyAsync(() -> scan(job, markup, provider), lexicalWorker)
@@ -934,7 +1667,75 @@ final class CodeLanguagePresentation {
         var revision = job.revision();
         String text = revision.text();
         if (markup != null) {
-            return new LexicalPaint(null, CodeMarkup.scan(text, markup), null, null);
+            return new LexicalPaint(null, CodeMarkup.scan(text, markup), null, null, List.of());
+        }
+        if (job.localProvider() != null) {
+            var target = revision.editor();
+            Runnable check =
+                    () -> {
+                        if (job.cancelled().get() || Thread.currentThread().isInterrupted())
+                            throw new CancellationException();
+                    };
+            if (target.localLexer != null
+                    && (!Objects.equals(target.localLanguage, job.language())
+                            || !Objects.equals(target.localIdentity, job.identity())
+                            || target.localCatalogVersion != job.catalogVersion())) {
+                target.localLexer.close();
+                target.localLexer = null;
+                target.localText = null;
+            }
+            if (target.localLexer == null) {
+                target.localLexer = job.localProvider().create();
+                target.localLanguage = job.language();
+                target.localIdentity = job.identity();
+                target.localCatalogVersion = job.catalogVersion();
+            }
+            List<LexicalSegment> segments;
+            try {
+                var change = target.textChange.getAndSet(null);
+                var document = revision.document();
+                boolean contiguous =
+                        target.localText != null
+                                && document != null
+                                && change != null
+                                && change.binding().equals(document.binding())
+                                && change.previousRevision() == target.localRevision
+                                && change.revision() == document.revision()
+                                && !change.reset()
+                                && change.offset() >= 0
+                                && change.offset() + change.removedText().length()
+                                        <= target.localText.length()
+                                && target.localText
+                                        .substring(
+                                                change.offset(),
+                                                change.offset() + change.removedText().length())
+                                        .equals(change.removedText())
+                                && (target.localText.substring(0, change.offset())
+                                                + change.insertedText()
+                                                + target.localText.substring(
+                                                        change.offset()
+                                                                + change.removedText().length()))
+                                        .equals(text);
+                if (contiguous)
+                    segments =
+                            target.localLexer
+                                    .updateResult(
+                                            text,
+                                            change.offset(),
+                                            change.removedText().length(),
+                                            change.insertedText().length(),
+                                            check)
+                                    .segments();
+                else segments = target.localLexer.analyzeResult(text, check).segments();
+                target.localRevision = document == null ? -1 : document.revision();
+                target.localText = text;
+            } catch (RuntimeException failure) {
+                target.localLexer.close();
+                target.localLexer = null;
+                target.localText = null;
+                throw failure;
+            }
+            return new LexicalPaint(null, List.of(), null, null, segments);
         }
         var language = provider.get();
         var presentation =
@@ -964,16 +1765,58 @@ final class CodeLanguagePresentation {
                 presentation.map(value -> prepareInitial(value, text)).orElse(null),
                 List.of(),
                 layout.orElse(null),
-                warnings);
+                warnings,
+                List.of());
+    }
+
+    private static String languageId(Editor target) {
+        return languageId(target.edited, target.snapshot);
+    }
+
+    static String languageId(
+            ProjectDocuments.Document document, ProjectSourceReader.Snapshot snapshot) {
+        return document != null
+                ? document.languageId()
+                : snapshot == null ? null : snapshot.languageId();
+    }
+
+    static boolean hasLocalLanguage(LanguageCatalog catalog, String id) {
+        return id != null && catalog.find(id).flatMap(LanguageProvider::lexical).isPresent();
+    }
+
+    private boolean hasLocalLanguage(Editor target) {
+        return hasLocalLanguage(catalog, languageId(target));
     }
 
     private void completeLexical(Lexical job, LexicalPaint result) {
         lexing = null;
-        if (!closed && !job.cancelled().get() && job.revision().current(editor)) {
+        if (!closed
+                && !job.cancelled().get()
+                && job.catalogVersion() == catalogVersion
+                && job.revision().current(editor)) {
             var target = job.revision().editor();
-            if (target.markup != null) {
+            if (target.markup != null || hasLocalLanguage(target)) {
                 if (result != null) {
-                    CodeVisualSpans.apply(target.area, result.markup());
+                    var markup = result.markup();
+                    if (target.provisionalStructuralCatalogVersion != catalogVersion)
+                        target.provisionalStructural = List.of();
+                    if (job.localProvider() != null) {
+                        if (target.styles == null) target.styles = localStyles(target);
+                        markup = localSpans(target, result.segments(), target.styles);
+                        var update = stylesheetUpdate(target);
+                        if (update != null) CodeVisualSpans.preserveViewport(target.area, update);
+                    }
+                    CodeVisualSpans.apply(
+                            target.area,
+                            CodeHighlightLayers.composeResolved(
+                                    markup, target.provisionalStructural));
+                    target.provisionalPaint = markup;
+                    target.visualText = job.revision().text();
+                    target.visualValidEnd = target.visualText.length();
+                    target.visualSegments = List.copyOf(result.segments());
+                    target.visualProvider = job.localProvider();
+                    target.visualCatalogVersion = job.catalogVersion();
+                    paintHighlights(target);
                 }
                 target.present(result == null ? InitialPaint.BASIC : InitialPaint.DISPLAYED);
                 requestTabLayout.run();
@@ -1006,6 +1849,15 @@ final class CodeLanguagePresentation {
     }
 
     private boolean publishStyleWarnings(Editor target) {
+        if (target.modernCapabilityRemoved) {
+            problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
+            CodeVisualSpans.applyDiagnostics(target.area, List.of());
+            return true;
+        }
+        if (hasModernDiagnostics(target)) {
+            publishModern(target);
+            return true;
+        }
         var style = target.styleWarnings;
         if (view != null) {
             var semantic = view.presentation();
@@ -1059,7 +1911,8 @@ final class CodeLanguagePresentation {
     }
 
     void paintInitial(Editor target, Paint paint, List<CodeMarkup.Span> markup) {
-        target.lexicalNeeded = target.edited != null && target.markup == null;
+        target.lexicalNeeded =
+                (target.edited != null || hasLocalLanguage(target)) && target.markup == null;
         if (paint != null) {
             target.lexical = paint;
             paint(target, paint, List.of());
@@ -1132,6 +1985,11 @@ final class CodeLanguagePresentation {
     }
 
     private void paint(Editor target, Paint paint, List<CodeMarkup.Span> diagnostics) {
+        if (target.modernCapabilityRemoved) diagnostics = List.of();
+        else if (hasModernDiagnostics(target)) {
+            if (revalidateModern(target)) publishModern(target);
+            diagnostics = modernSpans(target);
+        }
         target.styles = paint.styles();
         target.styledTheme = null;
         CodeVisualSpans.apply(
@@ -1219,13 +2077,21 @@ final class CodeLanguagePresentation {
     }
 
     private void showProblems(ViewPresentation result, Editor target) {
+        if (target.modernCapabilityRemoved) {
+            problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
+            return;
+        }
+        if (hasModernDiagnostics(target)) {
+            publishModern(target);
+            return;
+        }
         if (!result.diagnosticsAvailable()) {
             problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
             return;
         }
         var entries = new ArrayList<CodeProblems.Problem>();
         for (ViewDiagnostic issue : result.diagnostics()) {
-            if (issue.start() == null || issue.severity() == null || issue.message() == null) {
+            if (issue.severity() == null || issue.message() == null) {
                 continue;
             }
             int from = offset(target.lines, target.displayed, issue.start());
@@ -1235,8 +2101,8 @@ final class CodeLanguagePresentation {
         entries.sort(
                 Comparator.comparing(
                                 (CodeProblems.Problem problem) -> problem.diagnostic().severity())
-                        .thenComparingInt(problem -> problem.diagnostic().start().line())
-                        .thenComparingInt(problem -> problem.diagnostic().start().character())
+                        .thenComparingInt(problem ->
+                                problem.start() < 0 ? Integer.MAX_VALUE : problem.start())
                         .thenComparing(
                                 problem -> problem.diagnostic().code(),
                                 Comparator.nullsFirst(Comparator.naturalOrder())));
@@ -1255,7 +2121,7 @@ final class CodeLanguagePresentation {
             return;
         }
         clearHover();
-        if (editor.area instanceof CodeAuthoringArea area)
+        if (editor.area instanceof StudioEditorArea area)
             area.revealFold(problem.start(), problem.end());
         editor.area.selectRange(problem.start(), problem.end());
         editor.area.requestFollowCaret();
@@ -1404,9 +2270,17 @@ final class CodeLanguagePresentation {
     }
 
     void close() {
+        highlightGeneration++;
+        if (highlightCancellation != null) highlightCancellation.set(true);
         activate(null);
         closed = true;
-        lexicalWorker.shutdownNow();
+        lexicalWorker.shutdown();
+        highlightWorker.shutdown();
+        diagnosticGeneration++;
+        if (diagnosticCancellation != null) diagnosticCancellation.set(true);
+        diagnosticWorker.shutdown();
+        highlightContextGeneration++;
+        closeHighlightContext();
     }
 
     static String boundedText(String text) {

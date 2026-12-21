@@ -6,7 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import p.assets.DataModel;
 import p.studio.AppMode;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
@@ -26,7 +26,7 @@ public final class PbsDataModels {
                     collect(file.source(), file.logicalPath(), models);
         }
         for (Path project : projects)
-            for (String root : PBSDefinitions.PBS.getSourceRoots()) {
+            for (String root : PbsDefinitions.PBS.getSourceRoots()) {
                 Path dir = project.resolve(root);
                 if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) continue;
                 try (var files =

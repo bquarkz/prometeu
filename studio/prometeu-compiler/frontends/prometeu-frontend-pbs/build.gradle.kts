@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    testImplementation(project(":prometeu-studio-language-intelligence"))
     implementation(project(":prometeu-infra"))
     implementation(project(":prometeu-arena"))
 

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.models.FrontendSourceTemplate;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsBarrelParser;
@@ -14,7 +14,7 @@ import p.studio.compiler.source.identifiers.FileId;
 class PbsSourceTemplatesTest {
     @Test
     void compilesSourceStructAndServiceAndParsesTheFixedModuleSurface() {
-        var templates = PBSDefinitions.PBS.getSourceTemplates();
+        var templates = PbsDefinitions.PBS.getSourceTemplates();
         assertEquals(
                 List.of("source", "module", "struct", "service"),
                 templates.stream().map(FrontendSourceTemplate::id).toList());

@@ -28,6 +28,15 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     private final Function<ProjectReference, Optional<ProjectBundledSources>> bundledSources;
     private final Function<ProjectReference, Optional<ProjectSourceReader>> sourceReaders;
     private final Function<ProjectReference, Optional<ProjectSourceCreation>> sourceCreation;
+    private java.nio.file.Path documentStorage =
+            java.nio.file.Path.of(
+                    System.getProperty("user.home"), ".prometeu-studio", "document-recovery");
+
+    public synchronized void setDocumentStorage(java.nio.file.Path storage) {
+        if (!sessions.isEmpty()) throw new IllegalStateException("Projects are open");
+        this.documentStorage = java.util.Objects.requireNonNull(storage);
+    }
+
     private p.studio.api.automation.EvidenceTools evidence;
 
     public void setEvidenceTools(p.studio.api.automation.EvidenceTools tools) {
@@ -229,10 +238,36 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         LspLifecyclePort lifecycle = lsp;
         final var state = stateStore.load(project);
         var automation = new DefaultAutomationSession(project.rootPath(), operations, connections);
-        final var documents =
-                readers.map(reader ->
-                        new DefaultProjectDocuments(
-                                project.rootPath(), reader, operations, automation));
+        final java.util.Optional<p.studio.api.session.ProjectDocuments> documents;
+        if (readers.isPresent()) {
+            try {
+                var reader = readers.orElseThrow();
+                if (System.getProperty("os.name", "").startsWith("Windows"))
+                    throw new p.studio.api.session.ProjectDocumentStorageException(
+                            "Private document recovery is unavailable on Windows", true, null);
+                var installedOrigins =
+                        reader instanceof InstalledDocumentOrigins origins ? origins : null;
+                var owned =
+                        ProjectDocumentSessionFactory.open(
+                                project.rootPath(),
+                                documentStorage,
+                                project.languageId(),
+                                java.util.Map.of(),
+                                installedOrigins);
+                var adapter = owned.adapter(automation::enterManual, installedOrigins, reader);
+                adapter.configureControlGeneration(automation::documentPreparationGeneration);
+                documents = java.util.Optional.of(adapter);
+            } catch (java.io.IOException failure) {
+                readers.ifPresent(ProjectSourceReader::close);
+                throw new p.studio.api.session.ProjectDocumentStorageException(
+                        "Document session could not be opened", false, failure);
+            } catch (RuntimeException failure) {
+                readers.ifPresent(ProjectSourceReader::close);
+                throw failure;
+            }
+        } else {
+            documents = java.util.Optional.empty();
+        }
         var ready = new java.util.concurrent.atomic.AtomicBoolean();
         var execution = new DefaultExecutionSession();
         var registration =
@@ -246,18 +281,29 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
             lifecycle.boot(project);
         } catch (RuntimeException failure) {
             registration.unsubscribe();
+            documents.ifPresent(value -> {
+                if (value instanceof ProjectDocumentAdapter current) current.dispose();
+            });
+            readers.ifPresent(ProjectSourceReader::close);
             throw failure;
         }
         try {
             if (documents.isPresent()) {
                 final var editor = documents.orElseThrow();
-                lifecycle.bindEditorDocuments(project, editor::languageDocuments);
-                automation.registerDocuments(editor.handoff());
+                if (editor instanceof ProjectDocumentAdapter current) {
+                    lifecycle.bindEditorDocuments(project, current::languageDocuments);
+                    automation.registerDocuments(current.handoff());
+
+                } else throw new IllegalStateException("Unsupported document session");
             } else {
                 automation.registerDocuments(lifecycle.documents(project, automation::enterManual));
             }
         } catch (RuntimeException failure) {
             registration.unsubscribe();
+            documents.ifPresent(value -> {
+                if (value instanceof ProjectDocumentAdapter current) current.dispose();
+            });
+            readers.ifPresent(ProjectSourceReader::close);
             try {
                 lifecycle.shutdown(project);
             } catch (RuntimeException cleanup) {

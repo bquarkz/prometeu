@@ -659,20 +659,7 @@
 }
 .code-document-menu-item .label { -fx-font-size: 1.05em; }
 .code-document-context-title:disabled { -fx-opacity: 1; }
-.code-document-preparation {
-    -fx-background-color: -studio-workspace;
-    -fx-padding: .75em;
-    -fx-spacing: .55em;
-}
-.code-document-preparation > .label { -fx-text-fill: -studio-muted; }
-.code-document-preparation > .progress-indicator {
-    -fx-min-width: 0;
-    -fx-min-height: 0;
-    -fx-pref-width: 1.35em;
-    -fx-pref-height: 1.35em;
-    -fx-max-width: 1.35em;
-    -fx-max-height: 1.35em;
-}
+
 .code-editor {
     -fx-font-size: .93em;
     -fx-background-color: -studio-workspace;
@@ -1165,3 +1152,5 @@
 .settings-category:hover { -fx-background-color: -studio-workspace; }
 .settings-category:selected { -fx-background-color: -studio-accent; -fx-text-fill: -studio-on-accent; }
 .settings-category:focused { -fx-border-color: -studio-focus; -fx-border-width: 2; -fx-border-radius: 3; }
+.code-editor .text.code-token-comment { -fx-fill: -studio-code-emphasis; }
+.code-editor .text.code-token-asset { -fx-fill: -studio-code-property; }

@@ -3,6 +3,7 @@ package p.studio.app;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,11 +31,14 @@ import p.studio.api.automation.AgentConnectionGuide;
 import p.studio.api.automation.AgentIntegrationPreparation;
 import p.studio.api.automation.AgentIntegrationPreparation.Result;
 import p.studio.api.automation.AutomationConnectionLifecycle;
+import p.studio.api.automation.AutomationException;
+import p.studio.api.automation.AutomationFailure;
 import p.studio.api.automation.EvidenceTools;
 import p.studio.api.automation.GuestTestTools;
 import p.studio.api.automation.LanguageQueries;
 import p.studio.api.automation.ProjectAccess;
 import p.studio.api.automation.ProjectKnowledge;
+import p.studio.api.automation.TaskIdentity;
 import p.studio.api.automation.TaskTools;
 import p.studio.api.operation.OperationExecutor;
 import p.studio.api.preferences.AgentSettingsStore;
@@ -45,6 +49,7 @@ import p.studio.api.project.KnownProjects;
 import p.studio.api.project.ProjectCatalog;
 import p.studio.api.project.ProjectLanguageCatalog;
 import p.studio.api.project.ProjectLocalStudioSetup;
+import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectWorkspaceInitializer;
 import p.studio.api.session.ProjectSessionFactory;
 import p.studio.api.shipper.Shipper;
@@ -63,10 +68,10 @@ import p.studio.app.compiler.CompilerProjectLanguageCatalog;
 import p.studio.app.compiler.CompilerProjectSolution;
 import p.studio.app.compiler.CompilerProjectSourceCreation;
 import p.studio.app.compiler.CompilerProjectSourceReader;
+import p.studio.app.compiler.EditorDiagnosticRunner;
 import p.studio.app.evidence.FileEvidenceStore;
 import p.studio.app.evidence.PngEvidenceCodec;
 import p.studio.app.install.ManagedStudioInstallation;
-import p.studio.app.lsp.InProcessLanguageWorkspace;
 import p.studio.app.mcp.LocalMcpServer;
 import p.studio.app.mcp.McpAnimationTools;
 import p.studio.app.mcp.McpAssetAuthoringTools;
@@ -132,6 +137,8 @@ import p.studio.core.session.TaskAnimationService;
 import p.studio.core.shipper.CompilerBuildGateway;
 import p.studio.core.shipper.SavedProjectPreparation;
 import p.studio.core.shipper.StudioShipperService;
+import p.studio.language.api.LanguageCatalog;
+import p.studio.language.composition.FrontendLanguages;
 
 @Configuration(proxyBeanMethods = false)
 public class StudioApplicationConfiguration {
@@ -387,13 +394,14 @@ public class StudioApplicationConfiguration {
         return new ProjectLocalStudioStateStore(mapper);
     }
 
+    // PLAN-17: remove this adapter when the replacement language service is installed.
     @Bean
-    InProcessLanguageWorkspace projectLanguageWorkspace(
-            GlyphBankLayoutSource layouts,
-            ProjectCatalog catalog,
-            ProjectKnowledge knowledge,
-            ObjectMapper mapper) {
-        return new InProcessLanguageWorkspace(layouts, null, catalog, knowledge, mapper);
+    LspLifecyclePort projectLanguageWorkspace() {
+        return new LspLifecyclePort() {
+            public void boot(ProjectReference project) {}
+
+            public void shutdown(ProjectReference project) {}
+        };
     }
 
     @Bean
@@ -455,6 +463,8 @@ public class StudioApplicationConfiguration {
                         project -> Optional.of(new CompilerProjectBundledSources(project)),
                         project -> Optional.of(new CompilerProjectSourceReader(project)),
                         CompilerProjectSourceCreation::forProject);
+        factory.setDocumentStorage(
+                Path.of(System.getProperty("user.home"), ".prometeu-studio", "document-recovery"));
         factory.setEvidenceTools(evidence);
         factory.setGuestTestTools(tests);
         factory.setAssetAuthoring(authoring);
@@ -492,10 +502,27 @@ public class StudioApplicationConfiguration {
     }
 
     @Bean
+    LanguageCatalog editorLanguageCatalog() {
+        FrontendRegistryService.bootstrapDefaults();
+        return new LanguageCatalog(
+                FrontendRegistryService.listProviders().stream()
+                        .map(provider ->
+                                FrontendLanguages.provider(
+                                        provider.specification().getLanguageId(),
+                                        provider.lexicalScanner(),
+                                        provider.highlightProvider(),
+                                        provider.specification().getSemanticPresentation(),
+                                        provider.diagnosticProvider(),
+                                        new EditorDiagnosticRunner(provider)))
+                        .toList());
+    }
+
+    @Bean
     StudioUiFactory studioUiFactory(
             ProjectCatalog projectCatalog,
             KnownProjects knownProjects,
             ProjectLanguageCatalog languageCatalog,
+            LanguageCatalog editorLanguageCatalog,
             ProjectSessionFactory projectSessionFactory,
             ExecutorService studioExecutor,
             Shipper shipper,
@@ -516,6 +543,7 @@ public class StudioApplicationConfiguration {
                         studioExecutor,
                         shipper,
                         windowStateStore);
+        factory.setEditorLanguages(editorLanguageCatalog);
         factory.setRuntimeSettings(runtimeSettings);
         factory.setAgentSettings(agentSettings);
         factory.setAgentConnections(root ->
@@ -564,9 +592,19 @@ public class StudioApplicationConfiguration {
         return new CompilerProjectKnowledge(projects, catalog, mapper, layouts);
     }
 
+    // PLAN-17: queries fail explicitly until a language service replaces LSP.
     @Bean
-    LanguageQueryPort automationLanguagePort(InProcessLanguageWorkspace workspace) {
-        return workspace.savedQueries();
+    LanguageQueryPort automationLanguagePort() {
+        return new LanguageQueryPort() {
+            public Map<String, Object> query(
+                    TaskIdentity task, String operation, Map<String, Object> parameters) {
+                throw new AutomationException(
+                        AutomationFailure.Code.UNSUPPORTED_CAPABILITY,
+                        "Language queries are temporarily unavailable");
+            }
+
+            public void endTask(TaskIdentity task) {}
+        };
     }
 
     @Bean

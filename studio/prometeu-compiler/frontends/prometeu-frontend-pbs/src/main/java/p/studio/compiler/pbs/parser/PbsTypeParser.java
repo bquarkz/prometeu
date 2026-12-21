@@ -1,6 +1,7 @@
 package p.studio.compiler.pbs.parser;
 
 import java.util.ArrayList;
+import p.studio.compiler.pbs.PbsPrimitiveTypes;
 import p.studio.compiler.pbs.PbsSemanticKind;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsToken;
@@ -168,6 +169,8 @@ final class PbsTypeParser {
 
         if (cursor.match(PbsTokenKind.IDENTIFIER)) {
             final var token = cursor.previous();
+            if (PbsPrimitiveTypes.contains(token.lexeme()))
+                context.presentName(token, PbsSemanticKind.BUILTIN_TYPE);
             if (cursor.match(PbsTokenKind.LESS)) {
                 var arguments = new ArrayList<PbsAst.TypeRef>();
                 if (!cursor.check(PbsTokenKind.GREATER)

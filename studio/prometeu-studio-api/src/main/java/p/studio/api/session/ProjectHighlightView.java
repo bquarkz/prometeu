@@ -1,0 +1,25 @@
+package p.studio.api.session;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * A session-owned immutable analysis view. Implementations retain its validation token privately.
+ */
+public interface ProjectHighlightView {
+    ProjectDocuments.Document target();
+
+    ProjectHighlightSource targetSource();
+
+    List<ProjectHighlightSource> sources();
+
+    default Optional<ProjectAnalysisInputs> projectInputs() {
+        return Optional.empty();
+    }
+
+    /** Unknown availability is deliberately incomplete. */
+    default ProjectHighlightAvailability availability() {
+        return new ProjectHighlightAvailability(false, Map.of(), List.of());
+    }
+}

@@ -24,11 +24,17 @@ public final class PbsModuleVisibilityValidator {
 
     /** Declaration/signature-level sibling admission, using the same keys as barrel validation. */
     public Set<Span> siblingDeclarations(ModuleUnit module, NameTable names) {
+        return siblingDeclarations(module, names, () -> {});
+    }
+
+    public Set<Span> siblingDeclarations(
+            ModuleUnit module, NameTable names, Runnable checkCancelled) {
         var interning = new SignatureInterning(new TypeSurfaceTable(), new CallableShapeTable());
-        var declarations = collectDeclarations(module, names, interning);
+        var declarations = collectDeclarations(module, names, interning, checkCancelled);
         var admitted = new HashSet<Span>();
         for (var barrel : module.barrelFiles())
             for (var item : barrel.ast().items()) {
+                checkCancelled.run();
                 admitted.addAll(matchingDeclarations(item, declarations, names, interning));
             }
         return Set.copyOf(admitted);
@@ -37,19 +43,37 @@ public final class PbsModuleVisibilityValidator {
     /** Barrel names and the unique authored declarations they export. */
     public Map<PbsAst.BarrelItem, Span> boundBarrelDeclarations(
             ReadOnlyList<ModuleUnit> modules, NameTable names) {
+        return boundBarrelDeclarations(modules, names, () -> {});
+    }
+
+    public Map<PbsAst.BarrelItem, Span> boundBarrelDeclarations(
+            ReadOnlyList<ModuleUnit> modules, NameTable names, Runnable checkCancelled) {
         final var units = new HashMap<ModuleRefKey, ModuleUnit>();
-        for (final var module : modules) units.put(toModuleRef(module.coordinates()), module);
+        for (final var module : modules) {
+            checkCancelled.run();
+            units.put(toModuleRef(module.coordinates()), module);
+        }
         final var interning =
                 new SignatureInterning(new TypeSurfaceTable(), new CallableShapeTable());
         final var bound = new HashMap<PbsAst.BarrelItem, Span>();
         for (final var module : modules) {
+            checkCancelled.run();
             if (module.barrelFiles().isEmpty()) continue;
-            final var declarations = collectDeclarations(module, names, interning);
+            final var declarations = collectDeclarations(module, names, interning, checkCancelled);
+            checkCancelled.run();
             for (final var barrel : module.barrelFiles())
                 for (final var item : barrel.ast().items()) {
+                    checkCancelled.run();
                     final var matches =
                             exportedDeclarations(
-                                    module, item, declarations, names, interning, units);
+                                    module,
+                                    item,
+                                    declarations,
+                                    names,
+                                    interning,
+                                    units,
+                                    checkCancelled);
+                    checkCancelled.run();
                     if (matches.size() == 1) bound.put(item, matches.getFirst());
                 }
         }
@@ -62,7 +86,8 @@ public final class PbsModuleVisibilityValidator {
             ModuleDeclarations declarations,
             NameTable names,
             SignatureInterning interning,
-            Map<ModuleRefKey, ModuleUnit> units) {
+            Map<ModuleRefKey, ModuleUnit> units,
+            Runnable checkCancelled) {
         final var local = matchingDeclarations(item, declarations, names, interning);
         if (item instanceof PbsAst.BarrelFunctionItem function) {
             if (!local.isEmpty() && function.typeParameters().isEmpty()) return local;
@@ -78,7 +103,9 @@ public final class PbsModuleVisibilityValidator {
                             interning);
             final var parameters =
                     function.typeParameters().stream().map(PbsAst.TypeParameter::name).toList();
-            return resolveFunctionExport(module, function.name(), units, new HashSet<>()).stream()
+            return resolveFunctionExport(
+                            module, function.name(), units, new HashSet<>(), names, interning)
+                    .stream()
                     .filter(candidate ->
                             candidate.typeParameters().stream()
                                     .map(PbsAst.TypeParameter::name)
@@ -101,24 +128,60 @@ public final class PbsModuleVisibilityValidator {
                     .distinct()
                     .toList();
         }
-        if (!local.isEmpty()) return local;
-        return switch (item) {
-            case PbsAst.BarrelStructItem type ->
-                    Optional.ofNullable(
-                                    resolveStructExport(
-                                            module, type.name(), units, new HashSet<>()))
-                            .map(PbsAst.StructDecl::span)
-                            .stream()
-                            .toList();
-            case PbsAst.BarrelContractItem contract ->
-                    Optional.ofNullable(
-                                    resolveContractExport(
-                                            module, contract.name(), units, new HashSet<>()))
-                            .map(PbsAst.ContractDecl::span)
-                            .stream()
-                            .toList();
-            default -> List.of();
-        };
+        return resolveNonFunctionExport(
+                module, item, names, interning, units, new HashSet<>(), checkCancelled);
+    }
+
+    private List<Span> resolveNonFunctionExport(
+            ModuleUnit module,
+            PbsAst.BarrelItem item,
+            NameTable names,
+            SignatureInterning interning,
+            Map<ModuleRefKey, ModuleUnit> units,
+            Set<String> visited,
+            Runnable checkCancelled) {
+        checkCancelled.run();
+        var key = module.coordinates() + ":" + nonFunctionKind(item) + ":" + item.name();
+        if (!visited.add(key)) return List.of();
+        var result =
+                new HashSet<>(
+                        matchingDeclarations(
+                                item,
+                                collectDeclarations(module, names, interning, checkCancelled),
+                                names,
+                                interning));
+        for (var source : module.sourceFiles())
+            for (var imported : source.ast().imports()) {
+                if (imported.moduleRef() == null || imported.moduleRef().project() == null)
+                    continue;
+                for (var binding : imported.items()) {
+                    checkCancelled.run();
+                    var local = binding.alias() == null ? binding.name() : binding.alias();
+                    if (!local.equals(item.name())) continue;
+                    var target =
+                            units.get(
+                                    new ModuleRefKey(
+                                            imported.moduleRef().project(),
+                                            imported.moduleRef().pathSegments()));
+                    if (target == null || target.barrelFiles().size() != 1) continue;
+                    for (var exported : target.barrelFiles().getFirst().ast().items()) {
+                        if (exported.visibility() == PbsAst.Visibility.PUB
+                                && exported.name().equals(binding.name())
+                                && !(exported instanceof PbsAst.BarrelFunctionItem)
+                                && nonFunctionKind(exported) == nonFunctionKind(item))
+                            result.addAll(
+                                    resolveNonFunctionExport(
+                                            target,
+                                            exported,
+                                            names,
+                                            interning,
+                                            units,
+                                            new HashSet<>(visited),
+                                            checkCancelled));
+                    }
+                }
+            }
+        return List.copyOf(result);
     }
 
     private List<Span> matchingDeclarations(
@@ -153,6 +216,14 @@ public final class PbsModuleVisibilityValidator {
             final ReadOnlyList<ModuleUnit> modules,
             final NameTable nameTable,
             final DiagnosticSink diagnostics) {
+        validate(modules, nameTable, diagnostics, () -> {});
+    }
+
+    public void validate(
+            ReadOnlyList<ModuleUnit> modules,
+            NameTable nameTable,
+            DiagnosticSink diagnostics,
+            Runnable check) {
         final var signatureInterning =
                 new SignatureInterning(new TypeSurfaceTable(), new CallableShapeTable());
         final var exportsByModule = new HashMap<ModuleRefKey, ModuleExports>();
@@ -160,6 +231,7 @@ public final class PbsModuleVisibilityValidator {
         for (var module : modules) unitsByModule.put(toModuleRef(module.coordinates()), module);
 
         for (final var module : modules) {
+            check.run();
             final var exports =
                     validateModule(
                             module, nameTable, signatureInterning, diagnostics, unitsByModule);
@@ -167,6 +239,7 @@ public final class PbsModuleVisibilityValidator {
         }
 
         for (final var module : modules) {
+            check.run();
             validateImplementationOwners(module, diagnostics);
             validateImports(module, exportsByModule, nameTable, diagnostics);
         }
@@ -280,7 +353,8 @@ public final class PbsModuleVisibilityValidator {
                                 declarations,
                                 nameTable,
                                 signatureInterning,
-                                unitsByModule);
+                                unitsByModule,
+                                () -> {});
                 if (matches.isEmpty()) {
                     Diagnostics.error(
                             diagnostics,
@@ -333,7 +407,15 @@ public final class PbsModuleVisibilityValidator {
                 continue;
             }
 
-            var matches = declarations.nonFunctionsByKindAndName.getOrDefault(symbolKey, List.of());
+            var matches =
+                    exportedDeclarations(
+                            module,
+                            item,
+                            declarations,
+                            nameTable,
+                            signatureInterning,
+                            unitsByModule,
+                            () -> {});
             var resolvedContract =
                     item instanceof PbsAst.BarrelContractItem contractItem
                             ? resolveContractExport(
@@ -466,7 +548,9 @@ public final class PbsModuleVisibilityValidator {
             ModuleUnit module,
             String name,
             Map<ModuleRefKey, ModuleUnit> units,
-            Set<String> visited) {
+            Set<String> visited,
+            NameTable names,
+            SignatureInterning interning) {
         if (!visited.add(module.coordinates() + ":" + name)) return List.of();
         var result = new ArrayList<PbsAst.FunctionDecl>();
         for (var source : module.sourceFiles())
@@ -483,17 +567,57 @@ public final class PbsModuleVisibilityValidator {
                                     new ModuleRefKey(
                                             imported.moduleRef().project(),
                                             imported.moduleRef().pathSegments()));
-                    if (target != null
-                            && target.barrelFiles().stream()
-                                    .anyMatch(b ->
-                                            b.ast().items().stream()
-                                                    .anyMatch(i ->
-                                                            i instanceof PbsAst.BarrelFunctionItem f
-                                                                    && f.visibility()
-                                                                            == PbsAst.Visibility.PUB
-                                                                    && f.name()
-                                                                            .equals(item.name()))))
-                        result.addAll(resolveFunctionExport(target, item.name(), units, visited));
+                    if (target != null) {
+                        var candidates =
+                                resolveFunctionExport(
+                                        target,
+                                        item.name(),
+                                        units,
+                                        new HashSet<>(visited),
+                                        names,
+                                        interning);
+                        for (var candidate : candidates)
+                            for (var barrel : target.barrelFiles())
+                                for (var exported : barrel.ast().items())
+                                    if (exported instanceof PbsAst.BarrelFunctionItem f
+                                            && f.visibility() == PbsAst.Visibility.PUB
+                                            && f.name().equals(item.name())
+                                            && f.typeParameters().stream()
+                                                    .map(PbsAst.TypeParameter::name)
+                                                    .toList()
+                                                    .equals(
+                                                            candidate.typeParameters().stream()
+                                                                    .map(PbsAst.TypeParameter::name)
+                                                                    .toList())
+                                            && functionKey(
+                                                            f.name(),
+                                                            f.typeParameters().size(),
+                                                            f.parameterTypes().asList(),
+                                                            f.returnKind(),
+                                                            f.returnType(),
+                                                            f.resultErrorType(),
+                                                            names,
+                                                            interning)
+                                                    .equals(
+                                                            functionKey(
+                                                                    f.name(),
+                                                                    candidate
+                                                                            .typeParameters()
+                                                                            .size(),
+                                                                    candidate.parameters().stream()
+                                                                            .map(
+                                                                                    PbsAst.Parameter
+                                                                                            ::typeRef)
+                                                                            .toList(),
+                                                                    candidate.returnKind(),
+                                                                    candidate.returnType(),
+                                                                    candidate.resultErrorType(),
+                                                                    names,
+                                                                    interning))) {
+                                        result.add(candidate);
+                                        break;
+                                    }
+                    }
                 }
         return result;
     }
@@ -620,10 +744,20 @@ public final class PbsModuleVisibilityValidator {
             final ModuleUnit module,
             final NameTable nameTable,
             final SignatureInterning signatureInterning) {
+        return collectDeclarations(module, nameTable, signatureInterning, () -> {});
+    }
+
+    private ModuleDeclarations collectDeclarations(
+            final ModuleUnit module,
+            final NameTable nameTable,
+            final SignatureInterning signatureInterning,
+            final Runnable checkCancelled) {
         final var declarations = new ModuleDeclarations();
 
         for (final var sourceFile : module.sourceFiles()) {
+            checkCancelled.run();
             for (final var topDecl : sourceFile.ast().topDecls()) {
+                checkCancelled.run();
                 if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
                     final var key =
                             functionKey(

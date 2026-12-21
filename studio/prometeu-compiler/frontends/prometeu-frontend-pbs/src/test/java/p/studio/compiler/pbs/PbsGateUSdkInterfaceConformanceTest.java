@@ -25,7 +25,7 @@ import p.studio.compiler.pbs.parser.ParseErrors;
 import p.studio.compiler.pbs.parser.PbsBarrelParser;
 import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.pbs.semantics.PbsSemanticsErrors;
-import p.studio.compiler.services.PBSFrontendPhaseService;
+import p.studio.compiler.services.PbsFrontendPhaseService;
 import p.studio.compiler.source.diagnostics.Diagnostic;
 import p.studio.compiler.source.diagnostics.DiagnosticPhase;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
@@ -1071,7 +1071,7 @@ class PbsGateUSdkInterfaceConformanceTest {
         final var diagnostics = DiagnosticSink.empty();
 
         final var irBackend =
-                new PBSFrontendPhaseService()
+                new PbsFrontendPhaseService()
                         .compile(
                                 context,
                                 diagnostics,

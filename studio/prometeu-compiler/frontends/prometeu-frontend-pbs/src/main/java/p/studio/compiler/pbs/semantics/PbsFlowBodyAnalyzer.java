@@ -1,6 +1,7 @@
 package p.studio.compiler.pbs.semantics;
 
 import java.util.ArrayList;
+import java.util.Set;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsGenericDiagnostics;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -29,12 +30,53 @@ final class PbsFlowBodyAnalyzer {
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final DiagnosticSink diagnostics) {
+        validate(ast, supplementalTopDecls, feSurfaceContext, diagnostics, () -> {});
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext feSurfaceContext,
+            DiagnosticSink diagnostics,
+            Runnable check) {
+        validate(ast, supplementalTopDecls, feSurfaceContext, diagnostics, check, null);
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext feSurfaceContext,
+            DiagnosticSink diagnostics,
+            Runnable check,
+            PbsSourceBindings bindings) {
+        validate(
+                ast,
+                supplementalTopDecls,
+                feSurfaceContext,
+                diagnostics,
+                check,
+                bindings,
+                Set.of());
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext feSurfaceContext,
+            DiagnosticSink diagnostics,
+            Runnable check,
+            PbsSourceBindings bindings,
+            Set<PbsRejectedTypeOccurrence> rejectedTypes) {
         final var previousCollector = inlineHintCollector;
         inlineHintCollector = PbsFlowStatementAnalyzer.InlineHintCollector.noop();
         try {
-            final var model = Model.from(ast, supplementalTopDecls, feSurfaceContext, diagnostics);
+            final var model =
+                    Model.from(ast, supplementalTopDecls, feSurfaceContext, diagnostics, check);
+            model.applySourceBindings(bindings, ast);
+            model.rejectedTypes = Set.copyOf(rejectedTypes);
 
             for (final var topDecl : ast.topDecls()) {
+                check.run();
                 validateTopDecl(
                         topDecl, model, PbsGenericDiagnostics.forDeclaration(topDecl, diagnostics));
             }

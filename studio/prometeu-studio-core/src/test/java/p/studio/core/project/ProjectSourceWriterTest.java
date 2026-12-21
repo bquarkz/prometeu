@@ -45,7 +45,7 @@ final class ProjectSourceWriterTest {
                             if (injection.getAndSet(false))
                                 throw new IOException("injected directory synchronization failure");
                         },
-                        (path, inode, cancelled) ->
+                        (path, key, inode, cancelled) ->
                                 new SourceFileMetadata.Observation(Optional.empty()));
         final var original = files.observeForEdit(NAME, "pbs", () -> false);
         final var failure =
@@ -86,7 +86,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected publication"),
-                        (path, inode, cancelled) -> {
+                        (path, key, inode, cancelled) -> {
                             throw new SourceFileMetadata.Unavailable(
                                     "native inspection unavailable");
                         });
@@ -101,7 +101,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected publication"),
-                        (path, inode, cancelled) -> {
+                        (path, key, inode, cancelled) -> {
                             if (path.equals(source))
                                 return new SourceFileMetadata.Observation(Optional.of("AA"));
                             assertEquals(0, Files.size(path));
@@ -184,7 +184,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected publication"),
-                        (stage, inode, cancelled) -> {
+                        (stage, key, inode, cancelled) -> {
                             assertEquals("draft\n", Files.readString(stage));
                             Files.writeString(target, "new external file\n");
                             return new SourceFileMetadata.Observation(Optional.empty());
@@ -212,7 +212,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected publication"),
-                        (stage, inode, cancelled) -> {
+                        (stage, key, inode, cancelled) -> {
                             Files.move(parent, displaced);
                             Files.createDirectory(parent);
                             return new SourceFileMetadata.Observation(Optional.empty());
@@ -238,7 +238,7 @@ final class ProjectSourceWriterTest {
                             if (failSync.getAndSet(false))
                                 throw new IOException("injected first publication sync failure");
                         },
-                        (stage, inode, cancelled) ->
+                        (stage, key, inode, cancelled) ->
                                 new SourceFileMetadata.Observation(Optional.empty()));
         final var failure =
                 assertThrows(
@@ -272,7 +272,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected publication"),
-                        (stage, inode, cancelled) -> fail("unexpected staging"));
+                        (stage, key, inode, cancelled) -> fail("unexpected staging"));
         for (final var destination :
                 List.of(
                         "assets/new.pbs",
@@ -302,7 +302,7 @@ final class ProjectSourceWriterTest {
                 new ProjectSourceFileReader(
                         root,
                         (directory, dot) -> fail("unexpected sync"),
-                        (path, inode, cancelled) ->
+                        (path, key, inode, cancelled) ->
                                 new SourceFileMetadata.Observation(
                                         Optional.of(path.equals(source) ? "AA" : "BB")));
         final var original = files.observeForDelete(NAME, "pbs", () -> false);
@@ -328,7 +328,7 @@ final class ProjectSourceWriterTest {
                             if (call == 2 || call == 3)
                                 throw new IOException("injected post-mutation sync failure");
                         },
-                        (path, inode, cancelled) ->
+                        (path, key, inode, cancelled) ->
                                 new SourceFileMetadata.Observation(Optional.empty()));
         Files.writeString(source, "\ufeffbefore\r\nafter\n😀\r");
         final var originalBytes = Files.readAllBytes(source);

@@ -14,9 +14,16 @@ import p.studio.utilities.structures.ReadOnlyList;
 final class PbsTokenCursor {
     private final ArrayList<PbsToken> tokens = new ArrayList<>();
     private int current;
+    private final Runnable checkCancelled;
 
     PbsTokenCursor(final ReadOnlyList<PbsToken> tokens) {
+        this(tokens, () -> {});
+    }
+
+    PbsTokenCursor(final ReadOnlyList<PbsToken> tokens, Runnable checkCancelled) {
+        this.checkCancelled = checkCancelled;
         for (final var token : tokens) {
+            checkCancelled.run();
             if (token.kind() == PbsTokenKind.COMMENT) {
                 continue;
             }
@@ -25,7 +32,7 @@ final class PbsTokenCursor {
     }
 
     PbsTokenCursor fork() {
-        var copy = new PbsTokenCursor(ReadOnlyList.wrap(tokens));
+        var copy = new PbsTokenCursor(ReadOnlyList.wrap(tokens), checkCancelled);
         copy.current = current;
         return copy;
     }
@@ -81,6 +88,7 @@ final class PbsTokenCursor {
 
     /** Advances to the next token and returns the previously current token. */
     PbsToken advance() {
+        checkCancelled.run();
         if (!isAtEnd()) current++;
         return previous();
     }

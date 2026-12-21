@@ -6,6 +6,7 @@ import lombok.experimental.UtilityClass;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsContractTypes;
 import p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer;
+import p.studio.compiler.pbs.PbsInstantiationBudget;
 import p.studio.compiler.pbs.PbsRomModels;
 import p.studio.compiler.pbs.PbsSdkCollections;
 import p.studio.compiler.pbs.PbsSdkSceneRef;
@@ -14,6 +15,7 @@ import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.diagnostics.Diagnostics;
+import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
 @UtilityClass
@@ -248,6 +250,54 @@ final class PbsFlowSemanticSupport {
     record ContractInfo(Map<String, List<CallableSymbol>> methods) {}
 
     static final class Model {
+        PbsSourceBindings sourceBindings;
+        java.util.Set<PbsRejectedTypeOccurrence> rejectedTypes = java.util.Set.of();
+        FileId authoredFileId;
+
+        void applySourceBindings(PbsSourceBindings bindings, PbsAst.File ast) {
+            sourceBindings = bindings;
+            authoredFileId = ast.span().getFileId();
+            if (bindings == null) return;
+            bindings.declarations()
+                    .forEach((name, declarations) -> {
+                        var functions =
+                                declarations.stream()
+                                        .filter(PbsAst.FunctionDecl.class::isInstance)
+                                        .map(PbsAst.FunctionDecl.class::cast)
+                                        .toList();
+                        if (!functions.isEmpty()) {
+                            var candidates = new java.util.ArrayList<CallableSymbol>();
+                            var seen = new java.util.HashSet<Span>();
+                            for (var function : functions) {
+                                for (var callable :
+                                        topLevelCallables.getOrDefault(
+                                                function.name(), java.util.List.of()))
+                                    if (callable.span().equals(function.span())
+                                            && seen.add(callable.span())) candidates.add(callable);
+                            }
+                            if (!candidates.isEmpty()) topLevelCallables.put(name, candidates);
+                        }
+                        if (declarations.size() != 1) return;
+                        var declaration = declarations.getFirst();
+                        if (declaration instanceof PbsAst.GlobalDecl global
+                                && global.explicitType() != null)
+                            globalTypes.put(name, typeFrom(global.explicitType()));
+                        if (declaration instanceof PbsAst.ConstDecl constant
+                                && constant.explicitType() != null)
+                            constTypes.put(name, typeFrom(constant.explicitType()));
+                        if (declaration instanceof PbsAst.ServiceDecl
+                                || declaration instanceof PbsAst.HostDecl
+                                || declaration instanceof PbsAst.EnumDecl
+                                || declaration instanceof PbsAst.ErrorDecl
+                                || declaration instanceof PbsAst.BuiltinTypeDecl
+                                || declaration instanceof PbsAst.StructDecl) {
+                            var binding = new PbsAst.TypeBindingDecl(name, declaration, ast.span());
+                            registerKnownTopDecl(binding);
+                            ingestTopDecl(binding);
+                        }
+                    });
+        }
+
         private Model(PbsRomModels romModels) {
             this.romModels = romModels;
         }
@@ -341,14 +391,29 @@ final class PbsFlowSemanticSupport {
                 final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
                 final FESurfaceContext feSurfaceContext,
                 final DiagnosticSink diagnostics) {
-            return from(ast, supplementalTopDecls, feSurfaceContext, diagnostics, true);
+            return from(ast, supplementalTopDecls, feSurfaceContext, diagnostics, true, () -> {});
+        }
+
+        static Model from(
+                final PbsAst.File ast,
+                final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+                final FESurfaceContext feSurfaceContext,
+                final DiagnosticSink diagnostics,
+                Runnable check) {
+            return from(ast, supplementalTopDecls, feSurfaceContext, diagnostics, true, check);
         }
 
         static Model forMixinDefaults(
                 final PbsAst.File ast,
                 final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
                 final DiagnosticSink diagnostics) {
-            return from(ast, supplementalTopDecls, FESurfaceContext.empty(), diagnostics, false);
+            return from(
+                    ast,
+                    supplementalTopDecls,
+                    FESurfaceContext.empty(),
+                    diagnostics,
+                    false,
+                    () -> {});
         }
 
         private static Model from(
@@ -356,9 +421,17 @@ final class PbsFlowSemanticSupport {
                 final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
                 final FESurfaceContext feSurfaceContext,
                 final DiagnosticSink diagnostics,
-                final boolean validateContracts) {
-            final var model = new Model(new PbsRomModels(ast, supplementalTopDecls));
-            model.contractTypes = new PbsContractTypes(ast, supplementalTopDecls, diagnostics);
+                final boolean validateContracts,
+                final Runnable check) {
+            check.run();
+            final var model = new Model(new PbsRomModels(ast, supplementalTopDecls, check));
+            model.contractTypes =
+                    new PbsContractTypes(
+                            ast,
+                            supplementalTopDecls,
+                            diagnostics,
+                            new PbsInstantiationBudget(diagnostics),
+                            check);
             if (validateContracts) model.contractTypes.validate(ast);
             for (var declaration : ast.topDecls())
                 model.allowedFactoryOrigins.add(declaration.span());
@@ -368,15 +441,19 @@ final class PbsFlowSemanticSupport {
                         && binding.span().getFileId().equals(ast.span().getFileId()))
                     model.allowedFactoryOrigins.add(binding.declaration().span());
             for (final var topDecl : ast.topDecls()) {
+                check.run();
                 model.registerKnownTopDecl(topDecl);
             }
             for (final var topDecl : supplementalTopDecls) {
+                check.run();
                 model.registerKnownTopDecl(topDecl);
             }
             for (final var topDecl : ast.topDecls()) {
+                check.run();
                 model.ingestTopDecl(topDecl);
             }
             for (final var topDecl : supplementalTopDecls) {
+                check.run();
                 model.ingestTopDecl(topDecl);
             }
             for (var imported : ast.imports())
@@ -540,6 +617,10 @@ final class PbsFlowSemanticSupport {
                         constTypes.put(alias, constTypes.get(original));
                         serviceConstants.put(alias, constant);
                     }
+                }
+                if (binding.declaration() instanceof PbsAst.HostDecl h) {
+                    services.put(binding.name(), services.get(h.name()));
+                    serviceSingletons.put(binding.name(), TypeView.service(binding.name()));
                 }
                 return;
             }
@@ -873,11 +954,11 @@ final class PbsFlowSemanticSupport {
                     }
                     if (enums.containsKey(typeRef.name())
                             || knownEnumNames.contains(typeRef.name())) {
-                        yield TypeView.enumType(typeRef.name());
+                        yield withIdentity(TypeView.enumType(typeRef.name()), typeRef);
                     }
                     if (errors.containsKey(typeRef.name())
                             || knownErrorNames.contains(typeRef.name())) {
-                        yield TypeView.error(typeRef.name());
+                        yield withIdentity(TypeView.error(typeRef.name()), typeRef);
                     }
                     yield TypeView.unknown();
                 }

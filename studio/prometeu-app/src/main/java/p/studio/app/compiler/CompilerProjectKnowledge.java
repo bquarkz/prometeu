@@ -14,8 +14,6 @@ import p.studio.compiler.dtos.PrometeuManifestDTO;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.workspaces.phases.DependencyResolver;
 import p.studio.core.project.ProjectAccessRegistry;
-import p.studio.lsp.messages.LspProjectContext;
-import p.studio.lsp.services.compiler.CompilerLanguageServiceBridge;
 
 /** Read-only manifest/provider discovery. Never selects a default frontend or starts a build. */
 public final class CompilerProjectKnowledge implements ProjectKnowledge {
@@ -29,7 +27,6 @@ public final class CompilerProjectKnowledge implements ProjectKnowledge {
     private final ProjectAccessRegistry openProjects;
     private final ProjectCatalog projects;
     private final ObjectMapper mapper;
-    private final CompilerLanguageServiceBridge languageBridge;
 
     public CompilerProjectKnowledge(
             ProjectAccessRegistry openProjects, ProjectCatalog projects, ObjectMapper mapper) {
@@ -41,7 +38,6 @@ public final class CompilerProjectKnowledge implements ProjectKnowledge {
             ProjectCatalog projects,
             ObjectMapper mapper,
             p.animation.GlyphBankLayoutSource layouts) {
-        this.languageBridge = new CompilerLanguageServiceBridge(layouts);
         this.openProjects = Objects.requireNonNull(openProjects);
         this.projects = Objects.requireNonNull(projects);
         this.mapper = Objects.requireNonNull(mapper);
@@ -411,36 +407,30 @@ public final class CompilerProjectKnowledge implements ProjectKnowledge {
             ProjectReference project,
             List<Capability> capabilities,
             List<String> limitations) {
-        final p.studio.lsp.messages.BaselineServerDescription server;
-        try {
-            server =
-                    languageBridge.describeServer(
-                            new LspProjectContext(
-                                    project.rootPath().toString(), id, project.rootPath()));
-        } catch (RuntimeException unavailable) {
-            String reason = "Installed frontend cannot describe LSP capabilities for " + id;
-            capabilities.add(new Capability("lsp", Support.UNKNOWN, reason));
-            limitations.add(reason);
-            return;
+        // PLAN-17: report unavailable until a replacement language service is installed.
+        for (String name :
+                List.of(
+                        "lsp",
+                        "diagnostics",
+                        "semanticTokens",
+                        "hover",
+                        "completion",
+                        "signatureHelp",
+                        "definition",
+                        "references",
+                        "documentSymbols",
+                        "workspaceSymbols",
+                        "rename",
+                        "codeActions",
+                        "documentLinks",
+                        "foldingRanges",
+                        "selectionRanges",
+                        "formatting",
+                        "callHierarchy",
+                        "typeHierarchy")) {
+            capabilities.add(capability(name, false));
         }
-        capabilities.add(capability("lsp", true));
-        capabilities.add(capability("diagnostics", true));
-        capabilities.add(capability("semanticTokens", true));
-        capabilities.add(capability("hover", server.hoverSupported()));
-        capabilities.add(capability("completion", server.completionSupported()));
-        capabilities.add(capability("signatureHelp", server.signatureHelpSupported()));
-        capabilities.add(capability("definition", server.definitionSupported()));
-        capabilities.add(capability("references", server.referencesSupported()));
-        capabilities.add(capability("documentSymbols", server.documentSymbolsSupported()));
-        capabilities.add(capability("workspaceSymbols", server.workspaceSymbolsSupported()));
-        capabilities.add(capability("rename", server.renameSupported()));
-        capabilities.add(capability("codeActions", server.codeActionsSupported()));
-        capabilities.add(capability("documentLinks", server.documentLinksSupported()));
-        capabilities.add(capability("foldingRanges", server.foldingRangesSupported()));
-        capabilities.add(capability("selectionRanges", server.selectionRangesSupported()));
-        capabilities.add(capability("formatting", server.formattingSupported()));
-        capabilities.add(capability("callHierarchy", server.callHierarchySupported()));
-        capabilities.add(capability("typeHierarchy", false));
+        limitations.add("Language queries are temporarily unavailable");
     }
 
     private static Capability capability(String name, boolean supported) {

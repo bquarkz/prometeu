@@ -3,6 +3,7 @@ package p.studio.core.project;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
@@ -166,6 +167,25 @@ final class ProjectSourceFileReaderTest {
                 "local",
                 assertInstanceOf(Snapshot.class, reader.read("source.pbs", "text", () -> false))
                         .text());
+    }
+
+    @Test
+    void creationReceiptRejectsSubsequentChanges() throws Exception {
+        var creation = reader.createForMutation("created.pbs", "initial", () -> false);
+        var original = reader.observeForDelete("created.pbs", "text", () -> false);
+        assertTrue(creation.matches(original));
+        Files.writeString(root.resolve("created.pbs"), "changed");
+        var changed = reader.observeForDelete("created.pbs", "text", () -> false);
+        assertFalse(creation.matches(changed));
+    }
+
+    @Test
+    void deletionRefusesAFileChangedAfterPreparation() throws Exception {
+        var path = write("source.pbs", "original");
+        var original = reader.observeForDelete("source.pbs", "text", () -> false);
+        Files.writeString(path, "changed");
+        assertThrows(IOException.class, () -> reader.delete(original, () -> false));
+        assertEquals("changed", Files.readString(path));
     }
 
     private Path write(String relative, String text) throws Exception {

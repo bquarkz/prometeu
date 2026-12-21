@@ -43,6 +43,11 @@ public interface ProjectSession extends AutoCloseable {
         return ProjectLanguageService.unavailable();
     }
 
+    /** Optional coherent source context for structural highlighting. */
+    default Optional<ProjectHighlightContext> highlightContext() {
+        return Optional.empty();
+    }
+
     default Optional<ProjectDocuments> documents() {
         return Optional.empty();
     }

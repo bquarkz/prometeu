@@ -1,10 +1,13 @@
 package p.studio.compiler.services;
 
 import java.util.*;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsContractTypes;
 import p.studio.compiler.pbs.PbsGenericInstantiation;
 import p.studio.compiler.pbs.ast.PbsAst;
+import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.tables.ModuleTable;
@@ -39,28 +42,36 @@ final class PbsGenericProgramService {
             var imports = new ArrayList<>(ast.imports().asList());
             var requested = prepared.dependencies().getOrDefault(file.fileId(), Set.of());
             var generatedImports = new HashMap<FileId, LinkedHashMap<String, String>>();
+            var generatedDeclarations = new HashMap<FileId, Map<String, Set<Span>>>();
             for (var provider : prepared.files().entrySet()) {
                 if (file.moduleId().equals(sourceByFile.get(provider.getKey()).moduleId()))
                     continue;
                 for (var declaration : provider.getValue().topDecls()) {
                     var origin = PbsContractTypes.applicationOrigin(declaration);
-                    if (origin != null && requested.contains(origin.declaration()))
-                        generatedImports
-                                .computeIfAbsent(
-                                        provider.getKey(), ignored -> new LinkedHashMap<>())
-                                .put(PbsGenericInstantiation.name(declaration), null);
-                    else if (origin == null
-                            && requested.stream()
-                                    .anyMatch(d ->
-                                            d.getClass() == declaration.getClass()
-                                                    && d.span().equals(declaration.span()))
-                            && PbsGenericInstantiation.name(declaration) != null)
-                        generatedImports
-                                .computeIfAbsent(
-                                        provider.getKey(), ignored -> new LinkedHashMap<>())
-                                .put(
-                                        PbsGenericInstantiation.name(declaration),
-                                        PbsGenericInstantiation.nominalBinding(declaration));
+                    var name = PbsGenericInstantiation.name(declaration);
+                    boolean selected =
+                            origin != null
+                                    ? requested.contains(origin.declaration())
+                                    : name != null
+                                            && requested.stream()
+                                                    .anyMatch(d ->
+                                                            d.getClass() == declaration.getClass()
+                                                                    && d.span()
+                                                                            .equals(
+                                                                                    declaration
+                                                                                            .span()));
+                    if (!selected) continue;
+                    generatedDeclarations
+                            .computeIfAbsent(provider.getKey(), ignored -> new HashMap<>())
+                            .computeIfAbsent(name, ignored -> new LinkedHashSet<>())
+                            .add(declaration.span());
+                    generatedImports
+                            .computeIfAbsent(provider.getKey(), ignored -> new LinkedHashMap<>())
+                            .put(
+                                    name,
+                                    origin == null
+                                            ? PbsGenericInstantiation.nominalBinding(declaration)
+                                            : null);
                 }
             }
             for (var imported : generatedImports.entrySet()) {
@@ -70,11 +81,17 @@ final class PbsGenericProgramService {
                         new PbsAst.ImportDecl(
                                 ReadOnlyList.wrap(
                                         imported.getValue().entrySet().stream()
-                                                .map(entry ->
-                                                        new PbsAst.ImportItem(
-                                                                entry.getKey(),
-                                                                entry.getValue(),
-                                                                ast.span()))
+                                                .flatMap(entry ->
+                                                        generatedDeclarations
+                                                                .get(imported.getKey())
+                                                                .get(entry.getKey())
+                                                                .stream()
+                                                                .map(declaration ->
+                                                                        new PbsAst.ImportItem(
+                                                                                entry.getKey(),
+                                                                                entry.getValue(),
+                                                                                ast.span(),
+                                                                                declaration)))
                                                 .toList()),
                                 new PbsAst.ModuleRef(
                                         module.project(), module.pathSegments(), ast.span()),

@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
-import p.studio.compiler.PBSFrontendProvider;
+import p.studio.compiler.PbsFrontendProvider;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FrontendPhaseContext;
 import p.studio.compiler.models.BuildStack;
@@ -74,7 +74,7 @@ class PbsProjectPolicyTest {
             final var diagnostics = DiagnosticSink.empty();
             final var issues = BuildingIssueSink.empty();
             final var backend =
-                    new PBSFrontendPhaseService()
+                    new PbsFrontendPhaseService()
                             .compile(context, diagnostics, LogAggregator.empty(), issues);
             assertFalse(issues.hasErrors(), issues.asCollection()::toString);
             assertEquals(
@@ -239,7 +239,7 @@ class PbsProjectPolicyTest {
                         AppMode.Game);
         final var diagnostics = DiagnosticSink.empty();
         final var issues = BuildingIssueSink.empty();
-        new PBSFrontendPhaseService().compile(context, diagnostics, LogAggregator.empty(), issues);
+        new PbsFrontendPhaseService().compile(context, diagnostics, LogAggregator.empty(), issues);
         assertFalse(issues.hasErrors(), issues.asCollection()::toString);
         final var invalidSpans =
                 diagnostics.stream()
@@ -266,7 +266,7 @@ class PbsProjectPolicyTest {
                         descriptor("production", List.of(root.resolve("src"))),
                         List.of(source(new ProjectId(0), "src/main.pbs", "")));
         final var policy =
-                new PBSFrontendProvider().specification().getProjectPolicy().orElseThrow();
+                new PbsFrontendProvider().specification().getProjectPolicy().orElseThrow();
         assertThrows(
                 CancellationException.class,
                 () ->
@@ -283,7 +283,7 @@ class PbsProjectPolicyTest {
                 ProjectOrganization.fromAdmittedSources(
                         descriptor("production", List.of(root.resolve("src"))), List.of());
         final var policy =
-                new PBSFrontendProvider().specification().getProjectPolicy().orElseThrow();
+                new PbsFrontendProvider().specification().getProjectPolicy().orElseThrow();
         assertThrows(
                 CancellationException.class,
                 () ->
@@ -328,7 +328,7 @@ class PbsProjectPolicyTest {
     }
 
     private static ProjectOrganization describe(Inventory inventory) {
-        return new PBSFrontendProvider()
+        return new PbsFrontendProvider()
                 .specification()
                 .getProjectPolicy()
                 .orElseThrow()

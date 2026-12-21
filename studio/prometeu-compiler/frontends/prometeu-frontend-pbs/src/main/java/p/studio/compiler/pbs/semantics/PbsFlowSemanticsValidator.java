@@ -1,5 +1,6 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.Set;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsMixins;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -37,6 +38,15 @@ public final class PbsFlowSemanticsValidator {
         flowBodyAnalyzer.validate(ast, supplementalTopDecls, feSurfaceContext, diagnostics);
     }
 
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext context,
+            DiagnosticSink diagnostics,
+            Runnable check) {
+        flowBodyAnalyzer.validate(ast, supplementalTopDecls, context, diagnostics, check);
+    }
+
     public ReadOnlyList<PbsInlineHintSurface> collectInlineHints(
             final PbsAst.File ast,
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
@@ -44,5 +54,27 @@ public final class PbsFlowSemanticsValidator {
             final DiagnosticSink diagnostics) {
         return flowBodyAnalyzer.collectInlineHints(
                 ast, supplementalTopDecls, feSurfaceContext, diagnostics);
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            DiagnosticSink diagnostics,
+            Runnable check,
+            PbsSourceBindings bindings) {
+        flowBodyAnalyzer.validate(ast, supplemental, surface, diagnostics, check, bindings);
+    }
+
+    public void validate(
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            DiagnosticSink diagnostics,
+            Runnable check,
+            PbsSourceBindings bindings,
+            Set<PbsRejectedTypeOccurrence> rejectedTypes) {
+        flowBodyAnalyzer.validate(
+                ast, supplemental, surface, diagnostics, check, bindings, rejectedTypes);
     }
 }

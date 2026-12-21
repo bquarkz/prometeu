@@ -42,11 +42,11 @@ evaluationDependsOn(":prometeu-compiler:prometeu-irbackend-protobuf")
 evaluationDependsOn(":prometeu-studio-ui-javafx")
 
 dependencies {
+    implementation(project(":prometeu-studio-language-intelligence"))
+    implementation(project(":prometeu-vfs"))
     implementation("com.google.protobuf:protobuf-java:4.29.3")
     implementation(libs.tomlj)
     implementation(project(":prometeu-infra"))
-    implementation(project(":prometeu-lsp:prometeu-lsp-api"))
-    implementation(project(":prometeu-lsp:prometeu-lsp-v1"))
     implementation(project(":prometeu-compiler:prometeu-compiler-core"))
     implementation(project(":prometeu-compiler:prometeu-build-pipeline"))
     implementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
@@ -58,7 +58,6 @@ dependencies {
     implementation(project(":prometeu-studio-core"))
     implementation(project(":prometeu-studio-ui-javafx"))
     implementation(libs.spring.boot)
-    implementation(libs.lsp4j)
     implementation(libs.javafx.controls)
     implementation(libs.javafx.fxml)
     testImplementation(libs.richtextfx)
@@ -380,4 +379,10 @@ tasks.register<Exec>("glyphBanksRuntimeTest") {
         "--tests", "p.studio.app.assets.GlyphBanksRuntimeTest", "--tests", "p.studio.app.assets.TilemapLoadingRuntimeTest",
         "-PstudioRoot=${rootProject.projectDir.absolutePath}",
         "-PruntimeInstall=${providers.gradleProperty("studioRuntimeInstall").getOrElse("")}")
+}
+
+// PLAN-17: retain previous work while the LSP adapter is outside the active build.
+sourceSets.main {
+    java.exclude("p/studio/app/lsp/**")
+    java.exclude("p/studio/app/compiler/SourceTokenPresentation.java")
 }

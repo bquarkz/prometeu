@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
 final class SourceFileMetadata {
     @FunctionalInterface
     interface Probe {
-        Observation inspect(Path path, long inode, BooleanSupplier cancelled) throws IOException;
+        Observation inspect(Path path, Object key, long inode, BooleanSupplier cancelled)
+                throws IOException;
     }
 
     record Observation(Optional<String> provenance) {}
@@ -37,9 +38,10 @@ final class SourceFileMetadata {
     private SourceFileMetadata() {}
 
     static Probe nativeProbe() {
+        if ("Linux".equals(System.getProperty("os.name"))) return LinuxSourceNative::inspect;
         if ("Mac OS X".equals(System.getProperty("os.name")))
             return SourceFileMetadata::inspectDarwin;
-        return (path, inode, cancelled) -> {
+        return (path, key, inode, cancelled) -> {
             throw new Unavailable(
                     "Safe editing requires native file metadata inspection on this platform");
         };
@@ -51,8 +53,8 @@ final class SourceFileMetadata {
         }
     }
 
-    private static Observation inspectDarwin(Path path, long inode, BooleanSupplier cancelled)
-            throws IOException {
+    private static Observation inspectDarwin(
+            Path path, Object key, long inode, BooleanSupplier cancelled) throws IOException {
         final var listing =
                 command(cancelled, "/bin/ls", "-ldienOb@", "-P", path.toString()).lines().toList();
         if (listing.isEmpty()) throw unsupportedMetadata();

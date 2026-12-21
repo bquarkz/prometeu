@@ -51,6 +51,7 @@ public final class PbsGenericInstantiation {
     private final Set<String> requiredShapes = new LinkedHashSet<>();
     private boolean symbolicProbe;
     private final FESurfaceContext surface;
+    private final Runnable check;
 
     public PbsGenericInstantiation(List<Source> sources, DiagnosticSink diagnostics) {
         this(sources, diagnostics, FESurfaceContext.empty());
@@ -58,29 +59,42 @@ public final class PbsGenericInstantiation {
 
     public PbsGenericInstantiation(
             List<Source> sources, DiagnosticSink diagnostics, FESurfaceContext surface) {
-        this(sources, diagnostics, surface, null);
+        this(sources, diagnostics, surface, null, () -> {});
+    }
+
+    public PbsGenericInstantiation(
+            List<Source> sources,
+            DiagnosticSink diagnostics,
+            FESurfaceContext surface,
+            Runnable check) {
+        this(sources, diagnostics, surface, null, check);
     }
 
     private PbsGenericInstantiation(
             List<Source> sources,
             DiagnosticSink diagnostics,
             FESurfaceContext surface,
-            PbsInstantiationBudget sharedBudget) {
+            PbsInstantiationBudget sharedBudget,
+            Runnable check) {
         this.sources = sources;
+        this.check = check;
         this.surface = surface == null ? FESurfaceContext.empty() : surface;
         this.diagnostics = diagnostics;
         budget = sharedBudget == null ? new PbsInstantiationBudget(diagnostics) : sharedBudget;
         var declarations = new ArrayList<PbsAst.TopDecl>();
         for (var source : sources) {
+            check.run();
             var file = source.ast().span().getFileId();
             modules.put(file, source.module());
             scopes.put(file, new HashMap<>());
             concrete.put(file, new ArrayList<>());
             for (var d : source.visible()) {
+                check.run();
                 declarations.add(d);
                 bind(file, name(d), d);
             }
             for (var d : source.ast().topDecls()) {
+                check.run();
                 declarations.add(d);
                 bind(file, name(d), d);
             }
@@ -94,7 +108,8 @@ public final class PbsGenericInstantiation {
                                 first.span()),
                         ReadOnlyList.empty(),
                         diagnostics,
-                        budget);
+                        budget,
+                        check);
         for (var source : sources)
             for (var d : source.visible())
                 if (d instanceof PbsAst.TypeBindingDecl b) types.index(b);
@@ -162,14 +177,17 @@ public final class PbsGenericInstantiation {
         try {
             validateDeclarations();
             for (var source : sources) {
+                check.run();
                 var output = concrete.get(source.ast().span().getFileId());
                 var rewrite = new ConcreteRewriter(Map.of(), null, List.of());
                 for (var d : source.ast().topDecls()) {
+                    check.run();
                     if (!parameters(d).isEmpty()) continue;
                     output.add(rewrite.declaration(d));
                 }
             }
             while (!pending.isEmpty()) {
+                check.run();
                 var request = pending.removeFirst();
                 budget.origin(request.origin());
                 try {
@@ -628,7 +646,8 @@ public final class PbsGenericInstantiation {
                 budget.visit(template.span(), 0);
                 var symbolicDiagnostics = DiagnosticSink.empty();
                 var probe =
-                        new PbsGenericInstantiation(sources, symbolicDiagnostics, surface, budget);
+                        new PbsGenericInstantiation(
+                                sources, symbolicDiagnostics, surface, budget, check);
                 probe.symbolicProbe = true;
                 var witnesses = new ArrayList<PbsAst.TopDecl>();
                 var arguments = new ArrayList<PbsAst.TypeRef>();
@@ -1443,7 +1462,8 @@ public final class PbsGenericInstantiation {
                                 "Generic overload signatures collapse in " + i.name(),
                                 i.span());
                 }
-                return new PbsAst.IdentifierExpr(group, i.span());
+                return new PbsAst.IdentifierExpr(
+                        group, ReadOnlyList.empty(), false, i.span(), i.authoredName());
             }
             if (e instanceof PbsAst.IdentifierExpr i
                     && !i.applied()
@@ -1544,7 +1564,9 @@ public final class PbsGenericInstantiation {
                             ReadOnlyList.wrap(arguments),
                             null,
                             false,
-                            n.span());
+                            n.typeNameSpan(),
+                            n.span(),
+                            n.authoredTypeName());
                 }
             }
             return super.expression(e, expected);

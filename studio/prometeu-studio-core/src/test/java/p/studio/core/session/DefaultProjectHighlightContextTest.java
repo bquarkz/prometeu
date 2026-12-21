@@ -1,0 +1,575 @@
+package p.studio.core.session;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.project.*;
+import p.studio.api.project.ProjectGroupCoordinates;
+import p.studio.api.session.ProjectHighlightSourceRole;
+import p.studio.api.session.ProjectHighlightView;
+import p.studio.document.api.DocumentKey;
+import p.studio.document.api.DocumentOrigin;
+import p.studio.document.api.DocumentPublisher;
+import p.studio.document.impl.DefaultDocumentSession;
+import p.studio.document.impl.FileDraftStore;
+import p.vfs.impl.LocalVfs;
+
+final class DefaultProjectHighlightContextTest {
+    @Test
+    void invalidatesOpenBufferAndObservedClosedFile(@TempDir Path temporary) throws Exception {
+        temporary = temporary.toRealPath();
+        var root = Files.createDirectory(temporary.resolve("project"));
+        Files.writeString(root.resolve("main.pbs"), "main");
+        Files.writeString(root.resolve("other.pbs"), "other");
+        Files.writeString(root.resolve("asset.json"), "first");
+        Files.createDirectory(root.resolve(".git"));
+        try (var large = new RandomAccessFile(root.resolve(".git/large.bin").toFile(), "rw")) {
+            large.setLength(256L * 1024 * 1024);
+        }
+        boolean linkCreated;
+        try {
+            Files.createSymbolicLink(root.resolve("unrelated-link"), Path.of("missing"));
+            linkCreated = true;
+        } catch (UnsupportedOperationException | IOException | SecurityException unavailable) {
+            linkCreated = false;
+        }
+        var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
+        try (var vfs = LocalVfs.open(root);
+                var docs =
+                        new DefaultDocumentSession(
+                                Map.of(
+                                        "project",
+                                        new DocumentOrigin(
+                                                vfs,
+                                                false,
+                                                (DocumentPublisher)
+                                                        Proxy.newProxyInstance(
+                                                                getClass().getClassLoader(),
+                                                                new Class<?>[] {
+                                                                    DocumentPublisher.class
+                                                                },
+                                                                (proxy, method, args) -> {
+                                                                    throw new UnsupportedOperationException();
+                                                                }),
+                                                path -> {})),
+                                new FileDraftStore(temporary.resolve("drafts")))) {
+            var adapter = new ProjectDocumentAdapter(docs, () -> () -> {}, null);
+            var sdkText = new AtomicReference<>("sdk one");
+            var failSecondSdk = new AtomicBoolean(true);
+            var failOther = new AtomicBoolean(true);
+            var failMain = new AtomicBoolean(false);
+            var sdkListener = new AtomicReference<Runnable>();
+            var sdkReleased = new CountDownLatch(1);
+            var observeEntered = new CountDownLatch(1);
+            var releaseObserve = new CountDownLatch(1);
+            var lateLeaseClosed = new CountDownLatch(1);
+            var scanEntered = new CountDownLatch(1);
+            var releaseScan = new CountDownLatch(1);
+            var blockSdkScan = new AtomicBoolean();
+            var blockedScanReads = new AtomicInteger();
+            var staleScanEntered = new CountDownLatch(1);
+            var releaseStaleScan = new CountDownLatch(1);
+            var blockStaleScan = new AtomicBoolean();
+            ProjectSourceReader reader =
+                    new ProjectSourceReader() {
+                        @Override
+                        public AutoCloseable observeInstalled(
+                                InstalledSource source, Runnable changed) {
+                            if (source.sourceId().equals("sdk-blocked")) {
+                                observeEntered.countDown();
+                                boolean waiting = true;
+                                while (waiting) {
+                                    try {
+                                        releaseObserve.await();
+                                        waiting = false;
+                                    } catch (InterruptedException ignored) {
+                                    }
+                                }
+                                return lateLeaseClosed::countDown;
+                            }
+                            sdkListener.set(changed);
+                            return () -> {
+                                sdkListener.compareAndSet(changed, null);
+                                sdkReleased.countDown();
+                            };
+                        }
+
+                        @Override
+                        public Result read(Request request, BooleanSupplier cancelled) {
+                            try {
+                                if (request instanceof InstalledSource installed) {
+                                    if (installed.sourceId().equals("sdk-id")
+                                            && blockStaleScan.compareAndSet(true, false)) {
+                                        staleScanEntered.countDown();
+                                        releaseStaleScan.await();
+                                    }
+                                    if (installed.sourceId().equals("sdk-second")
+                                            && blockSdkScan.get()) {
+                                        blockedScanReads.incrementAndGet();
+                                        scanEntered.countDown();
+                                        releaseScan.await();
+                                    }
+                                    if (installed.sourceId().equals("sdk-second")
+                                            && failSecondSdk.get())
+                                        return new Problem(Issue.READ_FAILED);
+                                    return new Snapshot(
+                                            installed.sourceId(),
+                                            "sdk/math.pbs",
+                                            Origin.SDK,
+                                            "pbs",
+                                            sdkText.get(),
+                                            new Format(
+                                                    false,
+                                                    LineEndings.NONE,
+                                                    false,
+                                                    "",
+                                                    sdkText.get().length()));
+                                }
+                                var id = ((SolutionSource) request).sourceId();
+                                if ((id.equals("other.pbs") && failOther.get())
+                                        || (id.equals("main.pbs") && failMain.get()))
+                                    return new Problem(Issue.READ_FAILED);
+                                var text = Files.readString(root.resolve(id));
+                                return new Snapshot(
+                                        id,
+                                        id,
+                                        Origin.PROJECT,
+                                        "pbs",
+                                        text,
+                                        new Format(
+                                                false, LineEndings.NONE, false, "", text.length()));
+                            } catch (Exception failure) {
+                                return new Problem(Issue.READ_FAILED);
+                            }
+                        }
+                    };
+            var role =
+                    new ProjectSolution.Participation(
+                            "game",
+                            Set.of(ProjectSolution.RootRole.SOURCE),
+                            false,
+                            Optional.of(ProjectSolution.SourceRole.SOURCE));
+            ProjectSolution solution =
+                    cancelled ->
+                            new ProjectSolution.Snapshot(
+                                    Optional.empty(),
+                                    "game",
+                                    ProjectSolution.State.COMPLETE,
+                                    List.of(),
+                                    List.of(
+                                            new ProjectSolution.Group(
+                                                    "root",
+                                                    Optional.empty(),
+                                                    "game",
+                                                    ProjectSolution.GroupKind.UNIT,
+                                                    ProjectSolution.GroupPresentation.ROOT_CONTENTS,
+                                                    Optional.of(
+                                                            new ProjectGroupCoordinates(
+                                                                    "game", List.of())))),
+                                    List.of(
+                                            new ProjectSolution.Occurrence(
+                                                    Optional.of("root"),
+                                                    new ProjectSolution.Source(
+                                                            "main.pbs", "main.pbs", "main.pbs"),
+                                                    List.of(role)),
+                                            new ProjectSolution.Occurrence(
+                                                    Optional.of("root"),
+                                                    new ProjectSolution.Source(
+                                                            "other.pbs", "other.pbs", "other.pbs"),
+                                                    List.of(role))),
+                                    List.of(),
+                                    Optional.empty());
+            var catalogue =
+                    new AtomicReference<>(
+                            new ProjectBundledSources.Snapshot(
+                                    new ProjectBundledSources.Selection(
+                                            "pbs", 1, ProjectTarget.Game),
+                                    List.of()));
+            ProjectBundledSources bundle = cancelled -> catalogue.get();
+            var source =
+                    (ProjectSourceReader.Snapshot)
+                            reader.read(
+                                    new ProjectSourceReader.SolutionSource("main.pbs"),
+                                    () -> false);
+            var prepared =
+                    new ProjectDocumentAdmission(
+                            adapter,
+                            source,
+                            docs.openForAdmission(
+                                    new DocumentKey("project", Path.of("main.pbs")), () -> false));
+            var pauseListener = new AtomicBoolean();
+            var listenerEntered = new CountDownLatch(1);
+            var releaseListener = new CountDownLatch(1);
+            prepared.document()
+                    .observe(ignored -> {
+                        if (!pauseListener.get()) return;
+                        listenerEntered.countDown();
+                        try {
+                            releaseListener.await();
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    });
+            var editor = adapter.open(prepared);
+            failMain.set(true);
+            try (var context =
+                    new DefaultProjectHighlightContext(
+                            project, adapter, solution, bundle, reader)) {
+                var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> captured;
+                do {
+                    captured = context.capture(editor.snapshot(), () -> false);
+                    if (captured.isEmpty()) Thread.sleep(10);
+                } while (captured.isEmpty() && System.nanoTime() < deadline);
+                var first = captured.orElseThrow();
+                assertTrue(context.isCurrent(first));
+                assertFalse(first.availability().projectComplete());
+                assertTrue(first.availability().missingSources().contains("other.pbs"));
+                assertTrue(first.availability().missingSources().contains("main.pbs"));
+                assertEquals("main", first.targetSource().text());
+                assertEquals("game", first.targetSource().moduleProject());
+                assertEquals(ProjectHighlightSourceRole.SOURCE, first.targetSource().role());
+                assertTrue(
+                        first.sources().stream().anyMatch(item -> item.name().equals("main.pbs")));
+                failOther.set(false);
+                failMain.set(false);
+                var recoveryDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> recovered;
+                do {
+                    recovered = context.capture(editor.snapshot(), () -> false);
+                    if (recovered.isPresent() && !recovered.get().availability().projectComplete())
+                        recovered = Optional.empty();
+                    if (recovered.isEmpty()) Thread.sleep(10);
+                } while (recovered.isEmpty() && System.nanoTime() < recoveryDeadline);
+                assertTrue(recovered.isPresent());
+                assertFalse(context.isCurrent(first));
+                var beforeAssetChange = recovered.orElseThrow();
+                var oldInputs = beforeAssetChange.projectInputs().orElseThrow();
+                var unregistered = new AtomicBoolean();
+                var registration = oldInputs.onClose(() -> unregistered.set(true));
+                registration.close();
+                assertFalse(unregistered.get());
+                var sessionClosed = new AtomicBoolean();
+                oldInputs.onClose(() -> sessionClosed.set(true));
+                assertTrue(oldInputs.files().contains(Path.of(".git/large.bin")));
+                if (linkCreated)
+                    assertTrue(oldInputs.symbolicLinks().contains(Path.of("unrelated-link")));
+                assertEquals(
+                        "first",
+                        new String(oldInputs.read(Path.of("asset.json")), StandardCharsets.UTF_8));
+                Files.writeString(root.resolve("asset.json"), "second");
+                vfs.refresh();
+                assertFalse(context.isCurrent(beforeAssetChange));
+                assertThrows(IOException.class, () -> oldInputs.read(Path.of("asset.json")));
+                Optional<ProjectHighlightView> afterAssetChange;
+                var assetDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                do {
+                    afterAssetChange = context.capture(editor.snapshot(), () -> false);
+                    if (afterAssetChange.isEmpty()) Thread.sleep(10);
+                } while (afterAssetChange.isEmpty() && System.nanoTime() < assetDeadline);
+                var initial = afterAssetChange.orElseThrow();
+                var newInputs = initial.projectInputs().orElseThrow();
+                assertEquals(oldInputs.sessionIdentity(), newInputs.sessionIdentity());
+                assertNotEquals(oldInputs.identity(), newInputs.identity());
+                assertEquals(
+                        "second",
+                        new String(newInputs.read(Path.of("asset.json")), StandardCharsets.UTF_8));
+                var analysisStarted = new CountDownLatch(1);
+                var finishAnalysis = new CountDownLatch(1);
+                var staleResult =
+                        CompletableFuture.supplyAsync(() -> {
+                            analysisStarted.countDown();
+                            try {
+                                finishAnalysis.await();
+                            } catch (InterruptedException e) {
+                                throw new RuntimeException(e);
+                            }
+                            return context.isCurrent(initial);
+                        });
+                assertTrue(analysisStarted.await(5, TimeUnit.SECONDS));
+                pauseListener.set(true);
+                var editing = CompletableFuture.runAsync(() -> editor.replace(0, 0, 0, "dirty "));
+                assertTrue(listenerEntered.await(5, TimeUnit.SECONDS));
+                try {
+                    assertFalse(
+                            CompletableFuture.supplyAsync(() -> context.isCurrent(initial))
+                                    .get(1, TimeUnit.SECONDS));
+                } finally {
+                    pauseListener.set(false);
+                    releaseListener.countDown();
+                }
+                editing.get(5, TimeUnit.SECONDS);
+                finishAnalysis.countDown();
+                assertFalse(staleResult.get(5, TimeUnit.SECONDS));
+                var changed = new CountDownLatch(1);
+                try (var observation = context.observe(changed::countDown)) {
+                    catalogue.set(
+                            new ProjectBundledSources.Snapshot(
+                                    catalogue.get().selection(),
+                                    List.of(
+                                            new ProjectBundledSources.Root(
+                                                    ProjectBundledSources.Family.SDK,
+                                                    ProjectBundledSources.State.AVAILABLE,
+                                                    List.of(
+                                                            new ProjectBundledSources.Module(
+                                                                    "math",
+                                                                    List.of("math"),
+                                                                    List.of(
+                                                                            new ProjectBundledSources
+                                                                                    .Source(
+                                                                                    "sdk-id",
+                                                                                    "math.pbs",
+                                                                                    ProjectBundledSources
+                                                                                            .Role
+                                                                                            .SOURCE)))),
+                                                    Optional.empty()))));
+                    assertTrue(changed.await(5, TimeUnit.SECONDS));
+                }
+                assertFalse(context.isCurrent(first));
+                var sdkDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> withSdk;
+                do {
+                    withSdk = context.capture(editor.snapshot(), () -> false);
+                    if (withSdk.isPresent()
+                            && withSdk.get().sources().stream()
+                                    .noneMatch(item -> item.text().equals("sdk one")))
+                        withSdk = Optional.empty();
+                    if (withSdk.isEmpty()) Thread.sleep(10);
+                } while (withSdk.isEmpty() && System.nanoTime() < sdkDeadline);
+                var beforeSdkChange = withSdk.orElseThrow();
+                assertTrue(
+                        beforeSdkChange.sources().stream()
+                                .anyMatch(item -> item.text().equals("sdk one")));
+                sdkText.set("sdk two");
+                sdkListener.get().run();
+                assertFalse(context.isCurrent(beforeSdkChange));
+                var updated = editor.replace(1, 0, 0, "new ");
+                assertFalse(context.isCurrent(first));
+                var nextDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> next;
+                do {
+                    next = context.capture(updated, () -> false);
+                    if (next.isEmpty()) Thread.sleep(10);
+                } while (next.isEmpty() && System.nanoTime() < nextDeadline);
+                var second = next.orElseThrow();
+                assertTrue(
+                        second.sources().stream().anyMatch(item -> item.text().equals("sdk two")));
+                Files.writeString(root.resolve("other.pbs"), "changed");
+                vfs.refresh();
+                assertFalse(context.isCurrent(second));
+                blockSdkScan.set(true);
+                catalogue.set(
+                        new ProjectBundledSources.Snapshot(
+                                catalogue.get().selection(),
+                                List.of(
+                                        new ProjectBundledSources.Root(
+                                                ProjectBundledSources.Family.SDK,
+                                                ProjectBundledSources.State.UNAVAILABLE,
+                                                catalogue.get().roots().getFirst().modules(),
+                                                Optional.empty()))));
+                assertTrue(sdkReleased.await(5, TimeUnit.SECONDS));
+                var unavailableDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> withoutSdk;
+                do {
+                    withoutSdk = context.capture(editor.snapshot(), () -> false);
+                    if (withoutSdk.isEmpty()) Thread.sleep(10);
+                } while (withoutSdk.isEmpty() && System.nanoTime() < unavailableDeadline);
+                var available = withoutSdk.orElseThrow();
+                assertTrue(
+                        available.sources().stream()
+                                .anyMatch(item -> item.name().equals("main.pbs")));
+                assertTrue(
+                        available.sources().stream()
+                                .noneMatch(item -> item.origin().equals("SDK")));
+                catalogue.set(
+                        new ProjectBundledSources.Snapshot(
+                                catalogue.get().selection(),
+                                List.of(
+                                        new ProjectBundledSources.Root(
+                                                ProjectBundledSources.Family.SDK,
+                                                ProjectBundledSources.State.AVAILABLE,
+                                                catalogue.get().roots().getFirst().modules(),
+                                                Optional.empty()))));
+                var reactivationDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> reactivated;
+                do {
+                    reactivated = context.capture(editor.snapshot(), () -> false);
+                    if (reactivated.isPresent()
+                            && reactivated.get().sources().stream()
+                                    .noneMatch(item -> item.origin().equals("SDK")))
+                        reactivated = Optional.empty();
+                    if (reactivated.isEmpty()) Thread.sleep(10);
+                } while (reactivated.isEmpty() && System.nanoTime() < reactivationDeadline);
+                assertTrue(reactivated.isPresent());
+                assertNotNull(sdkListener.get());
+                var invalidations = new AtomicInteger();
+                try (var observation = context.observe(invalidations::incrementAndGet)) {
+                    sdkListener.get().run();
+                    sdkListener.get().run();
+                    assertEquals(1, invalidations.get());
+                }
+                catalogue.set(
+                        new ProjectBundledSources.Snapshot(
+                                catalogue.get().selection(),
+                                List.of(
+                                        new ProjectBundledSources.Root(
+                                                ProjectBundledSources.Family.SDK,
+                                                ProjectBundledSources.State.AVAILABLE,
+                                                List.of(
+                                                        new ProjectBundledSources.Module(
+                                                                "math",
+                                                                List.of("math"),
+                                                                List.of(
+                                                                        new ProjectBundledSources
+                                                                                .Source(
+                                                                                "sdk-id",
+                                                                                "math.pbs",
+                                                                                ProjectBundledSources
+                                                                                        .Role
+                                                                                        .SOURCE),
+                                                                        new ProjectBundledSources
+                                                                                .Source(
+                                                                                "sdk-second",
+                                                                                "other.pbs",
+                                                                                ProjectBundledSources
+                                                                                        .Role
+                                                                                        .SOURCE)))),
+                                                Optional.empty()))));
+                assertTrue(scanEntered.await(5, TimeUnit.SECONDS));
+                var editedDuringScan = editor.replace(editor.snapshot().revision(), 0, 0, "x");
+                var scanPublished = new CountDownLatch(1);
+                try (var observation = context.observe(scanPublished::countDown)) {
+                    releaseScan.countDown();
+                    assertTrue(scanPublished.await(5, TimeUnit.SECONDS));
+                    assertEquals(1, blockedScanReads.get());
+                    var capturedDuringScan =
+                            context.capture(editedDuringScan, () -> false).orElseThrow();
+                    assertTrue(capturedDuringScan.targetSource().text().startsWith("x"));
+                }
+                blockSdkScan.set(false);
+                var incompleteDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> incomplete;
+                do {
+                    incomplete = context.capture(editor.snapshot(), () -> false);
+                    if (incomplete.isPresent()
+                            && !incomplete
+                                    .get()
+                                    .availability()
+                                    .missingSources()
+                                    .contains("sdk-second")) incomplete = Optional.empty();
+                    if (incomplete.isEmpty()) Thread.sleep(10);
+                } while (incomplete.isEmpty() && System.nanoTime() < incompleteDeadline);
+                assertTrue(
+                        incomplete.orElseThrow().sources().stream()
+                                .anyMatch(item -> item.name().equals("main.pbs")));
+                assertFalse(incomplete.orElseThrow().availability().familyComplete().get("SDK"));
+                assertTrue(
+                        incomplete.orElseThrow().sources().stream()
+                                .anyMatch(item -> item.origin().equals("SDK")));
+                assertFalse(incomplete.orElseThrow().availability().complete());
+                failSecondSdk.set(false);
+                var retryDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                Optional<ProjectHighlightView> retried;
+                do {
+                    retried = context.capture(editor.snapshot(), () -> false);
+                    if (retried.isPresent()
+                            && retried.get().sources().stream()
+                                            .filter(item -> item.origin().equals("SDK"))
+                                            .count()
+                                    != 2) retried = Optional.empty();
+                    if (retried.isEmpty()) Thread.sleep(10);
+                } while (retried.isEmpty() && System.nanoTime() < retryDeadline);
+                var beforeClose = retried.orElseThrow();
+                assertTrue(context.isCurrent(beforeClose));
+                blockStaleScan.set(true);
+                sdkListener.get().run();
+                assertTrue(staleScanEntered.await(5, TimeUnit.SECONDS));
+                Files.writeString(root.resolve("asset.json"), "third");
+                vfs.refresh();
+                releaseStaleScan.countDown();
+                Optional<ProjectHighlightView> afterStaleScan;
+                var staleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                do {
+                    afterStaleScan = context.capture(editor.snapshot(), () -> false);
+                    if (afterStaleScan.isEmpty()) Thread.sleep(10);
+                } while (afterStaleScan.isEmpty() && System.nanoTime() < staleDeadline);
+                var freshInputs = afterStaleScan.orElseThrow().projectInputs().orElseThrow();
+                assertEquals(
+                        "third",
+                        new String(
+                                freshInputs.read(Path.of("asset.json")), StandardCharsets.UTF_8));
+                beforeClose = afterStaleScan.orElseThrow();
+                adapter.forgetClosedBindings();
+                assertTrue(context.isCurrent(beforeClose));
+                ((ProjectDocumentBinding) editor)
+                        .bindSource(
+                                new ProjectSourceReader.Snapshot(
+                                        "changed-id",
+                                        source.path(),
+                                        source.origin(),
+                                        source.languageId(),
+                                        source.text(),
+                                        source.format(),
+                                        source.revision()));
+                assertFalse(context.isCurrent(beforeClose));
+                ((ProjectDocumentBinding) editor).bindSource(source);
+                var rebound = context.capture(editor.snapshot(), () -> false).orElseThrow();
+                assertTrue(context.isCurrent(rebound));
+                var removed = new CountDownLatch(1);
+                try (var observation = context.observe(removed::countDown)) {
+                    adapter.forgetBindings(Set.of(prepared.document()));
+                    assertTrue(removed.await(1, TimeUnit.SECONDS));
+                }
+                assertFalse(context.isCurrent(rebound));
+                assertTrue(editor.close(editor.snapshot().revision(), true));
+                catalogue.set(
+                        new ProjectBundledSources.Snapshot(
+                                catalogue.get().selection(),
+                                List.of(
+                                        new ProjectBundledSources.Root(
+                                                ProjectBundledSources.Family.SDK,
+                                                ProjectBundledSources.State.AVAILABLE,
+                                                List.of(
+                                                        new ProjectBundledSources.Module(
+                                                                "late",
+                                                                List.of("late"),
+                                                                List.of(
+                                                                        new ProjectBundledSources
+                                                                                .Source(
+                                                                                "sdk-blocked",
+                                                                                "late.pbs",
+                                                                                ProjectBundledSources
+                                                                                        .Role
+                                                                                        .SOURCE)))),
+                                                Optional.empty()))));
+                assertTrue(observeEntered.await(5, TimeUnit.SECONDS));
+                context.close();
+                releaseObserve.countDown();
+                assertTrue(lateLeaseClosed.await(5, TimeUnit.SECONDS));
+                assertTrue(sessionClosed.get());
+                assertFalse(unregistered.get());
+                var alreadyClosed = new AtomicBoolean();
+                oldInputs.onClose(() -> alreadyClosed.set(true));
+                assertTrue(alreadyClosed.get());
+            }
+        }
+    }
+}

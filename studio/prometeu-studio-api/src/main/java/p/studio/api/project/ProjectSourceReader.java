@@ -7,9 +7,36 @@ import p.studio.api.session.ProjectLanguageService.ViewPresentation;
 
 /** Session-owned, read-only opening of sources selected in Code. */
 @FunctionalInterface
-public interface ProjectSourceReader {
+public interface ProjectSourceReader extends AutoCloseable {
+    /** Observes changes to an installed member; the callback may run on a worker. */
+    default AutoCloseable observeInstalled(InstalledSource source, Runnable changed) {
+        return () -> {};
+    }
+
+    /** Checks whether an installed snapshot is still the latest observed version. */
+    default boolean isCurrentInstalled(InstalledSource source, SourceRevision revision) {
+        return false;
+    }
+
+    /** Publishes only if the installed version is still current. */
+    default boolean publishCurrentInstalled(
+            InstalledSource source, SourceRevision revision, Runnable publish) {
+        return false;
+    }
+
+    @Override
+    default void close() {}
+
     /** Performs blocking I/O. Call off the UI thread and propagate cancellation. */
     Result read(Request request, BooleanSupplier cancelled);
+
+    /** Reads installed catalogue members together on a worker. */
+    default java.util.Map<String, Result> readInstalledBatch(
+            java.util.Collection<String> ids, BooleanSupplier cancelled) {
+        var result = new java.util.LinkedHashMap<String, Result>();
+        for (var id : ids) result.put(id, read(new InstalledSource(id), cancelled));
+        return java.util.Map.copyOf(result);
+    }
 
     /** Opens text with optional presentation prepared on the same worker. */
     default Prepared readPrepared(Request request, BooleanSupplier cancelled) {
@@ -90,8 +117,24 @@ public interface ProjectSourceReader {
     sealed interface Result permits Snapshot, Problem {}
 
     record Snapshot(
-            String id, String path, Origin origin, String languageId, String text, Format format)
+            String id,
+            String path,
+            Origin origin,
+            String languageId,
+            String text,
+            Format format,
+            Optional<SourceRevision> revision)
             implements Result {
+        public Snapshot(
+                String id,
+                String path,
+                Origin origin,
+                String languageId,
+                String text,
+                Format format) {
+            this(id, path, origin, languageId, text, format, Optional.empty());
+        }
+
         public Snapshot {
             Objects.requireNonNull(id);
             Objects.requireNonNull(path);
@@ -99,6 +142,7 @@ public interface ProjectSourceReader {
             Objects.requireNonNull(languageId);
             Objects.requireNonNull(text);
             Objects.requireNonNull(format);
+            Objects.requireNonNull(revision);
         }
     }
 

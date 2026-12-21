@@ -1,0 +1,59 @@
+package p.studio.language.composition;
+
+import java.util.Optional;
+import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendDiagnosticProvider;
+import p.studio.compiler.services.FrontendHighlightProvider;
+import p.studio.compiler.services.FrontendLexicalScanner;
+import p.studio.language.api.LanguageProvider;
+import p.studio.language.internal.FrontendLanguageProvider;
+import p.studio.language.spi.FrontendDiagnosticRunner;
+
+/** Composes a language capability from a compiler frontend's neutral scanner. */
+public final class FrontendLanguages {
+    private FrontendLanguages() {}
+
+    public static LanguageProvider provider(String id, FrontendLexicalScanner scanner) {
+        return new FrontendLanguageProvider(id, scanner);
+    }
+
+    public static LanguageProvider provider(String id, Optional<FrontendLexicalScanner> scanner) {
+        return new FrontendLanguageProvider(id, scanner);
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter) {
+        return new FrontendLanguageProvider(
+                id, scanner, highlighter, FrontendSemanticPresentationSpec.empty());
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics) {
+        return new FrontendLanguageProvider(id, scanner, highlighter, presentation, diagnostics);
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner) {
+        return new FrontendLanguageProvider(
+                id, scanner, highlighter, presentation, diagnostics, runner);
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation) {
+        return new FrontendLanguageProvider(id, scanner, highlighter, presentation);
+    }
+}

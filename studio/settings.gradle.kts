@@ -14,8 +14,6 @@ include("prometeu-arena-contracts")
 include("prometeu-packer:prometeu-packer-api")
 include("prometeu-packer:prometeu-packer-v1")
 
-include("prometeu-lsp:prometeu-lsp-api")
-include("prometeu-lsp:prometeu-lsp-v1")
 
 include("prometeu-compiler:frontends:prometeu-frontend-pbs")
 include("prometeu-compiler:prometeu-compiler-core")
@@ -25,9 +23,12 @@ include("prometeu-compiler:prometeu-frontend-api")
 include("prometeu-compiler:prometeu-frontend-registry")
 include("prometeu-compiler:prometeu-irbackend-protobuf")
 
+include("prometeu-studio-language-intelligence")
+include("prometeu-studio-document")
 include("prometeu-studio-api")
 include("prometeu-studio-core")
 include("prometeu-studio-ui-javafx")
+include("prometeu-studio-ui-editor")
 
 include("prometeu-app")
 

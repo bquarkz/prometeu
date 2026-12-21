@@ -234,8 +234,11 @@ public final class FileProjectData implements ProjectData {
                 references.editors().files().stream()
                         .filter(f -> !f.edits().isEmpty())
                         .forEach(f -> result.add(f.path()));
-        } else if (references.status() != ProjectLanguageService.RenameStatus.UNSUPPORTED)
-            throw new IllegalStateException(references.message());
+        } else {
+            // PLAN-17: reference analysis must fail closed until its replacement exists.
+            throw new IllegalStateException(
+                    "Asset reference analysis unavailable: " + references.message());
+        }
         return List.copyOf(result);
     }
 }

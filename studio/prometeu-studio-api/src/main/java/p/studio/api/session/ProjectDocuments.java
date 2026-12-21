@@ -1,5 +1,6 @@
 package p.studio.api.session;
 
+import java.io.IOException;
 import java.text.Normalizer;
 import java.util.Comparator;
 import java.util.List;
@@ -7,11 +8,18 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionStage;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import p.studio.api.project.ProjectSourceReader;
 
 /** One session's editable project files. File reads and saves run on a worker. */
 public interface ProjectDocuments {
+    /** Supplies explicit UI approval for line-ending conversions during automation handoff. */
+    default void setHandoffConversionConfirmation(
+            Function<List<String>, CompletionStage<Boolean>> confirmation) {}
+
     default Optional<ProjectDocumentRecovery> recovery() {
         return Optional.empty();
     }
@@ -19,7 +27,11 @@ public interface ProjectDocuments {
     sealed interface Preparation permits Prepared, Problem {}
 
     /** Opaque admission scoped to the session that prepared it. */
-    non-sealed interface Prepared extends Preparation {}
+    non-sealed interface Prepared extends Preparation, AutoCloseable {
+        /** Releases an unused admission; harmless after it has been opened. */
+        @Override
+        default void close() {}
+    }
 
     record Problem(String message) implements Preparation {}
 
@@ -51,10 +63,19 @@ public interface ProjectDocuments {
     record WorkspaceEdit(
             List<Document> documents,
             List<WorkspaceFileEdit> files,
+            List<WorkspaceFileEdit> persistedFiles,
             WorkspaceEditValidation validation) {
+        public WorkspaceEdit(
+                List<Document> documents,
+                List<WorkspaceFileEdit> files,
+                WorkspaceEditValidation validation) {
+            this(documents, files, List.of(), validation);
+        }
+
         public WorkspaceEdit {
             documents = List.copyOf(documents);
             files = List.copyOf(files);
+            persistedFiles = List.copyOf(persistedFiles);
             Objects.requireNonNull(validation);
         }
     }
@@ -86,7 +107,8 @@ public interface ProjectDocuments {
         CONFLICT,
         UNSUPPORTED,
         CANCELLED,
-        FAILED
+        FAILED,
+        UNCERTAIN
     }
 
     record WorkspaceEditResult(
@@ -98,6 +120,11 @@ public interface ProjectDocuments {
         public boolean success() {
             return status == WorkspaceEditStatus.APPLIED;
         }
+    }
+
+    /** Whether interactive semantic workspace edits are available. */
+    default boolean supportsWorkspaceEdits() {
+        return false;
     }
 
     /** Captures the exact writable target baselines on a worker without opening editors. */
@@ -123,6 +150,15 @@ public interface ProjectDocuments {
                 WorkspaceEditStatus.UNSUPPORTED,
                 "Resource transactions are unavailable",
                 List.of());
+    }
+
+    /** Publishes a resource edit with the locations needed to review an uncertain result. */
+    default WorkspaceEditResult publishResourceEdit(
+            WorkspaceEditPreview preview,
+            ResourceEditContext context,
+            BooleanSupplier cancelled,
+            Runnable publication) {
+        return publishResourceEdit(preview, cancelled, publication);
     }
 
     /** Creates an editable, unbound document without performing filesystem I/O. */
@@ -230,6 +266,70 @@ public interface ProjectDocuments {
         return unsupportedFileOperation();
     }
 
+    /** A worker-observed unresolved publication requiring explicit review. */
+    interface FileIntentReview {
+        String operation();
+
+        String path();
+
+        Optional<ProjectSourceReader.Snapshot> current();
+
+        default Optional<UUID> transactionId() {
+            return Optional.empty();
+        }
+
+        default List<String> resourcePaths() {
+            return List.of();
+        }
+
+        default List<String> sourcePaths() {
+            return List.of();
+        }
+
+        default List<String> resourceObservedEntries() {
+            return List.of();
+        }
+
+        default Optional<String> resourceLabel() {
+            return Optional.empty();
+        }
+
+        default Optional<String> destinationPath() {
+            return Optional.empty();
+        }
+
+        default Optional<ProjectSourceReader.Snapshot> destinationCurrent() {
+            return Optional.empty();
+        }
+    }
+
+    /** Returns reviewable intents. Unreadable observations must remain unresolved. */
+    default List<FileIntentReview> reviewFileIntents(BooleanSupplier cancelled) throws IOException {
+        return List.of();
+    }
+
+    /** Accepts a reviewed relocation without replaying its filesystem operation. */
+    default FileResult resolveFileRelocation(FileIntentReview review, BooleanSupplier cancelled) {
+        return unsupportedFileOperation();
+    }
+
+    /** Retries only in-memory adoption of a committed resource transaction. */
+    default WorkspaceEditResult retryResourceAdoption(
+            UUID transactionId, BooleanSupplier cancelled) {
+        return new WorkspaceEditResult(
+                WorkspaceEditStatus.UNSUPPORTED, "Resource adoption is unavailable", List.of());
+    }
+
+    /** Retries adoption of an already committed relocation without repeating the file operation. */
+    default FileResult retryFileRelocation(String previousPath, BooleanSupplier cancelled) {
+        return unsupportedFileOperation();
+    }
+
+    /** Accepts a reviewed state only if the current filesystem observation is unchanged. */
+    default boolean resolveFileIntent(FileIntentReview review, BooleanSupplier cancelled) {
+        return false;
+    }
+
     private static FileResult unsupportedFileOperation() {
         return new FileResult(
                 SaveStatus.UNSUPPORTED,
@@ -330,8 +430,40 @@ public interface ProjectDocuments {
     interface Editor {
         Document snapshot();
 
+        /** Whether reconciliation temporarily blocks editing without closing this editor. */
+        default boolean editingBlocked() {
+            return false;
+        }
+
+        /** Whether the backing source is currently unavailable. */
+        default boolean sourceUnavailable() {
+            return false;
+        }
+
+        /** Whether continuous filesystem observation is currently degraded. */
+        default boolean observationDegraded() {
+            return false;
+        }
+
+        /** Atomically observes accepted text changes, when provided by the backing document. */
+        default Optional<ProjectTextObservation> observeTextChanges(
+                Consumer<ProjectTextChange> listener) {
+            return Optional.empty();
+        }
+
+        /** Registers a change signal. The returned action removes the listener. */
+        default Runnable observe(Runnable listener) {
+            return () -> {};
+        }
+
         default Optional<ProjectDocumentRecovery.Conflict> recoveryConflict() {
             return Optional.empty();
+        }
+
+        /** Revalidates the observed disk version and either loads it or keeps the draft. */
+        default boolean resolveDiskConflict(
+                int expectedRevision, boolean loadDisk, BooleanSupplier cancelled) {
+            return false;
         }
 
         /** Accepts a review for the exact recovered revision before saving a separate copy. */
@@ -342,8 +474,19 @@ public interface ProjectDocuments {
         /** Replaces a UTF-16 range using LF editor coordinates. */
         Document replace(int expectedRevision, int start, int end, String inserted);
 
+        /** Whether saving this revision requires approval to normalize line endings to LF. */
+        default boolean conversionRequired() {
+            return false;
+        }
+
         /** Saves exactly the requested revision if the disk baseline still matches. */
         SaveResult save(int expectedRevision, BooleanSupplier cancelled);
+
+        /** Saves after explicit approval of any required line-ending conversion. */
+        default SaveResult save(
+                int expectedRevision, boolean approveConversion, BooleanSupplier cancelled) {
+            return save(expectedRevision, cancelled);
+        }
 
         /**
          * Publishes an unbound draft exclusively at a new project-relative destination, on a
@@ -352,6 +495,15 @@ public interface ProjectDocuments {
         default SaveResult saveAs(
                 int expectedRevision, String relativePath, BooleanSupplier cancelled) {
             return new SaveResult(SaveStatus.UNSUPPORTED, "Save As is unavailable");
+        }
+
+        /** Saves a copy after explicit approval of any required line-ending conversion. */
+        default SaveResult saveAs(
+                int expectedRevision,
+                String relativePath,
+                boolean approveConversion,
+                BooleanSupplier cancelled) {
+            return saveAs(expectedRevision, relativePath, cancelled);
         }
 
         /** A first publication that must be reconciled before choosing another destination. */

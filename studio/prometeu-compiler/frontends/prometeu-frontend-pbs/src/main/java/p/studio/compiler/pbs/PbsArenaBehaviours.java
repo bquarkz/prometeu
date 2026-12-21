@@ -16,7 +16,7 @@ import java.util.Properties;
 import java.util.TreeMap;
 import p.studio.AppMode;
 import p.studio.api.project.ArenaBehaviourProvider;
-import p.studio.compiler.PBSDefinitions;
+import p.studio.compiler.PbsDefinitions;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
@@ -36,6 +36,36 @@ public final class PbsArenaBehaviours implements ArenaBehaviourProvider {
         return "pbs";
     }
 
+    /** Build structural schemas only from the source revisions used by editorial analysis. */
+    public Map<String, Schema> discoverCaptured(
+            java.util.List<p.studio.compiler.services.FrontendSourceDocument> sources) {
+        var modules = new TreeMap<String, Map<String, String>>();
+        for (var source : sources) {
+            if (!"pbs".equalsIgnoreCase(source.languageId()) || source.origin().equals("SDK"))
+                continue;
+            if (source.sourceRole() == p.studio.compiler.services.FrontendSourceRole.UNKNOWN)
+                throw new IllegalArgumentException("Source role is unavailable: " + source.path());
+            if (source.sourceRole() != p.studio.compiler.services.FrontendSourceRole.SOURCE)
+                continue;
+            if (source.moduleProject() == null)
+                throw new IllegalArgumentException(
+                        "Source module is unavailable: " + source.path());
+            boolean core = source.origin().equals("CORE");
+            String module =
+                    "@" + source.moduleProject() + ":" + String.join("/", source.modulePath());
+            var group =
+                    modules.computeIfAbsent(
+                            (core ? "0" : "1") + module, ignored -> new TreeMap<>());
+            if (group.putIfAbsent(source.path().toString(), source.text()) != null)
+                throw new IllegalArgumentException("Duplicate source: " + source.path());
+        }
+        var schemas = new TreeMap<String, Schema>();
+        modules.forEach((key, moduleSources) ->
+                collectModule(
+                        moduleSources, schemas, key.substring(1), Map.of(), key.startsWith("0")));
+        return Collections.unmodifiableMap(schemas);
+    }
+
     @Override
     public Map<String, Schema> discover(Path project, int stdlib, String target) {
         return discover(project, stdlib, target, java.util.List.of());
@@ -49,7 +79,7 @@ public final class PbsArenaBehaviours implements ArenaBehaviourProvider {
                 stdlib,
                 target,
                 dependencies,
-                PBSDefinitions.PBS.getSourceRoots().stream().map(project::resolve).toList());
+                PbsDefinitions.PBS.getSourceRoots().stream().map(project::resolve).toList());
     }
 
     @Override
@@ -75,7 +105,7 @@ public final class PbsArenaBehaviours implements ArenaBehaviourProvider {
                 .map(Map.Entry::getValue)
                 .findFirst()
                 .orElseGet(() ->
-                        PBSDefinitions.PBS.getSourceRoots().stream()
+                        PbsDefinitions.PBS.getSourceRoots().stream()
                                 .map(project::resolve)
                                 .toList());
     }
@@ -92,7 +122,7 @@ public final class PbsArenaBehaviours implements ArenaBehaviourProvider {
         dependencies.forEach(dependency ->
                 collectProject(
                         dependency,
-                        PBSDefinitions.PBS.getSourceRoots().stream()
+                        PbsDefinitions.PBS.getSourceRoots().stream()
                                 .map(dependency::resolve)
                                 .toList(),
                         schemas));

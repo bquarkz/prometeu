@@ -2,6 +2,8 @@ package p.studio.compiler.pbs.parser;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.lexer.PbsLexer;
@@ -9,6 +11,26 @@ import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 
 class PbsBarrelParserTest {
+
+    @Test
+    void barrelParsingObservesCancellation() {
+        var id = new FileId(0);
+        var diagnostics = DiagnosticSink.empty();
+        var tokens = PbsLexer.lex("pub struct Item; pub fn make() -> Item;", id, diagnostics);
+        var checks = new AtomicInteger();
+        assertThrows(
+                CancellationException.class,
+                () ->
+                        PbsBarrelParser.parse(
+                                tokens,
+                                id,
+                                diagnostics,
+                                () -> {
+                                    if (checks.incrementAndGet() == 4)
+                                        throw new CancellationException();
+                                }));
+        assertEquals(4, checks.get());
+    }
 
     @Test
     void parametricArraysAndFunctionsUseTheSharedTypeParser() {

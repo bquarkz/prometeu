@@ -20,10 +20,10 @@ class FrontendRegistryServiceTest {
 
     @Test
     void requireShouldResolveProviderByLanguageId() {
-        final var provider = FrontendRegistryService.require(PBSDefinitions.PBS.getLanguageId());
+        final var provider = FrontendRegistryService.require(PbsDefinitions.PBS.getLanguageId());
 
-        assertEquals(PBSDefinitions.PBS.getLanguageId(), provider.specification().getLanguageId());
-        assertSame(PBSDefinitions.PBS, provider.specification());
+        assertEquals(PbsDefinitions.PBS.getLanguageId(), provider.specification().getLanguageId());
+        assertSame(PbsDefinitions.PBS, provider.specification());
         assertTrue(provider.specification().getBundledSources().isPresent());
     }
 
@@ -42,7 +42,7 @@ class FrontendRegistryServiceTest {
         final var specs = FrontendRegistryService.listFrontendSpecs();
 
         assertEquals(1, specs.size());
-        assertEquals(PBSDefinitions.PBS.getLanguageId(), specs.getFirst().getLanguageId());
+        assertEquals(PbsDefinitions.PBS.getLanguageId(), specs.getFirst().getLanguageId());
     }
 
     @Test
@@ -51,7 +51,7 @@ class FrontendRegistryServiceTest {
 
         assertEquals(1, providers.size());
         assertEquals(
-                PBSDefinitions.PBS.getLanguageId(),
+                PbsDefinitions.PBS.getLanguageId(),
                 providers.getFirst().specification().getLanguageId());
     }
 
@@ -69,7 +69,7 @@ class FrontendRegistryServiceTest {
 
         assertEquals(1, FrontendRegistryService.listProviders().size());
         assertEquals(
-                PBSDefinitions.PBS.getLanguageId(),
+                PbsDefinitions.PBS.getLanguageId(),
                 FrontendRegistryService.listProviders().getFirst().specification().getLanguageId());
     }
 
@@ -97,13 +97,13 @@ class FrontendRegistryServiceTest {
                         IllegalArgumentException.class,
                         () ->
                                 FrontendRegistryService.unregister(
-                                        PBSDefinitions.PBS.getLanguageId()));
+                                        PbsDefinitions.PBS.getLanguageId()));
 
-        assertTrue(thrown.getMessage().contains(PBSDefinitions.PBS.getLanguageId()));
+        assertTrue(thrown.getMessage().contains(PbsDefinitions.PBS.getLanguageId()));
         assertEquals(1, FrontendRegistryService.listProviders().size());
         assertSame(
-                PBSDefinitions.PBS,
-                FrontendRegistryService.require(PBSDefinitions.PBS.getLanguageId())
+                PbsDefinitions.PBS,
+                FrontendRegistryService.require(PbsDefinitions.PBS.getLanguageId())
                         .specification());
     }
 
@@ -115,7 +115,7 @@ class FrontendRegistryServiceTest {
 
         assertEquals(1, FrontendRegistryService.listProviders().size());
         assertEquals(
-                PBSDefinitions.PBS.getLanguageId(),
+                PbsDefinitions.PBS.getLanguageId(),
                 FrontendRegistryService.listProviders().getFirst().specification().getLanguageId());
     }
 

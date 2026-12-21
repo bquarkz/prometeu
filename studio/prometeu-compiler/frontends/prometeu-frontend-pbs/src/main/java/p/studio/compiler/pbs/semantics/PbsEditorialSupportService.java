@@ -5,6 +5,7 @@ import static p.studio.compiler.pbs.semantics.PbsFlowSemanticSupport.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsContractTypes;
@@ -13,6 +14,7 @@ import p.studio.compiler.pbs.PbsFieldDefaults;
 import p.studio.compiler.pbs.PbsGenericInstantiation;
 import p.studio.compiler.pbs.PbsGenericInstantiation.Source;
 import p.studio.compiler.pbs.PbsMixins;
+import p.studio.compiler.pbs.PbsPrimitiveTypes;
 import p.studio.compiler.pbs.PbsSdkCollections;
 import p.studio.compiler.pbs.PbsSourceNames;
 import p.studio.compiler.pbs.PbsStdlibConstruction;
@@ -25,14 +27,13 @@ import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.pbs.parser.PbsParser;
+import p.studio.compiler.services.PbsTypeDependencies;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsEditorialSupportService {
-    private static final Set<String> BUILTIN_TYPE_NAMES =
-            Set.of("int", "long", "float", "bool", "str", "string", "i32", "i64", "f32", "f64");
     private static final List<String> KEYWORDS =
             List.of(
                     "fn",
@@ -185,8 +186,92 @@ public final class PbsEditorialSupportService {
             PbsAst.File ast,
             ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             FESurfaceContext surface) {
-        final var context = buildContext(sourceText, ast, supplementalTopDecls, surface);
-        return offset -> hover(context, offset);
+        return hoverResolver(sourceText, ast, supplementalTopDecls, surface, () -> {});
+    }
+
+    public IntFunction<Optional<PbsEditorialResolvedSymbol>> hoverResolver(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext surface,
+            Runnable check) {
+        return hoverResolver(sourceText, ast, supplementalTopDecls, surface, check, null);
+    }
+
+    public IntFunction<Optional<PbsEditorialResolvedSymbol>> hoverResolver(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext surface,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        final var context =
+                new DocumentContext(sourceText, ast, supplementalTopDecls, surface, check);
+        if (sourceBindings != null) {
+            var bindings =
+                    new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>(
+                            sourceBindings.declarations());
+            var localBindings =
+                    new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>();
+            for (var declaration : ast.topDecls()) {
+                check.run();
+                PbsSourceBindings.add(localBindings, context.topDeclName(declaration), declaration);
+            }
+            bindings.putAll(localBindings);
+            context.model.applySourceBindings(new PbsSourceBindings(bindings), ast);
+        }
+        return offset -> {
+            check.run();
+            Predicate<String> visibleType =
+                    name ->
+                            sourceBindings == null
+                                    || PbsSourceNominalVisibility.isPrimitive(name)
+                                    || context
+                                            .model
+                                            .sourceBindings
+                                            .declarations()
+                                            .getOrDefault(name, java.util.List.of())
+                                            .stream()
+                                            .anyMatch(PbsTypeDependencies::isTypeDecl);
+            final Integer index = context.identifierTokenIndexAt(offset);
+            if (index != null) {
+                final Integer previous = context.previousSignificantTokenIndex(index);
+                if (previous != null && context.token(previous).kind() == PbsTokenKind.DOT) {
+                    var root = context.receiverExpressionBefore(previous);
+                    while (true) {
+                        if (root instanceof PbsAst.MemberExpr member) root = member.receiver();
+                        else if (root instanceof PbsAst.CallExpr call) root = call.callee();
+                        else if (root instanceof PbsAst.GroupExpr group) root = group.expression();
+                        else if (root instanceof PbsAst.IndexExpr indexExpr)
+                            root = indexExpr.receiver();
+                        else if (root instanceof PbsAst.AsExpr cast) {
+                            if (cast.contractType() != null
+                                    && !visibleType.test(cast.contractType().name()))
+                                return Optional.empty();
+                            root = cast.expression();
+                        } else break;
+                    }
+                    if (root instanceof PbsAst.NewExpr allocation
+                            && !visibleType.test(allocation.typeName())) return Optional.empty();
+                    if (root instanceof PbsAst.IdentifierExpr id && !visibleType.test(id.name())) {
+                        var symbol = hover(context, (int) id.span().getStart());
+                        if (symbol.isPresent()
+                                && switch (symbol.get().kind()) {
+                                    case BUILTIN_TYPE,
+                                            STRUCT,
+                                            HOST,
+                                            SERVICE,
+                                            CONTRACT,
+                                            ENUM,
+                                            ERROR ->
+                                            true;
+                                    default -> false;
+                                }) return Optional.empty();
+                    }
+                }
+            }
+            return hover(context, offset);
+        };
     }
 
     private static Optional<PbsEditorialResolvedSymbol> hover(DocumentContext context, int offset) {
@@ -644,6 +729,7 @@ public final class PbsEditorialSupportService {
 
     private static final class DocumentContext {
         private final String sourceText;
+        private final Runnable check;
         private final PbsAst.File ast;
         private final PbsAst.File semanticAst;
         private final Map<Span, String> genericResolutions;
@@ -666,6 +752,17 @@ public final class PbsEditorialSupportService {
                 final PbsAst.File ast,
                 final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
                 final FESurfaceContext feSurfaceContext) {
+            this(sourceText, ast, supplementalTopDecls, feSurfaceContext, () -> {});
+        }
+
+        private DocumentContext(
+                final String sourceText,
+                final PbsAst.File ast,
+                final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+                final FESurfaceContext feSurfaceContext,
+                final Runnable check) {
+            this.check = check;
+            check.run();
             this.sourceText = sourceText == null ? "" : sourceText;
             this.ast = Objects.requireNonNull(ast, "ast");
             final ArrayList<PbsAst.TopDecl> expandedSupplementals =
@@ -676,7 +773,13 @@ public final class PbsEditorialSupportService {
             this.importedSymbols = buildImportedSymbols(expandedSupplementals);
             this.editorialSupplementalTopDecls = ReadOnlyList.wrap(expandedSupplementals);
             final var lexicalIssues = DiagnosticSink.empty();
-            this.tokens = PbsLexer.lex(this.sourceText, FileId.none(), lexicalIssues);
+            this.tokens =
+                    PbsLexer.lex(
+                            this.sourceText,
+                            FileId.none(),
+                            lexicalIssues,
+                            Integer.MAX_VALUE,
+                            check);
             this.unterminatedLiterals =
                     lexicalIssues.stream()
                             .filter(issue ->
@@ -708,7 +811,8 @@ public final class PbsEditorialSupportService {
                         new PbsGenericInstantiation(
                                         List.of(new Source(ast, editorialSupplementalTopDecls)),
                                         DiagnosticSink.empty(),
-                                        feSurfaceContext)
+                                        feSurfaceContext,
+                                        check)
                                 .prepare();
                 semanticAst = prepared.files().get(ast.span().getFileId());
                 genericResolutions = prepared.resolutions();
@@ -740,7 +844,8 @@ public final class PbsEditorialSupportService {
                             semanticAst,
                             modelSupplemental,
                             feSurfaceContext == null ? FESurfaceContext.empty() : feSurfaceContext,
-                            DiagnosticSink.empty());
+                            DiagnosticSink.empty(),
+                            check);
             this.typeFormatter = new PbsSourceTypeFormatter(model.contractTypes);
             this.topLevelSymbols = buildTopLevelSymbols();
             this.supplementalSymbols = buildSupplementalSymbols();
@@ -750,6 +855,7 @@ public final class PbsEditorialSupportService {
         private Map<String, TopDeclSymbol> buildTopLevelSymbols() {
             final Map<String, TopDeclSymbol> symbols = new LinkedHashMap<>();
             for (final var topDecl : ast.topDecls()) {
+                check.run();
                 final String name = topDeclName(topDecl);
                 if (name == null || symbols.containsKey(name)) {
                     continue;
@@ -763,13 +869,15 @@ public final class PbsEditorialSupportService {
                 final ArrayList<PbsAst.TopDecl> expandedSupplementals) {
             final Map<String, TopDeclSymbol> symbols = new LinkedHashMap<>();
             for (final var importDecl : ast.imports()) {
+                check.run();
                 final String moduleLabel = formatModuleRef(importDecl.moduleRef());
                 for (final var item : importDecl.items()) {
+                    check.run();
                     final String localName =
                             item.alias() == null || item.alias().isBlank()
                                     ? item.name()
                                     : item.alias();
-                    final PbsAst.TopDecl target =
+                    final var bindings =
                             expandedSupplementals.stream()
                                     .filter(d ->
                                             d instanceof PbsAst.TypeBindingDecl b
@@ -778,10 +886,15 @@ public final class PbsEditorialSupportService {
                                                             .getFileId()
                                                             .equals(ast.span().getFileId()))
                                     .map(d -> ((PbsAst.TypeBindingDecl) d).declaration())
-                                    .findFirst()
-                                    .orElseGet(() ->
-                                            findSupplementalTopDecl(
-                                                    item.name(), expandedSupplementals));
+                                    .distinct()
+                                    .toList();
+                    final PbsAst.TopDecl target =
+                            bindings.size() == 1
+                                    ? bindings.getFirst()
+                                    : bindings.isEmpty()
+                                            ? findSupplementalTopDecl(
+                                                    item.name(), expandedSupplementals)
+                                            : null;
                     if (target == null) {
                         continue;
                     }
@@ -802,6 +915,7 @@ public final class PbsEditorialSupportService {
         private Map<String, TopDeclSymbol> buildSupplementalSymbols() {
             final Map<String, TopDeclSymbol> symbols = new LinkedHashMap<>();
             for (final var topDecl : editorialSupplementalTopDecls) {
+                check.run();
                 final String name = topDeclName(topDecl);
                 if (name == null
                         || importedSymbols.containsKey(name)
@@ -1515,7 +1629,7 @@ public final class PbsEditorialSupportService {
                         symbolFromTopDecl(
                                 topLevelSymbol, signaturesForTopDecl(topLevelSymbol.decl())));
             }
-            if (BUILTIN_TYPE_NAMES.contains(symbolName)) {
+            if (PbsPrimitiveTypes.contains(symbolName)) {
                 return Optional.of(
                         new PbsEditorialResolvedSymbol(
                                 symbolName,
@@ -1606,6 +1720,24 @@ public final class PbsEditorialSupportService {
             if (receiverType == null) {
                 return Optional.empty();
             }
+            if (receiverType.kind() == Kind.ROM) {
+                var rom = model.romModels.declared(receiverType.name());
+                if (rom == null) return Optional.empty();
+                var fields =
+                        rom.fields().stream().filter(f -> f.name().equals(memberName)).toList();
+                if (fields.size() != 1) return Optional.empty();
+                var field = fields.getFirst();
+                return Optional.of(
+                        new PbsEditorialResolvedSymbol(
+                                memberName,
+                                PbsEditorialSymbolKind.FIELD,
+                                field.typeRef().surface(),
+                                rom.name(),
+                                List.of(),
+                                "",
+                                "",
+                                field.span()));
+            }
             var symbolic = symbolicStruct(receiverType);
             if (symbolic != null) {
                 var field =
@@ -1620,7 +1752,9 @@ public final class PbsEditorialSupportService {
                                     field.get().typeRef().surface(),
                                     symbolic.name(),
                                     List.of(),
-                                    ""));
+                                    "",
+                                    "",
+                                    field.get().span()));
                 var methods =
                         signaturesForTopDecl(symbolic).stream()
                                 .filter(s -> s.label().startsWith(memberName + "("))
@@ -1633,7 +1767,13 @@ public final class PbsEditorialSupportService {
                                     methods.getFirst().label(),
                                     symbolic.name(),
                                     methods,
-                                    ""));
+                                    "",
+                                    "",
+                                    symbolic.methods().stream()
+                                            .filter(method -> method.name().equals(memberName))
+                                            .map(PbsAst.FunctionDecl::span)
+                                            .findFirst()
+                                            .orElse(null)));
             }
             if (receiverType.kind() == Kind.ARRAY || receiverType.kind() == Kind.OPTIONAL) {
                 return memberCompletions(receiverType).stream()
@@ -1681,7 +1821,9 @@ public final class PbsEditorialSupportService {
                                             receiverType,
                                             structFieldSpan(receiverType.name(), memberName)),
                                     List.of(),
-                                    ""));
+                                    "",
+                                    "",
+                                    structFieldSpan(receiverType.name(), memberName)));
                 }
                 final List<CallableSymbol> methods = structInfo.methods().get(memberName);
                 if (methods != null && !methods.isEmpty()) {
@@ -1708,7 +1850,9 @@ public final class PbsEditorialSupportService {
                                     formatType(model.constTypes.get(key)),
                                     receiverType.name(),
                                     List.of(),
-                                    Model.documentationFromAttributes(constant.attributes())));
+                                    Model.documentationFromAttributes(constant.attributes()),
+                                    "",
+                                    constant.span()));
                 final Map<String, List<CallableSymbol>> methods =
                         receiverType.kind() == Kind.SERVICE
                                 ? Optional.ofNullable(model.services.get(receiverType.name()))
@@ -2725,6 +2869,7 @@ public final class PbsEditorialSupportService {
                             @Override
                             public PbsAst.Expression expression(
                                     PbsAst.Expression e, PbsAst.TypeRef expected) {
+                                check.run();
                                 if (e instanceof PbsAst.MemberExpr m
                                         && m.receiver().span().getEnd() == endingAt)
                                     receivers.add(m.receiver());
@@ -3518,15 +3663,20 @@ public final class PbsEditorialSupportService {
 
         private PbsAst.TopDecl findSupplementalTopDecl(
                 final String name, final List<PbsAst.TopDecl> supplementals) {
+            PbsAst.TopDecl found = null;
             for (final var topDecl : supplementals) {
                 if (name.equals(topDeclName(topDecl))) {
-                    return topDecl;
+                    if (found != null && found != topDecl) return null;
+                    found = topDecl;
                 }
             }
-            return null;
+            return found;
         }
 
         private String topDeclName(final PbsAst.TopDecl topDecl) {
+            if (topDecl instanceof PbsAst.RomDecl romDecl) {
+                return romDecl.name();
+            }
             if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
                 return functionDecl.name();
             }
@@ -3576,6 +3726,15 @@ public final class PbsEditorialSupportService {
 
         private PbsAst.TopDecl cloneTopDeclWithName(
                 final PbsAst.TopDecl topDecl, final String newName) {
+            if (topDecl instanceof PbsAst.RomDecl rom) {
+                return new PbsAst.RomDecl(
+                        newName,
+                        rom.fields(),
+                        rom.attributes(),
+                        rom.fieldAttributes(),
+                        rom.fieldDefaults(),
+                        rom.span());
+            }
             if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
                 return new PbsAst.FunctionDecl(
                         newName,
@@ -3673,6 +3832,9 @@ public final class PbsEditorialSupportService {
         }
 
         private PbsEditorialSymbolKind symbolKind(final PbsAst.TopDecl topDecl) {
+            if (topDecl instanceof PbsAst.RomDecl) {
+                return PbsEditorialSymbolKind.STRUCT;
+            }
             if (topDecl instanceof PbsAst.FunctionDecl) {
                 return PbsEditorialSymbolKind.FUNCTION;
             }
