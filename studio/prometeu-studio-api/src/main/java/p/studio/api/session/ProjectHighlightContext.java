@@ -12,6 +12,11 @@ public interface ProjectHighlightContext extends AutoCloseable {
     /** Checks the complete view before applying or repainting a result. */
     boolean isCurrent(ProjectHighlightView view);
 
+    /** Refreshes source observations and validates the captured view. */
+    default boolean isCurrentOnDisk(ProjectHighlightView view, BooleanSupplier cancelled) {
+        return !cancelled.getAsBoolean() && isCurrent(view);
+    }
+
     /** Checks whether every dependency except the captured target remains unchanged. */
     default boolean dependenciesCurrent(ProjectHighlightView view) {
         return false;

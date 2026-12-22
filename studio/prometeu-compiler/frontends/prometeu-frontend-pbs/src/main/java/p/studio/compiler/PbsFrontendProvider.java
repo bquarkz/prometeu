@@ -118,6 +118,11 @@ public final class PbsFrontendProvider implements FrontendProvider {
     }
 
     @Override
+    public Optional<p.studio.compiler.services.FrontendRenameProvider> renameProvider() {
+        return Optional.of(new PbsFrontendRenameProvider());
+    }
+
+    @Override
     public Optional<p.studio.compiler.services.FrontendUsagesProvider> usagesProvider() {
         return Optional.of(new PbsFrontendUsagesProvider());
     }

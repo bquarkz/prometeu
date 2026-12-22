@@ -9,6 +9,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,6 +36,300 @@ final class ProjectResourceTransactionsTest {
     @Test
     void failedPublicationDoesNotChangeOpenDraft() throws Exception {
         runTransaction(false, true);
+    }
+
+    @Test
+    void largeRenameOpensDocumentWithoutWritingDisk() throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("large-project"));
+        var storage =
+                Files.createDirectory(
+                        temporary.toRealPath().resolve("large-private"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        var path = root.resolve("closed.pbs");
+        var text = "a".repeat(600 * 1024);
+        Files.writeString(path, text);
+        try (var owned = ProjectDocumentSessionFactory.open(root, storage, "pbs", Map.of(), null)) {
+            var local = new ProjectSourceFileReader(root);
+            ProjectSourceReader reader =
+                    (request, cancelled) ->
+                            local.read(
+                                    ((ProjectSourceReader.FileEntry) request).relativePath(),
+                                    "pbs",
+                                    cancelled);
+            var adapter = owned.adapter(() -> () -> {}, null, reader);
+            var transactions =
+                    new ProjectResourceTransactions(
+                            adapter,
+                            owned.documents(),
+                            owned.recovery(),
+                            local,
+                            () -> reader,
+                            () -> 1L);
+            var file =
+                    new ProjectDocuments.WorkspaceFileEdit(
+                            "closed.pbs",
+                            text,
+                            List.of(new ProjectDocuments.WorkspaceTextEdit(0, 1, "b")));
+            var edit =
+                    new ProjectDocuments.WorkspaceEdit(
+                            adapter.languageDocuments(), List.of(file), List.of(), ignored -> true);
+            var preview =
+                    assertInstanceOf(
+                            ProjectDocuments.WorkspaceEditPreview.class,
+                            transactions.prepare(edit, () -> false));
+            var result = transactions.publishRename(preview, () -> false);
+            assertEquals(ProjectDocuments.WorkspaceEditStatus.APPLIED, result.result().status());
+            assertEquals(text, Files.readString(path));
+            assertEquals(
+                    "b" + text.substring(1), result.result().files().getFirst().after().text());
+            assertTrue(result.result().files().getFirst().after().dirty());
+            assertTrue(owned.recovery().fileIntents().isEmpty());
+        }
+    }
+
+    @Test
+    void renameCapturesPostPublicationBaselineBeforeExternalChange() throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("rename-project"));
+        var storage =
+                Files.createDirectory(
+                        temporary.toRealPath().resolve("rename-private"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        var path = root.resolve("closed.pbs");
+        Files.writeString(path, "asset\n");
+        try (var owned = ProjectDocumentSessionFactory.open(root, storage, "pbs", Map.of(), null)) {
+            var local = new ProjectSourceFileReader(root);
+            ProjectSourceReader reader =
+                    (request, cancelled) ->
+                            local.read(
+                                    ((ProjectSourceReader.FileEntry) request).relativePath(),
+                                    "pbs",
+                                    cancelled);
+            var adapter = owned.adapter(() -> () -> {}, null, reader);
+            var transactions =
+                    new ProjectResourceTransactions(
+                            adapter,
+                            owned.documents(),
+                            owned.recovery(),
+                            local,
+                            () -> reader,
+                            () -> 1L);
+            var file =
+                    new ProjectDocuments.WorkspaceFileEdit(
+                            "closed.pbs",
+                            "asset\n",
+                            List.of(new ProjectDocuments.WorkspaceTextEdit(0, 5, "renamed")));
+            var preview =
+                    assertInstanceOf(
+                            ProjectDocuments.WorkspaceEditPreview.class,
+                            transactions.prepare(
+                                    new ProjectDocuments.WorkspaceEdit(
+                                            List.of(),
+                                            List.of(file),
+                                            List.of(file),
+                                            ignored -> true),
+                                    () -> false));
+            var released = new CountDownLatch(1);
+            var changed = new CountDownLatch(1);
+            var executor = Executors.newSingleThreadExecutor();
+            try {
+                var future =
+                        executor.submit(() -> {
+                            var publication = transactions.publishRename(preview, () -> false);
+                            released.countDown();
+                            changed.await();
+                            return publication;
+                        });
+                assertTrue(released.await(10, TimeUnit.SECONDS));
+                Files.writeString(path, "external\n");
+                changed.countDown();
+                var publication = future.get(10, TimeUnit.SECONDS);
+                assertEquals(
+                        ProjectDocuments.WorkspaceEditStatus.APPLIED,
+                        publication.result().status());
+                assertEquals(
+                        "asset\n",
+                        publication.command().entries().get(0).afterFile().snapshot().text());
+                assertEquals(
+                        "asset\n",
+                        publication.command().entries().get(0).beforeFile().snapshot().text());
+            } finally {
+                changed.countDown();
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void replayRestoresClosedFileAndRejectsExternalChanges() throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("replay-project"));
+        var storage =
+                Files.createDirectory(
+                        temporary.toRealPath().resolve("replay-private"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        var path = root.resolve("closed.pbs");
+        Files.writeString(path, "asset\n");
+        try (var owned = ProjectDocumentSessionFactory.open(root, storage, "pbs", Map.of(), null)) {
+            var local = new ProjectSourceFileReader(root);
+            ProjectSourceReader reader =
+                    (request, cancelled) ->
+                            local.read(
+                                    ((ProjectSourceReader.FileEntry) request).relativePath(),
+                                    "pbs",
+                                    cancelled);
+            var adapter = owned.adapter(() -> () -> {}, null, reader);
+            var transactions =
+                    new ProjectResourceTransactions(
+                            adapter,
+                            owned.documents(),
+                            owned.recovery(),
+                            local,
+                            () -> reader,
+                            () -> 1L);
+            var file =
+                    new ProjectDocuments.WorkspaceFileEdit(
+                            "closed.pbs",
+                            "asset\n",
+                            List.of(new ProjectDocuments.WorkspaceTextEdit(0, 5, "renamed")));
+            var preview =
+                    assertInstanceOf(
+                            ProjectDocuments.WorkspaceEditPreview.class,
+                            transactions.prepare(
+                                    new ProjectDocuments.WorkspaceEdit(
+                                            List.of(),
+                                            List.of(file),
+                                            List.of(file),
+                                            ignored -> true),
+                                    () -> false));
+            var initial = transactions.publishRename(preview, () -> false);
+            assertTrue(initial.result().success());
+            var undo =
+                    adapter.replaySemanticRename(
+                            initial.command(), initial.command(), false, () -> false);
+            assertTrue(undo.result().success());
+            assertEquals("asset\n", Files.readString(path));
+            var redo =
+                    adapter.replaySemanticRename(
+                            initial.command(), undo.command(), true, () -> false);
+            assertTrue(redo.result().success());
+            assertEquals("asset\n", Files.readString(path));
+            assertEquals("renamed\n", redo.result().files().getFirst().after().text());
+            Files.writeString(path, "external\n");
+            var stale =
+                    adapter.replaySemanticRename(
+                            initial.command(), redo.command(), false, () -> false);
+            assertEquals(ProjectDocuments.WorkspaceEditStatus.STALE, stale.result().status());
+            assertEquals("external\n", Files.readString(path));
+        }
+    }
+
+    @Test
+    void replayRestoresDirtyOpenAndClosedSourcesTogether() throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("mixed-project"));
+        var storage =
+                Files.createDirectory(
+                        temporary.toRealPath().resolve("mixed-private"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        Files.writeString(root.resolve("open.pbs"), "asset\n");
+        Files.writeString(root.resolve("closed.pbs"), "asset\n");
+        Files.writeString(root.resolve("unaffected.pbs"), "untouched\n");
+        try (var owned = ProjectDocumentSessionFactory.open(root, storage, "pbs", Map.of(), null)) {
+            var local = new ProjectSourceFileReader(root);
+            ProjectSourceReader reader =
+                    (request, cancelled) ->
+                            local.read(
+                                    ((ProjectSourceReader.FileEntry) request).relativePath(),
+                                    "pbs",
+                                    cancelled);
+            var adapter = owned.adapter(() -> () -> {}, null, reader);
+            var request = new ProjectSourceReader.FileEntry("open.pbs");
+            var editor =
+                    adapter.open(
+                            (ProjectDocuments.Prepared)
+                                    adapter.prepare(
+                                            request,
+                                            (ProjectSourceReader.Snapshot)
+                                                    reader.read(request, () -> false),
+                                            () -> false));
+            editor.replace(editor.snapshot().revision(), 5, 5, " draft");
+            var otherRequest = new ProjectSourceReader.FileEntry("unaffected.pbs");
+            var other =
+                    adapter.open(
+                            (ProjectDocuments.Prepared)
+                                    adapter.prepare(
+                                            otherRequest,
+                                            (ProjectSourceReader.Snapshot)
+                                                    reader.read(otherRequest, () -> false),
+                                            () -> false));
+            var before = editor.snapshot();
+            var change = new ProjectDocuments.WorkspaceTextEdit(0, 5, "renamed");
+            var files =
+                    List.of(
+                            new ProjectDocuments.WorkspaceFileEdit(
+                                    "open.pbs", before.text(), List.of(change)),
+                            new ProjectDocuments.WorkspaceFileEdit(
+                                    "closed.pbs", "asset\n", List.of(change)));
+            var transactions =
+                    new ProjectResourceTransactions(
+                            adapter,
+                            owned.documents(),
+                            owned.recovery(),
+                            local,
+                            () -> reader,
+                            () -> 1L);
+            var preview =
+                    assertInstanceOf(
+                            ProjectDocuments.WorkspaceEditPreview.class,
+                            transactions.prepare(
+                                    new ProjectDocuments.WorkspaceEdit(
+                                            List.of(before, other.snapshot()),
+                                            files,
+                                            ignored -> true),
+                                    () -> false));
+            var initial = transactions.publishRename(preview, () -> false);
+            assertTrue(initial.result().success());
+            assertEquals("renamed draft\n", editor.snapshot().text());
+            var undo =
+                    adapter.replaySemanticRename(
+                            initial.command(), initial.command(), false, () -> false);
+            assertTrue(undo.result().success());
+            assertEquals("asset draft\n", editor.snapshot().text());
+            assertTrue(editor.snapshot().dirty());
+            assertEquals("asset\n", Files.readString(root.resolve("closed.pbs")));
+            var redo =
+                    adapter.replaySemanticRename(
+                            initial.command(), undo.command(), true, () -> false);
+            assertTrue(redo.result().success());
+            assertEquals("renamed draft\n", editor.snapshot().text());
+            assertEquals("asset\n", Files.readString(root.resolve("closed.pbs")));
+            assertEquals(
+                    "renamed\n",
+                    initial.result().files().stream()
+                            .filter(file -> file.before().path().equals("closed.pbs"))
+                            .findFirst()
+                            .orElseThrow()
+                            .editor()
+                            .snapshot()
+                            .text());
+            var closedEditor =
+                    initial.result().files().stream()
+                            .filter(file -> file.before().path().equals("closed.pbs"))
+                            .findFirst()
+                            .orElseThrow()
+                            .editor();
+            assertTrue(
+                    closedEditor.save(closedEditor.snapshot().revision(), () -> false).success());
+            assertEquals("renamed\n", Files.readString(root.resolve("closed.pbs")));
+            var undoAfterSave =
+                    adapter.replaySemanticRename(
+                            initial.command(), redo.command(), false, () -> false);
+            assertTrue(undoAfterSave.result().success());
+            assertEquals("asset\n", closedEditor.snapshot().text());
+            assertTrue(closedEditor.snapshot().dirty());
+        }
     }
 
     private void runTransaction(boolean changeDisk, boolean failPublication) throws Exception {

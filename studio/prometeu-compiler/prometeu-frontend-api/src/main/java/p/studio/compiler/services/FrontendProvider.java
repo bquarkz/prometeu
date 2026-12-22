@@ -40,6 +40,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendRenameProvider> renameProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendUsagesProvider> usagesProvider() {
         return Optional.empty();
     }

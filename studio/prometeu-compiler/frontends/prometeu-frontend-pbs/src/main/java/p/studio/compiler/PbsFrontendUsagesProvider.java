@@ -201,6 +201,7 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                                     sink,
                                     check);
                     if (sink.hasErrors()) partial = true;
+                    var boundNames = new java.util.HashSet<String>();
                     for (var entry : barrel.nameSpans().values()) {
                         int start = utf16(doc.text(), (int) entry.getStart()),
                                 end = utf16(doc.text(), (int) entry.getEnd());
@@ -218,8 +219,64 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                         if ((resolvedBarrel.status() == FrontendDeclarationStatus.FOUND
                                         || resolvedBarrel.status()
                                                 == FrontendDeclarationStatus.PARTIAL)
-                                && resolvedBarrel.targets().contains(target))
+                                && resolvedBarrel.targets().contains(target)) {
                             usages.add(new FrontendUsageLocation(doc.path(), start, end));
+                            boundNames.add(doc.text().substring(start, end));
+                        }
+                    }
+                    for (var moduleDoc : sources.values()) {
+                        if (moduleDoc.sourceRole() != FrontendSourceRole.SOURCE
+                                || !java.util.Objects.equals(
+                                        moduleDoc.moduleProject(), doc.moduleProject())
+                                || !moduleDoc.modulePath().equals(doc.modulePath())) continue;
+                        var moduleParsed = PbsReferenceDocument.create(snapshot, moduleDoc, check);
+                        for (var imp : moduleParsed.ast().imports())
+                            for (var imported : imp.items()) {
+                                String localName =
+                                        imported.alias() == null
+                                                ? imported.name()
+                                                : imported.alias();
+                                var found = new java.util.HashSet<PbsReferenceIdentity>();
+                                for (var span :
+                                        moduleParsed
+                                                .context()
+                                                .selected()
+                                                .getOrDefault(localName, List.of())) {
+                                    var candidateIdentity =
+                                            PbsReferenceIdentity.of(moduleParsed, span);
+                                    if (candidateIdentity != null) found.add(candidateIdentity);
+                                }
+                                if (found.size() == 1 && found.contains(identity))
+                                    boundNames.add(localName);
+                            }
+                        for (var candidate : moduleParsed.tokens()) {
+                            if (candidate.kind() != PbsTokenKind.IDENTIFIER
+                                    || isImportPath(moduleParsed, candidate.start())) continue;
+                            var definitions = moduleParsed.definitions().apply(candidate.start());
+                            var found = new java.util.HashSet<PbsReferenceIdentity>();
+                            for (var definition : definitions) {
+                                var candidateIdentity =
+                                        PbsReferenceIdentity.of(moduleParsed, definition.span());
+                                if (candidateIdentity != null) found.add(candidateIdentity);
+                            }
+                            if (found.size() == 1 && found.contains(identity))
+                                boundNames.add(candidate.lexeme());
+                        }
+                    }
+                    for (var item : barrel.items()) {
+                        if (!(item
+                                instanceof
+                                p.studio.compiler.pbs.ast.PbsAst.BarrelFunctionItem function))
+                            continue;
+                        var names = new java.util.HashSet<>(boundNames);
+                        for (var parameter : function.typeParameters())
+                            names.remove(parameter.name());
+                        for (var type : function.parameterTypes())
+                            addBarrelTypeUsages(type, names, barrelTokens, doc, usages);
+                        addBarrelTypeUsages(
+                                function.returnType(), names, barrelTokens, doc, usages);
+                        addBarrelTypeUsages(
+                                function.resultErrorType(), names, barrelTokens, doc, usages);
                     }
                     continue;
                 }
@@ -292,6 +349,31 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
         } catch (RuntimeException ex) {
             return result(FrontendUsagesStatus.FAILED);
         }
+    }
+
+    private static void addBarrelTypeUsages(
+            p.studio.compiler.pbs.ast.PbsAst.TypeRef type,
+            java.util.Set<String> names,
+            p.studio.utilities.structures.ReadOnlyList<p.studio.compiler.pbs.lexer.PbsToken> tokens,
+            FrontendSourceDocument doc,
+            java.util.Set<FrontendUsageLocation> usages) {
+        if (type == null) return;
+        if (names.contains(type.name())) {
+            for (var token : tokens) {
+                if (token.kind() == PbsTokenKind.IDENTIFIER
+                        && token.lexeme().equals(type.name())
+                        && token.start() == type.span().getStart()) {
+                    int start = utf16(doc.text(), token.start()),
+                            end = utf16(doc.text(), token.end());
+                    if (start >= 0 && end >= start)
+                        usages.add(new FrontendUsageLocation(doc.path(), start, end));
+                }
+            }
+        }
+        addBarrelTypeUsages(type.inner(), names, tokens, doc, usages);
+        for (var arg : type.arguments()) addBarrelTypeUsages(arg, names, tokens, doc, usages);
+        for (var field : type.fields())
+            addBarrelTypeUsages(field.typeRef(), names, tokens, doc, usages);
     }
 
     private static boolean isCall(PbsReferenceDocument document, int offset) {

@@ -93,6 +93,11 @@ import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
 import p.studio.api.session.ProjectLanguageService.SelectionResult;
 import p.studio.api.session.ProjectLanguageService.StructureResult;
 import p.studio.api.session.ProjectLanguageService.StructureStatus;
+import p.studio.api.session.ProjectSemanticRename;
+import p.studio.api.session.SemanticRenameCandidate;
+import p.studio.api.session.SemanticRenameHistoryAction;
+import p.studio.api.session.SemanticRenameIdentification;
+import p.studio.api.session.SemanticRenameStatus;
 import p.studio.editor.StudioEditorArea;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
@@ -214,6 +219,7 @@ final class CodeDocuments extends BorderPane {
     private Consumer<Boolean> workspaceEditFence = ignored -> {};
     private BooleanSupplier fileMutationPending = () -> false;
     private WorkspaceEditRequest workspaceEditRequest;
+    private final Map<String, Map<Editor, Object>> semanticHistoryChanges = new HashMap<>();
     private Dialog<?> workspaceEditDialog;
     private boolean applyingWorkspaceEdit;
     private boolean pendingManualReconcile;
@@ -1832,6 +1838,18 @@ final class CodeDocuments extends BorderPane {
     }
 
     void updateManualAccess(boolean allowed) {
+        if (!allowed && workspaceEditRequest != null) {
+            // A later return of manual control must not revive an earlier analysis or preview.
+            workspaceEditRequest.cancelled.set(true);
+            if (!applyingWorkspaceEdit) {
+                var request = workspaceEditRequest;
+                if (workspaceEditDialog != null) {
+                    workspaceEditDialog.setResult(null);
+                    workspaceEditDialog.close();
+                }
+                endWorkspaceEdit(request, request.message("stale"));
+            }
+        }
         if (applyingWorkspaceEdit) {
             manualAllowed = allowed;
             pendingManualReconcile = true;
@@ -1909,7 +1927,10 @@ final class CodeDocuments extends BorderPane {
             formatting = null;
         }
         canFormat.set(formatting == null && formatAvailable(editor));
-        canRename.set(workspaceEditRequest == null && workspaceEditAvailable(editor));
+        canRename.set(
+                workspaceEditRequest == null
+                        && workspaceEditAvailable(editor)
+                        && workspaceDocuments.semanticRename().isPresent());
         refreshQuickFix();
     }
 
@@ -2130,6 +2151,9 @@ final class CodeDocuments extends BorderPane {
         final int anchor;
         final int caret;
         final AtomicBoolean cancelled = new AtomicBoolean();
+        ProjectSemanticRename renameService;
+        SemanticRenameCandidate renameCandidate;
+        Boolean historyRedo;
 
         WorkspaceEditRequest(WorkspaceEditKind kind, Editor editor, CodeProblems.Problem problem) {
             this.kind = kind;
@@ -2155,6 +2179,8 @@ final class CodeDocuments extends BorderPane {
                     && !cancelled.get()
                     && editor == activeEditor()
                     && workspaceEditAvailable(editor)
+                    && (kind != WorkspaceEditKind.RENAME
+                            || workspaceDocuments.semanticRename().orElse(null) == renameService)
                     && revision.equals(editor.binding.snapshot())
                     && revision.text().equals(editor.area.getText())
                     && anchor == editor.area.getAnchor()
@@ -2175,6 +2201,79 @@ final class CodeDocuments extends BorderPane {
         signatureHelp.dismiss(request.editor.editorTarget);
     }
 
+    private boolean semanticHistory(Editor editor, boolean redo) {
+        if (workspaceDocuments == null || editor.state == null) return false;
+        var service = workspaceDocuments.semanticRename().orElse(null);
+        if (service == null) return false;
+        var action = service.historyAction(editor.state, redo);
+        var history = service.history(redo).orElse(null);
+        var changes = history == null ? null : semanticHistoryChanges.get(history.commandId());
+        var marker = changes == null ? null : changes.get(editor);
+        var manager = editor.area.getUndoManager();
+        var next = redo ? manager.getNextRedo() : manager.getNextUndo();
+        if (next != null
+                && next != marker
+                && semanticHistoryChanges.values().stream()
+                        .anyMatch(markers -> markers.get(editor) == next)) {
+            navigationNotice("code.rename.stale");
+            return true;
+        }
+        if (marker != null && next == marker && action != SemanticRenameHistoryAction.BLOCKED)
+            action = SemanticRenameHistoryAction.SHARED;
+        else if (action == SemanticRenameHistoryAction.NATIVE
+                || (action != SemanticRenameHistoryAction.BLOCKED
+                        && marker != null
+                        && next != null)) return false;
+        if (action != SemanticRenameHistoryAction.SHARED
+                || workspaceEditRequest != null
+                || !workspaceEditAvailable(editor)) {
+            navigationNotice("code.rename.stale");
+            return true;
+        }
+        if (changes == null
+                || history.documents().size() != changes.size()
+                || history.documents().stream()
+                        .anyMatch(document -> {
+                            var target =
+                                    changes.keySet().stream()
+                                            .filter(item -> document.equals(item.state))
+                                            .findFirst()
+                                            .orElse(null);
+                            if (target == null || !document.text().equals(target.area.getText()))
+                                return true;
+                            var targetManager = target.area.getUndoManager();
+                            return (redo
+                                            ? targetManager.getNextRedo()
+                                            : targetManager.getNextUndo())
+                                    != changes.get(target);
+                        })) {
+            navigationNotice("code.rename.stale");
+            return true;
+        }
+        var request = new WorkspaceEditRequest(WorkspaceEditKind.RENAME, editor, null);
+        request.renameService = service;
+        request.historyRedo = redo;
+        beginWorkspaceEdit(request);
+        applyingWorkspaceEdit = true;
+        problems().setWorkspaceEditApplying(true);
+        workspaceEditFence.accept(true);
+        tabs.setDisable(true);
+        refreshEditing();
+        try {
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    redo
+                                            ? service.redo(request.cancelled::get)
+                                            : service.undo(request.cancelled::get),
+                            languageExecutor)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> finishWorkspaceEdit(request, result, failure)));
+        } catch (RuntimeException failure) {
+            finishWorkspaceEdit(request, null, failure);
+        }
+        return true;
+    }
+
     void renameActive() {
         if (workspaceEditRequest != null) return;
         var editor = activeEditor();
@@ -2189,18 +2288,19 @@ final class CodeDocuments extends BorderPane {
         }
         var request = new WorkspaceEditRequest(WorkspaceEditKind.RENAME, editor, null);
         beginWorkspaceEdit(request);
-        var provider = navigationLanguage;
+        var service = workspaceDocuments.semanticRename().orElse(null);
+        if (service == null) {
+            endWorkspaceEdit(request, "code.rename.unavailable");
+            return;
+        }
+        request.renameService = service;
         var position = request.position();
         try {
             CompletableFuture.supplyAsync(
                             () ->
-                                    provider.get()
-                                            .prepareRenameEditor(
-                                                    request.revision,
-                                                    position,
-                                                    request.cancelled::get),
+                                    service.identify(
+                                            request.revision, position, request.cancelled::get),
                             languageExecutor)
-                    .thenCompose(stage -> stage)
                     .whenComplete((prepared, failure) ->
                             Platform.runLater(() -> showRenamePrompt(request, prepared, failure)));
         } catch (RuntimeException failure) {
@@ -2208,34 +2308,67 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
+    static boolean renameSelectionMatches(
+            int anchor, int caret, SemanticRenameIdentification identification) {
+        return anchor == caret
+                || (Math.min(anchor, caret) == identification.occurrenceStart()
+                        && Math.max(anchor, caret) == identification.occurrenceEnd());
+    }
+
     private void showRenamePrompt(
             WorkspaceEditRequest request,
-            ProjectLanguageService.RenamePreparation prepared,
+            SemanticRenameIdentification identification,
             Throwable failure) {
         if (!request.current()) {
             endWorkspaceEdit(request, "code.rename.stale");
             return;
         }
-        if (failure != null
-                || prepared == null
-                || prepared.status() != ProjectLanguageService.RenameStatus.READY) {
-            rejectRename(
-                    request,
-                    prepared == null ? null : prepared.status(),
-                    prepared == null ? null : prepared.message());
+        if (failure != null || identification == null) {
+            endWorkspaceEdit(request, "code.rename.unavailable");
             return;
         }
-        if (request.anchor != request.caret
-                && (Math.min(request.anchor, request.caret)
-                                != offset(request.editor.area, prepared.start())
-                        || Math.max(request.anchor, request.caret)
-                                != offset(request.editor.area, prepared.end()))) {
-            endWorkspaceEdit(request, "code.rename.selectSymbol");
+        if (identification.status() != SemanticRenameStatus.READY) {
+            rejectSemanticRename(request, identification.status(), identification.message());
             return;
         }
-        var dialog = new TextInputDialog(prepared.placeholder());
+        if (!renameSelectionMatches(request.anchor, request.caret, identification)) {
+            endWorkspaceEdit(request, "code.rename.unavailable");
+            return;
+        }
+        if (identification.candidates().isEmpty()) {
+            endWorkspaceEdit(request, "code.rename.unavailable");
+            return;
+        }
+        if (identification.candidates().size() == 1) {
+            showRenameName(request, identification.candidates().getFirst());
+            return;
+        }
+        var dialog = new Dialog<ButtonType>();
         dialog.setTitle(appearance.text("code.commands.renameSymbol"));
-        dialog.setHeaderText(appearance.text("code.rename.prompt", prepared.placeholder()));
+        dialog.getDialogPane().setId("code-rename-choices-dialog");
+        var choices = new LinkedHashMap<ButtonType, SemanticRenameCandidate>();
+        for (var candidate : identification.candidates()) {
+            var button = new ButtonType(candidate.label(), ButtonData.OTHER);
+            choices.put(button, candidate);
+            dialog.getDialogPane().getButtonTypes().add(button);
+        }
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+        configureWorkspaceEditDialog(
+                request,
+                dialog,
+                () -> {
+                    var choice = choices.get(dialog.getResult());
+                    if (choice == null) endWorkspaceEdit(request, null);
+                    else if (!request.current()) endWorkspaceEdit(request, "code.rename.stale");
+                    else showRenameName(request, choice);
+                });
+    }
+
+    private void showRenameName(WorkspaceEditRequest request, SemanticRenameCandidate candidate) {
+        request.renameCandidate = candidate;
+        var dialog = new TextInputDialog(candidate.placeholder());
+        dialog.setTitle(appearance.text("code.commands.renameSymbol"));
+        dialog.setHeaderText(appearance.text("code.rename.prompt", candidate.placeholder()));
         dialog.setContentText(appearance.text("code.rename.newName"));
         dialog.getEditor().getStyleClass().add("studio-field");
         dialog.setOnShown(event -> dialog.getEditor().selectAll());
@@ -2249,7 +2382,7 @@ final class CodeDocuments extends BorderPane {
                         javafx.beans.binding.Bindings.createBooleanBinding(
                                 () -> {
                                     String name = dialog.getEditor().getText();
-                                    return name.isBlank() || name.equals(prepared.placeholder());
+                                    return name.isBlank() || name.equals(candidate.placeholder());
                                 },
                                 dialog.getEditor().textProperty()));
         configureWorkspaceEditDialog(
@@ -2260,10 +2393,6 @@ final class CodeDocuments extends BorderPane {
                     if (name == null) endWorkspaceEdit(request, null);
                     else proposeRename(request, name);
                 });
-    }
-
-    private static int offset(CodeArea area, ProjectLanguageService.Position point) {
-        return area.getAbsolutePosition(point.line(), point.character());
     }
 
     private void configureWorkspaceEditDialog(
@@ -2288,41 +2417,11 @@ final class CodeDocuments extends BorderPane {
             endWorkspaceEdit(request, "code.rename.stale");
             return;
         }
-        var documents = workspaceDocuments;
-        var provider = navigationLanguage;
-        var position = request.position();
         try {
             CompletableFuture.supplyAsync(
                             () ->
-                                    provider.get()
-                                            .renameEditor(
-                                                    request.revision,
-                                                    position,
-                                                    name,
-                                                    request.cancelled::get),
-                            languageExecutor)
-                    .thenCompose(stage -> stage)
-                    .thenApplyAsync(
-                            proposal -> {
-                                if (proposal.status()
-                                        != ProjectLanguageService.RenameStatus.READY) {
-                                    return new RenameReview(
-                                            proposal.status(), proposal.message(), null);
-                                }
-                                return switch (documents.prepareWorkspaceEdit(
-                                        proposal.edit(), request.cancelled::get)) {
-                                    case ProjectDocuments.WorkspaceEditPreview preview ->
-                                            new RenameReview(
-                                                    ProjectLanguageService.RenameStatus.READY,
-                                                    null,
-                                                    preview);
-                                    case ProjectDocuments.WorkspaceEditProblem problem ->
-                                            new RenameReview(
-                                                    ProjectLanguageService.RenameStatus.REFUSED,
-                                                    problem.message(),
-                                                    null);
-                                };
-                            },
+                                    request.renameService.analyze(
+                                            request.renameCandidate, name, request.cancelled::get),
                             languageExecutor)
                     .whenComplete((review, failure) ->
                             Platform.runLater(() -> {
@@ -2332,17 +2431,31 @@ final class CodeDocuments extends BorderPane {
                                     endWorkspaceEdit(request, "code.rename.unavailable");
                                 else if (review.preview() != null)
                                     showWorkspaceEditPreview(request, review.preview());
-                                else rejectRename(request, review.status(), review.detail());
+                                else
+                                    rejectSemanticRename(
+                                            request, review.status(), review.message());
                             }));
         } catch (RuntimeException failure) {
             endWorkspaceEdit(request, "code.rename.unavailable");
         }
     }
 
-    private record RenameReview(
-            ProjectLanguageService.RenameStatus status,
-            String detail,
-            ProjectDocuments.WorkspaceEditPreview preview) {}
+    private void rejectSemanticRename(
+            WorkspaceEditRequest request, SemanticRenameStatus status, String detail) {
+        String key =
+                switch (status) {
+                    case INVALID_NAME -> "code.rename.invalidName";
+                    case CONFLICT -> "code.rename.collision";
+                    case STALE -> "code.rename.stale";
+                    case UNAVAILABLE, FAILED, CANCELLED -> "code.rename.unavailable";
+                    default -> "code.rename.refused";
+                };
+        endWorkspaceEdit(request, key);
+        if (detail != null && !detail.isBlank()) {
+            noticeDetail = detail;
+            refreshAccess();
+        }
+    }
 
     private void showWorkspaceEditPreview(
             WorkspaceEditRequest request, ProjectDocuments.WorkspaceEditPreview preview) {
@@ -2395,7 +2508,12 @@ final class CodeDocuments extends BorderPane {
         var documents = workspaceDocuments;
         try {
             CompletableFuture.supplyAsync(
-                            () -> documents.applyWorkspaceEdit(preview, request.cancelled::get),
+                            () ->
+                                    request.kind == WorkspaceEditKind.RENAME
+                                            ? request.renameService.apply(
+                                                    preview, request.cancelled::get)
+                                            : documents.applyWorkspaceEdit(
+                                                    preview, request.cancelled::get),
                             languageExecutor)
                     .whenComplete((result, failure) ->
                             Platform.runLater(() -> finishWorkspaceEdit(request, result, failure)));
@@ -2421,11 +2539,16 @@ final class CodeDocuments extends BorderPane {
         String detail = null;
         try {
             if (failure == null && result != null) {
-                notice = request.message("stale");
+                notice =
+                        request.message(
+                                result.status() == ProjectDocuments.WorkspaceEditStatus.UNCERTAIN
+                                        ? "uncertain"
+                                        : "stale");
                 detail = result.message();
                 if (result.success()) {
                     notice = request.message("refreshed");
-                    if (renderWorkspaceEdit(result.files())) notice = request.message("applied");
+                    if (renderWorkspaceEdit(result.files(), request))
+                        notice = request.message("applied");
                 }
             }
         } finally {
@@ -2444,7 +2567,8 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
-    private boolean renderWorkspaceEdit(List<ProjectDocuments.AppliedWorkspaceFile> files) {
+    private boolean renderWorkspaceEdit(
+            List<ProjectDocuments.AppliedWorkspaceFile> files, WorkspaceEditRequest request) {
         var targets = new LinkedHashMap<Editor, ProjectDocuments.AppliedWorkspaceFile>();
         var introduced = new ArrayList<CodeDocumentRef>();
         for (var file : files) {
@@ -2499,6 +2623,16 @@ final class CodeDocuments extends BorderPane {
             introduced.forEach(documentBound);
             return false;
         }
+        String commandId = null;
+        if (request.kind == WorkspaceEditKind.RENAME && request.historyRedo == null) {
+            var history = request.renameService.history(false).orElse(null);
+            if (history == null) {
+                pendingManualReconcile = true;
+                return false;
+            }
+            commandId = history.commandId();
+        }
+        var recordedChanges = new HashMap<Editor, Object>();
         targets.forEach((editor, file) -> {
             editor.state = file.after();
             editor.rendering = true;
@@ -2510,8 +2644,14 @@ final class CodeDocuments extends BorderPane {
                 int caret = editedOffset(area.getCaretPosition(), file.edits());
                 var undo = area.getUndoManager();
                 undo.preventMerge();
-                area.replaceText(file.after().text());
+                if (request.historyRedo == null) area.replaceText(file.after().text());
+                else if (request.historyRedo) area.getUndoManager().redo();
+                else area.getUndoManager().undo();
+                if (!area.getText().equals(file.after().text()))
+                    throw new IllegalStateException("Editor history does not match shared rename");
                 undo.preventMerge();
+                if (request.kind == WorkspaceEditKind.RENAME && request.historyRedo == null)
+                    recordedChanges.put(editor, undo.getNextUndo());
                 area.selectRange(anchor, caret);
                 if (editor == activeEditor()) area.requestFollowCaret();
                 editor.recoveryViewport = null;
@@ -2524,6 +2664,7 @@ final class CodeDocuments extends BorderPane {
         } finally {
             targets.keySet().forEach(editor -> editor.rendering = false);
         }
+        if (commandId != null) semanticHistoryChanges.put(commandId, recordedChanges);
         targets.forEach((editor, file) -> editor.updateState(file.after(), null));
         introduced.forEach(documentBound);
         recoveryChanged.run();
@@ -2544,34 +2685,6 @@ final class CodeDocuments extends BorderPane {
             delta += edit.newText().length() - (edit.end() - edit.start());
         }
         return offset + delta;
-    }
-
-    private void rejectRename(
-            WorkspaceEditRequest request,
-            ProjectLanguageService.RenameStatus status,
-            String detail) {
-        String key =
-                status == null
-                        ? "code.rename.unavailable"
-                        : switch (status) {
-                            case STALE -> "code.rename.stale";
-                            case REFUSED ->
-                                    switch (Objects.toString(detail, "")) {
-                                        case "name collision" -> "code.rename.collision";
-                                        case "invalid identifier" -> "code.rename.invalidName";
-                                        default -> "code.rename.refused";
-                                    };
-                            case UNSUPPORTED -> "code.rename.unsupported";
-                            default -> "code.rename.unavailable";
-                        };
-        endWorkspaceEdit(request, key);
-        if (detail != null
-                && !detail.isBlank()
-                && !disposed.get()
-                && "code.rename.refused".equals(key)) {
-            noticeDetail = detail;
-            refreshAccess();
-        }
     }
 
     private void endWorkspaceEdit(WorkspaceEditRequest request, String key) {
@@ -3929,7 +4042,16 @@ final class CodeDocuments extends BorderPane {
                         var position = new Position(point.getMajor(), point.getMinor());
                         var item = new MenuItem(appearance.text("code.references.find"));
                         item.setOnAction(action -> findReferences(position));
-                        new ContextMenu(item).show(area, event.getScreenX(), event.getScreenY());
+                        var rename = new MenuItem(appearance.text("code.commands.renameSymbol"));
+                        rename.setId("code-rename-context");
+                        rename.setDisable(!canRename.get());
+                        int targetOffset = index;
+                        rename.setOnAction(action -> {
+                            if (!event.isKeyboardTrigger()) area.moveTo(targetOffset);
+                            renameActive();
+                        });
+                        new ContextMenu(item, rename)
+                                .show(area, event.getScreenX(), event.getScreenY());
                         event.consume();
                     });
             area.addEventFilter(
@@ -3972,7 +4094,15 @@ final class CodeDocuments extends BorderPane {
                     KeyEvent.KEY_PRESSED,
                     event -> {
                         if (event.isConsumed()) return;
-                        if (event.getCode() == KeyCode.F9
+                        if (event.isShortcutDown()
+                                && !event.isAltDown()
+                                && (event.getCode() == KeyCode.Z || event.getCode() == KeyCode.Y)
+                                && activeEditor() == this
+                                && semanticHistory(
+                                        this,
+                                        event.getCode() == KeyCode.Y || event.isShiftDown())) {
+                            event.consume();
+                        } else if (event.getCode() == KeyCode.F9
                                 && !event.isAltDown()
                                 && !event.isControlDown()
                                 && !event.isMetaDown()

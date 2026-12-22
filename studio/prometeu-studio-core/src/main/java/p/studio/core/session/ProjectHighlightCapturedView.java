@@ -22,4 +22,11 @@ record ProjectHighlightCapturedView(
         Map<String, VfsSnapshot> versions,
         long lifecycle,
         Map<p.studio.document.api.TextDocument, Long> documentStamps)
-        implements ProjectHighlightView {}
+        implements ProjectHighlightView {
+    ProjectHighlightCapturedView {
+        sources = List.copyOf(sources);
+        documents = List.copyOf(documents);
+        versions = Map.copyOf(versions);
+        documentStamps = Map.copyOf(documentStamps);
+    }
+}

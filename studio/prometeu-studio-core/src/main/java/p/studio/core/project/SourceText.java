@@ -157,6 +157,11 @@ public final class SourceText {
     }
 
     /** Checks whether the editor content can be saved using the admitted source format. */
+    /** Converts viewer line endings to the editor's LF representation. */
+    public static String editorText(String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
     public static int validateEditor(String text, Format format, BooleanSupplier cancelled)
             throws IOException {
         return encodeEditor(text, format, cancelled).length;

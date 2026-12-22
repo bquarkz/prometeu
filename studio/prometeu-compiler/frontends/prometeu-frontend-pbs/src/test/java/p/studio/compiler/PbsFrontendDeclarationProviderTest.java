@@ -110,6 +110,69 @@ class PbsFrontendDeclarationProviderTest {
     }
 
     @Test
+    void sameSpellingAliasPointsToSecondImportName() {
+        var c = new FrontendEditorialContext(null, null, null);
+        var src =
+                new FrontendSourceDocument(
+                        Path.of("core/color/main.pbs"),
+                        "declare builtin type Color() {}",
+                        "CORE",
+                        "main.pbs",
+                        "pbs",
+                        true,
+                        c,
+                        List.of(),
+                        "",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.SOURCE);
+        var barrel =
+                new FrontendSourceDocument(
+                        Path.of("core/color/mod.barrel"),
+                        "pub struct Color;",
+                        "CORE",
+                        "mod.barrel",
+                        "pbs",
+                        true,
+                        c,
+                        List.of(),
+                        "",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.MODULE_SURFACE);
+        var text =
+                "// 😀\nimport { Missing as Other, Color as Color } from @core:color; fn f(x: Color) {}";
+        var doc =
+                new FrontendSourceDocument(
+                        Path.of("main.pbs"),
+                        text,
+                        "PROJECT",
+                        "main.pbs",
+                        "pbs",
+                        false,
+                        c,
+                        List.of(),
+                        "",
+                        "demo",
+                        List.of(),
+                        FrontendSourceRole.SOURCE);
+        var r =
+                new PbsFrontendDeclarationProvider()
+                        .resolve(
+                                new FrontendDeclarationSnapshot(
+                                        new FrontendHighlightSnapshot(
+                                                doc, List.of(doc, src, barrel), "v1"),
+                                        text.lastIndexOf("Color"),
+                                        true),
+                                () -> false);
+        assertEquals(FrontendDeclarationStatus.FOUND, r.status());
+        assertEquals(2, r.targets().size());
+        assertEquals(
+                text.indexOf("Color", text.indexOf("Color as ") + "Color as ".length()),
+                r.targets().getFirst().startUtf16());
+    }
+
+    @Test
     void builtinMethodResolvesToSdkSource() {
         var c = new FrontendEditorialContext(null, null, null);
         var src =

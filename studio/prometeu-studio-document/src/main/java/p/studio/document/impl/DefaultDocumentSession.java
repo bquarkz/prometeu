@@ -57,6 +57,11 @@ public final class DefaultDocumentSession implements AutoCloseable {
         return java.util.Map.copyOf(result);
     }
 
+    /** Performs a full physical scan of every source origin. */
+    public void refreshSources() throws IOException {
+        for (var origin : origins.values()) origin.vfs().refresh();
+    }
+
     /** Observes source tree publications without performing filesystem I/O. */
     public AutoCloseable observeSources(
             java.util.function.BiConsumer<String, p.vfs.api.VfsEvent> changed) {
@@ -423,6 +428,13 @@ public final class DefaultDocumentSession implements AutoCloseable {
         if (!(drafts instanceof TransactionalDraftStore transactional))
             throw new IOException("Transactional recovery is unavailable");
         transactional.forgetToken(key);
+    }
+
+    public synchronized boolean matchesRenameBaseline(
+            TextDocument document, byte[] bytes, String fileKey) {
+        return document instanceof DefaultTextDocument owned
+                && documents.get(owned.key()) == owned
+                && owned.matchesRenameBaseline(bytes, fileKey);
     }
 
     public synchronized ResourceDocumentAdoption prepareResourceAdoption(

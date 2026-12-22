@@ -421,7 +421,8 @@ public class StudioApplicationConfiguration {
             EvidenceTools evidence,
             GuestTestTools tests,
             AssetAuthoringService authoring,
-            PackerWorkspaceService packer) {
+            PackerWorkspaceService packer,
+            LanguageCatalog editorLanguageCatalog) {
         var factory =
                 projectSessionFactory(
                         stateStore,
@@ -434,6 +435,7 @@ public class StudioApplicationConfiguration {
                         evidence,
                         tests,
                         authoring);
+        factory.setEditorLanguages(editorLanguageCatalog);
         factory.setProjectData(session -> new FileProjectData(session, packer, access));
         factory.setSoundBanks(session -> new ProjectSoundBanks(session, packer, access, authoring));
         return factory;
@@ -516,7 +518,8 @@ public class StudioApplicationConfiguration {
                                         new EditorDiagnosticRunner(provider),
                                         provider.declarationProvider(),
                                         provider.completionProvider(),
-                                        provider.usagesProvider()))
+                                        provider.usagesProvider(),
+                                        provider.renameProvider()))
                         .toList());
     }
 

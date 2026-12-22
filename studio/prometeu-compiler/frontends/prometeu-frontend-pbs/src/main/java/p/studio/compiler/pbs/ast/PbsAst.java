@@ -48,7 +48,17 @@ public final class PbsAst {
 
     public record ImportDecl(ReadOnlyList<ImportItem> items, ModuleRef moduleRef, Span span) {}
 
-    public record ImportItem(String name, String alias, Span span, Span internalDeclaration) {
+    public record ImportItem(
+            String name,
+            String alias,
+            Span span,
+            Span internalDeclaration,
+            Span nameSpan,
+            Span aliasSpan) {
+        public ImportItem(String name, String alias, Span span, Span internalDeclaration) {
+            this(name, alias, span, internalDeclaration, null, null);
+        }
+
         public ImportItem(String name, String alias, Span span) {
             this(name, alias, span, null);
         }

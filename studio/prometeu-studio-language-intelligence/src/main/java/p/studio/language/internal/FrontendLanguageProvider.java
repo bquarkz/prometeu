@@ -120,6 +120,37 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this.references = java.util.Objects.requireNonNull(references);
     }
 
+    private Optional<p.studio.compiler.services.FrontendRenameProvider> rename = Optional.empty();
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
+            p.studio.language.spi.FrontendDiagnosticRunner runner,
+            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
+            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions,
+            Optional<p.studio.compiler.services.FrontendUsagesProvider> references,
+            Optional<p.studio.compiler.services.FrontendRenameProvider> rename) {
+        this(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions,
+                references);
+        this.rename = java.util.Objects.requireNonNull(rename);
+    }
+
+    @Override
+    public Optional<p.studio.language.api.RenameLanguage> rename() {
+        return rename.map(provider -> new FrontendRenameLanguage(provider, diagnostics, runner));
+    }
+
     @Override
     public Optional<p.studio.language.api.ReferenceLanguage> references() {
         return references.map(FrontendReferenceLanguage::new);

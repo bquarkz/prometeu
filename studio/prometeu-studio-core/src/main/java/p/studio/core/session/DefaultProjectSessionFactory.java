@@ -61,6 +61,12 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         glyphBanks = factory;
     }
 
+    private p.studio.language.api.LanguageCatalog editorLanguages;
+
+    public void setEditorLanguages(p.studio.language.api.LanguageCatalog catalog) {
+        editorLanguages = catalog;
+    }
+
     public void setAssetAuthoring(p.studio.api.assets.AssetAuthoringService service) {
         assetAuthoring = service;
     }
@@ -333,6 +339,12 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
                         readers,
                         documents,
                         creation);
+        if (editorLanguages != null
+                && documents.orElse(null) instanceof ProjectDocumentAdapter adapter) {
+            session.highlightContext()
+                    .ifPresent(
+                            context -> adapter.configureSemanticRename(context, editorLanguages));
+        }
         session.setEvidenceTools(evidence);
         session.setGuestTestTools(tests);
         session.setAssetAuthoring(assetAuthoring);

@@ -317,9 +317,10 @@ final class DocumentBehaviorTest {
         try (var session = session(vfs, new Publisher(vfs))) {
             var document = session.open(KEY);
             assertTrue(document.replace(document.snapshot().revision(), "draft\n"));
-            vfs.present = false;
+            vfs.refreshAction = () -> vfs.present = false;
             sessionBarrier(session);
             assertTrue(document.snapshot().closed());
+            vfs.refreshAction = () -> {};
             vfs.present = true;
             vfs.revision++;
             var reopened = session.open(KEY);

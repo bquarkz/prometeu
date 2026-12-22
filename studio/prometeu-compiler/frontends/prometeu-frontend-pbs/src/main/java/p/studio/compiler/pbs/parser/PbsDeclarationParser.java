@@ -69,18 +69,23 @@ final class PbsDeclarationParser {
                 if (cursor.match(PbsTokenKind.IDENTIFIER)) {
                     final var itemName = cursor.previous();
                     String alias = null;
+                    var aliasSpan = (Span) null;
                     if (cursor.match(PbsTokenKind.AS)) {
-                        alias =
+                        var aliasToken =
                                 consume(
-                                                PbsTokenKind.IDENTIFIER,
-                                                "Expected alias identifier after 'as'")
-                                        .lexeme();
+                                        PbsTokenKind.IDENTIFIER,
+                                        "Expected alias identifier after 'as'");
+                        alias = aliasToken.lexeme();
+                        aliasSpan = span(aliasToken.start(), aliasToken.end());
                     }
                     items.add(
                             new PbsAst.ImportItem(
                                     itemName.lexeme(),
                                     alias,
-                                    span(itemName.start(), cursor.previous().end())));
+                                    span(itemName.start(), cursor.previous().end()),
+                                    null,
+                                    span(itemName.start(), itemName.end()),
+                                    aliasSpan));
                     cursor.match(PbsTokenKind.COMMA);
                     continue;
                 }

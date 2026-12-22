@@ -53,7 +53,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     thread.setDaemon(true);
                     return thread;
                 });
-        sourceObservation = documents.observeHighlightSources(this::sourcesChanged);
+        sourceObservation =
+                documents.observeHighlightSources((origin, snapshot) -> sourcesChanged());
         worker.scheduleWithFixedDelay(this::refresh, 0, 500, TimeUnit.MILLISECONDS);
     }
 
@@ -516,7 +517,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         synchronized (this) {
             if (closed || cancelled.getAsBoolean() || generation != version || targetSource == null)
                 return Optional.empty();
-            return Optional.of(
+            var captured =
                     new ProjectHighlightCapturedView(
                             this,
                             version,
@@ -529,7 +530,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                             open,
                             versions,
                             lifecycle,
-                            stamps));
+                            stamps);
+            return Optional.of(captured);
         }
     }
 
@@ -616,7 +618,22 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     }
 
     @Override
+    public boolean isCurrentOnDisk(ProjectHighlightView view, BooleanSupplier cancelled) {
+        if (cancelled.getAsBoolean()) return false;
+        try {
+            documents.refreshHighlightSources();
+        } catch (java.io.IOException | RuntimeException failure) {
+            return false;
+        }
+        return !cancelled.getAsBoolean() && isCurrent(view);
+    }
+
+    @Override
     public boolean dependenciesCurrent(ProjectHighlightView view) {
+        return dependenciesCurrent(view, () -> {});
+    }
+
+    boolean dependenciesCurrent(ProjectHighlightView view, Runnable afterObservation) {
         long validatingGeneration = generation;
         if (!(view instanceof ProjectHighlightCapturedView v)
                 || v.owner() != this
@@ -631,6 +648,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                         v.target().binding(), v.target().sourceId(), v.targetSource().origin());
         if (target.isEmpty() || !v.documentStamps().containsKey(target.get())) return false;
         var current = documents.highlightDocumentStamps();
+        afterObservation.run();
         if (!current.keySet().equals(v.documentStamps().keySet())) return false;
         for (var entry : v.documentStamps().entrySet()) {
             if (entry.getKey() != target.get()

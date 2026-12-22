@@ -1113,7 +1113,7 @@ final class DefaultTextDocument implements TextDocument {
     }
 
     synchronized boolean reconciliationBlocked() {
-        return publishing || receipt != null || closing || relocationPending;
+        return publishing || receipt != null || (closing && !closed) || relocationPending;
     }
 
     boolean belongsTo(DocumentOrigin candidate) {
@@ -1144,6 +1144,17 @@ final class DefaultTextDocument implements TextDocument {
 
     synchronized boolean relocationPending() {
         return relocationPending;
+    }
+
+    synchronized boolean matchesRenameBaseline(byte[] expectedBytes, String expectedFileKey) {
+        return !closed
+                && !closing
+                && !unavailable
+                && !conflict
+                && receipt == null
+                && draftFailure == null
+                && java.util.Arrays.equals(base, expectedBytes)
+                && java.util.Objects.equals(baseFileKey, expectedFileKey);
     }
 
     synchronized ResourceDocumentAdoption prepareResourceAdoption(

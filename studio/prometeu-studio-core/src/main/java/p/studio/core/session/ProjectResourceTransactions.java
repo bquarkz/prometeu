@@ -96,7 +96,11 @@ final class ProjectResourceTransactions {
                 if (before != null && before.revision() == Integer.MAX_VALUE)
                     return new ProjectDocuments.WorkspaceEditProblem(
                             "Editor revision limit reached");
-                if (!file.text().equals(before == null ? source.text() : before.text()))
+                if (!file.text()
+                        .equals(
+                                before == null
+                                        ? SourceText.editorText(source.text())
+                                        : before.text()))
                     return new ProjectDocuments.WorkspaceEditProblem("Editor text changed");
                 var updated =
                         file.edits().isEmpty()
@@ -107,11 +111,12 @@ final class ProjectResourceTransactions {
                 if (bytes > 32L * 1024 * 1024)
                     return new ProjectDocuments.WorkspaceEditProblem("Edit is too large");
                 var diskEdit = saved.remove(file.path());
-                if (diskEdit != null && !diskEdit.text().equals(source.text()))
+                if (diskEdit != null
+                        && !diskEdit.text().equals(SourceText.editorText(source.text())))
                     return new ProjectDocuments.WorkspaceEditProblem("Saved source changed");
                 var expectedDisk =
                         diskEdit == null
-                                ? source.text()
+                                ? SourceText.editorText(source.text())
                                 : diskEdit.edits().isEmpty()
                                         ? diskEdit.text()
                                         : SourceText.applyEditorReplacements(
@@ -312,6 +317,147 @@ final class ProjectResourceTransactions {
                     invoked.get()
                             ? "Resource publication requires review"
                             : "Resource publication failed");
+        }
+    }
+
+    ProjectRenamePublication publishRename(
+            ProjectDocuments.WorkspaceEditPreview preview, BooleanSupplier cancelled) {
+        if (!(preview instanceof ProjectResourcePlan plan)
+                || plan.owner() != this
+                || !plan.claimed().compareAndSet(false, true))
+            return new ProjectRenamePublication(
+                    failure(ProjectDocuments.WorkspaceEditStatus.STALE, "Preview expired"), null);
+        var admissions = new ArrayList<ProjectDocumentAdmission>();
+        var selected = new HashMap<String, ProjectDocumentAdmission>();
+        var editingStarted = new AtomicBoolean();
+        try (var lease = adapter.enterManual()) {
+            synchronized (adapter) {
+                if (cancelled.getAsBoolean()
+                        || control.getAsLong() != plan.controlGeneration()
+                        || !matches(plan.edit().documents())
+                        || !plan.edit().validation().isCurrent(cancelled))
+                    throw new IOException("Workspace changed");
+                for (var target : plan.targets()) {
+                    var baseline = target.baseline();
+                    var observed =
+                            files.observeForEdit(
+                                    baseline.snapshot().path(),
+                                    baseline.snapshot().languageId(),
+                                    cancelled);
+                    if (!ProjectSourceFileReader.sameBaseline(baseline, observed))
+                        throw new IOException("Source changed");
+                    if (target.binding() == null) {
+                        var preparation =
+                                adapter.prepare(
+                                        new ProjectSourceReader.FileEntry(target.edit().path()),
+                                        baseline.snapshot(),
+                                        cancelled);
+                        if (!(preparation instanceof ProjectDocumentAdmission admission))
+                            throw new IOException("Source could not be opened");
+                        admissions.add(admission);
+                        selected.put(target.edit().path(), admission);
+                    }
+                }
+                var revisions = new HashMap<TextDocument, Long>();
+                for (var binding : adapter.recoveryBindings()) {
+                    var doc = binding.textDocument();
+                    if (!doc.snapshot().closed()) revisions.put(doc, doc.snapshot().revision());
+                }
+                for (var admission : admissions)
+                    revisions.put(admission.document(), admission.document().snapshot().revision());
+                var result = new ProjectRenamePublication[1];
+                if (!documents.checkpoint(
+                        revisions,
+                        () -> {
+                            if (cancelled.getAsBoolean()
+                                    || control.getAsLong() != plan.controlGeneration()
+                                    || !matches(plan.edit().documents())
+                                    || !plan.edit().validation().isCurrent(cancelled))
+                                throw new IOException("Workspace changed");
+                            for (var target : plan.targets()) {
+                                var observed =
+                                        files.observeForEdit(
+                                                target.baseline().snapshot().path(),
+                                                target.baseline().snapshot().languageId(),
+                                                cancelled);
+                                if (!ProjectSourceFileReader.sameBaseline(
+                                        target.baseline(), observed))
+                                    throw new IOException("Source changed");
+                                var document =
+                                        target.binding() == null
+                                                ? selected.get(target.edit().path()).document()
+                                                : target.binding().textDocument();
+                                var baselineBytes =
+                                        SourceText.encodeEditor(
+                                                SourceText.editorText(
+                                                        target.baseline().snapshot().text()),
+                                                target.baseline().snapshot().format(),
+                                                cancelled);
+                                if (!documents.matchesRenameBaseline(
+                                                document,
+                                                baselineBytes,
+                                                String.valueOf(target.baseline().fileKey()))
+                                        || (target.binding() != null
+                                                && !target.binding()
+                                                        .snapshot()
+                                                        .equals(target.before())))
+                                    throw new IOException("Document changed");
+                            }
+                            var applied = new ArrayList<ProjectDocuments.AppliedWorkspaceFile>();
+                            var entries = new ArrayList<ProjectRenameCommandEntry>();
+                            for (var target : plan.targets()) {
+                                var binding =
+                                        target.binding() != null
+                                                ? target.binding()
+                                                : (ProjectDocumentBinding)
+                                                        adapter.open(
+                                                                selected.get(target.edit().path()));
+                                var before = binding.snapshot();
+                                editingStarted.set(true);
+                                var after =
+                                        binding.replace(
+                                                before.revision(),
+                                                0,
+                                                before.text().length(),
+                                                target.updatedEditor());
+                                applied.add(
+                                        new ProjectDocuments.AppliedWorkspaceFile(
+                                                binding,
+                                                before,
+                                                after,
+                                                target.edit().edits(),
+                                                target.baseline().snapshot()));
+                                entries.add(
+                                        new ProjectRenameCommandEntry(
+                                                target.edit().path(),
+                                                target.baseline(),
+                                                target.baseline(),
+                                                binding,
+                                                before,
+                                                after));
+                            }
+                            result[0] =
+                                    new ProjectRenamePublication(
+                                            new ProjectDocuments.WorkspaceEditResult(
+                                                    ProjectDocuments.WorkspaceEditStatus.APPLIED,
+                                                    "",
+                                                    applied),
+                                            new ProjectRenameCommand(UUID.randomUUID(), entries));
+                        })) throw new IOException("Documents changed");
+                return result[0];
+            }
+        } catch (IOException | RuntimeException failure) {
+            return new ProjectRenamePublication(
+                    failure(
+                            editingStarted.get()
+                                    ? ProjectDocuments.WorkspaceEditStatus.UNCERTAIN
+                                    : ProjectDocuments.WorkspaceEditStatus.STALE,
+                            editingStarted.get()
+                                    ? "Rename may have partially changed documents"
+                                    : "Rename inputs changed"),
+                    null);
+        } finally {
+            admissions.forEach(ProjectDocumentAdmission::close);
         }
     }
 

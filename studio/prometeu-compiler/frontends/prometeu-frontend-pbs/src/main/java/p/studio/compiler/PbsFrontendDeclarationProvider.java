@@ -216,18 +216,10 @@ public final class PbsFrontendDeclarationProvider implements FrontendDeclaration
                             : FrontendDeclarationStatus.PARTIAL);
         if (aliasItem != null) {
             final var item = aliasItem;
-            var aliases =
-                    tokens.stream()
-                            .filter(t ->
-                                    t.kind() == PbsTokenKind.IDENTIFIER
-                                            && t.lexeme().equals(item.alias())
-                                            && t.start() >= item.span().getStart()
-                                            && t.end() <= item.span().getEnd())
-                            .toList();
-            if (aliases.size() == 1) {
-                var alias = aliases.getFirst();
-                int start = utf16(text, alias.start());
-                int end = utf16(text, alias.end());
+            var alias = item.aliasSpan();
+            if (alias != null) {
+                int start = utf16(text, Math.toIntExact(alias.getStart()));
+                int end = utf16(text, Math.toIntExact(alias.getEnd()));
                 if (start >= 0 && end >= start)
                     output.add(
                             0,

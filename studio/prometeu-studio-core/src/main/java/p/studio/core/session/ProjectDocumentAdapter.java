@@ -105,6 +105,25 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         this.installed = installed;
     }
 
+    private p.studio.api.session.ProjectSemanticRename semanticRename;
+
+    void configureSemanticRename(
+            p.studio.api.session.ProjectHighlightContext context,
+            p.studio.language.api.LanguageCatalog catalog) {
+        semanticRename =
+                new ProjectSemanticRenameService(
+                        context,
+                        this,
+                        id ->
+                                catalog.find(id)
+                                        .flatMap(p.studio.language.api.LanguageProvider::rename));
+    }
+
+    @Override
+    public java.util.Optional<p.studio.api.session.ProjectSemanticRename> semanticRename() {
+        return java.util.Optional.ofNullable(semanticRename);
+    }
+
     void configureControlGeneration(java.util.function.LongSupplier generation) {
         controlGeneration = generation;
     }
@@ -159,7 +178,10 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
             var admission = new ProjectDocumentAdmission(this, observed, document);
             var state = document.snapshot();
             var diskText = state.conflict() ? state.externalText() : state.baseText();
-            if (state.unavailable() || !java.util.Objects.equals(diskText, observed.text())) {
+            if (state.unavailable()
+                    || !java.util.Objects.equals(
+                            diskText,
+                            p.studio.core.project.SourceText.editorText(observed.text()))) {
                 releaseAdmission(admission);
                 return new Problem("Source changed during opening");
             }
@@ -236,6 +258,10 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         return documents.readSource("project", Path.of(path));
     }
 
+    void refreshHighlightSources() throws IOException {
+        documents.refreshSources();
+    }
+
     java.util.Map<String, p.vfs.api.VfsSnapshot> highlightSourceSnapshots() {
         var snapshots = new java.util.HashMap<>(documents.sourceSnapshots());
         snapshots.computeIfPresent(
@@ -243,7 +269,8 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         return java.util.Map.copyOf(snapshots);
     }
 
-    AutoCloseable observeHighlightSources(Runnable listener) {
+    AutoCloseable observeHighlightSources(
+            java.util.function.BiConsumer<String, p.vfs.api.VfsSnapshot> listener) {
         var observedProject = new HighlightProjectSourceVersions();
         var initial = documents.sourceSnapshots().get("project");
         var previous =
@@ -251,12 +278,12 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                         initial == null ? null : observedProject.project(initial));
         return documents.observeSources((origin, event) -> {
             if (!origin.equals("project")) {
-                listener.run();
+                listener.accept(origin, event.snapshot());
                 return;
             }
             var next = observedProject.project(event.snapshot());
             var old = previous.getAndSet(next);
-            if (!next.equals(old)) listener.run();
+            if (!next.equals(old)) listener.accept(origin, next);
         });
     }
 
@@ -362,6 +389,96 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         return resourceTransactions == null
                 ? new WorkspaceEditProblem("Resource transactions are unavailable")
                 : resourceTransactions.prepare(edit, cancelled);
+    }
+
+    ProjectRenamePublication publishSemanticRename(
+            WorkspaceEditPreview preview, BooleanSupplier cancelled) {
+        return resourceTransactions == null
+                ? new ProjectRenamePublication(
+                        new WorkspaceEditResult(
+                                WorkspaceEditStatus.UNSUPPORTED,
+                                "Rename unavailable",
+                                java.util.List.of()),
+                        null)
+                : resourceTransactions.publishRename(preview, cancelled);
+    }
+
+    ProjectRenamePublication replaySemanticRename(
+            ProjectRenameCommand original,
+            ProjectRenameCommand current,
+            boolean redo,
+            BooleanSupplier cancelled) {
+        var edits = new java.util.ArrayList<WorkspaceFileEdit>();
+        var snapshots = languageDocuments();
+        for (var entry : current.entries()) {
+            var initial =
+                    original.entries().stream()
+                            .filter(item -> item.path().equals(entry.path()))
+                            .findFirst()
+                            .orElseThrow();
+            var before =
+                    entry.editor() == null
+                            ? p.studio.core.project.SourceText.editorText(
+                                    entry.afterFile().snapshot().text())
+                            : entry.editor().snapshot().text();
+            if (entry.editor() != null) {
+                var state = entry.editor().snapshot();
+                if (!state.sourceId().equals(entry.afterDocument().sourceId())
+                        || (state.revision() != entry.afterDocument().revision()
+                                && !(entry.afterDocument().dirty()
+                                        && !state.dirty()
+                                        && state.revision()
+                                                == entry.afterDocument().revision() + 1))
+                        || !state.text().equals(entry.afterDocument().text()))
+                    return new ProjectRenamePublication(
+                            new WorkspaceEditResult(
+                                    WorkspaceEditStatus.STALE,
+                                    "Document changed",
+                                    java.util.List.of()),
+                            null);
+            }
+            var desired =
+                    entry.editor() == null
+                            ? p.studio.core.project.SourceText.editorText(
+                                    (redo ? initial.afterFile() : initial.beforeFile())
+                                            .snapshot()
+                                            .text())
+                            : (redo ? initial.afterDocument() : initial.beforeDocument()).text();
+            edits.add(
+                    new WorkspaceFileEdit(
+                            entry.path(),
+                            before,
+                            java.util.List.of(new WorkspaceTextEdit(0, before.length(), desired))));
+        }
+        var preparation =
+                resourceTransactions.prepare(
+                        new WorkspaceEdit(snapshots, edits, java.util.List.of(), ignored -> true),
+                        cancelled);
+        if (!(preparation instanceof ProjectResourcePlan plan))
+            return new ProjectRenamePublication(
+                    new WorkspaceEditResult(
+                            WorkspaceEditStatus.STALE, "Workspace changed", java.util.List.of()),
+                    null);
+        for (var target : plan.targets()) {
+            var expected =
+                    current.entries().stream()
+                            .filter(entry -> entry.path().equals(target.edit().path()))
+                            .findFirst()
+                            .orElseThrow();
+            if (target.binding() != expected.editor()
+                    || (expected.afterDocument() != null
+                            && (target.before() == null
+                                    || !expected.afterDocument()
+                                            .text()
+                                            .equals(target.before().text()))))
+                return new ProjectRenamePublication(
+                        new WorkspaceEditResult(
+                                WorkspaceEditStatus.STALE,
+                                "Workspace changed",
+                                java.util.List.of()),
+                        null);
+        }
+        return resourceTransactions.publishRename(plan, cancelled);
     }
 
     @Override

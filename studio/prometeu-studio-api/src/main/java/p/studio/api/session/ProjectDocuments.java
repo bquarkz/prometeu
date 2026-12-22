@@ -24,6 +24,11 @@ public interface ProjectDocuments {
         return Optional.empty();
     }
 
+    /** Present only when this session can safely publish and undo semantic renames. */
+    default Optional<ProjectSemanticRename> semanticRename() {
+        return Optional.empty();
+    }
+
     sealed interface Preparation permits Prepared, Problem {}
 
     /** Opaque admission scoped to the session that prepared it. */

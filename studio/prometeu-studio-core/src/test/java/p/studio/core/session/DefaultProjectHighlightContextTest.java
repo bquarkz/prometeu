@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,7 +33,6 @@ import p.studio.api.session.ProjectHighlightView;
 import p.studio.document.api.DocumentKey;
 import p.studio.document.api.DocumentOrigin;
 import p.studio.document.api.DocumentPublisher;
-import p.studio.document.api.TextDocument;
 import p.studio.document.impl.DefaultDocumentSession;
 import p.studio.document.impl.FileDraftStore;
 import p.vfs.impl.LocalVfs;
@@ -337,41 +335,23 @@ final class DefaultProjectHighlightContextTest {
                 assertFalse(context.isCurrent(beforeOpen));
                 var withOther = context.capture(editor.snapshot(), () -> false).orElseThrow();
                 assertTrue(context.dependenciesCurrent(withOther));
-                var capturedView = (ProjectHighlightCapturedView) withOther;
                 var comparisonEntered = new CountDownLatch(1);
                 var releaseComparison = new CountDownLatch(1);
-                var pausedStamps =
-                        new HashMap<TextDocument, Long>(capturedView.documentStamps()) {
-                            @Override
-                            public Set<Map.Entry<TextDocument, Long>> entrySet() {
-                                comparisonEntered.countDown();
-                                try {
-                                    if (!releaseComparison.await(5, TimeUnit.SECONDS))
-                                        throw new AssertionError("Timed out waiting for edit");
-                                } catch (InterruptedException interrupted) {
-                                    Thread.currentThread().interrupt();
-                                    throw new AssertionError(interrupted);
-                                }
-                                return super.entrySet();
-                            }
-                        };
-                var pausedView =
-                        new ProjectHighlightCapturedView(
-                                capturedView.owner(),
-                                capturedView.generation(),
-                                capturedView.dependencyGeneration(),
-                                capturedView.target(),
-                                capturedView.targetSource(),
-                                capturedView.sources(),
-                                capturedView.projectInputs(),
-                                capturedView.availability(),
-                                capturedView.documents(),
-                                capturedView.versions(),
-                                capturedView.lifecycle(),
-                                pausedStamps);
                 var validation =
-                        CompletableFuture.supplyAsync(
-                                () -> context.dependenciesCurrent(pausedView));
+                        CompletableFuture.supplyAsync(() ->
+                                context.dependenciesCurrent(
+                                        withOther,
+                                        () -> {
+                                            comparisonEntered.countDown();
+                                            try {
+                                                if (!releaseComparison.await(5, TimeUnit.SECONDS))
+                                                    throw new AssertionError(
+                                                            "Timed out waiting for edit");
+                                            } catch (InterruptedException interrupted) {
+                                                Thread.currentThread().interrupt();
+                                                throw new AssertionError(interrupted);
+                                            }
+                                        }));
                 Document editedOther;
                 try {
                     assertTrue(comparisonEntered.await(5, TimeUnit.SECONDS));
@@ -711,6 +691,16 @@ final class DefaultProjectHighlightContextTest {
                 ((ProjectDocumentBinding) editor).bindSource(source);
                 var rebound = context.capture(editor.snapshot(), () -> false).orElseThrow();
                 assertTrue(context.isCurrent(rebound));
+                var assetPath = root.resolve("asset.json");
+                var timestamp = Files.getLastModifiedTime(assetPath);
+                var oldAsset = Files.readString(assetPath);
+                var changedAsset =
+                        oldAsset.isEmpty()
+                                ? "x"
+                                : (oldAsset.charAt(0) == 'x' ? "y" : "x") + oldAsset.substring(1);
+                Files.writeString(assetPath, changedAsset);
+                Files.setLastModifiedTime(assetPath, timestamp);
+                assertFalse(context.isCurrentOnDisk(rebound, () -> false));
                 var removed = new CountDownLatch(1);
                 try (var observation = context.observe(removed::countDown)) {
                     adapter.forgetBindings(Set.of(prepared.document()));
