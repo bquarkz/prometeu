@@ -124,6 +124,8 @@ class StudioEditorIntegrationSpec extends Specification {
 					Optional.of(highlightGate.wrap(realHighlightGate.wrap(provider.highlight().orElseThrow())))
 				}, diagnostics: {
 					provider.diagnostics().map { diagnosticGate.wrap(it) }
+				}, completion: {
+					provider.completion()
 				}, declaration: {
 					provider.declaration()
 				}, highlightThemes: {
@@ -174,6 +176,87 @@ class StudioEditorIntegrationSpec extends Specification {
 		}
 		def tab = fx { activeTab(stage) }
 		def editor = fx { tab.content.lookup('.code-editor') }
+		// The document differs from disk, and the caret is inside the incomplete member.
+		def completionDraft = 'import { Pad, Button } from @sdk:input;\nfn main() -> bool { return Pad.draft(Button.Right); }\n'
+		fx {
+			editor.replaceText(completionDraft)
+			editor.moveTo(completionDraft.indexOf('draft') + 1)
+			stage.toFront()
+			stage.requestFocus()
+			editor.requestFocus()
+		}
+		// Completion requires both editor and window focus on the desktop.
+		await { fx { editor.focused && stage.focused } }
+		assert Files.readString(source) == original
+		fx {
+			// Synthetic key events exercise the editor's shortcut and acceptance handlers.
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.SPACE, false, true, false, false))
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#code-completion') instanceof ListView
+				}
+			}
+		}
+		def initialChoice = fx {
+			((ListView) Window.windows.find {
+				it.showing && it.scene?.lookup('#code-completion') != null
+			}.scene.lookup('#code-completion')).items[0]
+		}
+		fx {
+			// Consume the synthetic event after the completion filter, then apply its edit explicitly.
+			def consume = { KeyEvent event ->
+				event.consume()
+			} as javafx.event.EventHandler
+			editor.addEventFilter(KeyEvent.KEY_TYPED, consume)
+			try {
+				editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, 'o', 'o', KeyCode.UNDEFINED, false, false, false, false))
+				editor.replaceSelection('o')
+			} finally {
+				editor.removeEventFilter(KeyEvent.KEY_TYPED, consume)
+			}
+			assert editor.text == completionDraft.replace('draft', 'doraft')
+			assert Window.windows.any {
+				it.showing && it.scene?.lookup('#code-completion') instanceof ListView
+			}
+		}
+		await {
+			fx {
+				def popup = Window.windows.find {
+					it.showing && it.scene?.lookup('#code-completion') instanceof ListView
+				}
+				def list = popup?.scene?.lookup('#code-completion') as ListView
+				list != null && !list.items.empty && !list.items[0].is(initialChoice)
+			}
+		}
+		fx {
+			def list = (ListView) Window.windows.find {
+				it.showing && it.scene?.lookup('#code-completion') != null
+			}.scene.lookup('#code-completion')
+			assert list.items.size() == 1
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.TAB, false, false, false, false))
+			assert editor.text == completionDraft.replace('draft', 'down')
+			editor.undo()
+			assert editor.text == completionDraft.replace('draft', 'doraft')
+			editor.moveTo(editor.text.indexOf('doraft') + 2)
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.SPACE, false, true, false, false))
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#code-completion') instanceof ListView
+				}
+			}
+		}
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+			assert editor.text == completionDraft.replace('draft', 'downraft')
+			editor.undo()
+			assert editor.text == completionDraft.replace('draft', 'doraft')
+			editor.replaceText(original)
+		}
+		assert Files.readString(source) == original
 		def keywordClass = 'code-token-' + UUID.nameUUIDFromBytes('key:pbs-keyword'.getBytes('UTF-8'))
 		def commentClass = 'code-token-' + UUID.nameUUIDFromBytes('key:pbs-comment'.getBytes('UTF-8'))
 		def semanticClass = { String key ->
@@ -673,13 +756,13 @@ fn project(x: float, y: float) -> Vec2 {
 		// A temporarily unavailable project snapshot must not erase confirmed paint.
 		highlightContext.unavailable = true
 		def capturesBeforeUnavailable = highlightContext.captures
-		fx { highlightContext.changed.run() }
+		fx { highlightContext.notifyChanged() }
 		await { highlightContext.captures> capturesBeforeUnavailable }
 		fx {
 			assert editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
 		}
 		highlightContext.unavailable = false
-		fx { highlightContext.changed.run() }
+		fx { highlightContext.notifyChanged() }
 		// Availability is unknown in this controlled view; a missing import is not confirmed as an error.
 		fx {
 			editor.replaceText('import { Missing } from @editor:math; fn f(p: Missing) {}\n')
@@ -699,7 +782,7 @@ fn project(x: float, y: float) -> Vec2 {
 			}
 		}
 		def replacementContext = new ControlledHighlightContext()
-		def oldNotification = highlightContext.changed
+		def oldNotifications = new ArrayList<>(highlightContext.listeners)
 		fx {
 			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureHighlightContext(replacementContext)
 		}
@@ -707,7 +790,7 @@ fn project(x: float, y: float) -> Vec2 {
 		// Highlight and diagnostics each capture the replacement context once.
 		await { replacementContext.captures >= 2 }
 		def baseline = replacementContext.captures
-		fx { oldNotification.run() }
+		fx { oldNotifications.each { it.run() } }
 		fx { } // Drain the obsolete notification before checking for another capture.
 		assert replacementContext.captures == baseline
 		highlightContext = replacementContext
@@ -1102,7 +1185,7 @@ fn project(x: float, y: float) -> Vec2 {
 		volatile boolean present = true
 		volatile boolean unavailable
 		volatile int captures
-		volatile Runnable changed
+		final listeners = new java.util.concurrent.CopyOnWriteArrayList<Runnable>()
 		volatile boolean unsubscribed
 		Optional<ProjectHighlightView> capture(p.studio.api.session.ProjectDocuments.Document document, java.util.function.BooleanSupplier cancelled) {
 			boolean state = present
@@ -1123,12 +1206,15 @@ fn project(x: float, y: float) -> Vec2 {
 			view.sources()[0].text().contains('Point') == present
 		}
 		AutoCloseable observe(Runnable callback) {
-			changed = callback; return {
-				unsubscribed = true; changed = null
+			listeners.add(callback); return {
+				listeners.remove(callback); unsubscribed = listeners.empty
 			} as AutoCloseable
 		}
 		void removePoint() {
-			present = false; changed.run()
+			present = false; notifyChanged()
+		}
+		void notifyChanged() {
+			listeners.each { it.run() }
 		}
 		void close() {}
 	}

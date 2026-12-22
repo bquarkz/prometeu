@@ -441,18 +441,6 @@ public interface ProjectLanguageService {
                 new EditorCodeActions(CodeActionStatus.UNSUPPORTED));
     }
 
-    /** One candidate with a plain-text replacement in the admitted editor revision. */
-    record CompletionSuggestion(
-            String label, String detail, Position start, Position end, String text) {
-        public CompletionSuggestion {
-            Objects.requireNonNull(label);
-            Objects.requireNonNull(detail);
-            Objects.requireNonNull(start);
-            Objects.requireNonNull(end);
-            Objects.requireNonNull(text);
-        }
-    }
-
     record Signature(String label, List<String> parameters) {
         public Signature {
             Objects.requireNonNull(label);
@@ -637,19 +625,6 @@ public interface ProjectLanguageService {
             EditorIndentationSetup indentation,
             BooleanSupplier cancelled) {
         return CompletableFuture.completedFuture(Optional.empty());
-    }
-
-    /**
-     * Requests completion for the exact writable editor revision without mutating it. A nonempty
-     * trigger must be supported by the current language. An empty trigger requests completion at
-     * the caret without a language-specific trigger character.
-     */
-    default CompletionStage<List<CompletionSuggestion>> completeEditor(
-            ProjectDocuments.Document document,
-            Position caret,
-            String trigger,
-            BooleanSupplier cancelled) {
-        return CompletableFuture.completedFuture(List.of());
     }
 
     /**

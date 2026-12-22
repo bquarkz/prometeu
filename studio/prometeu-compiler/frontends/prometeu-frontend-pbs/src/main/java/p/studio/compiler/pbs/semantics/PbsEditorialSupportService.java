@@ -125,13 +125,56 @@ public final class PbsEditorialSupportService {
         return new Completion(start, end, prefix, completionCandidates(context, offset, start));
     }
 
+    /** Completion for a captured project, restricted to compiler-resolved source bindings. */
+    public Completion completionWithBindings(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            int offset,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        var context =
+                new DocumentContext(sourceText, ast, supplemental, FESurfaceContext.empty(), check);
+        var bindings =
+                new LinkedHashMap<String, List<PbsAst.TopDecl>>(sourceBindings.declarations());
+        var locals = new LinkedHashMap<String, List<PbsAst.TopDecl>>();
+        for (var declaration : ast.topDecls()) {
+            check.run();
+            PbsSourceBindings.add(locals, context.topDeclName(declaration), declaration);
+        }
+        bindings.putAll(locals);
+        context.model.applySourceBindings(new PbsSourceBindings(bindings), ast);
+        if (context.inCompletionLiteralOrComment(offset))
+            return new Completion(offset, offset, "", List.of());
+        var word = context.completionWord(offset);
+        int start = word == null ? offset : word.start();
+        int end = word == null ? offset : word.end();
+        String prefix =
+                start == offset
+                        ? ""
+                        : new String(
+                                word.lexeme().getBytes(StandardCharsets.UTF_8),
+                                0,
+                                offset - start,
+                                StandardCharsets.UTF_8);
+        var candidates = completionCandidates(context, offset, start, bindings.keySet());
+        check.run();
+        return new Completion(start, end, prefix, candidates);
+    }
+
     private List<PbsEditorialCompletionCandidate> completionCandidates(
             DocumentContext context, int offset, int replacementStart) {
+        return completionCandidates(context, offset, replacementStart, null);
+    }
+
+    private List<PbsEditorialCompletionCandidate> completionCandidates(
+            DocumentContext context, int offset, int replacementStart, Set<String> visible) {
         final var scopeState = context.scopeStateAt(offset);
         final Integer previousTokenIndex =
                 context.previousSignificantTokenIndexAt(replacementStart);
         if (previousTokenIndex != null
                 && context.token(previousTokenIndex).kind() == PbsTokenKind.DOT) {
+            if (visible != null && !visibleReceiver(context, previousTokenIndex)) return List.of();
             if (context.isBaseReceiver(previousTokenIndex, scopeState)) {
                 return context.baseCompletions(scopeState);
             }
@@ -145,23 +188,74 @@ public final class PbsEditorialSupportService {
         if (previousTokenIndex != null
                 && Set.of("with", "extends").contains(context.token(previousTokenIndex).lexeme())) {
             var mixins = new LinkedHashMap<String, PbsEditorialCompletionCandidate>();
-            for (var symbols :
-                    List.of(
-                            context.topLevelSymbols,
-                            context.importedSymbols,
-                            context.supplementalSymbols))
-                for (var symbol : symbols.values())
-                    if (PbsMixins.isMixin(symbol.decl()))
-                        mixins.putIfAbsent(
-                                symbol.localName(),
-                                new PbsEditorialCompletionCandidate(
-                                        symbol.localName(),
-                                        PbsEditorialSymbolKind.STRUCT,
-                                        "mixin " + symbol.localName(),
-                                        symbol.origin()));
+            if (visible != null) {
+                for (var entry : context.model.sourceBindings.declarations().entrySet()) {
+                    for (var declaration : entry.getValue()) {
+                        if (PbsMixins.isMixin(declaration))
+                            mixins.putIfAbsent(
+                                    entry.getKey(),
+                                    new PbsEditorialCompletionCandidate(
+                                            entry.getKey(),
+                                            PbsEditorialSymbolKind.STRUCT,
+                                            "mixin " + entry.getKey(),
+                                            "source"));
+                    }
+                }
+            } else {
+                for (var symbols :
+                        List.of(
+                                context.topLevelSymbols,
+                                context.importedSymbols,
+                                context.supplementalSymbols))
+                    for (var symbol : symbols.values())
+                        if (PbsMixins.isMixin(symbol.decl()))
+                            mixins.putIfAbsent(
+                                    symbol.localName(),
+                                    new PbsEditorialCompletionCandidate(
+                                            symbol.localName(),
+                                            PbsEditorialSymbolKind.STRUCT,
+                                            "mixin " + symbol.localName(),
+                                            symbol.origin()));
+            }
             return List.copyOf(mixins.values());
         }
-        return context.generalCompletions(scopeState);
+        return context.generalCompletions(scopeState, visible);
+    }
+
+    private boolean visibleReceiver(DocumentContext context, int dot) {
+        Predicate<String> visibleType =
+                name ->
+                        PbsSourceNominalVisibility.isPrimitive(name)
+                                || context
+                                        .model
+                                        .sourceBindings
+                                        .declarations()
+                                        .getOrDefault(name, List.of())
+                                        .stream()
+                                        .anyMatch(PbsTypeDependencies::isTypeDecl);
+        var root = context.receiverExpressionBefore(dot);
+        while (true) {
+            if (root instanceof PbsAst.MemberExpr member) root = member.receiver();
+            else if (root instanceof PbsAst.CallExpr call) root = call.callee();
+            else if (root instanceof PbsAst.GroupExpr group) root = group.expression();
+            else if (root instanceof PbsAst.IndexExpr index) root = index.receiver();
+            else if (root instanceof PbsAst.AsExpr cast) {
+                if (cast.contractType() != null && !visibleType.test(cast.contractType().name()))
+                    return false;
+                root = cast.expression();
+            } else break;
+        }
+        if (root instanceof PbsAst.NewExpr allocation && !visibleType.test(allocation.typeName()))
+            return false;
+        if (root instanceof PbsAst.IdentifierExpr id && !visibleType.test(id.name())) {
+            var symbol = hover(context, (int) id.span().getStart());
+            if (symbol.isPresent()
+                    && switch (symbol.get().kind()) {
+                        case BUILTIN_TYPE, STRUCT, HOST, SERVICE, CONTRACT, ENUM, ERROR -> true;
+                        default -> false;
+                    }) return false;
+        }
+        return true;
     }
 
     public Optional<PbsEditorialResolvedSymbol> hover(
@@ -1309,9 +1403,9 @@ public final class PbsEditorialSupportService {
         }
 
         private List<PbsEditorialCompletionCandidate> generalCompletions(
-                final ScopeState scopeState) {
+                final ScopeState scopeState, Set<String> visible) {
             final Map<String, PbsEditorialCompletionCandidate> completions = new LinkedHashMap<>();
-            if (model.hasAssetNamespaceRoot())
+            if (visible == null && model.hasAssetNamespaceRoot())
                 completions.put(
                         "assets",
                         new PbsEditorialCompletionCandidate(
@@ -1356,14 +1450,41 @@ public final class PbsEditorialSupportService {
                                         ? "local mutable binding"
                                         : "local const binding"));
             }
-            for (final var entry : importedSymbols.entrySet()) {
-                completions.putIfAbsent(entry.getKey(), completionFromTopDecl(entry.getValue()));
-            }
-            for (final var entry : supplementalSymbols.entrySet()) {
-                completions.putIfAbsent(entry.getKey(), completionFromTopDecl(entry.getValue()));
-            }
-            for (final var entry : topLevelSymbols.entrySet()) {
-                completions.putIfAbsent(entry.getKey(), completionFromTopDecl(entry.getValue()));
+            if (visible != null) {
+                for (var entry : model.sourceBindings.declarations().entrySet()) {
+                    check.run();
+                    if (entry.getValue().isEmpty()) continue;
+                    var first = entry.getValue().getFirst();
+                    var candidate =
+                            completionFromTopDecl(
+                                    new TopDeclSymbol(entry.getKey(), first, "source"));
+                    if (first instanceof PbsAst.FunctionDecl) {
+                        boolean requiresArguments =
+                                entry.getValue().stream()
+                                        .filter(PbsAst.FunctionDecl.class::isInstance)
+                                        .map(PbsAst.FunctionDecl.class::cast)
+                                        .anyMatch(function -> !function.parameters().isEmpty());
+                        candidate =
+                                new PbsEditorialCompletionCandidate(
+                                        candidate.label(),
+                                        candidate.kind(),
+                                        candidate.detail(),
+                                        candidate.origin(),
+                                        candidate.documentation(),
+                                        requiresArguments);
+                    }
+                    completions.putIfAbsent(entry.getKey(), candidate);
+                }
+            } else {
+                for (final var entry : importedSymbols.entrySet())
+                    completions.putIfAbsent(
+                            entry.getKey(), completionFromTopDecl(entry.getValue()));
+                for (final var entry : supplementalSymbols.entrySet())
+                    completions.putIfAbsent(
+                            entry.getKey(), completionFromTopDecl(entry.getValue()));
+                for (final var entry : topLevelSymbols.entrySet())
+                    completions.putIfAbsent(
+                            entry.getKey(), completionFromTopDecl(entry.getValue()));
             }
             return List.copyOf(completions.values());
         }
@@ -1485,7 +1606,8 @@ public final class PbsEditorialSupportService {
                                         field.typeRef().surface(),
                                         symbolic.name()));
                 for (var method : symbolic.methods())
-                    if (PbsSdkCollections.attribute(method.attributes(), "SdkPrivate") == null)
+                    if (PbsSdkCollections.attribute(method.attributes(), "SdkPrivate") == null
+                            && (ownFields || !PbsMixins.privateMethod(method)))
                         completions.put(
                                 method.name(),
                                 new PbsEditorialCompletionCandidate(
@@ -1498,7 +1620,9 @@ public final class PbsEditorialSupportService {
                                                         method.returnType(),
                                                         method.resultErrorType())
                                                 .label(),
-                                        symbolic.name()));
+                                        symbolic.name(),
+                                        "",
+                                        !method.parameters().isEmpty()));
                 return List.copyOf(completions.values());
             }
             if (receiverType.kind() == Kind.ARRAY) {
@@ -1509,7 +1633,9 @@ public final class PbsEditorialSupportService {
                                 "clear",
                                 PbsEditorialSymbolKind.METHOD,
                                 "clear(index: int | long) -> unit",
-                                "array"));
+                                "array",
+                                "",
+                                true));
             }
             if (receiverType.kind() == Kind.OPTIONAL) {
                 return List.of(
@@ -1517,18 +1643,23 @@ public final class PbsEditorialSupportService {
                                 "hasSome",
                                 PbsEditorialSymbolKind.METHOD,
                                 "hasSome() -> bool",
-                                "optional"),
+                                "optional",
+                                "",
+                                false),
                         new PbsEditorialCompletionCandidate(
                                 "hasNone",
                                 PbsEditorialSymbolKind.METHOD,
                                 "hasNone() -> bool",
-                                "optional"));
+                                "optional",
+                                "",
+                                false));
             }
             if (receiverType.kind() == Kind.STRUCT) {
                 final StructInfo structInfo = model.structInfo(receiverType);
                 if (structInfo != null) {
                     for (final var field : structInfo.fields().entrySet()) {
-                        if (!ownFields && !field.getValue().isPublic()) continue;
+                        if (model.isSdkPrivateMember(receiverType, field.getKey())
+                                || !ownFields && !field.getValue().isPublic()) continue;
                         completions.put(
                                 field.getKey(),
                                 new PbsEditorialCompletionCandidate(
@@ -1548,14 +1679,18 @@ public final class PbsEditorialSupportService {
                                         PbsEditorialSymbolKind.METHOD,
                                         formatCallableDetails(method.getValue()),
                                         receiverType.name(),
-                                        documentationFromCallables(method.getValue())));
+                                        documentationFromCallables(method.getValue()),
+                                        method.getValue().stream()
+                                                .anyMatch(callable ->
+                                                        !callable.parameters().isEmpty())));
                     }
                 }
             } else if (receiverType.kind() == Kind.SERVICE
                     || receiverType.kind() == Kind.CONTRACT) {
                 var prefix = receiverType.name() + ".";
                 model.serviceConstants.forEach((name, constant) -> {
-                    if (name.startsWith(prefix))
+                    if (name.startsWith(prefix)
+                            && !model.isSdkPrivateMember(receiverType, constant.name()))
                         completions.put(
                                 constant.name(),
                                 new PbsEditorialCompletionCandidate(
@@ -1574,6 +1709,7 @@ public final class PbsEditorialSupportService {
                                         .map(ContractInfo::methods)
                                         .orElse(Map.of());
                 for (final var method : methods.entrySet()) {
+                    if (model.isSdkPrivateMember(receiverType, method.getKey())) continue;
                     completions.put(
                             method.getKey(),
                             new PbsEditorialCompletionCandidate(
@@ -1581,7 +1717,10 @@ public final class PbsEditorialSupportService {
                                     PbsEditorialSymbolKind.METHOD,
                                     formatCallableDetails(method.getValue()),
                                     receiverType.name(),
-                                    documentationFromCallables(method.getValue())));
+                                    documentationFromCallables(method.getValue()),
+                                    method.getValue().stream()
+                                            .anyMatch(
+                                                    callable -> !callable.parameters().isEmpty())));
                 }
             }
             return List.copyOf(completions.values());
@@ -2714,7 +2853,11 @@ public final class PbsEditorialSupportService {
                     symbolKind(topDeclSymbol.decl()),
                     detail,
                     topDeclSymbol.origin(),
-                    documentationFromTopDecl(topDeclSymbol.decl()));
+                    documentationFromTopDecl(topDeclSymbol.decl()),
+                    signatures.isEmpty()
+                            ? null
+                            : signatures.stream()
+                                    .anyMatch(signature -> !signature.parameterLabels().isEmpty()));
         }
 
         private List<PbsEditorialSignature> signaturesForTopDecl(final PbsAst.TopDecl topDecl) {

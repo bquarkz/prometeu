@@ -166,6 +166,7 @@ final class CodeDocuments extends BorderPane {
 
     void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
         recognition.setLanguageCatalog(catalog);
+        completion.setLanguageCatalog(catalog);
     }
 
     private final CodeCompletion completion;
@@ -960,7 +961,7 @@ final class CodeDocuments extends BorderPane {
             Executor executor, Supplier<ProjectLanguageService> service) {
         navigation.cancel();
         recognition.configure(executor, service);
-        completion.configure(executor, service);
+        completion.configure(executor);
         signatureHelp.configure(executor, service);
         navigationLanguage = service;
         languageExecutor = executor;
@@ -1908,6 +1909,7 @@ final class CodeDocuments extends BorderPane {
 
     void configureHighlightContext(p.studio.api.session.ProjectHighlightContext context) {
         recognition.configureHighlightContext(context);
+        completion.configureHighlightContext(context);
     }
 
     void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {
@@ -3738,6 +3740,7 @@ final class CodeDocuments extends BorderPane {
         documentReordered = () -> {};
         documentPinned = (ref, pinned) -> {};
         editors.values().forEach(Editor::dispose);
+        completion.close();
         recognition.close();
         editors.clear();
         tabs.getTabs().clear();

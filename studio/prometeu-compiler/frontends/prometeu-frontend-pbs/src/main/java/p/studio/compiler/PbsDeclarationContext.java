@@ -13,4 +13,5 @@ record PbsDeclarationContext(
         PbsSourceBindings bindings,
         Map<FileId, Path> paths,
         Map<String, List<Span>> selected,
+        Map<List<String>, List<String>> exports,
         boolean incomplete) {}

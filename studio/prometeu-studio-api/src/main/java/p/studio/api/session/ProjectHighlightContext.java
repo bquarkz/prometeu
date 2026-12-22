@@ -12,6 +12,11 @@ public interface ProjectHighlightContext extends AutoCloseable {
     /** Checks the complete view before applying or repainting a result. */
     boolean isCurrent(ProjectHighlightView view);
 
+    /** Checks whether every dependency except the captured target remains unchanged. */
+    default boolean dependenciesCurrent(ProjectHighlightView view) {
+        return false;
+    }
+
     /** In-memory observed identity/version for an admitted source; empty when unavailable. */
     default Optional<p.studio.api.project.SourceRevision> backingVersion(
             p.studio.api.project.ProjectSourceReader.Request request,

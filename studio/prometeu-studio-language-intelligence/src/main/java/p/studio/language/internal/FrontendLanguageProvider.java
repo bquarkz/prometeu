@@ -48,6 +48,27 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this.diagnostics = java.util.Objects.requireNonNull(diagnostics);
     }
 
+    private Optional<p.studio.compiler.services.FrontendCompletionProvider> completions =
+            Optional.empty();
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
+            p.studio.language.spi.FrontendDiagnosticRunner runner,
+            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
+            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions) {
+        this(id, scanner, highlighter, presentation, diagnostics, runner, declarations);
+        this.completions = java.util.Objects.requireNonNull(completions);
+    }
+
+    @Override
+    public Optional<p.studio.language.api.CompletionLanguage> completion() {
+        return completions.map(FrontendCompletionLanguage::new);
+    }
+
     private p.studio.language.spi.FrontendDiagnosticRunner runner =
             (provider, input, snapshot, cancelled) -> provider.analyze(input, cancelled);
 

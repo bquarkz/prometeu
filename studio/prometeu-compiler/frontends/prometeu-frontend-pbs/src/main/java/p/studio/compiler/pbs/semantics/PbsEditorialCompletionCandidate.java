@@ -7,13 +7,23 @@ public record PbsEditorialCompletionCandidate(
         PbsEditorialSymbolKind kind,
         String detail,
         String origin,
-        String documentation) {
+        String documentation,
+        Boolean requiresArguments) {
+    public PbsEditorialCompletionCandidate(
+            String label,
+            PbsEditorialSymbolKind kind,
+            String detail,
+            String origin,
+            String documentation) {
+        this(label, kind, detail, origin, documentation, null);
+    }
+
     public PbsEditorialCompletionCandidate(
             final String label,
             final PbsEditorialSymbolKind kind,
             final String detail,
             final String origin) {
-        this(label, kind, detail, origin, "");
+        this(label, kind, detail, origin, "", null);
     }
 
     public PbsEditorialCompletionCandidate {

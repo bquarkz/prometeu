@@ -2,6 +2,7 @@ package p.studio.language.composition;
 
 import java.util.Optional;
 import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendCompletionProvider;
 import p.studio.compiler.services.FrontendDeclarationProvider;
 import p.studio.compiler.services.FrontendDiagnosticProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
@@ -60,6 +61,26 @@ public final class FrontendLanguages {
             Optional<FrontendDeclarationProvider> declarations) {
         return new FrontendLanguageProvider(
                 id, scanner, highlighter, presentation, diagnostics, runner, declarations);
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner,
+            Optional<FrontendDeclarationProvider> declarations,
+            Optional<FrontendCompletionProvider> completions) {
+        return new FrontendLanguageProvider(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions);
     }
 
     public static LanguageProvider provider(

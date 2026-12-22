@@ -2,6 +2,7 @@ package p.studio.ui.javafx.code;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -22,6 +23,7 @@ final class CodeHighlightContext implements AutoCloseable {
     private final AutoCloseable observation;
     private final Map<String, ProjectHighlightView> current =
             Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<String, Long> versions = Collections.synchronizedMap(new WeakHashMap<>());
     private final AtomicLong generation = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -30,7 +32,6 @@ final class CodeHighlightContext implements AutoCloseable {
         observation =
                 context.observe(() -> {
                     generation.incrementAndGet();
-                    current.clear();
                     if (!closed.get()) changed.run();
                 });
     }
@@ -51,8 +52,10 @@ final class CodeHighlightContext implements AutoCloseable {
                         captured.sources().stream().map(CodeHighlightContext::source).toList(),
                         identity);
         current.put(identity, captured);
+        versions.put(identity, version);
         if (closed.get() || generation.get() != version) {
             current.remove(identity);
+            versions.remove(identity);
             return Optional.empty();
         }
         return Optional.of(snapshot);
@@ -60,7 +63,18 @@ final class CodeHighlightContext implements AutoCloseable {
 
     boolean isCurrent(HighlightSnapshot snapshot) {
         var capture = current.get(snapshot.contextIdentity());
-        return !closed.get() && capture != null && context.isCurrent(capture);
+        var version = versions.get(snapshot.contextIdentity());
+        return !closed.get()
+                && capture != null
+                && Objects.equals(version, generation.get())
+                && context.isCurrent(capture)
+                && !closed.get()
+                && Objects.equals(version, generation.get());
+    }
+
+    boolean dependenciesCurrent(HighlightSnapshot snapshot) {
+        var capture = current.get(snapshot.contextIdentity());
+        return !closed.get() && capture != null && context.dependenciesCurrent(capture);
     }
 
     long generation() {
@@ -83,7 +97,9 @@ final class CodeHighlightContext implements AutoCloseable {
     }
 
     Optional<ProjectHighlightView> view(HighlightSnapshot snapshot) {
-        return Optional.ofNullable(current.get(snapshot.contextIdentity()));
+        return isCurrent(snapshot)
+                ? Optional.ofNullable(current.get(snapshot.contextIdentity()))
+                : Optional.empty();
     }
 
     boolean currentAfterOpening(
@@ -100,7 +116,7 @@ final class CodeHighlightContext implements AutoCloseable {
 
     Optional<DiagnosticProjectInputs> projectInputs(HighlightSnapshot snapshot) {
         var view = current.get(snapshot.contextIdentity());
-        if (view == null) return Optional.empty();
+        if (view == null || !isCurrent(snapshot)) return Optional.empty();
         return view.projectInputs()
                 .map(input ->
                         new DiagnosticProjectInputs() {
@@ -152,6 +168,7 @@ final class CodeHighlightContext implements AutoCloseable {
         closed.set(true);
         generation.incrementAndGet();
         current.clear();
+        versions.clear();
         observation.close();
     }
 }

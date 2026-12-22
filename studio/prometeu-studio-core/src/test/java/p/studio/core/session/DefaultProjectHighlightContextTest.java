@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,12 +27,14 @@ import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.*;
 import p.studio.api.project.ProjectGroupCoordinates;
 import p.studio.api.project.SourceRevision;
+import p.studio.api.session.ProjectDocuments.Document;
 import p.studio.api.session.ProjectHighlightFileVersion;
 import p.studio.api.session.ProjectHighlightSourceRole;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.document.api.DocumentKey;
 import p.studio.document.api.DocumentOrigin;
 import p.studio.document.api.DocumentPublisher;
+import p.studio.document.api.TextDocument;
 import p.studio.document.impl.DefaultDocumentSession;
 import p.studio.document.impl.FileDraftStore;
 import p.vfs.impl.LocalVfs;
@@ -290,6 +293,7 @@ final class DefaultProjectHighlightContextTest {
                 Files.writeString(root.resolve("other.pbs"), "changed");
                 vfs.refresh();
                 assertFalse(context.isCurrent(first));
+                assertFalse(context.dependenciesCurrent(first));
                 Files.writeString(root.resolve("other.pbs"), "other");
                 vfs.refresh();
                 failOther.set(false);
@@ -331,7 +335,52 @@ final class DefaultProjectHighlightContextTest {
                         context.isCurrentAfterOpening(
                                 beforeOpen, otherSource, otherEditor.snapshot()));
                 assertFalse(context.isCurrent(beforeOpen));
-                var editedOther = otherEditor.replace(otherEditor.snapshot().revision(), 0, 0, "z");
+                var withOther = context.capture(editor.snapshot(), () -> false).orElseThrow();
+                assertTrue(context.dependenciesCurrent(withOther));
+                var capturedView = (ProjectHighlightCapturedView) withOther;
+                var comparisonEntered = new CountDownLatch(1);
+                var releaseComparison = new CountDownLatch(1);
+                var pausedStamps =
+                        new HashMap<TextDocument, Long>(capturedView.documentStamps()) {
+                            @Override
+                            public Set<Map.Entry<TextDocument, Long>> entrySet() {
+                                comparisonEntered.countDown();
+                                try {
+                                    if (!releaseComparison.await(5, TimeUnit.SECONDS))
+                                        throw new AssertionError("Timed out waiting for edit");
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    throw new AssertionError(interrupted);
+                                }
+                                return super.entrySet();
+                            }
+                        };
+                var pausedView =
+                        new ProjectHighlightCapturedView(
+                                capturedView.owner(),
+                                capturedView.generation(),
+                                capturedView.dependencyGeneration(),
+                                capturedView.target(),
+                                capturedView.targetSource(),
+                                capturedView.sources(),
+                                capturedView.projectInputs(),
+                                capturedView.availability(),
+                                capturedView.documents(),
+                                capturedView.versions(),
+                                capturedView.lifecycle(),
+                                pausedStamps);
+                var validation =
+                        CompletableFuture.supplyAsync(
+                                () -> context.dependenciesCurrent(pausedView));
+                Document editedOther;
+                try {
+                    assertTrue(comparisonEntered.await(5, TimeUnit.SECONDS));
+                    editedOther = otherEditor.replace(otherEditor.snapshot().revision(), 0, 0, "z");
+                } finally {
+                    releaseComparison.countDown();
+                }
+                assertFalse(validation.get(5, TimeUnit.SECONDS));
+                assertFalse(context.dependenciesCurrent(withOther));
                 assertFalse(context.isCurrentAfterOpening(beforeOpen, otherSource, editedOther));
                 assertTrue(otherEditor.close(otherEditor.snapshot().revision(), true));
                 var afterCloseDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -422,6 +471,7 @@ final class DefaultProjectHighlightContextTest {
                     releaseListener.countDown();
                 }
                 editing.get(5, TimeUnit.SECONDS);
+                assertTrue(context.dependenciesCurrent(initial));
                 finishAnalysis.countDown();
                 assertFalse(staleResult.get(5, TimeUnit.SECONDS));
                 var changed = new CountDownLatch(1);

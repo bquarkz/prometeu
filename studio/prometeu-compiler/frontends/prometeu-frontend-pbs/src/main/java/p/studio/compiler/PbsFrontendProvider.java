@@ -108,6 +108,11 @@ public final class PbsFrontendProvider implements FrontendProvider {
     }
 
     @Override
+    public Optional<p.studio.compiler.services.FrontendCompletionProvider> completionProvider() {
+        return Optional.of(new PbsFrontendCompletionProvider());
+    }
+
+    @Override
     public Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarationProvider() {
         return Optional.of(new PbsFrontendDeclarationProvider());
     }

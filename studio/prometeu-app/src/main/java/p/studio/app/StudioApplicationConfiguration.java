@@ -514,7 +514,8 @@ public class StudioApplicationConfiguration {
                                         provider.specification().getSemanticPresentation(),
                                         provider.diagnosticProvider(),
                                         new EditorDiagnosticRunner(provider),
-                                        provider.declarationProvider()))
+                                        provider.declarationProvider(),
+                                        provider.completionProvider()))
                         .toList());
     }
 

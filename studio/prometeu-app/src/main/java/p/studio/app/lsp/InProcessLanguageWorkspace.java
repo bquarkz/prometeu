@@ -26,7 +26,6 @@ import p.studio.api.session.ProjectLanguageService.CallHierarchyHandle;
 import p.studio.api.session.ProjectLanguageService.CallHierarchyItem;
 import p.studio.api.session.ProjectLanguageService.CallHierarchyResult;
 import p.studio.api.session.ProjectLanguageService.CodeActionStatus;
-import p.studio.api.session.ProjectLanguageService.CompletionSuggestion;
 import p.studio.api.session.ProjectLanguageService.DefinitionResult;
 import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
 import p.studio.api.session.ProjectLanguageService.DefinitionTarget;
@@ -439,50 +438,6 @@ public final class InProcessLanguageWorkspace implements LspLifecyclePort, AutoC
                                     : Optional.empty();
                         },
                         ignored -> {});
-            }
-
-            @Override
-            public CompletionStage<List<CompletionSuggestion>> completeEditor(
-                    ProjectDocuments.Document document,
-                    Position caret,
-                    String trigger,
-                    BooleanSupplier cancelled) {
-                return submitEditorRequest(
-                        workspace,
-                        context,
-                        document,
-                        cancelled,
-                        List.of(),
-                        description ->
-                                description.completionSupported()
-                                        && (trigger.isEmpty()
-                                                || description
-                                                        .completionTriggerCharacters()
-                                                        .contains(trigger)),
-                        (editorBridge, uri) -> {
-                            final var result =
-                                    editorBridge.completion(
-                                            context,
-                                            uri,
-                                            document.text(),
-                                            caret.line(),
-                                            caret.character());
-                            return result.items().stream()
-                                    .flatMap(item ->
-                                            item.textEdit().stream()
-                                                    .map(edit ->
-                                                            new CompletionSuggestion(
-                                                                    item.label(),
-                                                                    item.detail(),
-                                                                    new Position(
-                                                                            edit.startLine(),
-                                                                            edit.startCharacter()),
-                                                                    new Position(
-                                                                            edit.endLine(),
-                                                                            edit.endCharacter()),
-                                                                    edit.newText())))
-                                    .toList();
-                        });
             }
 
             @Override

@@ -39,11 +39,21 @@ final class PbsHighlightImports {
             PbsAst.File current,
             Runnable check,
             Consumer<PbsDeclarationContext> capture) {
+        return resolve(snapshot, current, check, capture, false);
+    }
+
+    static Map<Integer, PbsSemanticKind> resolve(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File current,
+            Runnable check,
+            Consumer<PbsDeclarationContext> capture,
+            boolean completion) {
         var sources =
                 new HashMap<List<String>, ArrayList<PbsModuleVisibilityValidator.SourceFile>>();
         var barrels =
                 new HashMap<List<String>, ArrayList<PbsModuleVisibilityValidator.BarrelFile>>();
         var invalid = new HashSet<List<String>>();
+        var unavailable = new HashSet<List<String>>();
         var importBindings = new HashMap<List<String>, Map<String, List<String>>>();
         var ambiguousNames = new HashMap<List<String>, Set<String>>();
         var paths = new HashMap<FileId, Path>();
@@ -69,6 +79,14 @@ final class PbsHighlightImports {
                                 ? PbsParser.ParseMode.INTERFACE_MODULE
                                 : PbsParser.ParseMode.ORDINARY;
                 var ast = PbsParser.parse(tokens, id, diagnostics, mode, check);
+                // The live document is already parsed separately for local scope. An
+                // incomplete edit must not discard otherwise valid sibling sources.
+                if (completion
+                        && source.path().equals(snapshot.document().path())
+                        && diagnostics.hasErrors()) {
+                    invalid.add(key);
+                    continue;
+                }
                 var names = importBindings.computeIfAbsent(key, ignored -> new HashMap<>());
                 for (var imp : ast.imports())
                     for (var item : imp.items()) {
@@ -93,12 +111,15 @@ final class PbsHighlightImports {
                 sources.computeIfAbsent(key, ignored -> new ArrayList<>())
                         .add(new PbsModuleVisibilityValidator.SourceFile(id, ast));
             }
-            if (diagnostics.hasErrors()) invalid.add(key);
+            if (diagnostics.hasErrors()) {
+                invalid.add(key);
+                unavailable.add(key);
+            }
         }
         var units = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>();
         for (var key : barrels.keySet()) {
             check.run();
-            if (invalid.contains(key)) continue;
+            if (unavailable.contains(key)) continue;
             units.add(
                     new PbsModuleVisibilityValidator.ModuleUnit(
                             new PbsModuleVisibilityValidator.ModuleCoordinates(
@@ -112,6 +133,44 @@ final class PbsHighlightImports {
                 new PbsModuleVisibilityValidator()
                         .boundBarrelDeclarations(ReadOnlyList.wrap(units), new NameTable(), check);
         check.run();
+        var exports = new HashMap<List<String>, List<String>>();
+        if (completion)
+            for (var unit : units) {
+                check.run();
+                if (unit.barrelFiles().size() != 1) continue;
+                var byName = new HashMap<String, List<PbsAst.BarrelItem>>();
+                for (var export : unit.barrelFiles().getFirst().ast().items()) {
+                    check.run();
+                    if (export.visibility() == PbsAst.Visibility.PUB)
+                        byName.computeIfAbsent(export.name(), ignored -> new ArrayList<>())
+                                .add(export);
+                }
+                var key = new ArrayList<String>();
+                key.add(unit.coordinates().project());
+                key.addAll(unit.coordinates().pathSegments().asList());
+                var names = new ArrayList<String>();
+                for (var entry : byName.entrySet()) {
+                    check.run();
+                    var group = entry.getValue();
+                    if (group.stream().anyMatch(export -> !bound.containsKey(export))) continue;
+                    if (group.size() > 1
+                            && group.stream()
+                                    .anyMatch(export ->
+                                            !(export instanceof PbsAst.BarrelFunctionItem)))
+                        continue;
+                    if (group.stream().map(bound::get).distinct().count() != group.size()) continue;
+                    if (ambiguous(
+                            key,
+                            entry.getKey(),
+                            importBindings,
+                            ambiguousNames,
+                            new HashSet<>(),
+                            check)) continue;
+                    names.add(entry.getKey());
+                }
+                names.sort(String::compareTo);
+                exports.put(List.copyOf(key), List.copyOf(names));
+            }
         var result = new HashMap<Integer, PbsSemanticKind>();
         var builtinSpans = new HashSet<Span>();
         for (var unit : units)
@@ -305,6 +364,7 @@ final class PbsHighlightImports {
                             new PbsSourceBindings(Map.of()),
                             Map.copyOf(paths),
                             Map.of(),
+                            Map.copyOf(exports),
                             !invalid.isEmpty()));
             return result;
         }
@@ -391,6 +451,7 @@ final class PbsHighlightImports {
                             new PbsSourceBindings(Map.of()),
                             Map.copyOf(paths),
                             Map.copyOf(selected),
+                            Map.copyOf(exports),
                             !invalid.isEmpty()));
             return result;
         }
@@ -416,7 +477,9 @@ final class PbsHighlightImports {
                         new PbsSourceBindings(sourceBindings),
                         Map.copyOf(paths),
                         Map.copyOf(selected),
+                        Map.copyOf(exports),
                         !invalid.isEmpty()));
+        if (completion) return result;
         var members = new HashMap<Span, PbsSemanticKind>();
         var memberNames = new HashSet<String>();
         for (var declaration : supplemental) {

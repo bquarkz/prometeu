@@ -340,13 +340,51 @@ final class PbsFlowSemanticSupport {
                             type.sourceType() == null
                                     ? PbsAst.TypeRef.simple(type.name(), Span.none())
                                     : type.sourceType());
-            return declaration instanceof PbsAst.StructDecl owner
-                    && owner.methods().stream()
-                            .anyMatch(m ->
-                                    m.name().equals(member)
-                                            && PbsSdkCollections.attribute(
-                                                            m.attributes(), "SdkPrivate")
-                                                    != null);
+            if (declaration instanceof PbsAst.StructDecl owner)
+                return owner.methods().stream()
+                        .anyMatch(m ->
+                                m.name().equals(member)
+                                        && PbsSdkCollections.attribute(m.attributes(), "SdkPrivate")
+                                                != null);
+            if (declaration instanceof PbsAst.BuiltinTypeDecl owner)
+                return owner.fields().stream()
+                                .anyMatch(f ->
+                                        f.name().equals(member)
+                                                && PbsSdkCollections.attribute(
+                                                                f.attributes(), "SdkPrivate")
+                                                        != null)
+                        || owner.signatures().stream()
+                                .anyMatch(m ->
+                                        m.name().equals(member)
+                                                && PbsSdkCollections.attribute(
+                                                                m.attributes(), "SdkPrivate")
+                                                        != null);
+            if (declaration instanceof PbsAst.ServiceDecl owner)
+                return owner.methods().stream()
+                                .anyMatch(m ->
+                                        m.name().equals(member)
+                                                && PbsSdkCollections.attribute(
+                                                                m.attributes(), "SdkPrivate")
+                                                        != null)
+                        || owner.constants().stream()
+                                .anyMatch(c ->
+                                        c.name().equals(member)
+                                                && PbsSdkCollections.attribute(
+                                                                c.attributes(), "SdkPrivate")
+                                                        != null);
+            if (declaration instanceof PbsAst.ContractDecl owner)
+                return owner.signatures().stream()
+                        .anyMatch(m ->
+                                m.name().equals(member)
+                                        && PbsSdkCollections.attribute(m.attributes(), "SdkPrivate")
+                                                != null);
+            if (declaration instanceof PbsAst.HostDecl owner)
+                return owner.signatures().stream()
+                        .anyMatch(m ->
+                                m.name().equals(member)
+                                        && PbsSdkCollections.attribute(m.attributes(), "SdkPrivate")
+                                                != null);
+            return false;
         }
 
         final Set<Span> allowedFactoryOrigins = new HashSet<>();

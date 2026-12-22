@@ -12,6 +12,7 @@ import p.vfs.api.VfsSnapshot;
 record ProjectHighlightCapturedView(
         DefaultProjectHighlightContext owner,
         long generation,
+        long dependencyGeneration,
         ProjectDocuments.Document target,
         ProjectHighlightSource targetSource,
         List<ProjectHighlightSource> sources,

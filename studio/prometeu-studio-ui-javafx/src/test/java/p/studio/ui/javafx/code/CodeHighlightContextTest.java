@@ -18,6 +18,7 @@ class CodeHighlightContextTest {
         var bridge = new CodeHighlightContext(service, changes::incrementAndGet);
         var first = bridge.capture(service.document, () -> false).orElseThrow();
         assertTrue(bridge.isCurrent(first));
+        assertTrue(bridge.view(first).isPresent());
         assertEquals(List.of("nested"), first.document().modulePath());
         var second = bridge.capture(service.document, () -> false).orElseThrow();
         assertTrue(bridge.isCurrent(first));
@@ -28,7 +29,13 @@ class CodeHighlightContextTest {
         assertFalse(bridge.isGenerationCurrent(generation));
         assertEquals(1, changes.get());
         assertFalse(bridge.isCurrent(first));
+        assertTrue(bridge.view(first).isEmpty());
+        assertTrue(bridge.projectInputs(first).isEmpty());
         assertFalse(bridge.isCurrent(second));
+        assertTrue(bridge.dependenciesCurrent(first));
+        service.dependenciesValid = false;
+        assertFalse(bridge.dependenciesCurrent(first));
+        service.dependenciesValid = true;
         var third = bridge.capture(service.document, () -> false).orElseThrow();
         service.valid = false;
         assertFalse(bridge.isCurrent(third));
@@ -54,6 +61,7 @@ class CodeHighlightContextTest {
                         ProjectHighlightSourceRole.SOURCE);
         Runnable changed;
         boolean valid = true;
+        boolean dependenciesValid = true;
         boolean unsubscribed;
 
         public Optional<ProjectHighlightView> capture(
@@ -76,6 +84,10 @@ class CodeHighlightContextTest {
 
         public boolean isCurrent(ProjectHighlightView view) {
             return valid;
+        }
+
+        public boolean dependenciesCurrent(ProjectHighlightView view) {
+            return dependenciesValid;
         }
 
         public AutoCloseable observe(Runnable changed) {

@@ -24,6 +24,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private Optional<ProjectAnalysisInputs> inputsCache = Optional.empty();
     private volatile boolean closed;
     private volatile long generation;
+    private volatile long dependencyGeneration;
     private volatile ProjectHighlightBackingInventory backingInventory;
     private long inventoryGeneration;
     private Map<String, ProjectHighlightSource> inventory;
@@ -76,6 +77,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             inventory = null;
             backingInventory = null;
             generation++;
+            dependencyGeneration++;
             inventoryGeneration++;
         }
         if (!notify) return;
@@ -108,6 +110,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     inventory = null;
                     backingInventory = null;
                     generation++;
+                    dependencyGeneration++;
                     invalidated = true;
                 }
                 before = inventoryGeneration;
@@ -332,7 +335,10 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 inventoryIncomplete = incomplete;
                 inventoryAvailability = availability;
                 missingProjectSources = Map.copyOf(missingMetadata);
-                if (different) generation++;
+                if (different) {
+                    generation++;
+                    dependencyGeneration++;
+                }
             }
             if (different)
                 listeners.forEach(listener -> {
@@ -347,7 +353,10 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 different = inventory != null;
                 inventory = null;
                 backingInventory = null;
-                if (different) generation++;
+                if (different) {
+                    generation++;
+                    dependencyGeneration++;
+                }
             }
             if (different)
                 listeners.forEach(listener -> {
@@ -511,6 +520,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     new ProjectHighlightCapturedView(
                             this,
                             version,
+                            dependencyGeneration,
                             target,
                             targetSource,
                             List.copyOf(sources.values()),
@@ -603,6 +613,34 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 || !v.versions().equals(documents.highlightSourceSnapshots())
                 || v.lifecycle() != documents.highlightLifecycle()) return false;
         return !closed && v.generation() == generation;
+    }
+
+    @Override
+    public boolean dependenciesCurrent(ProjectHighlightView view) {
+        long validatingGeneration = generation;
+        if (!(view instanceof ProjectHighlightCapturedView v)
+                || v.owner() != this
+                || closed
+                || dependencyGeneration != v.dependencyGeneration()) return false;
+        long lifecycle = documents.highlightLifecycle();
+        if (lifecycle != v.lifecycle()
+                || (lifecycle & 1) != 0
+                || !v.versions().equals(documents.highlightSourceSnapshots())) return false;
+        var target =
+                documents.highlightDocument(
+                        v.target().binding(), v.target().sourceId(), v.targetSource().origin());
+        if (target.isEmpty() || !v.documentStamps().containsKey(target.get())) return false;
+        var current = documents.highlightDocumentStamps();
+        if (!current.keySet().equals(v.documentStamps().keySet())) return false;
+        for (var entry : v.documentStamps().entrySet()) {
+            if (entry.getKey() != target.get()
+                    && !Objects.equals(entry.getValue(), current.get(entry.getKey()))) return false;
+        }
+        return !closed
+                && dependencyGeneration == v.dependencyGeneration()
+                && lifecycle == documents.highlightLifecycle()
+                && v.versions().equals(documents.highlightSourceSnapshots())
+                && generation == validatingGeneration;
     }
 
     @Override
@@ -724,6 +762,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             closed = true;
             backingInventory = null;
             generation++;
+            dependencyGeneration++;
             inventoryGeneration++;
         }
         worker.shutdownNow();
