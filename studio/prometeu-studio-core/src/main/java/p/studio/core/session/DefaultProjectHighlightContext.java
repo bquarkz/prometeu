@@ -433,6 +433,21 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     @Override
     public Optional<ProjectHighlightView> capture(
             ProjectDocuments.Document target, BooleanSupplier cancelled) {
+        return captureSource(target, null, cancelled);
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> captureInstalled(
+            ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        Objects.requireNonNull(request);
+        if (!(request instanceof ProjectSourceReader.InstalledSource)) return Optional.empty();
+        return captureSource(null, request, cancelled);
+    }
+
+    private Optional<ProjectHighlightView> captureSource(
+            ProjectDocuments.Document target,
+            ProjectSourceReader.Request installed,
+            BooleanSupplier cancelled) {
         long version;
         Map<String, ProjectHighlightSource> base;
         Map<String, p.vfs.api.VfsSnapshot> versions;
@@ -446,13 +461,14 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             availability = inventoryAvailability;
             missingMetadata = missingProjectSources;
         }
-        if (cancelled.getAsBoolean() || !target.bound() || !target.available())
+        if (cancelled.getAsBoolean()
+                || (target != null && (!target.bound() || !target.available())))
             return Optional.empty();
         var lifecycle = documents.highlightLifecycle();
         if ((lifecycle & 1) != 0) return Optional.empty();
         var stamps = documents.highlightDocumentStamps();
         var open = documents.highlightDocuments();
-        if (!open.contains(target)) return Optional.empty();
+        if (target != null && !open.contains(target)) return Optional.empty();
         var sources = new LinkedHashMap<>(base);
         var projectVersion = versions.get("project");
         if (projectVersion != null) {
@@ -505,11 +521,36 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 old.fileVersion(),
                                 Optional.of(document)));
         }
-        var origin = documents.highlightOrigin(target);
-        var targetSource =
-                origin.isEmpty() || target.sourceId() == null
-                        ? null
-                        : sources.get(key(origin.get(), target.sourceId()));
+        ProjectHighlightSource targetSource;
+        if (target != null) {
+            var origin = documents.highlightOrigin(target);
+            targetSource =
+                    origin.isEmpty() || target.sourceId() == null
+                            ? null
+                            : sources.get(key(origin.get(), target.sourceId()));
+        } else {
+            var matches =
+                    sources.values().stream()
+                            .filter(source ->
+                                    source.readOnly()
+                                            && source.request()
+                                                    .filter(installed::equals)
+                                                    .isPresent())
+                            .toList();
+            if (matches.size() != 1) return Optional.empty();
+            targetSource = matches.getFirst();
+            target =
+                    new ProjectDocuments.Document(
+                            targetSource.name(),
+                            targetSource.path().toString(),
+                            targetSource.languageId(),
+                            null,
+                            0,
+                            targetSource.text(),
+                            false,
+                            true,
+                            targetSource.sourceId().orElse(null));
+        }
         if (!versions.equals(documents.highlightSourceSnapshots())
                 || !open.equals(documents.highlightDocuments())
                 || !stamps.equals(documents.highlightDocumentStamps())

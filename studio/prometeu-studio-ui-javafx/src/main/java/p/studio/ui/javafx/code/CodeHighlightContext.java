@@ -61,6 +61,31 @@ final class CodeHighlightContext implements AutoCloseable {
         return Optional.of(snapshot);
     }
 
+    Optional<HighlightSnapshot> captureInstalled(
+            p.studio.api.project.ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        long version = generation.get();
+        var view = context.captureInstalled(request, cancelled);
+        if (view.isEmpty()
+                || cancelled.getAsBoolean()
+                || closed.get()
+                || generation.get() != version) return Optional.empty();
+        var captured = view.get();
+        var identity = UUID.randomUUID().toString();
+        var snapshot =
+                new HighlightSnapshot(
+                        source(captured.targetSource()),
+                        captured.sources().stream().map(CodeHighlightContext::source).toList(),
+                        identity);
+        current.put(identity, captured);
+        versions.put(identity, version);
+        if (closed.get() || generation.get() != version) {
+            current.remove(identity);
+            versions.remove(identity);
+            return Optional.empty();
+        }
+        return Optional.of(snapshot);
+    }
+
     boolean isCurrent(HighlightSnapshot snapshot) {
         var capture = current.get(snapshot.contextIdentity());
         var version = versions.get(snapshot.contextIdentity());
@@ -68,6 +93,17 @@ final class CodeHighlightContext implements AutoCloseable {
                 && capture != null
                 && Objects.equals(version, generation.get())
                 && context.isCurrent(capture)
+                && !closed.get()
+                && Objects.equals(version, generation.get());
+    }
+
+    boolean isCurrentOnDisk(HighlightSnapshot snapshot, BooleanSupplier cancelled) {
+        var capture = current.get(snapshot.contextIdentity());
+        var version = versions.get(snapshot.contextIdentity());
+        return !closed.get()
+                && capture != null
+                && Objects.equals(version, generation.get())
+                && context.isCurrentOnDisk(capture, cancelled)
                 && !closed.get()
                 && Objects.equals(version, generation.get());
     }

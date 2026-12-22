@@ -32,6 +32,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<HoverLanguage> hover() {
+        return Optional.empty();
+    }
+
     default Optional<DeclarationLanguage> declaration() {
         return Optional.empty();
     }

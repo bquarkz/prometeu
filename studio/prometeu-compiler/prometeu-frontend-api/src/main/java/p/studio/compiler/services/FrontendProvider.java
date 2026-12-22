@@ -48,6 +48,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendHoverProvider> hoverProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendDeclarationProvider> declarationProvider() {
         return Optional.empty();
     }

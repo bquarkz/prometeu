@@ -11,7 +11,8 @@ public record FrontendHover(
         String origin,
         List<FrontendSignature> signatures,
         FrontendDocumentation documentation,
-        ResourceId documentationResource) {
+        ResourceId documentationResource,
+        String originalName) {
 
     public FrontendHover(
             String displayName,
@@ -20,7 +21,26 @@ public record FrontendHover(
             String origin,
             List<FrontendSignature> signatures,
             FrontendDocumentation documentation) {
-        this(displayName, kind, detail, origin, signatures, documentation, null);
+        this(displayName, kind, detail, origin, signatures, documentation, null, "");
+    }
+
+    public FrontendHover(
+            String displayName,
+            FrontendSymbolKind kind,
+            String detail,
+            String origin,
+            List<FrontendSignature> signatures,
+            FrontendDocumentation documentation,
+            ResourceId documentationResource) {
+        this(
+                displayName,
+                kind,
+                detail,
+                origin,
+                signatures,
+                documentation,
+                documentationResource,
+                "");
     }
 
     public FrontendHover {
@@ -28,6 +48,7 @@ public record FrontendHover(
         kind = Objects.requireNonNull(kind, "kind");
         detail = normalize(detail);
         origin = normalize(origin);
+        originalName = normalize(originalName);
         signatures = signatures == null ? List.of() : List.copyOf(signatures);
         documentation = documentation == null ? FrontendDocumentation.markdown("") : documentation;
     }

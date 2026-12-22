@@ -503,7 +503,8 @@ public class StudioApplicationConfiguration {
                                         provider.declarationProvider(),
                                         provider.completionProvider(),
                                         provider.usagesProvider(),
-                                        provider.renameProvider()))
+                                        provider.renameProvider(),
+                                        provider.hoverProvider()))
                         .toList());
     }
 

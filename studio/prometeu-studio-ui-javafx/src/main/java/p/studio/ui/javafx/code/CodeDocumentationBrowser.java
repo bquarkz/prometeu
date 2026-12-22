@@ -66,6 +66,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         int learnTab;
         double listScroll;
         DefinitionTarget selected;
+        Page contextualPage;
 
         Visit(String destination) {
             this.destination = destination;
@@ -75,6 +76,19 @@ final class CodeDocumentationBrowser extends BorderPane {
         public String toString() {
             return destination;
         }
+    }
+
+    void openHover(String text) {
+        clearPending();
+        previewing = false;
+        saveScroll();
+        while (visits.size() > current + 1) visits.removeLast();
+        var visit = new Visit("doc:current-symbol");
+        visit.contextualPage =
+                new Page(visit.destination, appearance.text("code.hover.title"), "", text);
+        visits.add(visit);
+        current = visits.size() - 1;
+        render();
     }
 
     private static final String LEARN = "doc:learn";
@@ -638,6 +652,9 @@ final class CodeDocumentationBrowser extends BorderPane {
     private Page page(String destination, DefinitionTarget selected) {
         int hash = destination.indexOf('#');
         String base = hash < 0 ? destination : destination.substring(0, hash);
+        var currentVisit = visits.get(current);
+        if (currentVisit.contextualPage != null && currentVisit.destination.equals(destination))
+            return currentVisit.contextualPage;
         var found =
                 pages.stream().filter(p -> p.destination().equals(base)).findFirst().orElse(null);
         if (found != null) return found;
@@ -945,7 +962,9 @@ final class CodeDocumentationBrowser extends BorderPane {
                 article.getStyleClass().add("code-documentation-article");
                 String first = page.text().stripLeading().lines().findFirst().orElse("");
                 String heading = first.replaceFirst("^#{1,6}\\s+", "").strip();
-                if (heading.equals(page.title().strip())
+                if (visit.contextualPage != null) {
+                    // The contextual Markdown supplies its own headings.
+                } else if (heading.equals(page.title().strip())
                         && first.startsWith("#")
                         && !markdown.node().getChildren().isEmpty()) {
                     var headingNode = markdown.node().getChildren().removeFirst();

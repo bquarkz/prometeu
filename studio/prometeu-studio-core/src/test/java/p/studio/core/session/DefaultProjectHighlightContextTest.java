@@ -513,12 +513,30 @@ final class DefaultProjectHighlightContextTest {
                 assertTrue(
                         beforeSdkChange.sources().stream()
                                 .anyMatch(item -> item.text().equals("sdk one")));
+                var installedView =
+                        context.captureInstalled(
+                                        new ProjectSourceReader.InstalledSource("sdk-id"),
+                                        () -> false)
+                                .orElseThrow();
+                assertEquals("sdk one", installedView.targetSource().text());
+                assertTrue(context.isCurrent(installedView));
+                assertTrue(
+                        context.captureInstalled(
+                                        new ProjectSourceReader.InstalledSource("unknown"),
+                                        () -> false)
+                                .isEmpty());
+                assertTrue(
+                        context.captureInstalled(
+                                        new ProjectSourceReader.InstalledSource("sdk-id"),
+                                        () -> true)
+                                .isEmpty());
                 sdkText.set("sdk two");
                 sdkListener.get().run();
                 assertTrue(
                         context.backingVersion(sdkSource.request().orElseThrow(), sdkSource.path())
                                 .isEmpty());
                 assertFalse(context.isCurrent(beforeSdkChange));
+                assertFalse(context.isCurrent(installedView));
                 var updated = editor.replace(1, 0, 0, "new ");
                 assertFalse(context.isCurrent(first));
                 var nextDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

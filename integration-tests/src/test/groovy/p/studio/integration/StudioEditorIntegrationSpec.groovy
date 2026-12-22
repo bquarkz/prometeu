@@ -133,6 +133,8 @@ class StudioEditorIntegrationSpec extends Specification {
 					provider.diagnostics().map { diagnosticGate.wrap(it) }
 				}, completion: {
 					provider.completion()
+				}, hover: {
+					provider.hover()
 				}, declaration: {
 					provider.declaration()
 				}, references: {
@@ -652,6 +654,54 @@ class StudioEditorIntegrationSpec extends Specification {
 			fx {
 				def destination = activeTab(stage); def targetEditor = destination?.content?.lookup('.code-editor')
 				destination?.tooltip?.text?.startsWith('SDK / gfx/main.pbs ·') && targetEditor != null && !targetEditor.editable && targetEditor.text.contains('declare service Gfx') && targetEditor.caretPosition == targetEditor.text.indexOf('Gfx', targetEditor.text.indexOf('declare service'))
+			}
+		}
+		// Hover a declaration in the installed, read-only SDK source.
+		fx {
+			def sdkEditor = activeTab(stage).content.lookup('.code-editor')
+			sdkEditor.requestFollowCaret()
+		}
+		await {
+			fx {
+				def sdkEditor = activeTab(stage).content.lookup('.code-editor')
+				def offset = sdkEditor.text.indexOf('Gfx', sdkEditor.text.indexOf('declare service')) + 1
+				sdkEditor.getCharacterBoundsOnScreen(offset, offset + 1).isPresent()
+			}
+		}
+		fx {
+			def sdkEditor = activeTab(stage).content.lookup('.code-editor')
+			def offset = sdkEditor.text.indexOf('Gfx', sdkEditor.text.indexOf('declare service')) + 1
+			def bounds = sdkEditor.getCharacterBoundsOnScreen(offset, offset + 1).orElseThrow()
+			double sx = (bounds.minX + bounds.maxX) / 2
+			double sy = (bounds.minY + bounds.maxY) / 2
+			def local = sdkEditor.screenToLocal(sx, sy)
+			sdkEditor.fireEvent(new MouseEvent(MouseEvent.MOUSE_MOVED, local.x, local.y, sx, sy,
+					MouseButton.NONE, 0, false, false, false, false, false, false, false,
+					false, false, true, new PickResult(sdkEditor, local.x, local.y)))
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#editor-hover')?.accessibleHelp?.contains('Gfx')
+				}
+			}
+		}
+		fx {
+			def sdkEditor = activeTab(stage).content.lookup('.code-editor')
+			sdkEditor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ESCAPE, false, false, false, false))
+		}
+		fx {
+			def sdkEditor = activeTab(stage).content.lookup('.code-editor')
+			sdkEditor.requestFocus()
+			sdkEditor.moveTo(sdkEditor.text.indexOf('Gfx', sdkEditor.text.indexOf('declare service')) + 1)
+			sdkEditor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.F1, false, false, false, false))
+		}
+		await {
+			fx {
+				stage.scene.lookup('#code-show-right-top')?.selected &&
+						stage.scene.lookup('#code-right-top')?.lookupAll('.label')?.any {
+							it.text?.contains('Gfx')
+						}
 			}
 		}
 		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }

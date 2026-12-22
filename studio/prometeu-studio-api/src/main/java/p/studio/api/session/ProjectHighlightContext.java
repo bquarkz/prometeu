@@ -9,6 +9,12 @@ public interface ProjectHighlightContext extends AutoCloseable {
     Optional<ProjectHighlightView> capture(
             ProjectDocuments.Document target, BooleanSupplier cancelled);
 
+    /** Captures an installed read-only source identified by its real reader request. */
+    default Optional<ProjectHighlightView> captureInstalled(
+            p.studio.api.project.ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        return Optional.empty();
+    }
+
     /** Checks the complete view before applying or repainting a result. */
     boolean isCurrent(ProjectHighlightView view);
 

@@ -146,6 +146,19 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this.rename = java.util.Objects.requireNonNull(rename);
     }
 
+    private Optional<p.studio.compiler.services.FrontendHoverProvider> hover = Optional.empty();
+
+    public FrontendLanguageProvider withHover(
+            Optional<p.studio.compiler.services.FrontendHoverProvider> provider) {
+        this.hover = java.util.Objects.requireNonNull(provider);
+        return this;
+    }
+
+    @Override
+    public Optional<p.studio.language.api.HoverLanguage> hover() {
+        return hover.map(FrontendHoverLanguage::new);
+    }
+
     @Override
     public Optional<p.studio.language.api.RenameLanguage> rename() {
         return rename.map(provider -> new FrontendRenameLanguage(provider, diagnostics, runner));

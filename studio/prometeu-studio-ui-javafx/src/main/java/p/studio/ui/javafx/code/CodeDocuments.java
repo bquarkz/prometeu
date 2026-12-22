@@ -165,9 +165,11 @@ final class CodeDocuments extends BorderPane {
     void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
         recognition.setLanguageCatalog(catalog);
         completion.setLanguageCatalog(catalog);
+        hover.catalog(catalog);
     }
 
     private final CodeCompletion completion;
+    private final CodeHover hover;
     private final CodeNavigation navigation;
     private Window navigationDialogOwner;
     private Supplier<AppearanceContext> navigationDialogs;
@@ -250,6 +252,7 @@ final class CodeDocuments extends BorderPane {
         recognition = new CodeLanguagePresentation(appearance, this::scheduleTabLayout);
         recognition.onLayoutChanged(this::refreshFormat);
         completion = new CodeCompletion(appearance);
+        hover = new CodeHover(appearance);
         navigation =
                 new CodeNavigation(
                         appearance,
@@ -881,6 +884,10 @@ final class CodeDocuments extends BorderPane {
                         ? editor.editorTarget
                         : null;
         completion.activate(target);
+        hover.activate(
+                editor == null || !languageVisible || getCenter() != tabs
+                        ? null
+                        : editor.hoverTarget);
     }
 
     private void refreshAccess() {
@@ -907,6 +914,10 @@ final class CodeDocuments extends BorderPane {
 
     CodeProblems problems() {
         return recognition.problems();
+    }
+
+    void configureHoverDocumentation(java.util.function.Consumer<String> callback) {
+        hover.documentation(callback);
     }
 
     void configureDocumentation(
@@ -936,6 +947,7 @@ final class CodeDocuments extends BorderPane {
         navigation.cancel();
         recognition.configure(executor);
         completion.configure(executor);
+        hover.configure(executor);
         languageExecutor = executor;
         clearStructure();
         navigation.configure(executor);
@@ -1476,6 +1488,7 @@ final class CodeDocuments extends BorderPane {
     }
 
     void projectFilesChanged() {
+        hover.dismiss();
         clearStructure();
         navigation.cancelStale();
         completion.activate(null);
@@ -1500,6 +1513,7 @@ final class CodeDocuments extends BorderPane {
     }
 
     void updateManualAccess(boolean allowed) {
+        if (!allowed) hover.dismiss();
         if (!allowed && workspaceEditRequest != null) {
             // A later return of manual control must not revive an earlier analysis or preview.
             workspaceEditRequest.cancelled.set(true);
@@ -1576,6 +1590,7 @@ final class CodeDocuments extends BorderPane {
     void configureHighlightContext(p.studio.api.session.ProjectHighlightContext context) {
         recognition.configureHighlightContext(context);
         completion.configureHighlightContext(context);
+        hover.context(context);
     }
 
     void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {
@@ -3227,6 +3242,7 @@ final class CodeDocuments extends BorderPane {
         documentPinned = (ref, pinned) -> {};
         editors.values().forEach(Editor::dispose);
         completion.close();
+        hover.close();
         recognition.close();
         editors.clear();
         tabs.getTabs().clear();
@@ -3265,6 +3281,7 @@ final class CodeDocuments extends BorderPane {
         boolean pinned;
         CodeLanguagePresentation.Editor languageEditor;
         final CodeEditorTarget editorTarget;
+        final CodeHoverTarget hoverTarget;
         String breakpointRevision;
         ProjectSourceReader.Format breakpointFormat;
         String breakpointSavedRevision;
@@ -3362,6 +3379,15 @@ final class CodeDocuments extends BorderPane {
                                     area,
                                     binding::snapshot,
                                     () -> authoringWritable() && documentBinding.state().bound());
+            hoverTarget =
+                    new CodeHoverTarget(
+                            area,
+                            () -> binding == null ? null : binding.snapshot(),
+                            request instanceof ProjectSourceReader.InstalledSource installed
+                                    ? installed
+                                    : null,
+                            document.language(),
+                            () -> manualEditingAllowed() && !disposed.get());
             if (editorTarget != null) {
                 area.addEventFilter(
                         KeyEvent.KEY_PRESSED,
@@ -3911,6 +3937,7 @@ final class CodeDocuments extends BorderPane {
         }
 
         private void textChanged(PlainTextChange change, boolean suppressed) {
+            hover.dismiss();
             if (executionLine >= 0) {
                 clearExecutionHighlight();
                 executionLocation = null;

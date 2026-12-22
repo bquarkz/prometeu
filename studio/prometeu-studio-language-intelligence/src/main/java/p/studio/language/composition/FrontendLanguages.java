@@ -6,6 +6,7 @@ import p.studio.compiler.services.FrontendCompletionProvider;
 import p.studio.compiler.services.FrontendDeclarationProvider;
 import p.studio.compiler.services.FrontendDiagnosticProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
+import p.studio.compiler.services.FrontendHoverProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
 import p.studio.compiler.services.FrontendRenameProvider;
 import p.studio.compiler.services.FrontendUsagesProvider;
@@ -137,5 +138,31 @@ public final class FrontendLanguages {
             Optional<FrontendHighlightProvider> highlighter,
             FrontendSemanticPresentationSpec presentation) {
         return new FrontendLanguageProvider(id, scanner, highlighter, presentation);
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner,
+            Optional<FrontendDeclarationProvider> declarations,
+            Optional<FrontendCompletionProvider> completions,
+            Optional<FrontendUsagesProvider> references,
+            Optional<FrontendRenameProvider> rename,
+            Optional<FrontendHoverProvider> hover) {
+        return new FrontendLanguageProvider(
+                        id,
+                        scanner,
+                        highlighter,
+                        presentation,
+                        diagnostics,
+                        runner,
+                        declarations,
+                        completions,
+                        references,
+                        rename)
+                .withHover(hover);
     }
 }
