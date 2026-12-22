@@ -1371,7 +1371,7 @@ fn project(x: float, y: float) -> Vec2 {
 			def labelsBeforeCallback = stage.scene.root.lookupAll('.label').collect {
 				it.text
 			}
-			opening[0].complete.accept(p.studio.api.session.ProjectLanguageService.DefinitionStatus.FOUND)
+			opening[0].complete.accept(p.studio.ui.javafx.code.DefinitionStatus.FOUND)
 			assert activeTab(stage).is(activeBeforeCallback)
 			assert stage.scene.root.lookupAll('.label').collect {
 				it.text

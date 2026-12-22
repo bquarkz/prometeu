@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.fxmisc.richtext.model.PlainTextChange;
 import org.junit.jupiter.api.Test;
+import p.studio.editor.CodeTextSplice;
 
 class CodeDiagnosticEditsTest {
     @Test

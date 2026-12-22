@@ -18,7 +18,6 @@ import p.studio.app.mcp.LocalMcpServer;
 import p.studio.app.mcp.McpToolRegistry;
 import p.studio.app.runtime.HeadlessProcessGateway;
 import p.studio.core.runtime.HeadlessGateway;
-import p.studio.core.session.LspLifecyclePort;
 import p.studio.language.api.LanguageCatalog;
 
 @Tag("integration")
@@ -33,7 +32,6 @@ class StudioApplicationConfigurationTest {
         final ExecutorService executor = context.getBean(ExecutorService.class);
         final var mcp = context.getBean(LocalMcpServer.class);
         try (context) {
-            Assertions.assertEquals(1, context.getBeansOfType(LspLifecyclePort.class).size());
             assertNotNull(context.getBean(ProjectSessionFactory.class));
             assertNotNull(context.getBean(StudioUiFactory.class));
             var editorLanguages = context.getBean(LanguageCatalog.class);

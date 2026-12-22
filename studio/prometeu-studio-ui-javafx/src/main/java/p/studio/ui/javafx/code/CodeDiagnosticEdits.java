@@ -1,5 +1,7 @@
 package p.studio.ui.javafx.code;
 
+import p.studio.editor.CodeTextSplice;
+
 /** Maps untouched half-open ranges across a single editor replacement. */
 final class CodeDiagnosticEdits {
     static CodeDiagnosticRange map(CodeDiagnosticRange range, CodeTextSplice edit) {

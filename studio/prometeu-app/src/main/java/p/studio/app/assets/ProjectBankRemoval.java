@@ -7,7 +7,6 @@ import p.assets.AssetNamespace;
 import p.studio.api.assets.*;
 import p.studio.api.assets.AssetBatches.*;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectSession;
 import p.studio.core.project.ArenaBankReferences;
 import p.studio.core.project.ProjectSceneFiles;
@@ -40,20 +39,20 @@ final class ProjectBankRemoval implements BankRemoval {
                 .orElseThrow(() -> new IllegalArgumentException("Bank no longer exists"));
     }
 
-    private ProjectLanguageService.AssetRelocation probe(AssetSummary bank) {
+    private AssetSourceRelocation probe(AssetSummary bank) {
         if (bank.assetId() == null)
             throw new IllegalStateException("Register the bank before checking PBS dependencies");
         var result =
-                session.language()
+                session.assetSources()
                         .relocateAsset(bank.assetId(), "assets.__dependency_probe__", () -> false)
                         .toCompletableFuture()
                         .join();
-        if (result.status() != ProjectLanguageService.RenameStatus.READY
-                || result.editors() == null) throw new IllegalStateException(result.message());
+        if (result.status() != AssetSourceStatus.READY || result.editors() == null)
+            throw new IllegalStateException(result.message());
         return result;
     }
 
-    private SortedSet<String> sourceUses(ProjectLanguageService.AssetRelocation probe) {
+    private SortedSet<String> sourceUses(AssetSourceRelocation probe) {
         var uses = new TreeSet<String>();
         probe.savedFiles().stream()
                 .filter(file -> !file.edits().isEmpty())

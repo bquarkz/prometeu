@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import p.studio.api.session.ProjectLanguageService.Position;
+import p.studio.api.session.Position;
 
 class CodeReferenceChoiceTest {
     @Test

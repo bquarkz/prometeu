@@ -12,7 +12,6 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
-import p.studio.api.session.ProjectLanguageService.DefinitionTarget;
 
 /** Results from one captured project view. The coordinator owns all revision checks. */
 final class CodeReferences extends BorderPane {

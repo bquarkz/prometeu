@@ -7,8 +7,8 @@ import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import p.studio.api.session.*;
+import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments.*;
-import p.studio.api.session.ProjectLanguageService.Position;
 import p.studio.language.api.*;
 
 /** Session-scoped rename analysis, bound to the captured source view. */

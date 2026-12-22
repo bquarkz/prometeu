@@ -97,15 +97,12 @@ final class AssetTransactionCallersTest {
                                     });
             var language =
                     proxy(
-                            ProjectLanguageService.class,
+                            AssetSourceOperations.class,
                             (method, args) -> {
                                 if (method.equals("relocateAsset"))
                                     return CompletableFuture.completedFuture(
-                                            new ProjectLanguageService.AssetRelocation(
-                                                    ProjectLanguageService.RenameStatus.READY,
-                                                    "",
-                                                    edit,
-                                                    List.of()));
+                                            new AssetSourceRelocation(
+                                                    AssetSourceStatus.READY, "", edit, List.of()));
                                 throw new AssertionError(method);
                             });
             var snapshot =
@@ -136,7 +133,7 @@ final class AssetTransactionCallersTest {
                                     switch (method) {
                                         case "projectReference" -> project;
                                         case "automation" -> automation;
-                                        case "language" -> language;
+                                        case "assetSources" -> language;
                                         case "documents" -> Optional.of(documents);
                                         default -> throw new AssertionError(method);
                                     });

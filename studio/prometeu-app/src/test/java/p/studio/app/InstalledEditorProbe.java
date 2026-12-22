@@ -53,7 +53,6 @@ import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.ProjectTarget;
 import p.studio.api.session.ProjectDocumentRecovery;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectSession;
 import p.studio.api.session.ProjectSessionFactory;
 import p.studio.app.mcp.LocalMcpServer;
@@ -265,13 +264,6 @@ public final class InstalledEditorProbe {
                     "Editor changes must leave saved PBS bytes alone");
 
             var session = fx(window::projectSession);
-            var symbols =
-                    result(session.language().workspaceSymbolsEditor("savedExample", () -> false));
-            check(
-                    symbols.status() == ProjectLanguageService.SymbolStatus.READY
-                            && symbols.symbols().stream()
-                                    .anyMatch(symbol -> symbol.name().equals("savedExample")),
-                    "Manual structural queries must see the editor overlay: " + symbols);
             var connections = context.getBean(LocalMcpServer.class);
             await(
                     () -> Files.isRegularFile(root.resolve(ProjectConnectionFiles.RELATIVE)),

@@ -32,13 +32,8 @@ import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.TwoDimensional.Bias;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.SourceRevision;
+import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService.DefinitionResult;
-import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
-import p.studio.api.session.ProjectLanguageService.DefinitionTarget;
-import p.studio.api.session.ProjectLanguageService.NavigationIntent;
-import p.studio.api.session.ProjectLanguageService.Position;
-import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
 import p.studio.language.api.DeclarationTarget;
 import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
@@ -57,7 +52,7 @@ final class CodeNavigation {
 
         ProjectDocuments.Document navigationRevision();
 
-        CompletionStage<ReadOnlyView> navigationContext();
+        Object navigationContext();
     }
 
     record Location(
@@ -512,7 +507,7 @@ final class CodeNavigation {
         final Document origin;
         final Location location;
         final ProjectDocuments.Document revision;
-        final CompletionStage<ReadOnlyView> context;
+        final Object context;
         final Node owner;
         final Point2D screen;
         volatile boolean cancelled;

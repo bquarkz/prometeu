@@ -8,10 +8,10 @@ import p.studio.api.project.ProjectSourceReader.Format;
 import p.studio.api.project.ProjectSourceReader.LineEndings;
 import p.studio.api.project.ProjectSourceReader.Origin;
 import p.studio.api.project.ProjectSourceReader.Snapshot;
-import p.studio.api.session.ProjectLanguageService.Position;
-import p.studio.api.session.ProjectLanguageService.Severity;
-import p.studio.api.session.ProjectLanguageService.ViewDiagnostic;
-import p.studio.api.session.ProjectLanguageService.ViewPresentation;
+import p.studio.api.session.Position;
+import p.studio.api.session.Severity;
+import p.studio.api.session.ViewDiagnostic;
+import p.studio.api.session.ViewPresentation;
 
 final class CodeDocumentDiagnosticsTest {
     private record Row(String id, String path, List<Row> children) {}

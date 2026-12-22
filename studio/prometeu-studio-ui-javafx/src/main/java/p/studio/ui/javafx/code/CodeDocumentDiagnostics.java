@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import p.studio.api.project.ProjectSourceReader.Snapshot;
-import p.studio.api.session.ProjectLanguageService.Severity;
-import p.studio.api.session.ProjectLanguageService.ViewPresentation;
+import p.studio.api.session.Severity;
+import p.studio.api.session.ViewPresentation;
 import p.studio.ui.javafx.code.CodeTreeCell.Issues;
 
 /** Last confirmed source diagnostics for the open documents of one Code workspace. */

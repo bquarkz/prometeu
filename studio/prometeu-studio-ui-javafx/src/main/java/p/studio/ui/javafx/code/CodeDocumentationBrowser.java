@@ -8,9 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -29,7 +27,7 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import p.studio.api.localization.ModuleResources.Helper;
-import p.studio.api.session.ProjectLanguageService;
+import p.studio.api.session.Position;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.components.MarkdownView;
 
@@ -42,8 +40,8 @@ final class CodeDocumentationBrowser extends BorderPane {
         }
     }
 
-    private record LearnItem(Page page, ProjectLanguageService.DocumentationSymbol symbol) {
-        ProjectLanguageService.DefinitionTarget target() {
+    private record LearnItem(Page page, DocumentationSymbol symbol) {
+        DefinitionTarget target() {
             return symbol == null ? null : symbol.target();
         }
 
@@ -67,7 +65,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         int selection = -1;
         int learnTab;
         double listScroll;
-        ProjectLanguageService.DefinitionTarget selected;
+        DefinitionTarget selected;
 
         Visit(String destination) {
             this.destination = destination;
@@ -101,20 +99,17 @@ final class CodeDocumentationBrowser extends BorderPane {
     private boolean helpersLoading;
     private String pendingSymbol;
     private CodeLanguagePresentation.DocumentationRequest pendingContext;
-    private final java.util.Map<String, ProjectLanguageService.DocumentationSymbol> contextual =
-            new java.util.HashMap<>();
+    private final java.util.Map<String, DocumentationSymbol> contextual = new java.util.HashMap<>();
     private javafx.scene.control.ScrollBar searchBar;
     private final List<Visit> visits = new ArrayList<>();
     private final List<Visit> recent = new ArrayList<>();
     private final List<String> favorites = new ArrayList<>();
     private Executor executor;
-    private Supplier<ProjectLanguageService> provider;
     private int current;
     private volatile long generation;
-    private List<ProjectLanguageService.DocumentationSymbol> symbols = List.of();
+    private List<DocumentationSymbol> symbols = List.of();
 
-    private java.util.function.Consumer<ProjectLanguageService.DefinitionTarget> definition =
-            target -> {};
+    private java.util.function.Consumer<DefinitionTarget> definition = target -> {};
 
     private enum View {
         READING,
@@ -127,7 +122,7 @@ final class CodeDocumentationBrowser extends BorderPane {
     private View view = View.READING;
     private boolean reading = true;
     private boolean previewing;
-    private ProjectLanguageService.DocumentationSymbol previewSymbol;
+    private DocumentationSymbol previewSymbol;
     private CodeLanguagePresentation.DocumentationRequest previewRequest;
     private Node originFocus;
     private String searchText = "";
@@ -296,12 +291,11 @@ final class CodeDocumentationBrowser extends BorderPane {
         reloadDelay.playFromStart();
     }
 
-    void onDefinition(
-            java.util.function.Consumer<ProjectLanguageService.DefinitionTarget> navigation) {
+    void onDefinition(java.util.function.Consumer<DefinitionTarget> navigation) {
         definition = navigation;
     }
 
-    private static String symbolDestination(ProjectLanguageService.DocumentationSymbol symbol) {
+    private static String symbolDestination(DocumentationSymbol symbol) {
         return "doc:symbol/" + encode(symbol.origin()) + "/" + encode(symbol.qualifiedName());
     }
 
@@ -348,7 +342,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         if (wasPreviewing) render();
     }
 
-    private List<ProjectLanguageService.DocumentationSymbol> matching(
+    private List<DocumentationSymbol> matching(
             CodeLanguagePresentation.DocumentationRequest request) {
         var targets = request.targets();
         var declarations =
@@ -437,9 +431,7 @@ final class CodeDocumentationBrowser extends BorderPane {
                             + target.start().character()
                             + ":"
                             + name;
-            var local =
-                    new ProjectLanguageService.DocumentationSymbol(
-                            name, qualified, "", "project", "", target);
+            var local = new DocumentationSymbol(name, qualified, "", "project", "", target);
             contextual.put(symbolDestination(local), local);
             open(symbolDestination(local), target);
             return true;
@@ -454,7 +446,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         return false;
     }
 
-    private static String targetName(ProjectLanguageService.DefinitionTarget target) {
+    private static String targetName(DefinitionTarget target) {
         var lines = target.text().split("\n", -1);
         int line = target.start().line();
         if (line >= lines.length || target.end().line() != line) return target.path();
@@ -464,39 +456,30 @@ final class CodeDocumentationBrowser extends BorderPane {
         return end > start ? text.substring(start, end) : target.path();
     }
 
-    private static boolean within(
-            ProjectLanguageService.Position point,
-            ProjectLanguageService.Position start,
-            ProjectLanguageService.Position end) {
+    private static boolean within(Position point, Position start, Position end) {
         return compare(point, start) >= 0 && compare(point, end) < 0;
     }
 
-    private static int compare(
-            ProjectLanguageService.Position a, ProjectLanguageService.Position b) {
+    private static int compare(Position a, Position b) {
         int line = Integer.compare(a.line(), b.line());
         return line == 0 ? Integer.compare(a.character(), b.character()) : line;
     }
 
-    private void choose(
-            List<ProjectLanguageService.DocumentationSymbol> candidates, boolean navigate) {
+    private void choose(List<DocumentationSymbol> candidates, boolean navigate) {
         choose(candidates, navigate, "");
     }
 
-    private void choose(
-            List<ProjectLanguageService.DocumentationSymbol> candidates,
-            boolean navigate,
-            String suffix) {
+    private void choose(List<DocumentationSymbol> candidates, boolean navigate, String suffix) {
         endPreview();
         reading = false;
         view = View.CANDIDATES;
-        var list = new ListView<ProjectLanguageService.DocumentationSymbol>();
+        var list = new ListView<DocumentationSymbol>();
         list.getStyleClass().add("code-documentation-list");
         list.getItems().setAll(candidates);
         list.setCellFactory(ignored ->
                 new javafx.scene.control.ListCell<>() {
                     @Override
-                    protected void updateItem(
-                            ProjectLanguageService.DocumentationSymbol item, boolean empty) {
+                    protected void updateItem(DocumentationSymbol item, boolean empty) {
                         super.updateItem(item, empty);
                         setText(
                                 empty || item == null
@@ -544,9 +527,8 @@ final class CodeDocumentationBrowser extends BorderPane {
         }
     }
 
-    void configure(Executor executor, Supplier<ProjectLanguageService> provider) {
+    void configure(Executor executor) {
         this.executor = executor;
-        this.provider = provider;
         clearPending();
         contextual.clear();
         pages.clear();
@@ -580,128 +562,38 @@ final class CodeDocumentationBrowser extends BorderPane {
     }
 
     private void reload() {
-        long request = ++generation;
-        var service = executor == null || provider == null ? null : provider.get();
-        if (service == null) {
-            symbolsLoading = false;
-            helpersLoading = false;
-            refreshLearn();
-            return;
-        }
-        Locale locale = appearance.settings().language().locale();
-        symbolsLoading = true;
-        helpersLoading = true;
+        generation++;
+        symbolsLoading = false;
+        helpersLoading = false;
         helperError = false;
+        symbols = List.of();
+        symbolStatus = appearance.text("code.docs.symbolsUnavailable");
         editorialPages.clear();
+        helperPages.clear();
         catalogError = null;
         try {
-            var editorial = DocumentationEditorialCatalog.load();
-            for (var entry : editorial)
+            for (var entry : DocumentationEditorialCatalog.load()) {
                 editorialPages.add(
                         new Page(
                                 "doc:page/" + encode(entry.id()),
                                 entry.title(),
                                 entry.origin(),
                                 entry.markdown()));
+            }
         } catch (java.io.IOException error) {
             catalogError = appearance.text("code.docs.catalogError") + " " + error.getMessage();
         }
         pages.clear();
         pages.addAll(editorialPages);
-        pages.addAll(helperPages);
-        refreshLearn();
-        CompletableFuture.supplyAsync(
-                        () -> service.documentationSymbols(locale, () -> request != generation),
-                        executor)
-                .thenCompose(stage -> stage)
-                .whenComplete((result, failure) ->
-                        Platform.runLater(() -> {
-                            if (appearance.isClosed() || request != generation) return;
-                            symbolsLoading = false;
-                            if (failure != null
-                                    || result.status()
-                                            != ProjectLanguageService.SymbolStatus.READY) {
-                                symbols = List.of();
-                                symbolStatus = appearance.text("code.docs.symbolsUnavailable");
-                            } else {
-                                symbols = result.symbols();
-                                if (previewRequest != null) previewIdentity(previewRequest);
-                                symbolStatus =
-                                        result.partial()
-                                                ? appearance.text("code.docs.symbolsPartial")
-                                                : null;
-                            }
-                            updateLearnGroups();
-                            if (pendingContext != null) {
-                                var pending = pendingContext;
-                                pendingContext = null;
-                                if (failure == null
-                                        && result.status()
-                                                == ProjectLanguageService.SymbolStatus.READY)
-                                    openTargets(pending);
-                                else
-                                    setCenter(
-                                            new Label(
-                                                    appearance.text(
-                                                            "code.docs.symbolsUnavailable")));
-                            } else if (pendingSymbol != null) {
-                                String pending = pendingSymbol;
-                                pendingSymbol = null;
-                                openLink(pending);
-                            } else refreshView();
-                        }));
-        CompletableFuture.supplyAsync(service::authoringHelpers, executor)
-                .thenCompose(stage -> stage)
-                .thenCompose(items -> {
-                    var futures =
-                            items.stream()
-                                    .map(item ->
-                                            CompletableFuture.supplyAsync(
-                                                            () ->
-                                                                    service.authoringResource(
-                                                                            item.resource(),
-                                                                            locale,
-                                                                            item.original()),
-                                                            executor)
-                                                    .thenCompose(stage -> stage)
-                                                    .thenApply(text ->
-                                                            new Page(
-                                                                    destination(item),
-                                                                    text.lines()
-                                                                            .findFirst()
-                                                                            .orElse("")
-                                                                            .replaceFirst(
-                                                                                    "^#+\\s*", ""),
-                                                                    item.resource().module(),
-                                                                    text))
-                                                    .toCompletableFuture())
-                                    .toList();
-                    return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                            .thenApply(ignored ->
-                                    futures.stream().map(CompletableFuture::join).toList());
-                })
-                .whenComplete((loaded, failure) ->
-                        Platform.runLater(() -> {
-                            if (appearance.isClosed() || request != generation) return;
-                            helpersLoading = false;
-                            helperError = failure != null;
-                            if (loaded != null) {
-                                helperPages.clear();
-                                helperPages.addAll(loaded);
-                            }
-                            pages.clear();
-                            pages.addAll(editorialPages);
-                            pages.addAll(helperPages);
-                            updateLearnGroups();
-                            refreshView();
-                        }));
+        updateLearnGroups();
+        refreshView();
     }
 
     private void open(String destination) {
         open(destination, null);
     }
 
-    private void open(String destination, ProjectLanguageService.DefinitionTarget selected) {
+    private void open(String destination, DefinitionTarget selected) {
         if (destination == null) return;
         clearPending();
         previewing = false;
@@ -727,9 +619,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         recent.addFirst(visit);
     }
 
-    private static boolean sameTarget(
-            ProjectLanguageService.DefinitionTarget first,
-            ProjectLanguageService.DefinitionTarget second) {
+    private static boolean sameTarget(DefinitionTarget first, DefinitionTarget second) {
         if (first == null || second == null) return first == second;
         return first.request().equals(second.request())
                 && first.id().equals(second.id())
@@ -745,7 +635,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         return page(destination, visits.get(current).selected);
     }
 
-    private Page page(String destination, ProjectLanguageService.DefinitionTarget selected) {
+    private Page page(String destination, DefinitionTarget selected) {
         int hash = destination.indexOf('#');
         String base = hash < 0 ? destination : destination.substring(0, hash);
         var found =

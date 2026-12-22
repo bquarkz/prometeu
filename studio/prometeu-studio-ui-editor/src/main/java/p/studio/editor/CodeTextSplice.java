@@ -1,17 +1,17 @@
-package p.studio.ui.javafx.code;
+package p.studio.editor;
 
 import org.fxmisc.richtext.model.PlainTextChange;
 
 /** A single replacement between two UTF-16 snapshots. */
-record CodeTextSplice(int start, int end, String inserted) {
-    static CodeTextSplice fromChange(PlainTextChange change) {
+public record CodeTextSplice(int start, int end, String inserted) {
+    public static CodeTextSplice fromChange(PlainTextChange change) {
         return new CodeTextSplice(
                 change.getPosition(),
                 change.getPosition() + change.getRemoved().length(),
                 change.getInserted());
     }
 
-    static CodeTextSplice between(String before, String after) {
+    public static CodeTextSplice between(String before, String after) {
         int start = 0;
         int limit = Math.min(before.length(), after.length());
         while (start < limit && before.charAt(start) == after.charAt(start)) start++;

@@ -6,7 +6,6 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -17,7 +16,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService.ViewDiagnostic;
+import p.studio.api.session.ViewDiagnostic;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 /** Reported diagnostics for the currently displayed source snapshot. */
@@ -48,18 +47,11 @@ final class CodeProblems extends BorderPane {
     private final Label heading = new Label();
     private final Label context = new Label();
     private final Label status = new Label();
-    private final Button quickFix = new Button();
-    private final Label quickFixFeedback = new Label();
-    private String quickFixStatus;
-    private String quickFixHint;
-    private final Tooltip quickFixTooltip = new Tooltip();
     private final Tooltip contextHint = new Tooltip();
     private final ReadOnlyIntegerWrapper count = new ReadOnlyIntegerWrapper(-1);
     private State state = State.NO_DOCUMENT;
     private String path;
     private List<String> limitations = List.of();
-    private Runnable quickFixSelectionChanged = () -> {};
-    private boolean publishing;
 
     CodeProblems(AppearanceContext appearance, Consumer<Problem> navigate) {
         this.appearance = appearance;
@@ -87,19 +79,6 @@ final class CodeProblems extends BorderPane {
             }
         });
         setCenter(list);
-        quickFix.setId("code-problems-quick-fix");
-        quickFix.getStyleClass().add("studio-button");
-        quickFix.setDisable(true);
-        var quickFixTarget = new HBox(quickFix);
-        Tooltip.install(quickFixTarget, quickFixTooltip);
-        appearance.onClose(() -> Tooltip.uninstall(quickFixTarget, quickFixTooltip));
-        quickFixFeedback.setId("code-problems-quick-fix-status");
-        quickFixFeedback.setWrapText(true);
-        quickFixFeedback.managedProperty().bind(quickFixFeedback.visibleProperty());
-        quickFixFeedback.setVisible(false);
-        var fixes = new VBox(4, quickFixTarget, quickFixFeedback);
-        fixes.getStyleClass().add("code-navigation-header");
-        setBottom(fixes);
         appearance.observe(this::refresh);
     }
 
@@ -107,42 +86,8 @@ final class CodeProblems extends BorderPane {
         return count.getReadOnlyProperty();
     }
 
-    void configureQuickFix(Consumer<Problem> invoke, Runnable changed) {
-        quickFix.setOnAction(event -> invoke.accept(selected()));
-        quickFixSelectionChanged = changed;
-        list.getSelectionModel()
-                .selectedItemProperty()
-                .addListener((observable, previous, current) -> {
-                    if (!publishing) quickFixSelectionChanged.run();
-                });
-    }
-
-    Problem selected() {
-        return list.getSelectionModel().getSelectedItem();
-    }
-
-    void updateQuickFix(boolean enabled, String hint) {
-        quickFix.setDisable(!enabled);
-        quickFixHint = hint;
-        refreshQuickFix();
-    }
-
     void setWorkspaceEditApplying(boolean applying) {
         list.setDisable(applying);
-    }
-
-    void showQuickFixStatus(String key) {
-        quickFixStatus = key;
-        refreshQuickFix();
-    }
-
-    private void refreshQuickFix() {
-        quickFix.setText(appearance.text("code.quickFix.command"));
-        quickFixTooltip.setText(
-                appearance.text(quickFixHint == null ? "code.quickFix.hint" : quickFixHint));
-        quickFix.setAccessibleHelp(quickFixTooltip.getText());
-        quickFixFeedback.setText(quickFixStatus == null ? "" : appearance.text(quickFixStatus));
-        quickFixFeedback.setVisible(quickFixStatus != null);
     }
 
     static State pendingForDocument(boolean available) {
@@ -159,18 +104,6 @@ final class CodeProblems extends BorderPane {
                 : state;
     }
 
-    static boolean permitsQuickFix(State state, Problem problem) {
-        return permitsQuickFix(state) && problem != null && problem.metadata() == null;
-    }
-
-    boolean permitsQuickFix(Problem problem) {
-        return permitsQuickFix(state, problem);
-    }
-
-    static boolean permitsQuickFix(State state) {
-        return state == State.AVAILABLE;
-    }
-
     boolean contains(Problem problem) {
         return list.getItems().stream().anyMatch(current -> current == problem);
     }
@@ -181,11 +114,9 @@ final class CodeProblems extends BorderPane {
 
     void show(String path, State state, List<Problem> problems) {
         this.path = path;
-        var previousState = this.state;
         this.state = state;
         if (!list.getItems().equals(problems)) publish(problems);
         count.set(state == State.AVAILABLE ? problems.size() : -1);
-        if (previousState != state) quickFixSelectionChanged.run();
         refresh();
     }
 
@@ -199,15 +130,9 @@ final class CodeProblems extends BorderPane {
             rows = new ArrayList<>(problems);
             rows.set(retained, previous);
         }
-        publishing = true;
-        try {
-            list.getItems().setAll(rows);
-            if (retained >= 0) selection.select(retained);
-            else selection.clearSelection();
-        } finally {
-            publishing = false;
-        }
-        if (selection.getSelectedItem() != previous) quickFixSelectionChanged.run();
+        list.getItems().setAll(rows);
+        if (retained >= 0) selection.select(retained);
+        else selection.clearSelection();
     }
 
     private void refresh() {
@@ -268,7 +193,6 @@ final class CodeProblems extends BorderPane {
                             case AVAILABLE -> "code.problems.empty";
                         }));
         list.refresh();
-        refreshQuickFix();
     }
 
     private final class ProblemCell extends ListCell<Problem> {

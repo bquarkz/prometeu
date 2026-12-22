@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 import org.fxmisc.richtext.model.PlainTextChange;
 import org.junit.jupiter.api.Test;
+import p.studio.editor.CodeTextSplice;
 import p.studio.language.api.HighlightSpan;
 
 class CodeHighlightLayersTest {

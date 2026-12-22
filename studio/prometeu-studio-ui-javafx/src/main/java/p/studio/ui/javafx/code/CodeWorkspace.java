@@ -28,7 +28,6 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
@@ -58,7 +57,7 @@ import p.studio.api.project.ProjectSourceCreation;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.session.ProjectDocumentRecovery;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService;
+import p.studio.api.session.ViewPresentation;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.shell.TabStatusFooter;
 
@@ -73,15 +72,10 @@ public final class CodeWorkspace extends BorderPane {
             new KeyCodeCombination(
                     KeyCode.S, KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN);
 
-    private static final KeyCombination FILE_SYMBOLS =
-            new KeyCodeCombination(
-                    KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
     private static final KeyCombination QUICK_OPEN =
             new KeyCodeCombination(KeyCode.P, KeyCombination.SHORTCUT_DOWN);
     private static final KeyCombination GO_TO_LINE =
             new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN);
-    private static final KeyCombination PROJECT_SYMBOLS =
-            new KeyCodeCombination(KeyCode.T, KeyCombination.SHORTCUT_DOWN);
 
     enum State {
         EMPTY("empty"),
@@ -118,10 +112,7 @@ public final class CodeWorkspace extends BorderPane {
     private javafx.scene.control.Dialog<String> quickOpenDialog;
     private Button saveDocument;
     private Button saveAllDocuments;
-    private Button formatDocument;
     private Button renameSymbol;
-    private Button fileSymbols;
-    private Button projectSymbols;
     private final MenuButton structure = new MenuButton();
     private final CodeSources sourceTree;
     private final CodeSources solutionTree;
@@ -272,14 +263,8 @@ public final class CodeWorkspace extends BorderPane {
         saveDocument.setOnAction(event -> canvas.saveActive());
         saveAllDocuments.disableProperty().bind(canvas.canSaveAllProperty().not());
         saveAllDocuments.setOnAction(event -> canvas.saveAll());
-        formatDocument.disableProperty().bind(canvas.canFormatProperty().not());
-        formatDocument.setOnAction(event -> canvas.formatActive());
         renameSymbol.disableProperty().bind(canvas.canRenameProperty().not());
         renameSymbol.setOnAction(event -> canvas.renameActive());
-        fileSymbols.disableProperty().bind(canvas.canFileSymbolsProperty().not());
-        fileSymbols.setOnAction(event -> canvas.showSymbols(false));
-        projectSymbols.disableProperty().bind(canvas.canProjectSymbolsProperty().not());
-        projectSymbols.setOnAction(event -> canvas.showSymbols(true));
         configureStructureMenu();
         appearance.onClose(() -> {
             backDocument.disableProperty().unbind();
@@ -294,14 +279,8 @@ public final class CodeWorkspace extends BorderPane {
             saveDocument.setOnAction(null);
             saveAllDocuments.disableProperty().unbind();
             saveAllDocuments.setOnAction(null);
-            formatDocument.disableProperty().unbind();
-            formatDocument.setOnAction(null);
             renameSymbol.disableProperty().unbind();
             renameSymbol.setOnAction(null);
-            fileSymbols.disableProperty().unbind();
-            fileSymbols.setOnAction(null);
-            projectSymbols.disableProperty().unbind();
-            projectSymbols.setOnAction(null);
         });
         sourceTree =
                 new CodeSources(
@@ -1055,9 +1034,8 @@ public final class CodeWorkspace extends BorderPane {
                 new FlowPane(
                         commandGroup(CodeIcon.NEW, CodeIcon.OPEN, CodeIcon.SAVE, CodeIcon.SAVE_ALL),
                         commandGroup(CodeIcon.BACK, CodeIcon.FORWARD),
-                        commandGroup(CodeIcon.FILE_SYMBOLS, CodeIcon.PROJECT_SYMBOLS),
                         commandGroup(CodeIcon.COPY, CodeIcon.PASTE, CodeIcon.CLIPBOARD),
-                        commandGroup(CodeIcon.FORMAT, CodeIcon.RENAME_SYMBOL),
+                        commandGroup(CodeIcon.RENAME_SYMBOL),
                         structure,
                         reveal);
         describeIcon(
@@ -1087,20 +1065,7 @@ public final class CodeWorkspace extends BorderPane {
                 CodeIcon.SOLUTION,
                 false);
         structure.disableProperty().bind(canvas.canStructureProperty().not());
-        structure
-                .getItems()
-                .setAll(
-                        structureItem("foldCurrent", () -> canvas.foldCode(false, true)),
-                        structureItem("unfoldCurrent", () -> canvas.foldCode(false, false)),
-                        structureItem("foldAll", () -> canvas.foldCode(true, true)),
-                        structureItem("unfoldAll", () -> canvas.foldCode(true, false)),
-                        new SeparatorMenuItem(),
-                        structureItem("expandSelection", canvas::expandSelection),
-                        structureItem("shrinkSelection", canvas::shrinkSelection),
-                        new SeparatorMenuItem(),
-                        structureItem("goToLine", canvas::goToLine),
-                        structureItem("links", canvas::showDocumentLinks),
-                        structureItem("calls", canvas::showCallHierarchy));
+        structure.getItems().setAll(structureItem("goToLine", canvas::goToLine));
         appearance.onClose(() -> {
             structure.disableProperty().unbind();
             structure.getItems().clear();
@@ -1127,8 +1092,6 @@ public final class CodeWorkspace extends BorderPane {
                     switch (icon) {
                         case SAVE_ALL -> "saveAll";
                         case RENAME_SYMBOL -> "renameSymbol";
-                        case FILE_SYMBOLS -> "fileSymbols";
-                        case PROJECT_SYMBOLS -> "projectSymbols";
                         default -> icon.name().toLowerCase(java.util.Locale.ROOT);
                     };
             var button = new Button();
@@ -1140,10 +1103,7 @@ public final class CodeWorkspace extends BorderPane {
                         case SAVE -> "code.commands.save.hint";
                         case SAVE_ALL -> "code.commands.saveAll.hint";
                         case OPEN -> "code.commands.quickOpen.hint";
-                        case FORMAT -> "code.commands.format.hint";
                         case RENAME_SYMBOL -> "code.commands.renameSymbol.hint";
-                        case FILE_SYMBOLS -> "code.commands.fileSymbols.hint";
-                        case PROJECT_SYMBOLS -> "code.commands.projectSymbols.hint";
                         default -> null;
                     };
             var tooltip =
@@ -1169,14 +1129,8 @@ public final class CodeWorkspace extends BorderPane {
                 saveDocument = button;
             } else if (icon == CodeIcon.SAVE_ALL) {
                 saveAllDocuments = button;
-            } else if (icon == CodeIcon.FORMAT) {
-                formatDocument = button;
             } else if (icon == CodeIcon.RENAME_SYMBOL) {
                 renameSymbol = button;
-            } else if (icon == CodeIcon.FILE_SYMBOLS) {
-                fileSymbols = button;
-            } else if (icon == CodeIcon.PROJECT_SYMBOLS) {
-                projectSymbols = button;
             }
             var target = new StackPane(button);
             target.setPickOnBounds(true);
@@ -1673,11 +1627,6 @@ public final class CodeWorkspace extends BorderPane {
             event.consume();
             return;
         }
-        if (FILE_SYMBOLS.match(event) || PROJECT_SYMBOLS.match(event)) {
-            if (!canvas.isComposing()) canvas.showSymbols(PROJECT_SYMBOLS.match(event));
-            event.consume();
-            return;
-        }
         if (NEW.match(event) && canvas.canNewProperty().get()) {
             if (!canvas.isComposing()) canvas.newDraft();
             event.consume();
@@ -1820,10 +1769,9 @@ public final class CodeWorkspace extends BorderPane {
         documentation.configureProject(identity);
     }
 
-    public void configureLanguagePresentation(
-            Executor executor, Supplier<ProjectLanguageService> language) {
-        documentation.configure(executor, language);
-        canvas.configureLanguagePresentation(executor, language);
+    public void configureLanguagePresentation(Executor executor) {
+        documentation.configure(executor);
+        canvas.configureLanguagePresentation(executor);
         syncLanguageVisibility();
     }
 
@@ -1924,7 +1872,7 @@ public final class CodeWorkspace extends BorderPane {
                 BooleanSupplier current,
                 BooleanSupplier cancelled,
                 java.util.function.Predicate<ProjectSourceReader.Snapshot> accepts,
-                Consumer<ProjectLanguageService.DefinitionStatus> complete);
+                Consumer<DefinitionStatus> complete);
     }
 
     public void configureSymbolNavigation(
@@ -1995,8 +1943,7 @@ public final class CodeWorkspace extends BorderPane {
 
     /** Prepares styled ranges on the source read worker, without accessing the scene. */
     public static PreparedSource prepareSource(
-            ProjectSourceReader.Snapshot source,
-            Optional<ProjectLanguageService.ViewPresentation> initial) {
+            ProjectSourceReader.Snapshot source, Optional<ViewPresentation> initial) {
         var displayed = source.text().replace("\r\n", "\n").replace('\r', '\n');
         var language = CodeMarkup.language(source.path());
         if (language != null) {

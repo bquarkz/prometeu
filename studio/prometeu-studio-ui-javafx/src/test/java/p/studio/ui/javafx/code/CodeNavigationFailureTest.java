@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
-import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
 
 class CodeNavigationFailureTest {
     @Test

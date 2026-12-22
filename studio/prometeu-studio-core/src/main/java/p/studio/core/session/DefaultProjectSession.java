@@ -37,7 +37,6 @@ public final class DefaultProjectSession implements ProjectSession {
     private final ProjectLocalStudioStateStore stateStore;
     private final ProjectLocalStudioSetup setup;
     private final ExecutionSession execution;
-    private final LspLifecyclePort lsp;
     private volatile ProjectLocalStudioState state;
     private volatile boolean closed;
     private volatile boolean closing;
@@ -142,7 +141,6 @@ public final class DefaultProjectSession implements ProjectSession {
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetup setup,
             ExecutionSession execution,
-            LspLifecyclePort lsp,
             ProjectLocalStudioState state,
             DefaultAutomationSession automation,
             p.studio.api.operation.OperationSubscription accessRegistration,
@@ -233,7 +231,6 @@ public final class DefaultProjectSession implements ProjectSession {
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.setup = Objects.requireNonNull(setup, "setup");
         this.execution = Objects.requireNonNull(execution, "execution");
-        this.lsp = Objects.requireNonNull(lsp, "lsp");
         this.state = Objects.requireNonNull(state, "state");
         this.automation = Objects.requireNonNull(automation);
         this.accessRegistration = Objects.requireNonNull(accessRegistration);
@@ -291,17 +288,6 @@ public final class DefaultProjectSession implements ProjectSession {
     @Override
     public p.studio.api.automation.AutomationSession automation() {
         return automation;
-    }
-
-    @Override
-    public p.studio.api.session.ProjectLanguageService language() {
-        if (closing || closed) return p.studio.api.session.ProjectLanguageService.unavailable();
-        final var language = lsp.language(project);
-        return closing || closed
-                ? p.studio.api.session.ProjectLanguageService.unavailable()
-                : documents.orElse(null) instanceof ProjectDocumentAdapter
-                        ? new ProjectAssetLanguageFacade(language)
-                        : language;
     }
 
     @Override
@@ -380,7 +366,6 @@ public final class DefaultProjectSession implements ProjectSession {
             if (!cleanup.success()) throw new IllegalStateException(cleanup.diagnostic());
             RuntimeException failure = attempt(this::saveProjectLocalStudioState, null);
             failure = attempt(execution::close, failure);
-            failure = attempt(() -> lsp.shutdown(project), failure);
             if (failure != null) throw failure;
             accessRegistration.unsubscribe();
             highlightContext.ifPresent(p.studio.api.session.ProjectHighlightContext::close);

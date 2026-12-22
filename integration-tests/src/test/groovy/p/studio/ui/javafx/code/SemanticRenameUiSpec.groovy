@@ -66,9 +66,7 @@ class SemanticRenameUiSpec extends Specification {
 			stage.scene = new Scene(canvas, 800, 600)
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, { })
-			canvas.configureLanguagePresentation(executor, {
-				Stub(ProjectLanguageService)
-			})
+			canvas.configureLanguagePresentation(executor)
 			canvas.configureWorkspaceEdits(documents, { })
 			canvas.install(new CodeDocuments.Document('main', 'main.pbs', null, 'pbs', 'old', false, ProjectSourceReader.Origin.PROJECT),
 					null, [], false, new ProjectSourceReader.FileEntry('main.pbs'), null, {
@@ -138,9 +136,7 @@ class SemanticRenameUiSpec extends Specification {
 			stage.scene = new Scene(canvas, 800, 600)
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, { })
-			canvas.configureLanguagePresentation(executor, {
-				Stub(ProjectLanguageService)
-			})
+			canvas.configureLanguagePresentation(executor)
 			canvas.configureWorkspaceEdits(documents, { })
 			canvas.install(new CodeDocuments.Document('main', 'main.pbs', null, 'pbs', 'old other', false, ProjectSourceReader.Origin.PROJECT),
 					null, [], false, new ProjectSourceReader.FileEntry('main.pbs'), null, {
@@ -222,9 +218,7 @@ class SemanticRenameUiSpec extends Specification {
 			def stage = new Stage(scene: new Scene(canvas, 800, 600))
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, { })
-			canvas.configureLanguagePresentation(executor, {
-				Stub(ProjectLanguageService)
-			})
+			canvas.configureLanguagePresentation(executor)
 			canvas.configureWorkspaceEdits(documents, { })
 			canvas.install(new CodeDocuments.Document('main', 'main.pbs', null, 'pbs', 'old', false, ProjectSourceReader.Origin.PROJECT),
 					null, [], false, new ProjectSourceReader.FileEntry('main.pbs'), null, {
@@ -385,9 +379,7 @@ class SemanticRenameUiSpec extends Specification {
 			def stage = new Stage(scene: new Scene(canvas, 800, 600))
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, { })
-			canvas.configureLanguagePresentation(executor, {
-				Stub(ProjectLanguageService)
-			})
+			canvas.configureLanguagePresentation(executor)
 			canvas.configureWorkspaceEdits(documents, { })
 			canvas.install(new CodeDocuments.Document('main', 'main.pbs', null, 'pbs', 'old', false, ProjectSourceReader.Origin.PROJECT),
 					null, [], false, new ProjectSourceReader.FileEntry('main.pbs'), null, {
@@ -397,6 +389,9 @@ class SemanticRenameUiSpec extends Specification {
 			canvas.setLanguageVisible(true)
 			[canvas: canvas, stage: stage, appearance: appearance]
 		}
+
+		fx { fixture.stage.scene.lookup('#code-editor-main').requestFocus() }
+		awaitFx { fixture.stage.scene.focusOwner?.id == 'code-editor-main' }
 
 		when:
 		fx {
@@ -514,7 +509,6 @@ class SemanticRenameUiSpec extends Specification {
 		def bindings = states.collectEntries { id, state ->
 			[(id): Stub(ProjectDocuments.Editor) { snapshot() >> state }]
 		}
-		def language = Stub(ProjectLanguageService)
 		def top = new AtomicReference('b')
 		def service = Stub(ProjectSemanticRename) {
 			history(_) >> {
@@ -538,7 +532,7 @@ class SemanticRenameUiSpec extends Specification {
 			def stage = new Stage(scene: new Scene(canvas, 800, 600))
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, { })
-			canvas.configureLanguagePresentation(executor, { language })
+			canvas.configureLanguagePresentation(executor)
 			canvas.configureWorkspaceEdits(documents, { })
 			states.each { id, state ->
 				def binding = bindings[id]

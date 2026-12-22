@@ -2,6 +2,7 @@ package p.studio.ui.javafx.code;
 
 import java.util.ArrayList;
 import java.util.List;
+import p.studio.editor.CodeTextSplice;
 
 /** Maps the last applied colors through textual replacements without claiming lexical validity. */
 final class CodeProvisionalPaint {

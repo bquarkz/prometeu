@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import p.studio.api.session.ProjectLanguageService.Position;
+import p.studio.api.session.Position;
 import p.studio.core.project.SourceText;
 
 final class ProjectRenameCaptureTest {

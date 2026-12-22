@@ -34,17 +34,10 @@ final class ProjectDocumentProductionFactoryTest {
                         PosixFilePermissions.asFileAttribute(
                                 PosixFilePermissions.fromString("rwx------")));
         var mapper = new ObjectMapper();
-        var lifecycle =
-                new LspLifecyclePort() {
-                    public void boot(ProjectReference project) {}
-
-                    public void shutdown(ProjectReference project) {}
-                };
         try (var factory =
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        lifecycle,
                         new ProjectAccessRegistry(),
                         new ControlledOperations(),
                         AutomationConnectionLifecycle.none(),
@@ -83,17 +76,10 @@ final class ProjectDocumentProductionFactoryTest {
         var root = Files.createDirectory(temporary.toRealPath().resolve("windows-project"));
         var storage = Files.createDirectory(temporary.toRealPath().resolve("windows-private"));
         var mapper = new ObjectMapper();
-        var lifecycle =
-                new LspLifecyclePort() {
-                    public void boot(ProjectReference project) {}
-
-                    public void shutdown(ProjectReference project) {}
-                };
         try (var factory =
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        lifecycle,
                         new ProjectAccessRegistry(),
                         new ControlledOperations(),
                         AutomationConnectionLifecycle.none(),

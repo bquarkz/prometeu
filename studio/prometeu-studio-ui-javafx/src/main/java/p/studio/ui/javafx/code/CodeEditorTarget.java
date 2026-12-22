@@ -10,8 +10,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fxmisc.richtext.CodeArea;
+import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments.Document;
-import p.studio.api.session.ProjectLanguageService.Position;
 
 record CodeEditorTarget(CodeArea area, Supplier<Document> document, BooleanSupplier editable) {
     boolean eligible() {

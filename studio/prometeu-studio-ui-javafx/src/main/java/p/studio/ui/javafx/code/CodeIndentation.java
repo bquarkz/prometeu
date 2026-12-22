@@ -9,7 +9,6 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import org.fxmisc.richtext.CodeArea;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
-import p.studio.api.session.ProjectLanguageService.EditorLayout;
 
 final class CodeIndentation {
     private static final int MAX_INTERACTIVE_INDENT = 4096;

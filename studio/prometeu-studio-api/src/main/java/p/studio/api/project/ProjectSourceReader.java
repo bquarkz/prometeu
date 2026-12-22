@@ -3,7 +3,7 @@ package p.studio.api.project;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
-import p.studio.api.session.ProjectLanguageService.ViewPresentation;
+import p.studio.api.session.ViewPresentation;
 
 /** Session-owned, read-only opening of sources selected in Code. */
 @FunctionalInterface

@@ -34,7 +34,7 @@ import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectSolution;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.ProjectTarget;
-import p.studio.api.session.ProjectLanguageService.ViewPresentation;
+import p.studio.api.session.ViewPresentation;
 import p.studio.core.project.ProjectAccessRegistry;
 import p.studio.core.project.ProjectLocalStudioSetupStore;
 import p.studio.core.project.ProjectLocalStudioStateStore;
@@ -50,7 +50,6 @@ final class DefaultProjectSessionTest {
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        new RecordingLsp(),
                         new ProjectAccessRegistry(),
                         new ControlledOperations())) {
             var session = factory.openForPlay(project());
@@ -85,15 +84,14 @@ final class DefaultProjectSessionTest {
     }
 
     @Test
-    void factoryLoadsStateBootsLspAndCloseIsOrderedAndIdempotent() throws Exception {
+    void factoryLoadsStateAndCloseIsOrderedAndIdempotent() throws Exception {
         final var mapper = new ObjectMapper();
         final var stateStore = new ProjectLocalStudioStateStore(mapper);
         final var setupStore = new ProjectLocalStudioSetupStore(mapper);
-        final var lsp = new RecordingLsp();
         final var access = new ProjectAccessRegistry();
         final var factory =
                 new DefaultProjectSessionFactory(
-                        stateStore, setupStore, lsp, access, new ControlledOperations());
+                        stateStore, setupStore, access, new ControlledOperations());
         final var project = project();
 
         final var session = factory.open(project);
@@ -114,8 +112,6 @@ final class DefaultProjectSessionTest {
         assertNull(navigation.read(origin).path());
         assertThrows(AutomationException.class, () -> access.requireOpenRoot(project.rootPath()));
 
-        assertEquals(1, lsp.boots);
-        assertEquals(1, lsp.shutdowns);
         assertEquals(next, stateStore.load(project));
     }
 
@@ -162,7 +158,6 @@ final class DefaultProjectSessionTest {
                 new DefaultProjectSessionFactory(
                         stateStore,
                         new ProjectLocalStudioSetupStore(mapper),
-                        new RecordingLsp(),
                         new ProjectAccessRegistry(),
                         new ControlledOperations())) {
             try (var first = factory.open(firstProject);
@@ -209,7 +204,6 @@ final class DefaultProjectSessionTest {
                         new DefaultProjectSessionFactory(
                                 new ProjectLocalStudioStateStore(mapper),
                                 new ProjectLocalStudioSetupStore(mapper),
-                                new RecordingLsp(),
                                 new ProjectAccessRegistry(),
                                 new ControlledOperations(),
                                 AutomationConnectionLifecycle.none(),
@@ -266,7 +260,6 @@ final class DefaultProjectSessionTest {
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        new RecordingLsp(),
                         new ProjectAccessRegistry(),
                         new ControlledOperations(),
                         AutomationConnectionLifecycle.none(),
@@ -317,7 +310,6 @@ final class DefaultProjectSessionTest {
                         new DefaultProjectSessionFactory(
                                 new ProjectLocalStudioStateStore(mapper),
                                 new ProjectLocalStudioSetupStore(mapper),
-                                new RecordingLsp(),
                                 new ProjectAccessRegistry(),
                                 new ControlledOperations(),
                                 AutomationConnectionLifecycle.none(),
@@ -381,36 +373,12 @@ final class DefaultProjectSessionTest {
     }
 
     @Test
-    void closeAggregatesCleanupFailures() {
-        final var mapper = new ObjectMapper();
-        final var lsp = new RecordingLsp();
-        lsp.failShutdown = true;
-        final var session =
-                new DefaultProjectSessionFactory(
-                                new ProjectLocalStudioStateStore(mapper),
-                                new ProjectLocalStudioSetupStore(mapper),
-                                lsp,
-                                new ProjectAccessRegistry(),
-                                new ControlledOperations())
-                        .open(project());
-        final var failure = assertThrows(IllegalStateException.class, session::close);
-        assertEquals("lsp shutdown", failure.getMessage());
-    }
-
-    private ProjectReference project() {
-        return new ProjectReference(
-                "Example", "1.0.0", "pbs", 1, ProjectTarget.Game, temporaryDirectory);
-    }
-
-    @Test
     void factoryTeardownClosesEveryOwnedSessionAndRejectsNewOpens() throws Exception {
         var mapper = new ObjectMapper();
-        var lsp = new RecordingLsp();
         var factory =
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        lsp,
                         new ProjectAccessRegistry(),
                         new ControlledOperations());
         var first = factory.open(project());
@@ -430,70 +398,7 @@ final class DefaultProjectSessionTest {
         factory.close();
         assertTrue(first.automation().snapshot().closed());
         assertTrue(second.automation().snapshot().closed());
-        assertEquals(2, lsp.shutdowns);
         assertThrows(IllegalStateException.class, () -> factory.open(project()));
-    }
-
-    @Test
-    void factoryTeardownAttemptsOtherProjectsEvenWhenOneCloseFails() throws Exception {
-        var mapper = new ObjectMapper();
-        var lsp = new RecordingLsp();
-        lsp.failShutdown = true;
-        var factory =
-                new DefaultProjectSessionFactory(
-                        new ProjectLocalStudioStateStore(mapper),
-                        new ProjectLocalStudioSetupStore(mapper),
-                        lsp,
-                        new ProjectAccessRegistry(),
-                        new ControlledOperations());
-        factory.open(project());
-        factory.open(
-                new ProjectReference(
-                        "Other",
-                        "1",
-                        "pbs",
-                        1,
-                        ProjectTarget.Game,
-                        Files.createDirectory(temporaryDirectory.resolve("other"))));
-        var failure = assertThrows(IllegalStateException.class, factory::close);
-        assertEquals(1, failure.getSuppressed().length);
-        assertEquals(2, lsp.shutdowns);
-        assertThrows(IllegalStateException.class, factory::close);
-        assertEquals(4, lsp.shutdowns);
-        lsp.failShutdown = false;
-        factory.close();
-        factory.close();
-        assertEquals(6, lsp.shutdowns);
-    }
-
-    @Test
-    void failedBootNeverPublishesAnOpenProjectAndRemovesItsRegistration() {
-        var mapper = new ObjectMapper();
-        var access = new ProjectAccessRegistry();
-        var lsp =
-                new LspLifecyclePort() {
-                    @Override
-                    public void boot(ProjectReference project) {
-                        assertThrows(
-                                AutomationException.class,
-                                () -> access.requireOpenRoot(project.rootPath()));
-                        throw new IllegalStateException("boot failed");
-                    }
-
-                    @Override
-                    public void shutdown(ProjectReference project) {}
-                };
-        var factory =
-                new DefaultProjectSessionFactory(
-                        new ProjectLocalStudioStateStore(mapper),
-                        new ProjectLocalStudioSetupStore(mapper),
-                        lsp,
-                        access,
-                        new ControlledOperations());
-        assertThrows(IllegalStateException.class, () -> factory.open(project()));
-        assertThrows(AutomationException.class, () -> access.requireOpenRoot(project().rootPath()));
-        var registration = access.register(project().rootPath(), () -> () -> {}, () -> true);
-        registration.unsubscribe();
     }
 
     @Test
@@ -505,7 +410,6 @@ final class DefaultProjectSessionTest {
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         new ProjectLocalStudioSetupStore(mapper),
-                        new RecordingLsp(),
                         new ProjectAccessRegistry(),
                         new ControlledOperations(),
                         root -> {
@@ -541,7 +445,6 @@ final class DefaultProjectSessionTest {
                 new DefaultProjectSessionFactory(
                         new ProjectLocalStudioStateStore(mapper),
                         setup,
-                        new RecordingLsp(),
                         new ProjectAccessRegistry(),
                         new ControlledOperations(),
                         AutomationConnectionLifecycle.none(),
@@ -554,20 +457,8 @@ final class DefaultProjectSessionTest {
         }
     }
 
-    private static final class RecordingLsp implements LspLifecyclePort {
-        int boots;
-        int shutdowns;
-        boolean failShutdown;
-
-        @Override
-        public void boot(ProjectReference project) {
-            boots++;
-        }
-
-        @Override
-        public void shutdown(ProjectReference project) {
-            shutdowns++;
-            if (failShutdown) throw new IllegalStateException("lsp shutdown");
-        }
+    private ProjectReference project() {
+        return new ProjectReference(
+                "Example", "1.0.0", "pbs", 1, ProjectTarget.Game, temporaryDirectory);
     }
 }

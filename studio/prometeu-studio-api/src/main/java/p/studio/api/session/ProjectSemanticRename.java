@@ -5,7 +5,6 @@ import java.util.function.BooleanSupplier;
 import p.studio.api.session.ProjectDocuments.Document;
 import p.studio.api.session.ProjectDocuments.WorkspaceEditPreview;
 import p.studio.api.session.ProjectDocuments.WorkspaceEditResult;
-import p.studio.api.session.ProjectLanguageService.Position;
 
 /** Session-owned semantic rename operations. All methods run off the UI thread. */
 public interface ProjectSemanticRename {

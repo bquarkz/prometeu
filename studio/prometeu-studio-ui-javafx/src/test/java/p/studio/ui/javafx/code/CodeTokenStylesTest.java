@@ -7,10 +7,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import p.studio.api.session.ProjectLanguageService.EditorPalette;
-import p.studio.api.session.ProjectLanguageService.ThemeTone;
-import p.studio.api.session.ProjectLanguageService.TokenStyle;
-import p.studio.api.session.ProjectLanguageService.ViewTheme;
+import p.studio.api.session.EditorPalette;
+import p.studio.api.session.ThemeTone;
+import p.studio.api.session.TokenStyle;
+import p.studio.api.session.ViewTheme;
 import p.studio.ui.javafx.appearance.Theme;
 
 class CodeTokenStylesTest {

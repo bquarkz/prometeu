@@ -723,20 +723,6 @@
 .code-completion-row { -fx-spacing: .65em; }
 .code-completion-label { -fx-text-fill: -studio-text; }
 .code-completion .code-completion-detail { -fx-text-fill: -studio-muted; -fx-font-size: .88em; }
-.code-signature-help {
-    -fx-background-color: -studio-border, -studio-surface;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 4, 3;
-    -fx-padding: .45em .65em;
-    -fx-spacing: .3em;
-}
-.code-signature-help .code-signature-parameter {
-    -fx-background-color: -studio-accent;
-    -fx-background-radius: 3;
-    -fx-text-fill: -studio-on-accent;
-    -fx-padding: .1em .35em;
-}
-.code-signature-help .code-signature-overload { -fx-text-fill: -studio-muted; -fx-font-size: .82em; }
 .code-problems-location { -fx-text-fill: -studio-muted; }
 .code-problems .list-cell:filled:selected .label { -fx-text-fill: -studio-on-accent; }
 .code-problems-count { -fx-font-size: .82em; }

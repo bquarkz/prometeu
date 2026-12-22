@@ -39,8 +39,9 @@ public interface ProjectSession extends AutoCloseable {
 
     p.studio.api.automation.AutomationSession automation();
 
-    default ProjectLanguageService language() {
-        return ProjectLanguageService.unavailable();
+    /** Operations that inspect and update asset references in source files. */
+    default p.studio.api.assets.AssetSourceOperations assetSources() {
+        return p.studio.api.assets.AssetSourceOperations.unavailable();
     }
 
     /** Optional coherent source context for structural highlighting. */

@@ -830,14 +830,14 @@ public final class ProjectGlyphBanks implements GlyphBanks {
         BankAddressAvailability.check(
                 path, AssetNamespace.GLYPH_BANK, relativeDestination, originalRoot);
         var preparation =
-                session.language()
+                session.assetSources()
                         .relocateAsset(
                                 assetId,
                                 AssetNamespace.GLYPH_BANK.address(relativeDestination),
                                 () -> false)
                         .toCompletableFuture()
                         .join();
-        if (preparation.status() != p.studio.api.session.ProjectLanguageService.RenameStatus.READY)
+        if (preparation.status() != p.studio.api.assets.AssetSourceStatus.READY)
             throw new IllegalStateException(preparation.message());
         var sources =
                 preparation.savedFiles().stream()

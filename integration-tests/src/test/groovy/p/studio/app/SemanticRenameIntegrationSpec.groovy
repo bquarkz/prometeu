@@ -8,7 +8,7 @@ import p.studio.api.project.ProjectCatalog
 import p.studio.api.project.ProjectCreationRequest
 import p.studio.api.project.ProjectSourceReader
 import p.studio.api.project.ProjectTarget
-import p.studio.api.session.ProjectLanguageService.Position
+import p.studio.api.session.Position
 import p.studio.api.session.ProjectSessionFactory
 import p.studio.api.session.SemanticRenameStatus
 import p.studio.core.session.DefaultProjectSessionFactory

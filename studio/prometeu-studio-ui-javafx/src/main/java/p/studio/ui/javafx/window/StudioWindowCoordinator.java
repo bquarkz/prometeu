@@ -31,13 +31,13 @@ import p.studio.api.project.*;
 import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 import p.studio.api.project.ProjectLocalStudioState.CodeDocumentsState;
 import p.studio.api.session.*;
-import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
 import p.studio.ui.javafx.ai.AiWorkspace;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.arenas.ArenasTab;
 import p.studio.ui.javafx.arenas.PrefabsTab;
 import p.studio.ui.javafx.code.CodeIcon;
 import p.studio.ui.javafx.code.CodeWorkspace;
+import p.studio.ui.javafx.code.DefinitionStatus;
 import p.studio.ui.javafx.components.*;
 import p.studio.ui.javafx.play.ExecutionLogConsole;
 import p.studio.ui.javafx.play.GameplayTimingBar;
@@ -1564,7 +1564,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                             code::isSelected);
                     workspace.configureDefinitionOpening(requests::openDefinition);
                     workspace.configureSymbolNavigation(stage, () -> resources.child(view));
-                    workspace.configureLanguagePresentation(executor, owner::language);
+                    workspace.configureLanguagePresentation(executor);
                     ChangeListener<Boolean> selected =
                             (observable, before, after) -> {
                                 workspace.syncLanguageVisibility();

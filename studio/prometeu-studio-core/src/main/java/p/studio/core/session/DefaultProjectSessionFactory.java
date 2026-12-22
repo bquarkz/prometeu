@@ -19,7 +19,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     private boolean closed;
     private final ProjectLocalStudioStateStore stateStore;
     private final ProjectLocalStudioSetupStore setupStore;
-    private final LspLifecyclePort lsp;
     private final p.studio.core.project.ProjectAccessRegistry access;
     private final p.studio.api.operation.OperationExecutor operations;
     private final p.studio.api.automation.AutomationConnectionLifecycle connections;
@@ -78,13 +77,11 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations) {
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 p.studio.api.automation.AutomationConnectionLifecycle.none());
@@ -93,14 +90,12 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections) {
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 connections,
@@ -110,7 +105,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections,
@@ -118,7 +112,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 connections,
@@ -129,7 +122,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections,
@@ -138,7 +130,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 connections,
@@ -150,7 +141,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections,
@@ -160,7 +150,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 connections,
@@ -173,7 +162,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections,
@@ -184,7 +172,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         this(
                 stateStore,
                 setupStore,
-                lsp,
                 access,
                 operations,
                 connections,
@@ -198,7 +185,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
     public DefaultProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             p.studio.core.project.ProjectAccessRegistry access,
             p.studio.api.operation.OperationExecutor operations,
             p.studio.api.automation.AutomationConnectionLifecycle connections,
@@ -214,7 +200,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         this.solutions = Objects.requireNonNull(solutions);
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.setupStore = Objects.requireNonNull(setupStore, "setupStore");
-        this.lsp = Objects.requireNonNull(lsp, "lsp");
         this.access = Objects.requireNonNull(access);
         this.operations = Objects.requireNonNull(operations);
         this.connections = Objects.requireNonNull(connections);
@@ -241,7 +226,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
         final var setup = setupStore.load(project);
         // Project services are available independently of an integrated editing activity.
         if (setup.agentIntegration().enabled()) preparation.prepare(project.rootPath());
-        LspLifecyclePort lifecycle = lsp;
         final var state = stateStore.load(project);
         var automation = new DefaultAutomationSession(project.rootPath(), operations, connections);
         final java.util.Optional<p.studio.api.session.ProjectDocuments> documents;
@@ -284,25 +268,11 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
                         automation,
                         execution);
         try {
-            lifecycle.boot(project);
-        } catch (RuntimeException failure) {
-            registration.unsubscribe();
-            documents.ifPresent(value -> {
-                if (value instanceof ProjectDocumentAdapter current) current.dispose();
-            });
-            readers.ifPresent(ProjectSourceReader::close);
-            throw failure;
-        }
-        try {
             if (documents.isPresent()) {
                 final var editor = documents.orElseThrow();
                 if (editor instanceof ProjectDocumentAdapter current) {
-                    lifecycle.bindEditorDocuments(project, current::languageDocuments);
                     automation.registerDocuments(current.handoff());
-
                 } else throw new IllegalStateException("Unsupported document session");
-            } else {
-                automation.registerDocuments(lifecycle.documents(project, automation::enterManual));
             }
         } catch (RuntimeException failure) {
             registration.unsubscribe();
@@ -310,11 +280,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
                 if (value instanceof ProjectDocumentAdapter current) current.dispose();
             });
             readers.ifPresent(ProjectSourceReader::close);
-            try {
-                lifecycle.shutdown(project);
-            } catch (RuntimeException cleanup) {
-                failure.addSuppressed(cleanup);
-            }
             throw failure;
         }
         ready.set(true);
@@ -325,7 +290,6 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
                         stateStore,
                         setup,
                         execution,
-                        lifecycle,
                         state,
                         automation,
                         () -> {

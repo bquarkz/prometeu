@@ -33,40 +33,27 @@ import javafx.animation.Animation;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
-import javafx.geometry.Point2D;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
-import javafx.scene.input.MouseButton;
-import javafx.scene.input.MouseEvent;
-import javafx.scene.layout.VBox;
-import javafx.stage.Popup;
 import javafx.util.Duration;
 import org.fxmisc.richtext.CodeArea;
-import org.fxmisc.richtext.event.MouseOverTextEvent;
 import org.fxmisc.richtext.model.PlainTextChange;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.SourceRevision;
+import p.studio.api.session.EditorPalette;
+import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightContext;
 import p.studio.api.session.ProjectHighlightView;
-import p.studio.api.session.ProjectLanguageService;
-import p.studio.api.session.ProjectLanguageService.DefinitionResult;
-import p.studio.api.session.ProjectLanguageService.DefinitionStatus;
-import p.studio.api.session.ProjectLanguageService.EditorLayout;
-import p.studio.api.session.ProjectLanguageService.EditorPalette;
-import p.studio.api.session.ProjectLanguageService.Position;
-import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
-import p.studio.api.session.ProjectLanguageService.Severity;
-import p.studio.api.session.ProjectLanguageService.ThemeTone;
-import p.studio.api.session.ProjectLanguageService.TokenStyle;
-import p.studio.api.session.ProjectLanguageService.ViewDiagnostic;
-import p.studio.api.session.ProjectLanguageService.ViewPresentation;
-import p.studio.api.session.ProjectLanguageService.ViewTheme;
 import p.studio.api.session.ProjectTextChange;
+import p.studio.api.session.Severity;
+import p.studio.api.session.ThemeTone;
+import p.studio.api.session.TokenStyle;
+import p.studio.api.session.ViewDiagnostic;
+import p.studio.api.session.ViewPresentation;
+import p.studio.api.session.ViewTheme;
+import p.studio.editor.CodeTextSplice;
 import p.studio.editor.StudioEditorArea;
 import p.studio.language.api.DeclarationSnapshot;
 import p.studio.language.api.DeclarationStatus;
@@ -87,7 +74,6 @@ import p.studio.language.api.LexicalSegment;
 import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.Theme;
-import p.studio.ui.javafx.components.MarkdownView;
 
 /** One active document presentation and one coalesced hover for a Code workspace. */
 final class CodeLanguagePresentation {
@@ -128,7 +114,6 @@ final class CodeLanguagePresentation {
         EditorLayout layout;
         int insertedOpeningEnd = -1;
         int insertedOpeningLevel;
-        boolean formattingSupported;
         StyleWarnings styleWarnings;
         int[] lines;
         CodeTokenStyles styles;
@@ -223,32 +208,9 @@ final class CodeLanguagePresentation {
         }
     }
 
-    private static final class Open {
-        final Revision revision;
-        final CompletableFuture<ReadOnlyView> navigationReady;
-        final AtomicBoolean cancelled = new AtomicBoolean();
-        final AtomicReference<CompletableFuture<?>> request = new AtomicReference<>();
-
-        Open(Revision revision, CompletableFuture<ReadOnlyView> navigationReady) {
-            this.revision = revision;
-            this.navigationReady = navigationReady;
-        }
-
-        void cancel() {
-            cancelled.set(true);
-            var pending = request.get();
-            if (revision.document() != null && pending != null) {
-                pending.cancel(true);
-            }
-        }
-    }
-
     record Paint(CodeTokenStyles styles, List<CodeMarkup.Span> highlights) {}
 
     private record Foreground(CodeMarkup.Span semantic, String lexicalClass) {}
-
-    private record Presentation(
-            ReadOnlyView view, int[] lines, Paint paint, List<CodeMarkup.Span> diagnostics) {}
 
     private record StyleWarnings(
             EditorIndentationSetup indentation,
@@ -271,8 +233,6 @@ final class CodeLanguagePresentation {
             EditorLayout layout,
             StyleWarnings warnings,
             List<LexicalSegment> segments) {}
-
-    private record Pointer(Editor editor, ReadOnlyView view, Position position, Point2D screen) {}
 
     private Function<Editor, Function<BooleanSupplier, Optional<HighlightSnapshot>>>
             highlightSnapshot = ignored -> cancelled -> Optional.empty();
@@ -632,8 +592,6 @@ final class CodeLanguagePresentation {
             }
         problems.limitations(target.modernLimitations);
         problems.show(target.path(), target.modernState, rows);
-        if (target.modernState != CodeProblems.State.AVAILABLE)
-            problems.updateQuickFix(false, null);
         var spans = modernSpans(target);
         if (target.hasDiagnosticPaint || !spans.isEmpty()) {
             CodeVisualSpans.applyDiagnostics(target.area, spans, target.diagnosticPaint);
@@ -809,27 +767,16 @@ final class CodeLanguagePresentation {
     private final AppearanceContext appearance;
     private final CodeProblems problems;
     private final Runnable requestTabLayout;
-    private final Popup hover = new Popup();
-    private final VBox hoverContent = new VBox();
     private final PauseTransition refresh = new PauseTransition(Duration.millis(160));
     private final ExecutorService lexicalWorker =
             Executors.newSingleThreadExecutor(
                     Thread.ofPlatform().daemon().name("studio-code-lexical").factory());
     private Executor executor;
-    private Supplier<ProjectLanguageService> service;
     private Editor editor;
     private Editor attempted;
-    private Open opening;
     private Lexical lexing;
-    private ReadOnlyView view;
     // The activation keeps its identity while the presentation view is opening.
-    private CompletableFuture<ReadOnlyView> navigationReady;
-    private volatile Pointer pointer;
-    private boolean hoverInFlight;
-    private BiFunction<String, DocumentationRequest, Boolean> documentationPreview =
-            (text, request) -> false;
-    private Consumer<DocumentationRequest> updateDocumentationPreviewIdentity = request -> {};
-    private Runnable dismissDocumentationPreview = () -> {};
+    private Object navigationReady;
     private Runnable cancelDocumentationPreview = () -> {};
     private Runnable invalidateDocumentation = () -> {};
     private Runnable discardDocumentationRequest = () -> {};
@@ -842,13 +789,8 @@ final class CodeLanguagePresentation {
             Position position,
             String qualifiedName,
             boolean fallbackEligible,
-            List<ProjectLanguageService.DefinitionTarget> targets) {}
+            List<DefinitionTarget> targets) {}
 
-    private Consumer<DocumentationRequest> openDocumentation = request -> {};
-    private Consumer<String> documentationLink = target -> {};
-    private final PauseTransition hoverDismiss = new PauseTransition(Duration.millis(350));
-    private long helpRequest;
-    private Locale lastHoverLocale;
     private boolean restoringDocumentBindings;
     private boolean closed;
     private EditorIndentationSetup indentation = EditorIndentationSetup.defaults();
@@ -877,19 +819,6 @@ final class CodeLanguagePresentation {
         highlightCurrent = snapshot -> snapshot.contextIdentity().equals("local-only");
         this.appearance = appearance;
         problems = new CodeProblems(appearance, this::navigate);
-        hoverContent.setId("code-language-hover");
-        hoverContent.getStyleClass().add("code-language-tooltip");
-        appearance.attach(hoverContent);
-        hover.getContent().add(hoverContent);
-        hover.setAutoFix(true);
-        hoverDismiss.setOnFinished(event -> {
-            if (!hoverContent.isHover()) {
-                hover.hide();
-                dismissDocumentationPreview.run();
-            }
-        });
-        hoverContent.setOnMouseEntered(event -> hoverDismiss.stop());
-        hoverContent.setOnMouseExited(event -> hoverDismiss.playFromStart());
         appearance.observe(this::styleActive);
         refresh.setOnFinished(event -> open());
     }
@@ -911,12 +840,7 @@ final class CodeLanguagePresentation {
             Consumer<String> link,
             Runnable invalidate,
             Runnable discard) {
-        documentationPreview = preview;
-        updateDocumentationPreviewIdentity = updateIdentity;
-        dismissDocumentationPreview = dismiss;
         cancelDocumentationPreview = cancel;
-        openDocumentation = open;
-        documentationLink = link;
         invalidateDocumentation = invalidate;
         discardDocumentationRequest = discard;
     }
@@ -931,18 +855,9 @@ final class CodeLanguagePresentation {
         if (editor != null) {
             editor.lexicalNeeded = true;
             editor.styleWarnings = null;
-            if (view == null) {
-                hideCurrentPresentation(editor);
-                if (hasModernDiagnostics(editor)) publishModern(editor);
-                else problems.show(editor.path(), CodeProblems.State.PENDING, List.of());
-            } else {
-                var presentation = view.presentation();
-                paint(
-                        editor,
-                        editor.semantic,
-                        diagnosticSpans(presentation, editor.lines, editor.displayed));
-                showProblems(presentation, editor);
-            }
+            hideCurrentPresentation(editor);
+            if (hasModernDiagnostics(editor)) publishModern(editor);
+            else problems.show(editor.path(), CodeProblems.State.PENDING, List.of());
         }
         openLexical();
     }
@@ -971,16 +886,14 @@ final class CodeLanguagePresentation {
         if (target.snapshot != null) diagnosticsRetired.accept(target.snapshot);
     }
 
-    void configure(Executor executor, Supplier<ProjectLanguageService> service) {
+    void configure(Executor executor) {
         invalidate();
         attempted = null;
         this.executor = executor;
-        this.service = service;
         if (editor != null) {
             editor.layout = null;
             editor.styleWarnings = null;
             editor.insertedOpeningEnd = -1;
-            editor.formattingSupported = false;
             editor.lexicalNeeded = true;
         }
         prepareNavigation();
@@ -999,7 +912,7 @@ final class CodeLanguagePresentation {
         }
     }
 
-    CompletionStage<ReadOnlyView> navigationContext(Editor target) {
+    Object navigationContext(Editor target) {
         return target != null && editor == target && new Revision(target).current(target)
                 ? navigationReady
                 : null;
@@ -1098,7 +1011,7 @@ final class CodeLanguagePresentation {
                                             default -> DefinitionStatus.UNAVAILABLE;
                                         });
                             }
-                            var targets = new ArrayList<ProjectLanguageService.DefinitionTarget>();
+                            var targets = new ArrayList<DefinitionTarget>();
                             for (var destination : result.targets()) {
                                 var source = bridge.source(view, destination.sourceKey());
                                 if (source.isEmpty()
@@ -1133,7 +1046,7 @@ final class CodeLanguagePresentation {
                                                 + " · "
                                                 + item.sourceId().orElseThrow();
                                 targets.add(
-                                        new ProjectLanguageService.DefinitionTarget(
+                                        new DefinitionTarget(
                                                 item.sourceId().orElseThrow(),
                                                 presentation,
                                                 item.request().orElseThrow(),
@@ -1295,9 +1208,8 @@ final class CodeLanguagePresentation {
                                             cancelled);
                             if (!bridge.isCurrent(view))
                                 return CodeNavigation.ReferenceResponse.unavailable();
-                            var declarations =
-                                    new ArrayList<ProjectLanguageService.DefinitionTarget>();
-                            var usages = new ArrayList<ProjectLanguageService.DefinitionTarget>();
+                            var declarations = new ArrayList<DefinitionTarget>();
+                            var usages = new ArrayList<DefinitionTarget>();
                             boolean incomplete = false;
                             for (var destination : result.declarations()) {
                                 var converted =
@@ -1333,7 +1245,7 @@ final class CodeLanguagePresentation {
                         worker);
             }
 
-            private ProjectLanguageService.DefinitionTarget referenceTarget(
+            private DefinitionTarget referenceTarget(
                     HighlightSnapshot view, Path key, int from, int to, String label) {
                 var source = bridge.source(view, key);
                 if (source.isEmpty()
@@ -1347,7 +1259,7 @@ final class CodeLanguagePresentation {
                 var normalized = text.startsWith("\ufeff") ? text.substring(1) : text;
                 normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
                 var offsets = lines(normalized);
-                return new ProjectLanguageService.DefinitionTarget(
+                return new DefinitionTarget(
                         item.sourceId().orElseThrow(),
                         label.isEmpty()
                                 ? item.sourceId().orElseThrow()
@@ -1377,181 +1289,12 @@ final class CodeLanguagePresentation {
                 && !editor.retired
                 && editor.edited == null
                 && hasLanguageService(editor)) {
-            navigationReady = new CompletableFuture<>();
+            navigationReady = new Object();
         }
-    }
-
-    void observe(Editor target) {
-        target.area.setMouseOverTextDelay(java.time.Duration.ofMillis(380));
-        target.area.addEventHandler(
-                MouseOverTextEvent.MOUSE_OVER_TEXT_BEGIN,
-                event -> {
-                    if (editor == target
-                            && view != null
-                            && target.current(target.edited)
-                            && target.area.getScene() != null
-                            && event.getScreenPosition() != null) {
-                        var position =
-                                position(target.lines, target.displayed, event.getCharacterIndex());
-                        if (position != null) {
-                            hoverDismiss.stop();
-                            hover.hide();
-                            pointer =
-                                    new Pointer(target, view, position, event.getScreenPosition());
-                            startHover();
-                        }
-                    }
-                });
-        target.area.addEventHandler(
-                MouseOverTextEvent.MOUSE_OVER_TEXT_END,
-                event -> {
-                    if (editor == target) {
-                        pointer = null;
-                        hoverDismiss.playFromStart();
-                    }
-                });
-        target.area.addEventFilter(
-                MouseEvent.MOUSE_PRESSED,
-                event -> {
-                    if (editor != target
-                            || view == null
-                            || !event.isAltDown()
-                            || event.getButton() != MouseButton.PRIMARY) return;
-                    var local = target.area.screenToLocal(event.getScreenX(), event.getScreenY());
-                    var offset = target.area.hit(local.getX(), local.getY()).getCharacterIndex();
-                    if (offset.isPresent()
-                            && symbolCharacter(target, offset.getAsInt())
-                            && target.area
-                                    .getCharacterBoundsOnScreen(
-                                            offset.getAsInt(), offset.getAsInt() + 1)
-                                    .filter(bounds ->
-                                            bounds.contains(event.getScreenX(), event.getScreenY()))
-                                    .isPresent()) {
-                        requestDocumentation(target, offset.getAsInt());
-                        event.consume();
-                    }
-                });
-        target.area.addEventFilter(
-                KeyEvent.KEY_PRESSED,
-                event -> {
-                    if (editor == target && event.getCode() == KeyCode.ESCAPE) {
-                        clearHover();
-                        return;
-                    }
-                    if (editor == target
-                            && view != null
-                            && event.getCode() == KeyCode.F1
-                            && symbolCharacter(target, target.area.getCaretPosition())) {
-                        requestDocumentation(target, target.area.getCaretPosition());
-                        event.consume();
-                    }
-                });
-    }
-
-    private boolean symbolCharacter(Editor target, int offset) {
-        if (offset < 0
-                || offset >= target.displayed.length()
-                || !Character.isJavaIdentifierPart(target.displayed.charAt(offset))) return false;
-        var point = position(target.lines, target.displayed, offset);
-        if (point == null || view == null) return false;
-        for (var span : view.presentation().spans()) {
-            if (compare(point, span.start()) >= 0 && compare(point, span.end()) < 0) {
-                var key = span.semanticKey().toLowerCase(Locale.ROOT);
-                if (key.endsWith("comment")
-                        || key.endsWith("string")
-                        || key.endsWith("number")
-                        || key.endsWith("literal")
-                        || key.endsWith("keyword")
-                        || key.endsWith("operator")) return false;
-            }
-        }
-        return true;
-    }
-
-    private static int compare(Position a, Position b) {
-        int line = Integer.compare(a.line(), b.line());
-        return line == 0 ? Integer.compare(a.character(), b.character()) : line;
     }
 
     void cancelDocumentationRequests() {
-        helpRequest++;
         clearHover();
-    }
-
-    private void requestDocumentation(Editor target, int offset) {
-        var position = position(target.lines, target.displayed, offset);
-        if (position == null || executor == null || view == null) return;
-        var revision = new Revision(target);
-        var admitted = view;
-        long request = ++helpRequest;
-        clearHover();
-        var definition =
-                CompletableFuture.supplyAsync(
-                                () -> admitted.definition(position, () -> false), executor)
-                        .thenCompose(stage -> stage);
-        var locale = appearance.settings().language().locale();
-        var hovering =
-                CompletableFuture.supplyAsync(() -> admitted.hover(position, locale), executor)
-                        .thenCompose(stage -> stage)
-                        .exceptionally(failure -> Optional.empty());
-        definition
-                .thenCombine(hovering, (result, hover) -> new SimpleImmutableEntry<>(result, hover))
-                .whenComplete((combined, failure) ->
-                        Platform.runLater(() -> {
-                            if (closed
-                                    || request != helpRequest
-                                    || view != admitted
-                                    || !revision.current(editor)
-                                    || !locale.equals(appearance.settings().language().locale()))
-                                return;
-                            if (failure == null) {
-                                var result = combined.getKey();
-                                if (!usableDocumentationResult(result)) return;
-                                String name =
-                                        combined.getValue().isPresent()
-                                                ? qualifiedName(target.displayed, offset)
-                                                : "";
-                                openDocumentation.accept(
-                                        new DocumentationRequest(
-                                                target.request,
-                                                target.snapshot == null
-                                                        ? null
-                                                        : target.snapshot.id(),
-                                                target.snapshot == null
-                                                        ? null
-                                                        : target.snapshot.origin(),
-                                                target.path(),
-                                                position,
-                                                name,
-                                                fallbackEligible(result),
-                                                result.status() == DefinitionStatus.FOUND
-                                                                && result.intent()
-                                                                        == ProjectLanguageService
-                                                                                .NavigationIntent
-                                                                                .DEFINITION
-                                                        ? result.targets()
-                                                        : List.of()));
-                            }
-                        }));
-    }
-
-    static boolean usableDocumentationResult(DefinitionResult result) {
-        return result.status() == DefinitionStatus.FOUND
-                || result.status() == DefinitionStatus.NO_RESULT;
-    }
-
-    static boolean fallbackEligible(DefinitionResult result) {
-        return result.status() == DefinitionStatus.NO_RESULT
-                && result.intent() == ProjectLanguageService.NavigationIntent.DEFINITION;
-    }
-
-    static String qualifiedName(String text, int offset) {
-        int start = offset, end = offset;
-        while (start > 0
-                && (Character.isJavaIdentifierPart(text.charAt(start - 1))
-                        || text.charAt(start - 1) == '.')) start--;
-        while (end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) end++;
-        return text.substring(start, end);
     }
 
     void activate(Editor active) {
@@ -1701,9 +1444,6 @@ final class CodeLanguagePresentation {
             if (lexing != null) {
                 lexing.cancelled().set(true);
             }
-            if (opening != null && !state.available()) {
-                opening.cancel();
-            }
             attempted = null;
             if (target.modernCapabilityRemoved) {
                 problems.show(target.path(), CodeProblems.State.UNAVAILABLE, List.of());
@@ -1738,7 +1478,6 @@ final class CodeLanguagePresentation {
         target.layout = null;
         target.insertedOpeningEnd = -1;
         if (before == null || !before.binding().equals(after.binding()) || !after.available()) {
-            target.formattingSupported = false;
             return;
         }
         // The text-change listener accepted this exact replacement through the editor binding.
@@ -1827,9 +1566,6 @@ final class CodeLanguagePresentation {
 
     private void invalidate() {
         refresh.stop();
-        if (opening != null) {
-            opening.cancel();
-        }
         if (lexing != null) {
             lexing.revision().editor().lexicalNeeded = true;
             lexing.cancelled().set(true);
@@ -1838,89 +1574,7 @@ final class CodeLanguagePresentation {
     }
 
     private void open() {
-        if (closed || editor == null || editor.retired) {
-            return;
-        }
-        var target = editor;
-        if (!hasLanguageService(target)) {
-            if (target.hasLanguageView()) {
-                target.present(InitialPaint.BASIC);
-            }
-            return;
-        }
-        if (opening != null
-                || attempted == target
-                || (restoringDocumentBindings && target.edited != null)
-                || refresh.getStatus() == Animation.Status.RUNNING) {
-            return;
-        }
-        if (executor == null || target.request == null || service == null) {
-            unavailable(target);
-            return;
-        }
-        attempted = target;
-        var job = new Open(new Revision(target), navigationReady);
-        opening = job;
-        var provider = service;
-        try {
-            CompletableFuture.supplyAsync(() -> request(job, provider), executor)
-                    .thenCompose(completion -> completion)
-                    .whenComplete((result, failure) -> {
-                        if (failure != null && !job.cancelled.get())
-                            LOG.error(
-                                    "Failed to analyze {}", job.revision.editor().path(), failure);
-                        Platform.runLater(() -> complete(job, result));
-                    });
-        } catch (RuntimeException rejected) {
-            opening = null;
-            unavailable(target);
-        }
-    }
-
-    private static CompletableFuture<Presentation> request(
-            Open job, Supplier<ProjectLanguageService> provider) {
-        if (job.cancelled.get()) {
-            return CompletableFuture.completedFuture(null);
-        }
-        var revision = job.revision;
-        var target = revision.editor();
-        var language = provider.get();
-        var pending =
-                (revision.document() == null
-                                ? language.openView(
-                                        target.request, target.snapshot, job.cancelled::get)
-                                : language.openEditorView(revision.document(), job.cancelled::get))
-                        .toCompletableFuture();
-        job.request.set(pending);
-        if (revision.document() != null && job.cancelled.get()) {
-            pending.cancel(true);
-        }
-        return pending.thenApply(value ->
-                value.map(
-                                view -> {
-                                    boolean retained = false;
-                                    try {
-                                        if (job.cancelled.get()) {
-                                            return null;
-                                        }
-                                        String text = revision.text();
-                                        var lines = lines(text);
-                                        var result = view.presentation();
-                                        var presentation =
-                                                new Presentation(
-                                                        view,
-                                                        lines,
-                                                        preparePaint(result, text, lines),
-                                                        diagnosticSpans(result, lines, text));
-                                        retained = true;
-                                        return presentation;
-                                    } finally {
-                                        if (!retained) {
-                                            view.close();
-                                        }
-                                    }
-                                })
-                        .orElse(null));
+        if (!closed && editor != null && !editor.retired) unavailable(editor);
     }
 
     private static boolean hasLanguageService(Editor editor) {
@@ -1928,7 +1582,6 @@ final class CodeLanguagePresentation {
     }
 
     private void unavailable(Editor target) {
-        if (editor == target && navigationReady != null) navigationReady.complete(null);
         if (hasModernDiagnostics(target)) {
             publishModern(target);
         } else if (target.styleWarnings == null) {
@@ -1939,57 +1592,13 @@ final class CodeLanguagePresentation {
         target.present(InitialPaint.BASIC);
     }
 
-    private void complete(Open job, Presentation result) {
-        if (opening == job) {
-            opening = null;
-        }
-        var target = job.revision.editor();
-        if (!closed && !job.cancelled.get() && job.revision.current(editor)) {
-            if (result != null) {
-                view = result.view();
-                target.lines = result.lines();
-                target.semantic = result.paint();
-                rememberForeground(target);
-                var presentation = view.presentation();
-                var merged = mergeStyleWarnings(presentation, target.styleWarnings);
-                paint(
-                        target,
-                        result.paint(),
-                        merged == presentation
-                                ? result.diagnostics()
-                                : diagnosticSpans(merged, target.lines, target.displayed));
-                target.area.pseudoClassStateChanged(SEMANTIC_CURRENT, true);
-                target.area.pseudoClassStateChanged(
-                        DIAGNOSTICS_CURRENT,
-                        !hasModernDiagnostics(target)
-                                || target.modernState == CodeProblems.State.AVAILABLE);
-                showProblems(merged, target);
-                if (!hasModernDiagnostics(target) && presentation.diagnosticsAvailable()) {
-                    diagnosticsCompleted.accept(target.snapshot, presentation);
-                }
-                target.present(InitialPaint.DISPLAYED);
-                if (job.navigationReady != null && job.navigationReady == navigationReady) {
-                    job.navigationReady.complete(result.view());
-                }
-                requestTabLayout.run();
-            } else {
-                unavailable(target);
-            }
-        } else if (result != null) {
-            result.view().close();
-        }
-        open();
-    }
-
     private void openLexical() {
         if (closed || editor == null || lexing != null || !editor.lexicalNeeded) {
             return;
         }
         var target = editor;
         var markup = target.markup;
-        if (markup == null
-                && !hasLocalLanguage(target)
-                && (target.edited == null || !target.edited.available() || service == null)) {
+        if (markup == null && !hasLocalLanguage(target)) {
             return;
         }
         target.lexicalNeeded = false;
@@ -2014,8 +1623,7 @@ final class CodeLanguagePresentation {
                         localProvider,
                         catalogVersion);
         lexing = job;
-        var provider = service;
-        CompletableFuture.supplyAsync(() -> scan(job, markup, provider), lexicalWorker)
+        CompletableFuture.supplyAsync(() -> scan(job, markup), lexicalWorker)
                 .whenComplete((result, failure) -> {
                     if (failure != null && !job.cancelled().get())
                         LOG.error("Failed to color {}", job.revision().editor().path(), failure);
@@ -2023,8 +1631,7 @@ final class CodeLanguagePresentation {
                 });
     }
 
-    private static LexicalPaint scan(
-            Lexical job, String markup, Supplier<ProjectLanguageService> provider) {
+    private static LexicalPaint scan(Lexical job, String markup) {
         if (job.cancelled().get() || Thread.currentThread().isInterrupted()) {
             return null;
         }
@@ -2101,36 +1708,7 @@ final class CodeLanguagePresentation {
             }
             return new LexicalPaint(null, List.of(), null, null, segments);
         }
-        var language = provider.get();
-        var presentation =
-                language.editorLexicalPresentation(revision.document(), job.cancelled()::get);
-        var layout = language.editorLayout(revision.document(), job.cancelled()::get);
-        var warnings =
-                layout.map(
-                                value -> {
-                                    var issues =
-                                            value.warnings(
-                                                    job.indentation(),
-                                                    MAX_ISSUES,
-                                                    job.cancelled()::get);
-                                    var view = new ViewPresentation(List.of(), issues, true);
-                                    int[] lineOffsets = issues.isEmpty() ? null : lines(text);
-                                    return new StyleWarnings(
-                                            job.indentation(),
-                                            lineOffsets,
-                                            view,
-                                            issues.isEmpty()
-                                                    ? List.of()
-                                                    : diagnosticSpans(view, lineOffsets, text));
-                                })
-                        .orElse(null);
-        if (job.cancelled().get()) return null;
-        return new LexicalPaint(
-                presentation.map(value -> prepareInitial(value, text)).orElse(null),
-                List.of(),
-                layout.orElse(null),
-                warnings,
-                List.of());
+        return null;
     }
 
     private static String languageId(Editor target) {
@@ -2187,13 +1765,11 @@ final class CodeLanguagePresentation {
             } else if (result != null) {
                 target.layout = result.layout();
                 target.insertedOpeningEnd = -1;
-                target.formattingSupported = target.layout != null;
                 target.styleWarnings = result.warnings();
                 if (result.paint() != null) target.lexical = result.paint();
-                if (view != null && result.paint() != null) rememberForeground(target);
                 boolean stylePublished =
                         target.styleWarnings != null && publishStyleWarnings(target);
-                if (view == null && !stylePublished && result.paint() != null) {
+                if (!stylePublished && result.paint() != null) {
                     paint(target, retainForeground(target), List.of());
                 }
                 if (result.paint() != null) requestTabLayout.run();
@@ -2223,15 +1799,9 @@ final class CodeLanguagePresentation {
             return true;
         }
         var style = target.styleWarnings;
-        if (view != null) {
-            var semantic = view.presentation();
-            var merged = mergeStyleWarnings(semantic, style);
-            paint(target, target.semantic, diagnosticSpans(merged, target.lines, target.displayed));
-            showProblems(merged, target);
-            return true;
-        } else if (!style.presentation().diagnostics().isEmpty()
+        if (!style.presentation().diagnostics().isEmpty()
                 || !hasLanguageService(target)
-                || opening == null && attempted == target) {
+                || attempted == target) {
             target.lines = style.lines();
             if (target.lexical == null) {
                 CodeVisualSpans.apply(target.area, List.of(), style.spans());
@@ -2361,12 +1931,6 @@ final class CodeLanguagePresentation {
     }
 
     private void styleActive() {
-        var locale = appearance.settings().language().locale();
-        if (!Objects.equals(lastHoverLocale, locale)) {
-            lastHoverLocale = locale;
-            hover.hide();
-            if (pointer != null && !hoverInFlight) startHover();
-        }
         if (editor != null) {
             var active = editor;
             var update = stylesheetUpdate(active);
@@ -2492,145 +2056,13 @@ final class CodeLanguagePresentation {
         editor.area.requestFocus();
     }
 
-    private void startHover() {
-        if (pointer == null || hoverInFlight || executor == null) {
-            return;
-        }
-        var current = pointer;
-        var locale = appearance.settings().language().locale();
-        hoverInFlight = true;
-        try {
-            var hoverResult =
-                    CompletableFuture.supplyAsync(
-                                    () -> current.view().hover(current.position(), locale),
-                                    executor)
-                            .thenCompose(completion -> completion);
-            var definitionResult =
-                    CompletableFuture.supplyAsync(
-                                    () ->
-                                            current.view()
-                                                    .definition(
-                                                            current.position(),
-                                                            () -> pointer != current),
-                                    executor)
-                            .thenCompose(completion -> completion)
-                            .exceptionally(
-                                    failure -> new DefinitionResult(DefinitionStatus.UNAVAILABLE));
-            hoverResult.whenComplete((result, failure) ->
-                    Platform.runLater(() -> {
-                        hoverInFlight = false;
-                        if (!closed
-                                && pointer == current
-                                && !locale.equals(appearance.settings().language().locale())) {
-                            startHover();
-                        } else if (hoverCurrent(current, locale)) {
-                            if (failure == null
-                                    && result.isPresent()
-                                    && !result.orElseThrow().isBlank()
-                                    && editor.area.getScene() != null) {
-                                String text = result.orElseThrow();
-                                var unknown =
-                                        new DocumentationRequest(
-                                                null,
-                                                null,
-                                                null,
-                                                null,
-                                                current.position(),
-                                                "",
-                                                false,
-                                                List.of());
-                                if (!documentationPreview.apply(text, unknown)) {
-                                    var viewport =
-                                            new ScrollPane(
-                                                    MarkdownView.createInteractive(
-                                                                    boundedText(text),
-                                                                    documentationLink)
-                                                            .node());
-                                    viewport.setFitToWidth(true);
-                                    viewport.setPrefViewportWidth(400);
-                                    viewport.setMaxWidth(440);
-                                    viewport.setPrefViewportHeight(240);
-                                    viewport.setMaxHeight(300);
-                                    hoverContent.getChildren().setAll(viewport);
-                                    hover.show(
-                                            editor.area,
-                                            current.screen().getX() + 12,
-                                            current.screen().getY() + 18);
-                                }
-                            }
-                        } else if (pointer != current) {
-                            startHover();
-                        }
-                    }));
-            hoverResult
-                    .thenCombine(
-                            definitionResult,
-                            (text, resolved) -> new SimpleImmutableEntry<>(text, resolved))
-                    .whenComplete((combined, failure) ->
-                            Platform.runLater(() -> {
-                                if (failure != null
-                                        || !hoverCurrent(current, locale)
-                                        || combined.getKey().isEmpty()
-                                        || combined.getKey().orElseThrow().isBlank()) return;
-                                var resolved = combined.getValue();
-                                if (!usableDocumentationResult(resolved)) return;
-                                var request =
-                                        new DocumentationRequest(
-                                                current.editor().request,
-                                                current.editor().snapshot == null
-                                                        ? null
-                                                        : current.editor().snapshot.id(),
-                                                current.editor().snapshot == null
-                                                        ? null
-                                                        : current.editor().snapshot.origin(),
-                                                current.editor().path(),
-                                                current.position(),
-                                                qualifiedName(
-                                                        current.editor().displayed,
-                                                        offset(
-                                                                current.editor().lines,
-                                                                current.editor().displayed,
-                                                                current.position())),
-                                                fallbackEligible(resolved),
-                                                resolved.status() == DefinitionStatus.FOUND
-                                                                && resolved.intent()
-                                                                        == ProjectLanguageService
-                                                                                .NavigationIntent
-                                                                                .DEFINITION
-                                                        ? resolved.targets()
-                                                        : List.of());
-                                updateDocumentationPreviewIdentity.accept(request);
-                            }));
-        } catch (RuntimeException rejected) {
-            hoverInFlight = false;
-        }
-    }
-
-    private boolean hoverCurrent(Pointer current, Locale locale) {
-        return !closed
-                && pointer == current
-                && locale.equals(appearance.settings().language().locale())
-                && editor == current.editor()
-                && view == current.view()
-                && editor.current(editor.edited);
-    }
-
     private void clearHover() {
-        pointer = null;
-        hoverDismiss.stop();
-        hover.hide();
         cancelDocumentationPreview.run();
     }
 
     private void releaseView() {
         clearHover();
-        final var ready = navigationReady;
         navigationReady = null;
-        if (ready != null) ready.complete(null);
-        if (view != null) {
-            view.close();
-            view = null;
-        }
     }
 
     void close() {

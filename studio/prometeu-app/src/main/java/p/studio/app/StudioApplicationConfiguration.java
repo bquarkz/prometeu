@@ -49,7 +49,6 @@ import p.studio.api.project.KnownProjects;
 import p.studio.api.project.ProjectCatalog;
 import p.studio.api.project.ProjectLanguageCatalog;
 import p.studio.api.project.ProjectLocalStudioSetup;
-import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectWorkspaceInitializer;
 import p.studio.api.session.ProjectSessionFactory;
 import p.studio.api.shipper.Shipper;
@@ -131,7 +130,6 @@ import p.studio.core.session.DefaultEvidenceTools;
 import p.studio.core.session.DefaultGuestTestTools;
 import p.studio.core.session.DefaultProjectSessionFactory;
 import p.studio.core.session.DefaultTaskTools;
-import p.studio.core.session.LspLifecyclePort;
 import p.studio.core.session.ProjectAgentConnection;
 import p.studio.core.session.TaskAnimationService;
 import p.studio.core.shipper.CompilerBuildGateway;
@@ -394,16 +392,6 @@ public class StudioApplicationConfiguration {
         return new ProjectLocalStudioStateStore(mapper);
     }
 
-    // PLAN-17: remove this adapter when the replacement language service is installed.
-    @Bean
-    LspLifecyclePort projectLanguageWorkspace() {
-        return new LspLifecyclePort() {
-            public void boot(ProjectReference project) {}
-
-            public void shutdown(ProjectReference project) {}
-        };
-    }
-
     @Bean
     ProjectAccessRegistry projectAccessRegistry() {
         return new ProjectAccessRegistry();
@@ -413,7 +401,6 @@ public class StudioApplicationConfiguration {
     DefaultProjectSessionFactory configuredProjectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             ProjectAccessRegistry access,
             OperationExecutor operations,
             AutomationConnectionLifecycle connections,
@@ -427,7 +414,6 @@ public class StudioApplicationConfiguration {
                 projectSessionFactory(
                         stateStore,
                         setupStore,
-                        lsp,
                         access,
                         operations,
                         connections,
@@ -444,7 +430,6 @@ public class StudioApplicationConfiguration {
     DefaultProjectSessionFactory projectSessionFactory(
             ProjectLocalStudioStateStore stateStore,
             ProjectLocalStudioSetupStore setupStore,
-            LspLifecyclePort lsp,
             ProjectAccessRegistry access,
             OperationExecutor operations,
             AutomationConnectionLifecycle connections,
@@ -456,7 +441,6 @@ public class StudioApplicationConfiguration {
                 new DefaultProjectSessionFactory(
                         stateStore,
                         setupStore,
-                        lsp,
                         access,
                         operations,
                         connections,

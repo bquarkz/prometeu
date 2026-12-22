@@ -12,9 +12,9 @@ import p.assets.DataModel;
 import p.packer.PackerWorkspaceService;
 import p.packer.messages.PackerProjectContext;
 import p.packer.messages.PublishWorkspaceFilesRequest;
+import p.studio.api.assets.AssetSourceStatus;
 import p.studio.api.assets.ProjectData;
 import p.studio.api.automation.ProjectAccess;
-import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectSession;
 import p.studio.compiler.FrontendRegistryService;
 import p.studio.compiler.messages.BuildingIssueSink;
@@ -222,11 +222,11 @@ public final class FileProjectData implements ProjectData {
                 p.studio.core.project.ArenaBankReferences.find(
                         project.rootPath(), entry.uuid(), Set.of(entry.address())));
         var references =
-                session.language()
+                session.assetSources()
                         .relocateAsset(entry.id(), entry.address(), () -> false)
                         .toCompletableFuture()
                         .join();
-        if (references.status() == ProjectLanguageService.RenameStatus.READY) {
+        if (references.status() == AssetSourceStatus.READY) {
             references.savedFiles().stream()
                     .filter(f -> !f.edits().isEmpty())
                     .forEach(f -> result.add(f.path()));

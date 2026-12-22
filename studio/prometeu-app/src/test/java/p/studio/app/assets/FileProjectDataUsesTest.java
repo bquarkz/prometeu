@@ -9,12 +9,14 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.packer.PackerWorkspaceService;
+import p.studio.api.assets.AssetSourceOperations;
+import p.studio.api.assets.AssetSourceRelocation;
+import p.studio.api.assets.AssetSourceStatus;
 import p.studio.api.assets.ProjectData;
 import p.studio.api.automation.ProjectAccess;
 import p.studio.api.project.ProjectReference;
 import p.studio.api.project.ProjectTarget;
 import p.studio.api.session.ProjectDocuments;
-import p.studio.api.session.ProjectLanguageService;
 import p.studio.api.session.ProjectSession;
 
 final class FileProjectDataUsesTest {
@@ -35,8 +37,8 @@ final class FileProjectDataUsesTest {
                                         "src/empty.pbs", "a", List.of())),
                         ignored -> true);
         var relocation =
-                new ProjectLanguageService.AssetRelocation(
-                        ProjectLanguageService.RenameStatus.READY,
+                new AssetSourceRelocation(
+                        AssetSourceStatus.READY,
                         "",
                         overlay,
                         List.of(
@@ -46,7 +48,7 @@ final class FileProjectDataUsesTest {
                                         "src/shared.pbs", "a", List.of(edit))));
         var language =
                 proxy(
-                        ProjectLanguageService.class,
+                        AssetSourceOperations.class,
                         (method, args) -> {
                             if (method.equals("relocateAsset"))
                                 return CompletableFuture.completedFuture(relocation);
@@ -59,7 +61,7 @@ final class FileProjectDataUsesTest {
                         (method, args) ->
                                 switch (method) {
                                     case "projectReference" -> reference;
-                                    case "language" -> language;
+                                    case "assetSources" -> language;
                                     default -> throw new AssertionError(method);
                                 });
         var packer =
@@ -87,7 +89,7 @@ final class FileProjectDataUsesTest {
                         (method, args) ->
                                 switch (method) {
                                     case "projectReference" -> reference;
-                                    case "language" -> ProjectLanguageService.unavailable();
+                                    case "assetSources" -> AssetSourceOperations.unavailable();
                                     default -> throw new AssertionError(method);
                                 });
         var packer =
