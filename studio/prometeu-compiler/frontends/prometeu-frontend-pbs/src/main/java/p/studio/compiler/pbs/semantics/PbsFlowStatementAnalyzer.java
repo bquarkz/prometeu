@@ -94,8 +94,7 @@ final class PbsFlowStatementAnalyzer {
                 expectedType);
     }
 
-    private void analyzeStatement(
-            final PbsAst.Statement statement, final PbsFlowBodyContext context) {
+    void analyzeStatement(final PbsAst.Statement statement, final PbsFlowBodyContext context) {
         final var scope = context.scope();
         final var returnType = context.returnType();
         final var resultErrorName = context.resultErrorName();

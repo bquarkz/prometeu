@@ -146,11 +146,13 @@ public final class CodeWorkspace extends BorderPane {
     private final ToggleButton analysis;
     private final ToggleButton logs;
     private final ToggleButton problems;
+    private final ToggleButton references;
     private final CodeDockPair leftDock;
     private final CodeDockPair rightDock;
     private final CodeDocumentationBrowser documentation;
     private final CodeDockPair debugDeck;
     private final CodeDockPair problemsDeck;
+    private final CodeDockPair referencesDeck;
     private final CodeDockPair editorDeck;
     private boolean navigationAvailable;
     private PendingReveal pendingReveal;
@@ -415,6 +417,8 @@ public final class CodeWorkspace extends BorderPane {
         logs = debugToggle("logs", null, CodeIcon.LOGS);
         problems = debugToggle("problems", null, CodeIcon.PROBLEMS);
         bindProblemCount(canvas.problems());
+        references = debugToggle("references", null, CodeIcon.SEARCH);
+        canvas.navigation().onReferencesShown(() -> references.setSelected(true));
         var analysisSplit = new CodeSplit("code-analysis-panel", Orientation.HORIZONTAL);
         debugInspection = new DebugInspectionView(appearance, this::showExecutionLocation);
         analysisSplit.setMinHeight(Region.USE_COMPUTED_SIZE);
@@ -444,18 +448,26 @@ public final class CodeWorkspace extends BorderPane {
                         () -> this.layout.problemsDivider(),
                         ratio -> rememberDivider(Divider.PROBLEMS, ratio));
         problemsDeck.setMinHeight(Region.USE_COMPUTED_SIZE);
+        referencesDeck =
+                new CodeDockPair(
+                        "code-references-dock",
+                        Orientation.HORIZONTAL,
+                        problemsDeck,
+                        canvas.navigation().referencesPanel(),
+                        () -> this.layout.problemsDivider(),
+                        ratio -> rememberDivider(Divider.PROBLEMS, ratio));
         editorDeck =
                 new CodeDockPair(
                         "code-editor-dock",
                         Orientation.VERTICAL,
                         canvas,
-                        problemsDeck,
+                        referencesDeck,
                         () -> this.layout.editorDivider(),
                         ratio -> rememberDivider(Divider.EDITOR, ratio));
         editorColumn.setId("code-editor-column");
         editorColumn.setMinSize(0, 0);
         editorColumn.setCenter(editorDeck);
-        var debugControls = new HBox(analysis, logs, problems);
+        var debugControls = new HBox(analysis, logs, problems, references);
         debugControls.setId("code-lower-controls");
         debugControls.getStyleClass().add("code-lower-controls");
         debugControls.setAlignment(Pos.CENTER);
@@ -500,6 +512,10 @@ public final class CodeWorkspace extends BorderPane {
         logs.selectedProperty().addListener((observable, before, after) -> refreshDebugViews(logs));
         problems.selectedProperty()
                 .addListener((observable, before, after) -> refreshDebugViews(problems));
+
+        references
+                .selectedProperty()
+                .addListener((observable, before, after) -> refreshDebugViews(references));
 
         addEventFilter(KeyEvent.KEY_PRESSED, this::focusAcrossPanes);
         final InvalidationListener contextChanged = ignored -> refreshFooter();
@@ -1373,7 +1389,9 @@ public final class CodeWorkspace extends BorderPane {
         debugDeck.show(analysis.isSelected(), logs.isSelected());
         boolean showDebug = analysis.isSelected() || logs.isSelected();
         problemsDeck.show(showDebug, problems.isSelected());
-        editorDeck.show(true, showDebug || problems.isSelected());
+        boolean showExisting = showDebug || problems.isSelected();
+        referencesDeck.show(showExisting, references.isSelected());
+        editorDeck.show(true, showExisting || references.isSelected());
         recoverDetachedFocus(priorFocus, trigger);
     }
 
@@ -1458,6 +1476,7 @@ public final class CodeWorkspace extends BorderPane {
                         editorDeck.getItems(),
                         debugDeck.getItems(),
                         problemsDeck.getItems(),
+                        referencesDeck.getItems(),
                         sourcesPanel.minHeightProperty(),
                         dependenciesPanel.minHeightProperty(),
                         canvas.minHeightProperty(),

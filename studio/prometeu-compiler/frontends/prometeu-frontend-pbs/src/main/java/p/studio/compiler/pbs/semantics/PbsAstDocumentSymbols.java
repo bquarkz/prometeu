@@ -47,6 +47,19 @@ final class PbsAstDocumentSymbols {
                     functionDecl.resultErrorType(),
                     functionDecl.span());
         }
+        if (topDecl instanceof PbsAst.RomDecl romDecl) {
+            var fields = new ArrayList<PbsEditorialDocumentSymbol>();
+            for (var field : romDecl.fields())
+                namedSymbol(
+                                field.name(),
+                                PbsEditorialSymbolKind.FIELD,
+                                formatTypeRef(field.typeRef()),
+                                field.span(),
+                                List.of())
+                        .ifPresent(fields::add);
+            return namedSymbol(
+                    romDecl.name(), PbsEditorialSymbolKind.STRUCT, "", romDecl.span(), fields);
+        }
         if (topDecl instanceof PbsAst.StructDecl structDecl) {
             return structSymbol(structDecl);
         }

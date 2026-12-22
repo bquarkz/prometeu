@@ -18,13 +18,19 @@ final class PbsBarrelDeclarationResolver {
     static FrontendDeclarationResult resolve(FrontendDeclarationSnapshot request, Runnable check) {
         var snapshot = request.sources();
         var current = snapshot.document();
-        var docs = new ArrayList<>(snapshot.sources());
-        if (docs.stream().noneMatch(d -> d.path().equals(current.path()))) docs.add(current);
+        var docs = new ArrayList<FrontendSourceDocument>();
+        for (var doc : snapshot.sources()) {
+            if (!doc.path().equals(current.path())) docs.add(doc);
+        }
+        docs.add(current);
         var sources =
                 new LinkedHashMap<List<String>, List<PbsModuleVisibilityValidator.SourceFile>>();
         var barrels =
                 new LinkedHashMap<List<String>, List<PbsModuleVisibilityValidator.BarrelFile>>();
         var byId = new LinkedHashMap<FileId, FrontendSourceDocument>();
+        var invalid = new HashSet<List<String>>();
+        var dependencies = new HashMap<List<String>, Set<List<String>>>();
+        List<String> targetKey = null;
         PbsAst.BarrelFile target = null;
         int nextId = 1;
         for (var doc : docs) {
@@ -42,19 +48,42 @@ final class PbsBarrelDeclarationResolver {
                 var barrel = PbsBarrelParser.parse(tokens, id, sink, check);
                 barrels.computeIfAbsent(key, k -> new ArrayList<>())
                         .add(new PbsModuleVisibilityValidator.BarrelFile(id, barrel));
-                if (doc.path().equals(current.path())) target = barrel;
+                if (doc.path().equals(current.path())) {
+                    target = barrel;
+                    targetKey = key;
+                }
             } else {
                 var mode =
                         doc.origin().equals("CORE") || doc.origin().equals("SDK")
                                 ? PbsParser.ParseMode.INTERFACE_MODULE
                                 : PbsParser.ParseMode.ORDINARY;
                 var ast = PbsParser.parse(tokens, id, sink, mode, check);
+                for (var imp : ast.imports()) {
+                    if (imp.moduleRef() == null || imp.moduleRef().project() == null) {
+                        invalid.add(key);
+                        continue;
+                    }
+                    var dependency = new ArrayList<String>();
+                    dependency.add(imp.moduleRef().project());
+                    dependency.addAll(imp.moduleRef().pathSegments().asList());
+                    dependencies.computeIfAbsent(key, ignored -> new HashSet<>()).add(dependency);
+                }
                 sources.computeIfAbsent(key, k -> new ArrayList<>())
                         .add(new PbsModuleVisibilityValidator.SourceFile(id, ast));
             }
-            if (sink.hasErrors()) return result(FrontendDeclarationStatus.PARTIAL);
+            if (sink.hasErrors()) invalid.add(key);
         }
         if (target == null) return result(FrontendDeclarationStatus.UNAVAILABLE);
+        var visited = new HashSet<List<String>>();
+        var pending = new ArrayDeque<List<String>>();
+        pending.add(targetKey);
+        while (!pending.isEmpty()) {
+            check.run();
+            var key = pending.removeFirst();
+            if (!visited.add(key)) continue;
+            if (invalid.contains(key)) return result(FrontendDeclarationStatus.PARTIAL);
+            pending.addAll(dependencies.getOrDefault(key, Set.of()));
+        }
         int byteOffset =
                 current.text()
                         .substring(0, request.offsetUtf16())
@@ -74,13 +103,15 @@ final class PbsBarrelDeclarationResolver {
         var keys = new LinkedHashSet<List<String>>(sources.keySet());
         keys.addAll(barrels.keySet());
         var units = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>();
-        for (var key : keys)
+        for (var key : keys) {
+            if (invalid.contains(key)) continue;
             units.add(
                     new PbsModuleVisibilityValidator.ModuleUnit(
                             new PbsModuleVisibilityValidator.ModuleCoordinates(
                                     key.getFirst(), ReadOnlyList.wrap(key.subList(1, key.size()))),
                             ReadOnlyList.wrap(sources.getOrDefault(key, List.of())),
                             ReadOnlyList.wrap(barrels.getOrDefault(key, List.of()))));
+        }
         var bound =
                 new PbsModuleVisibilityValidator()
                         .boundBarrelDeclarations(ReadOnlyList.wrap(units), new NameTable(), check)
@@ -131,7 +162,9 @@ final class PbsBarrelDeclarationResolver {
         int start = utf16(dest.text(), token.start()), end = utf16(dest.text(), token.end());
         if (start < 0 || end < start) return result(FrontendDeclarationStatus.UNAVAILABLE);
         return new FrontendDeclarationResult(
-                FrontendDeclarationStatus.FOUND,
+                invalid.isEmpty()
+                        ? FrontendDeclarationStatus.FOUND
+                        : FrontendDeclarationStatus.PARTIAL,
                 List.of(
                         new FrontendDeclarationTarget(
                                 dest.path(),

@@ -794,6 +794,141 @@ final class PbsEditorialSupportServiceTest {
     }
 
     @Test
+    void referenceSelectionInCallChainKeepsOnlySelectedCallee() {
+        var source =
+                "declare struct Box() { fn value() -> int { return 1; } } fn make() -> Box { return new Box(); } fn test() { let x = make().value(); }";
+        var ast = parseOrdinary(source);
+        var resolve =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        new PbsSourceBindings(Map.of()));
+        var make = resolve.apply(source.lastIndexOf("make()"));
+        var value = resolve.apply(source.lastIndexOf("value()"));
+        assertEquals(1, make.size());
+        assertTrue(make.getFirst().span().contains(source.indexOf("fn make()")));
+        assertEquals(1, value.size());
+        assertTrue(value.getFirst().span().contains(source.indexOf("fn value()")));
+    }
+
+    @Test
+    void enclosingStatementProvidesExpectedTypeToNestedCallAndCondition() {
+        var source =
+                "fn val() -> int { return 1; } fn val() -> bool { return true; } fn consume(i: int) {} fn test() { consume(val()); if val() { return; } }";
+        var ast = parseOrdinary(source);
+        var resolve =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        new PbsSourceBindings(Map.of()));
+        var argument = resolve.apply(source.indexOf("val());"));
+        var condition = resolve.apply(source.indexOf("val() {"));
+        assertEquals(1, argument.size());
+        assertTrue(argument.getFirst().span().contains(source.indexOf("fn val() -> int")));
+        assertEquals(1, condition.size());
+        assertTrue(condition.getFirst().span().contains(source.indexOf("fn val() -> bool")));
+    }
+
+    @Test
+    void assignmentTargetTypeSelectsReferenceOverload() {
+        var source =
+                "declare global g: int = 0; fn val() -> int { return 1; } fn val() -> bool { return true; } fn test() { g = val(); let b: bool = true; b = val(); }";
+        var ast = parseOrdinary(source);
+        var resolve =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        new PbsSourceBindings(Map.of()));
+        var globalCall = resolve.apply(source.indexOf("val();"));
+        var localCall = resolve.apply(source.lastIndexOf("val();"));
+        assertEquals(1, globalCall.size());
+        assertTrue(globalCall.getFirst().span().contains(source.indexOf("fn val() -> int")));
+        assertEquals(1, localCall.size());
+        assertTrue(localCall.getFirst().span().contains(source.indexOf("fn val() -> bool")));
+    }
+
+    @Test
+    void ambiguousReferenceCandidatesAreFilteredByArgumentAndScope() {
+        var source =
+                "fn val(x: int) -> int { return 1; } fn val(x: int) -> bool { return true; } fn val(x: bool) -> int { return 2; } fn test() { let x = val(1); }";
+        var ast = parseOrdinary(source);
+        var bindings = new PbsSourceBindings(Map.of());
+        var exact =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        bindings);
+        var candidates =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        bindings,
+                        true);
+        var offset = source.lastIndexOf("val(1)");
+        assertTrue(exact.apply(offset).isEmpty());
+        var choices = candidates.apply(offset);
+        assertEquals(2, choices.size());
+        assertTrue(
+                choices.stream()
+                        .noneMatch(c -> c.span().contains(source.indexOf("fn val(x: bool)"))));
+    }
+
+    @Test
+    void referenceDeclarationsRecognizeRomAndItsFields() {
+        var source = "rom Record { value: int; } fn read(x: Record) {}";
+        var ast = parseOrdinary(source);
+        var names =
+                service.referenceDeclarations(
+                        source, ast, ReadOnlyList.empty(), FESurfaceContext.empty(), () -> {});
+        var rom = names.apply(source.indexOf("Record"));
+        var field = names.apply(source.indexOf("value"));
+        assertNotNull(rom);
+        assertNotNull(field);
+        assertNull(names.apply(source.lastIndexOf("Record")));
+        assertTrue(rom.contains(source.indexOf("rom Record")));
+        assertTrue(field.contains(source.indexOf("value")));
+    }
+
+    @Test
+    void boundReferenceDefinitionsShareIdentityForDeclarationAndUse() {
+        var source =
+                "fn helper(value: int) -> int { return value; } fn frame() -> void { helper(1); }";
+        var ast = parseOrdinary(source);
+        var resolve =
+                service.referenceDefinitions(
+                        source,
+                        ast,
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty(),
+                        () -> {},
+                        new PbsSourceBindings(Map.of()));
+        var declaration = resolve.apply(source.indexOf("helper(value"));
+        var use = resolve.apply(source.indexOf("helper(1)"));
+        assertEquals(1, declaration.size());
+        assertEquals(declaration, use);
+        var names =
+                service.referenceDeclarations(
+                        source, ast, ReadOnlyList.empty(), FESurfaceContext.empty(), () -> {});
+        assertNotNull(names.apply(source.indexOf("helper(value")));
+        assertNull(names.apply(source.indexOf("helper(1)")));
+    }
+
+    @Test
     void shouldCollectSameFileReferencesForPhysicalSymbolsAndSkipTrivia() {
         final var source =
                 """

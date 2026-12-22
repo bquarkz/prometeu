@@ -111,6 +111,13 @@ class StudioEditorIntegrationSpec extends Specification {
 		def dependency = mathDir.resolve('types.pbs')
 		Files.writeString(dependency, 'declare struct Point(x: int);\nfn target() -> int { return 1; }\n')
 		Files.writeString(mathDir.resolve('mod.barrel'), 'pub struct Point;\npub fn target() -> int;\n')
+		def firstClosed = project.rootPath().resolve('src/first.pbs')
+		def secondClosed = project.rootPath().resolve('src/second.pbs')
+		def thirdClosed = project.rootPath().resolve('src/third.pbs')
+		Files.writeString(firstClosed, 'import { target } from @Editor:math;\nfn firstUse() -> int { return target(); }\n')
+		Files.writeString(secondClosed, 'import { target } from @Editor:math;\nfn secondUse() -> int { return target(); }\n')
+		Files.writeString(thirdClosed, 'import { target } from @Editor:math;\nfn thirdUse() -> int { return target(); }\n')
+		Files.writeString(project.rootPath().resolve('src/focus.pbs'), 'import { target } from @Editor:math;\nfn focusUse() -> int { return target(); }\n')
 		def pair = fx {
 			def newStage = new Stage()
 			def factory = context.getBean(p.studio.app.StudioUiFactory)
@@ -128,6 +135,8 @@ class StudioEditorIntegrationSpec extends Specification {
 					provider.completion()
 				}, declaration: {
 					provider.declaration()
+				}, references: {
+					provider.references()
 				}, highlightThemes: {
 					provider.highlightThemes()
 				}] as LanguageProvider
@@ -296,6 +305,194 @@ class StudioEditorIntegrationSpec extends Specification {
 		navigateWithStaleRetry(navigationText.lastIndexOf('target') + 1) {
 			activeTab(stage)?.tooltip?.text?.contains('src/math/types.pbs')
 		}
+		def promotionGate = new PromotionGate(session.highlightContext().orElseThrow(), thirdClosed)
+		fx {
+			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureHighlightContext(promotionGate)
+		}
+		// Both documents have unsaved edits; the imported alias resolves to the same declaration.
+		def dependencyTab = fx { activeTab(stage) }
+		def dependencyEditor = fx { dependencyTab.content.lookup('.code-editor') }
+		def dependencyDisk = Files.readString(dependency)
+		def dependencyDraft = dependencyDisk + 'fn localUse() -> int { return target(); }\n'
+		def aliasDraft = 'import { target as Alias } from @Editor:math;\nfn aliasUse() -> int { return Alias(); }\n'
+		fx {
+			dependencyEditor.replaceText(dependencyDraft)
+			((TabPane) tab.tabPane).selectionModel.select(tab)
+			editor.replaceText(aliasDraft)
+		}
+		await { fx { activeTab(stage).is(tab) && editor.text == aliasDraft } }
+		fx {
+			editor.moveTo(aliasDraft.lastIndexOf('Alias') + 1)
+			// Synthetic keyboard event, not a native macOS key gesture.
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.F12, true, false, false, false))
+		}
+		await {
+			fx {
+				def status = (Label) stage.scene.lookup('#code-references-status')
+				status != null && !(status.text in [
+					'Searching references…',
+					'Buscando referências…'
+				])
+			}
+		}
+		def aliasResults = fx {
+			def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+			def uses = tree?.root?.children?.find {
+				it.value.toString() in ['Usages', 'Usos']
+			}
+			[status: ((Label) stage.scene.lookup('#code-references-status')).text,
+				groups: uses?.children?.collect { group ->
+					[path: group.value.toString(), rows: group.children.collect {
+							it.value.toString()
+						}]
+				} ?: []]
+		}
+		assert aliasResults.groups.any {
+			it.rows.any { row ->
+				row.contains('aliasUse')
+			}
+		}: aliasResults
+		assert aliasResults.groups.any {
+			it.rows.any { row ->
+				row.contains('localUse')
+			}
+		}: aliasResults
+		assert Files.readString(source) == original
+		assert Files.readString(dependency) == dependencyDisk
+		assert aliasResults.groups.any {
+			it.rows.any { row ->
+				row.contains('firstUse')
+			}
+		}: aliasResults
+		assert aliasResults.groups.any {
+			it.rows.any { row ->
+				row.contains('secondUse')
+			}
+		}: aliasResults
+		assert fx {
+			!((TabPane) stage.scene.lookup('#code-document-tabs')).tabs.any {
+				it.tooltip?.text?.contains('src/first.pbs') || it.tooltip?.text?.contains('src/second.pbs')
+			}
+		}
+		// Two synthetic Enter events open different closed results from the same search.
+		for (def destination : [
+					[name: 'firstUse', path: 'src/first.pbs'],
+					[name: 'secondUse', path: 'src/second.pbs']
+				]) {
+			fx {
+				def status = ((Label) stage.scene.lookup('#code-references-status')).text
+				assert !(status in [
+					'Results are out of date',
+					'Resultados desatualizados'
+				]): status
+				def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+				def uses = tree.root.children.find {
+					it.value.toString() in ['Usages', 'Usos']
+				}
+				def result = uses.children.collectMany {
+					it.children
+				}.find {
+					it.value.toString().contains(destination.name)
+				}
+				assert result != null
+				tree.selectionModel.select(result)
+				tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+			}
+			await { fx { activeTab(stage)?.tooltip?.text?.contains(destination.path) } }
+		}
+		// Hold promotion after the replacement view was captured, then invalidate another buffer.
+		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
+		def originalCaret = fx { editor.caretPosition }
+		promotionGate.armed = true
+		try {
+			fx {
+				def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+				def uses = tree.root.children.find {
+					it.value.toString() in ['Usages', 'Usos']
+				}
+				def result = uses.children.collectMany {
+					it.children
+				}.find {
+					it.value.toString().contains('thirdUse')
+				}
+				assert result != null
+				tree.selectionModel.select(result)
+				tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+			}
+			assert promotionGate.reached.await(15, TimeUnit.SECONDS)
+			assert promotionGate.replacementSeen
+			fx { dependencyEditor.replaceText(dependencyDraft + '// promotion race\n') }
+		} finally {
+			promotionGate.release.countDown()
+		}
+		await {
+			fx {
+				stage.scene.root.lookupAll('.label').any {
+					it.text in [
+						'The source changed. Please try navigation again.',
+						'O código mudou. Tente navegar novamente.'
+					]
+				}
+			}
+		}
+		assert fx {
+			((Label) stage.scene.lookup('#code-references-status')).text in [
+				'Results are out of date',
+				'Resultados desatualizados'
+			]
+		}
+		assert fx {
+			activeTab(stage).is(tab) && editor.caretPosition == originalCaret
+		}
+		fx { ((ButtonBase) stage.scene.lookup('#code-references-refresh')).fire() }
+		await {
+			fx {
+				!(((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados',
+					'Searching references…',
+					'Buscando referências…'
+				])
+			}
+		}
+		fx { dependencyEditor.replaceText(dependencyDraft) }
+		await {
+			fx {
+				((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados'
+				]
+			}
+		}
+		fx { ((ButtonBase) stage.scene.lookup('#code-references-refresh')).fire() }
+		await {
+			fx {
+				!(((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados',
+					'Searching references…',
+					'Buscando referências…'
+				])
+			}
+		}
+		fx {
+			def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+			def uses = tree.root.children.find {
+				it.value.toString() in ['Usages', 'Usos']
+			}
+			def result = uses.children.collectMany {
+				it.children
+			}.find {
+				it.value.toString().contains('localUse')
+			}
+			tree.selectionModel.select(result)
+			tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+		}
+		await {
+			fx {
+				activeTab(stage).is(dependencyTab) && dependencyEditor.caretPosition == dependencyDraft.lastIndexOf('target')
+			}
+		}
 		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
 		await { fx { activeTab(stage).is(tab) } }
 		// Navigate to a real installed CORE source using its source identity.
@@ -306,27 +503,98 @@ class StudioEditorIntegrationSpec extends Specification {
 				editor.getStyleOfChar(sdkNavigationText.lastIndexOf('Color')).contains(semanticClass('pbs-struct')) || editor.getStyleOfChar(sdkNavigationText.lastIndexOf('Color')).contains(semanticClass('pbs-builtin-type'))
 			}
 		}
+		assert fx {
+			!((TabPane) stage.scene.lookup('#code-document-tabs')).tabs.any {
+				it.tooltip?.text?.startsWith('Core / color/main.pbs ·')
+			}
+		}
+		// Synthetic Shift+F12 searches the unsaved buffer against the installed CORE declaration.
 		fx {
 			editor.moveTo(sdkNavigationText.lastIndexOf('Color') + 1)
-			def mac = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')
-			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.B, false, !mac, false, mac))
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.F12, true, false, false, false))
 		}
 		await {
 			fx {
-				def destination = activeTab(stage); def targetEditor = destination?.content?.lookup('.code-editor')
-				(targetEditor != null && !targetEditor.editable && targetEditor.text.contains('declare builtin type Color')) || stage.scene.root.lookupAll('.label').any {
-					it.text in [
-						'The source changed. Please try navigation again.',
-						'O código mudou. Tente navegar novamente.'
-					]
+				def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+				tree != null && tree.root.children.any {
+					it.value.toString() in ['Declaration', 'Declaração'] && !it.children.empty
+				} &&
+				tree.root.children.any {
+					it.value.toString() in ['Usages', 'Usos'] && !it.children.empty
 				}
 			}
 		}
-		assert fx {
-			def t = activeTab(stage); def e = t?.content?.lookup('.code-editor'); t?.tooltip?.text?.startsWith('Core / color/main.pbs ·') && e != null && !e.editable && e.text.contains('declare builtin type Color') && e.caretPosition == e.text.indexOf('Color')
+		assert Files.readString(source) == original
+		// Open the declaration via the results panel while the CORE tab is initially closed.
+		fx { editor.requestFocus() }
+		await { fx { stage.focused && editor.focused } }
+		fx {
+			def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+			def declaration = tree.root.children.find {
+				it.value.toString() in ['Declaration', 'Declaração']
+			}.children.first()
+			def status = ((Label) stage.scene.lookup('#code-references-status')).text
+			assert !(status in [
+				'Results are out of date',
+				'Resultados desatualizados'
+			]): status
+			assert declaration.value.toString().contains('declare builtin type Color'): declaration.value.toString()
+			tree.selectionModel.select(declaration)
+			tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+			tree.requestFocus()
+			assert tree.focused
+		}
+		await {
+			fx {
+				def t = activeTab(stage); def e = t?.content?.lookup('.code-editor')
+				t?.tooltip?.text?.startsWith('Core / color/main.pbs ·') && e != null && !e.editable && e.text.contains('declare builtin type Color') && e.caretPosition == e.text.indexOf('Color')
+			}
+		}
+		// A different unsaved document changes after opening the destination. Refresh explicitly.
+		fx {
+			dependencyEditor.replaceText(dependencyDraft + '// changed after opening\n')
+		}
+		await {
+			fx {
+				((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados'
+				]
+			}
+		}
+		fx { ((ButtonBase) stage.scene.lookup('#code-references-refresh')).fire() }
+		await {
+			fx {
+				def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+				tree.root.children.any {
+					it.value.toString() in ['Declaration', 'Declaração'] && !it.children.empty
+				} &&
+				!(((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados',
+					'Searching references…',
+					'Buscando referências…'
+				])
+			}
 		}
 		fx { ((TabPane) tab.tabPane).selectionModel.select(tab) }
 		await { fx { activeTab(stage).is(tab) } }
+		fx { editor.replaceText(sdkNavigationText + '// changed after search\n') }
+		await {
+			fx {
+				((Label) stage.scene.lookup('#code-references-status')).text in [
+					'Results are out of date',
+					'Resultados desatualizados'
+				]
+			}
+		}
+		assert fx {
+			!((ButtonBase) stage.scene.lookup('#code-references-refresh')).disabled
+		}
+		fx {
+			editor.replaceText(sdkNavigationText)
+			dependencyEditor.replaceText(dependencyDisk)
+		}
 		// A real SDK target reached by the platform shortcut mouse gesture.
 		def gfxText = 'import { Gfx } from @sdk:gfx; fn navigate() { Gfx.clear(0); }\n'
 		fx { editor.replaceText(gfxText) }
@@ -746,7 +1014,7 @@ fn project(x: float, y: float) -> Vec2 {
 			editor.replaceText(imported)
 		}
 		await { fx { editor.text == imported } }
-		await { highlightContext.captures> 0 }
+		await { highlightContext.captures.get()> 0 }
 		def structClass = semanticClass('pbs-struct')
 		await {
 			fx {
@@ -755,9 +1023,9 @@ fn project(x: float, y: float) -> Vec2 {
 		}
 		// A temporarily unavailable project snapshot must not erase confirmed paint.
 		highlightContext.unavailable = true
-		def capturesBeforeUnavailable = highlightContext.captures
+		def capturesBeforeUnavailable = highlightContext.captures.get()
 		fx { highlightContext.notifyChanged() }
-		await { highlightContext.captures> capturesBeforeUnavailable }
+		await { highlightContext.captures.get()> capturesBeforeUnavailable }
 		fx {
 			assert editor.getStyleOfChar(imported.lastIndexOf('Point')).contains(structClass)
 		}
@@ -788,11 +1056,11 @@ fn project(x: float, y: float) -> Vec2 {
 		}
 		assert highlightContext.unsubscribed
 		// Highlight and diagnostics each capture the replacement context once.
-		await { replacementContext.captures >= 2 }
-		def baseline = replacementContext.captures
+		await { replacementContext.captures.get() >= 2 }
+		def baseline = replacementContext.captures.get()
 		fx { oldNotifications.each { it.run() } }
 		fx { } // Drain the obsolete notification before checking for another capture.
-		assert replacementContext.captures == baseline
+		assert replacementContext.captures.get() == baseline
 		highlightContext = replacementContext
 		highlightGate.arm()
 		fx { editor.replaceText(editor.length, editor.length, ' ') }
@@ -1043,6 +1311,82 @@ fn project(x: float, y: float) -> Vec2 {
 		then:
 		Files.readString(source) == newerDisk
 
+		when: 'focus changes during a reference opening'
+		fx {
+			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureHighlightContext(session.highlightContext().orElseThrow())
+		}
+		def focusDraft = 'import { target } from @Editor:math;\nfn focusOrigin() -> int { return target(); }\n'
+		fx {
+			editor.replaceText(focusDraft)
+			editor.moveTo(focusDraft.lastIndexOf('target') + 1)
+			editor.requestFocus()
+		}
+		await {
+			fx {
+				editor.getStyleOfChar(focusDraft.lastIndexOf('target')).contains(semanticClass('pbs-function'))
+			}
+		}
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.F12, true, false, false, false))
+		}
+		await {
+			fx {
+				def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+				tree?.root?.children?.find {
+					it.value.toString() in ['Usages', 'Usos']
+				}?.children?.collectMany {
+					it.children
+				}?.any {
+					it.value.toString().contains('focusUse')
+				}
+			}
+		}
+		def opening = []
+		fx {
+			((CodeWorkspace) stage.scene.lookup('#code-workspace')).configureDefinitionOpening({ request, current, cancelled, accepts, complete ->
+				opening << [current: current, cancelled: cancelled, complete: complete]
+			} as CodeWorkspace.NavigationOpen)
+			editor.requestFocus()
+		}
+		await { fx { stage.focused && editor.focused } }
+		fx {
+			def tree = (TreeView) stage.scene.lookup('#code-references-tree')
+			def uses = tree.root.children.find {
+				it.value.toString() in ['Usages', 'Usos']
+			}
+			tree.selectionModel.select(uses.children.collectMany {
+				it.children
+			}.find {
+				it.value.toString().contains('focusUse')
+			})
+			tree.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ENTER, false, false, false, false))
+			assert opening.size() == 1
+			assert opening[0].current.asBoolean && !opening[0].cancelled.asBoolean
+			tree.requestFocus()
+			assert tree.focused
+			assert opening[0].current.asBoolean && !opening[0].cancelled.asBoolean
+			((ToggleButton) stage.scene.lookup('#code-show-sources')).requestFocus()
+			assert opening[0].cancelled.asBoolean && !opening[0].current.asBoolean
+			def activeBeforeCallback = activeTab(stage)
+			def labelsBeforeCallback = stage.scene.root.lookupAll('.label').collect {
+				it.text
+			}
+			opening[0].complete.accept(p.studio.api.session.ProjectLanguageService.DefinitionStatus.FOUND)
+			assert activeTab(stage).is(activeBeforeCallback)
+			assert stage.scene.root.lookupAll('.label').collect {
+				it.text
+			} == labelsBeforeCallback
+		}
+		assert fx {
+			!((TabPane) stage.scene.lookup('#code-document-tabs')).tabs.any {
+				it.tooltip?.text?.contains('src/focus.pbs')
+			}
+		}
+		fx { editor.replaceText(newerDisk) }
+
+		then:
+		Files.readString(source) == newerDisk
+
 		when: 'a writer outside the VFS replaces the clean file and then removes it'
 		def replacement = source.resolveSibling('replacement.tmp')
 		def r4 = original.replace('original', 'atomicR4')
@@ -1181,15 +1525,50 @@ fn project(x: float, y: float) -> Vec2 {
 		}
 	}
 
+	private static class PromotionGate implements ProjectHighlightContext {
+		@Delegate ProjectHighlightContext delegate
+		final Path destination
+		final reached = new CountDownLatch(1)
+		final release = new CountDownLatch(1)
+		final ThreadLocal<ProjectHighlightView> captured = new ThreadLocal<>()
+		volatile boolean armed
+		volatile boolean replacementSeen
+
+		PromotionGate(ProjectHighlightContext delegate, Path destination) {
+			this.delegate = delegate
+			this.destination = destination.toAbsolutePath().normalize()
+		}
+
+		Optional<ProjectHighlightView> capture(p.studio.api.session.ProjectDocuments.Document document, java.util.function.BooleanSupplier cancelled) {
+			def captured = delegate.capture(document, cancelled)
+			if (armed && !Platform.isFxApplicationThread() && captured.isPresent()) this.captured.set(captured.get())
+			return captured
+		}
+
+		boolean isCurrentAfterOpening(ProjectHighlightView view, ProjectHighlightSource source, p.studio.api.session.ProjectDocuments.Document opened) {
+			boolean current = delegate.isCurrentAfterOpening(view, source, opened)
+			if (armed && !Platform.isFxApplicationThread() && source.path() == destination && source.sourceId().isPresent() && source.openDocument().isEmpty() && current) {
+				def candidate = captured.get()
+				replacementSeen = candidate != null && !candidate.is(view) && candidate.sources().any {
+					it.path() == destination && it.openDocument().isPresent()
+				}
+				armed = false
+				reached.countDown()
+				if (!release.await(15, TimeUnit.SECONDS)) throw new AssertionError('Promotion held')
+			}
+			return current
+		}
+	}
+
 	private static class ControlledHighlightContext implements ProjectHighlightContext {
 		volatile boolean present = true
 		volatile boolean unavailable
-		volatile int captures
+		final captures = new java.util.concurrent.atomic.AtomicInteger()
 		final listeners = new java.util.concurrent.CopyOnWriteArrayList<Runnable>()
 		volatile boolean unsubscribed
 		Optional<ProjectHighlightView> capture(p.studio.api.session.ProjectDocuments.Document document, java.util.function.BooleanSupplier cancelled) {
 			boolean state = present
-			captures++
+			captures.incrementAndGet()
 			if (unavailable) return Optional.empty()
 			def target = new ProjectHighlightSource(Path.of('/fixture/main.pbs'), document.text(), 'PROJECT', 'main.pbs', 'pbs', false, 'editor', [], ProjectHighlightSourceRole.SOURCE)
 			def module = new ProjectHighlightSource(Path.of('/fixture/math/types.pbs'), state ? 'declare struct Point(x: int);' : '', 'PROJECT', 'types.pbs', 'pbs', false, 'editor', ['math'], ProjectHighlightSourceRole.SOURCE)

@@ -19,6 +19,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -69,6 +70,7 @@ import p.studio.api.session.ProjectTextChange;
 import p.studio.editor.StudioEditorArea;
 import p.studio.language.api.DeclarationSnapshot;
 import p.studio.language.api.DeclarationStatus;
+import p.studio.language.api.DeclarationTarget;
 import p.studio.language.api.DiagnosticResult;
 import p.studio.language.api.DiagnosticSnapshot;
 import p.studio.language.api.DiagnosticStatus;
@@ -82,6 +84,7 @@ import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalDocument;
 import p.studio.language.api.LexicalLanguage;
 import p.studio.language.api.LexicalSegment;
+import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.Theme;
 import p.studio.ui.javafx.components.MarkdownView;
@@ -298,6 +301,11 @@ final class CodeLanguagePresentation {
             localHighlightSnapshot;
     private Predicate<HighlightSnapshot> localHighlightCurrent;
     private long highlightContextGeneration;
+    private Runnable referenceInvalidation = () -> {};
+
+    void onReferenceInvalidation(Runnable callback) {
+        referenceInvalidation = callback;
+    }
 
     void configureHighlightContext(ProjectHighlightContext context) {
         if (localHighlightSnapshot == null) {
@@ -311,8 +319,10 @@ final class CodeLanguagePresentation {
                         context,
                         () ->
                                 Platform.runLater(() -> {
-                                    if (!closed && generation == highlightContextGeneration)
+                                    if (!closed && generation == highlightContextGeneration) {
                                         invalidateHighlights();
+                                        referenceInvalidation.run();
+                                    }
                                 }));
         highlightContext = bridge;
         var fallbackCapture = localHighlightSnapshot;
@@ -1136,6 +1146,216 @@ final class CodeLanguagePresentation {
                                     : new DefinitionResult(DefinitionStatus.FOUND, targets);
                         },
                         worker);
+            }
+        };
+    }
+
+    CodeNavigation.ReferenceQuery references(Editor target) {
+        if (target == null) return null;
+        final var worker = executor;
+        final var bridge = highlightContext;
+        final var provider =
+                catalog.find(languageId(target)).flatMap(LanguageProvider::references).orElse(null);
+        if (worker == null || bridge == null || provider == null || target.edited == null)
+            return null;
+        final var revision = new Revision(target);
+        final var captured = new AtomicReference<HighlightSnapshot>();
+        final var capturedView = new AtomicReference<ProjectHighlightView>();
+        final long version = catalogVersion;
+        final var generation = new AtomicLong(bridge.generation());
+        return new CodeNavigation.ReferenceQuery() {
+            @Override
+            public boolean current() {
+                var snapshot = captured.get();
+                return version == catalogVersion
+                        && highlightContext == bridge
+                        && bridge.isGenerationCurrent(generation.get())
+                        && revision.current(target)
+                        && (snapshot == null || bridge.isCurrent(snapshot));
+            }
+
+            @Override
+            public boolean currentAfterOpening(String sourceId, ProjectDocuments.Document opened) {
+                var view = capturedView.get();
+                boolean valid =
+                        view != null
+                                && version == catalogVersion
+                                && highlightContext == bridge
+                                && revision.current(target)
+                                && view.sources().stream()
+                                        .filter(source ->
+                                                source.sourceId()
+                                                        .filter(sourceId::equals)
+                                                        .isPresent())
+                                        .anyMatch(source ->
+                                                bridge.currentAfterOpening(view, source, opened));
+                return valid;
+            }
+
+            @Override
+            public CompletionStage<Boolean> rebase(
+                    String sourceId,
+                    ProjectDocuments.Document opened,
+                    BooleanSupplier stillAllowed,
+                    BooleanSupplier cancelled) {
+                var before = capturedView.get();
+                if (before == null) return CompletableFuture.completedFuture(false);
+                var source =
+                        before.sources().stream()
+                                .filter(item ->
+                                        item.sourceId().filter(sourceId::equals).isPresent())
+                                .findFirst()
+                                .orElse(null);
+                if (source == null || !bridge.currentAfterOpening(before, source, opened))
+                    return CompletableFuture.completedFuture(false);
+                var answer = new CompletableFuture<Boolean>();
+                CompletableFuture.supplyAsync(
+                                () -> {
+                                    var replacement =
+                                            bridge.capture(revision.document(), cancelled);
+                                    if (replacement.isEmpty()) return null;
+                                    var snapshot = replacement.orElseThrow();
+                                    var view = bridge.view(snapshot).orElse(null);
+                                    if (view == null
+                                            || !CodeReferenceRebase.equivalent(
+                                                    before, view, source, opened)
+                                            || !bridge.currentAfterOpening(before, source, opened)
+                                            || !bridge.isCurrent(snapshot)) return null;
+                                    return snapshot;
+                                },
+                                worker)
+                        .whenComplete((snapshot, failure) ->
+                                Platform.runLater(() -> {
+                                    if (failure != null
+                                            || snapshot == null
+                                            || !stillAllowed.getAsBoolean()
+                                            || capturedView.get() != before
+                                            || !revision.current(target)
+                                            || version != catalogVersion
+                                            || highlightContext != bridge
+                                            || !bridge.currentAfterOpening(before, source, opened)
+                                            || !bridge.isCurrent(snapshot)) {
+                                        answer.complete(false);
+                                        return;
+                                    }
+                                    var view = bridge.view(snapshot).orElse(null);
+                                    if (view == null) {
+                                        answer.complete(false);
+                                        return;
+                                    }
+                                    capturedView.set(view);
+                                    captured.set(snapshot);
+                                    generation.set(bridge.generation());
+                                    answer.complete(true);
+                                }));
+                return answer;
+            }
+
+            @Override
+            public boolean accepts(String sourceId, ProjectSourceReader.Snapshot opened) {
+                var view = capturedView.get();
+                if (view == null) return false;
+                return view.sources().stream()
+                        .filter(source -> source.sourceId().filter(sourceId::equals).isPresent())
+                        .anyMatch(source ->
+                                source.revision().isPresent()
+                                        ? source.revision().equals(opened.revision())
+                                        : source.fileVersion().isPresent());
+            }
+
+            @Override
+            public CompletionStage<CodeNavigation.ReferenceResponse> search(
+                    Position position,
+                    Optional<DeclarationTarget> selected,
+                    BooleanSupplier cancelled) {
+                return CompletableFuture.supplyAsync(
+                        () -> {
+                            var view = captured.get();
+                            if (view == null) {
+                                var snapshot = bridge.capture(revision.document(), cancelled);
+                                if (snapshot.isEmpty()
+                                        || cancelled.getAsBoolean()
+                                        || !snapshot.get()
+                                                .document()
+                                                .text()
+                                                .equals(revision.text()))
+                                    return CodeNavigation.ReferenceResponse.unavailable();
+                                view = snapshot.orElseThrow();
+                                captured.set(view);
+                                capturedView.set(bridge.view(view).orElse(null));
+                            }
+                            int from = offset(lines(revision.text()), revision.text(), position);
+                            if (from < 0 || !bridge.isCurrent(view))
+                                return CodeNavigation.ReferenceResponse.unavailable();
+                            var result =
+                                    provider.search(
+                                            new DeclarationSnapshot(
+                                                    view, from, bridge.isComplete(view)),
+                                            selected,
+                                            cancelled);
+                            if (!bridge.isCurrent(view))
+                                return CodeNavigation.ReferenceResponse.unavailable();
+                            var declarations =
+                                    new ArrayList<ProjectLanguageService.DefinitionTarget>();
+                            var usages = new ArrayList<ProjectLanguageService.DefinitionTarget>();
+                            boolean incomplete = false;
+                            for (var destination : result.declarations()) {
+                                var converted =
+                                        referenceTarget(
+                                                view,
+                                                destination.sourceKey(),
+                                                destination.startUtf16(),
+                                                destination.endUtf16(),
+                                                destination.label());
+                                if (converted == null) incomplete = true;
+                                else declarations.add(converted);
+                            }
+                            for (var destination : result.usages()) {
+                                var converted =
+                                        referenceTarget(
+                                                view,
+                                                destination.sourceKey(),
+                                                destination.startUtf16(),
+                                                destination.endUtf16(),
+                                                "");
+                                if (converted == null) incomplete = true;
+                                else usages.add(converted);
+                            }
+                            if (incomplete && result.status() == ReferenceStatus.CHOICE_REQUIRED)
+                                return new CodeNavigation.ReferenceResponse(
+                                        ReferenceStatus.PARTIAL, List.of(), List.of(), usages);
+                            return new CodeNavigation.ReferenceResponse(
+                                    incomplete ? ReferenceStatus.PARTIAL : result.status(),
+                                    result.declarations(),
+                                    declarations,
+                                    usages);
+                        },
+                        worker);
+            }
+
+            private ProjectLanguageService.DefinitionTarget referenceTarget(
+                    HighlightSnapshot view, Path key, int from, int to, String label) {
+                var source = bridge.source(view, key);
+                if (source.isEmpty()
+                        || source.get().request().isEmpty()
+                        || source.get().sourceId().isEmpty()) return null;
+                var item = source.orElseThrow();
+                var text = item.text();
+                int startOffset = navigationOffset(text, from);
+                int endOffset = navigationOffset(text, to);
+                if (startOffset < 0 || endOffset < startOffset) return null;
+                var normalized = text.startsWith("\ufeff") ? text.substring(1) : text;
+                normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
+                var offsets = lines(normalized);
+                return new ProjectLanguageService.DefinitionTarget(
+                        item.sourceId().orElseThrow(),
+                        label.isEmpty()
+                                ? item.sourceId().orElseThrow()
+                                : label + " · " + item.sourceId().orElseThrow(),
+                        item.request().orElseThrow(),
+                        text,
+                        diagnosticPosition(offsets, normalized, startOffset),
+                        diagnosticPosition(offsets, normalized, endOffset));
             }
         };
     }

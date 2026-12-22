@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -38,6 +39,8 @@ import p.studio.api.session.ProjectLanguageService.DefinitionTarget;
 import p.studio.api.session.ProjectLanguageService.NavigationIntent;
 import p.studio.api.session.ProjectLanguageService.Position;
 import p.studio.api.session.ProjectLanguageService.ReadOnlyView;
+import p.studio.language.api.DeclarationTarget;
+import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeNavigation {
@@ -116,6 +119,395 @@ final class CodeNavigation {
         }
     }
 
+    interface ReferenceQuery extends DefinitionQuery {
+        CompletionStage<Boolean> rebase(
+                String sourceId,
+                ProjectDocuments.Document opened,
+                BooleanSupplier stillAllowed,
+                BooleanSupplier cancelled);
+
+        CompletionStage<ReferenceResponse> search(
+                Position position, Optional<DeclarationTarget> selected, BooleanSupplier cancelled);
+
+        @Override
+        default CompletionStage<DefinitionResult> resolve(
+                Position position, BooleanSupplier cancelled) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    record ReferenceResponse(
+            ReferenceStatus status,
+            List<DeclarationTarget> choices,
+            List<DefinitionTarget> declarations,
+            List<DefinitionTarget> usages) {
+        static ReferenceResponse unavailable() {
+            return new ReferenceResponse(
+                    ReferenceStatus.UNAVAILABLE, List.of(), List.of(), List.of());
+        }
+    }
+
+    private final class ReferenceRequest {
+        final Document origin;
+        final ReferenceQuery query;
+        final Position position;
+        final String originText;
+        final int originOffset;
+        final CodeReferenceLifecycle lifecycle = new CodeReferenceLifecycle();
+        ReferenceResponse result;
+
+        ReferenceRequest(Document origin, ReferenceQuery query, Position position) {
+            this.origin = origin;
+            this.query = query;
+            this.position = position;
+            this.originText = origin.area().getText();
+            this.originOffset =
+                    origin.area().getAbsolutePosition(position.line(), position.character());
+        }
+
+        boolean current() {
+            return lifecycle.current(
+                    referencesRequest == this,
+                    visible,
+                    allowed.getAsBoolean(),
+                    !lifecycle.cancelled() && query.current());
+        }
+    }
+
+    private CodeReferences referencesPanel;
+    private ReferenceRequest referencesRequest;
+    private Runnable referencesShown = () -> {};
+    private BiConsumer<Document, Position> referencesRefresh = (document, position) -> {};
+    private ContextMenu referenceChoices;
+
+    CodeReferences referencesPanel() {
+        if (referencesPanel == null)
+            referencesPanel =
+                    new CodeReferences(
+                            this::visitReference, this::cancelReferences, this::repeatReferences);
+        return referencesPanel;
+    }
+
+    void onReferencesShown(Runnable action) {
+        referencesShown = action;
+    }
+
+    void onReferencesRefresh(BiConsumer<Document, Position> action) {
+        referencesRefresh = action;
+    }
+
+    void findReferences(Document origin, ReferenceQuery query, Position position) {
+        cancelReferences();
+        referencesShown.run();
+        if (query == null || !visible || !allowed.getAsBoolean() || executor == null) {
+            referencesPanel()
+                    .show(
+                            appearance.text("code.references.unavailable"),
+                            appearance.text("code.references.declaration"),
+                            appearance.text("code.references.usages"),
+                            List.of(),
+                            List.of(),
+                            false,
+                            false,
+                            appearance.text("code.references.cancel"),
+                            appearance.text("code.references.refresh"));
+            return;
+        }
+        var request = new ReferenceRequest(origin, query, position);
+        referencesRequest = request;
+        searchReferences(request, Optional.empty());
+    }
+
+    private void searchReferences(ReferenceRequest request, Optional<DeclarationTarget> selected) {
+        referencesPanel()
+                .show(
+                        appearance.text("code.references.searching"),
+                        appearance.text("code.references.declaration"),
+                        appearance.text("code.references.usages"),
+                        List.of(),
+                        List.of(),
+                        true,
+                        false,
+                        appearance.text("code.references.cancel"),
+                        appearance.text("code.references.refresh"));
+        try {
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    request.query.search(
+                                            request.position,
+                                            selected,
+                                            () -> request.lifecycle.cancelled()),
+                            executor)
+                    .thenCompose(stage -> stage)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                if (referencesRequest != request || request.lifecycle.cancelled())
+                                    return;
+                                if (!request.current()) {
+                                    staleReferences();
+                                    return;
+                                }
+                                if (failure != null || result == null)
+                                    resultReferences(
+                                            request,
+                                            new ReferenceResponse(
+                                                    ReferenceStatus.FAILED,
+                                                    List.of(),
+                                                    List.of(),
+                                                    List.of()));
+                                else if (result.status() == ReferenceStatus.CHOICE_REQUIRED)
+                                    chooseReference(request, result);
+                                else resultReferences(request, result);
+                            }));
+        } catch (RuntimeException failure) {
+            resultReferences(
+                    request,
+                    new ReferenceResponse(ReferenceStatus.FAILED, List.of(), List.of(), List.of()));
+        }
+    }
+
+    private void chooseReference(ReferenceRequest request, ReferenceResponse result) {
+        if (result.choices().isEmpty() || result.choices().size() != result.declarations().size()) {
+            resultReferences(
+                    request,
+                    new ReferenceResponse(
+                            ReferenceStatus.PARTIAL, List.of(), List.of(), List.of()));
+            return;
+        }
+        var menu = new ContextMenu();
+        referenceChoices = menu;
+        menu.setOnHidden(event -> {
+            if (referenceChoices == menu) {
+                referenceChoices = null;
+                if (referencesRequest == request
+                        && !request.lifecycle.cancelled()
+                        && request.result == null) cancelReferences();
+            }
+        });
+        for (int i = 0; i < result.choices().size(); i++) {
+            var choice = result.choices().get(i);
+            var target = result.declarations().get(i);
+            var item =
+                    new MenuItem(
+                            referenceChoiceLabel(target.path(), target.text(), target.start()));
+            item.setOnAction(event -> {
+                if (referencesRequest != request) return;
+                referenceChoices = null;
+                if (request.current()) searchReferences(request, Optional.of(choice));
+                else staleReferences();
+            });
+            menu.getItems().add(item);
+        }
+        var bounds = referencesPanel().localToScreen(referencesPanel().getBoundsInLocal());
+        if (bounds == null) {
+            resultReferences(request, ReferenceResponse.unavailable());
+            return;
+        }
+        menu.show(referencesPanel(), bounds.getMinX(), bounds.getMinY());
+    }
+
+    static String referenceChoiceLabel(String path, String source, Position position) {
+        var text = normalized(source.startsWith("\ufeff") ? source.substring(1) : source);
+        int start = offset(text, position);
+        String excerpt = "";
+        if (start >= 0) {
+            int end = text.indexOf('\n', start);
+            excerpt = text.substring(start, end < 0 ? text.length() : end).strip();
+            if (excerpt.length() > 120) excerpt = excerpt.substring(0, 120) + "…";
+        }
+        return path
+                + ":"
+                + (position.line() + 1)
+                + ":"
+                + (position.character() + 1)
+                + (excerpt.isEmpty() ? "" : " · " + excerpt);
+    }
+
+    private void resultReferences(ReferenceRequest request, ReferenceResponse result) {
+        request.result = result;
+        String message =
+                switch (result.status()) {
+                    case COMPLETE ->
+                            result.usages().isEmpty()
+                                    ? appearance.text("code.references.empty")
+                                    : appearance.text(
+                                            "code.references.count", result.usages().size());
+                    case PARTIAL -> appearance.text("code.references.partial");
+                    case PRIMITIVE -> appearance.text("code.references.primitive");
+                    case NO_SYMBOL -> appearance.text("code.references.noSymbol");
+                    case UNAVAILABLE -> appearance.text("code.references.unavailable");
+                    case CANCELLED -> appearance.text("code.references.cancelled");
+                    case FAILED -> appearance.text("code.references.failed");
+                    case CHOICE_REQUIRED -> appearance.text("code.references.choose");
+                };
+        referencesPanel()
+                .show(
+                        message,
+                        appearance.text("code.references.declaration"),
+                        appearance.text("code.references.usages"),
+                        result.declarations(),
+                        result.usages(),
+                        false,
+                        false,
+                        appearance.text("code.references.cancel"),
+                        appearance.text("code.references.refresh"));
+    }
+
+    private void staleReferences() {
+        var request = referencesRequest;
+        if (request == null) return;
+        request.lifecycle.cancel();
+        closeReferenceChoices();
+        var result = request.result;
+        referencesPanel()
+                .show(
+                        appearance.text("code.references.stale"),
+                        appearance.text("code.references.declaration"),
+                        appearance.text("code.references.usages"),
+                        result == null ? List.of() : result.declarations(),
+                        result == null ? List.of() : result.usages(),
+                        false,
+                        true,
+                        appearance.text("code.references.cancel"),
+                        appearance.text("code.references.refresh"));
+    }
+
+    private void cancelReferences() {
+        var request = referencesRequest;
+        if (request == null) return;
+        request.lifecycle.cancel();
+        if (pending != null && pending.referenceOwner == request) cancel();
+        closeReferenceChoices();
+        referencesPanel()
+                .show(
+                        appearance.text("code.references.cancelled"),
+                        appearance.text("code.references.declaration"),
+                        appearance.text("code.references.usages"),
+                        List.of(),
+                        List.of(),
+                        false,
+                        false,
+                        appearance.text("code.references.cancel"),
+                        appearance.text("code.references.refresh"));
+    }
+
+    private void closeReferenceChoices() {
+        var menu = referenceChoices;
+        referenceChoices = null;
+        if (menu != null) menu.hide();
+    }
+
+    private void repeatReferences() {
+        var request = referencesRequest;
+        int offset =
+                request == null || lookup.apply(request.origin.id()) != request.origin
+                        ? -1
+                        : relocateReference(
+                                request.originText,
+                                request.origin.area().getText(),
+                                request.originOffset);
+        if (offset < 0) {
+            referencesPanel()
+                    .show(
+                            appearance.text("code.references.refreshUnavailable"),
+                            appearance.text("code.references.declaration"),
+                            appearance.text("code.references.usages"),
+                            List.of(),
+                            List.of(),
+                            false,
+                            true,
+                            appearance.text("code.references.cancel"),
+                            appearance.text("code.references.refresh"));
+            return;
+        }
+        var position = request.origin.area().offsetToPosition(offset, Bias.Forward);
+        var relocated = new Position(position.getMajor(), position.getMinor());
+        if (request.originText.equals(request.origin.area().getText())) {
+            referencesRefresh.accept(request.origin, relocated);
+            return;
+        }
+        var expectedText = request.origin.area().getText();
+        var menu = new ContextMenu();
+        referenceChoices = menu;
+        int symbolStart = offset;
+        int symbolEnd = offset + 1;
+        while (symbolStart > 0
+                && Character.isJavaIdentifierPart(expectedText.charAt(symbolStart - 1)))
+            symbolStart--;
+        while (symbolEnd < expectedText.length()
+                && Character.isJavaIdentifierPart(expectedText.charAt(symbolEnd))) symbolEnd++;
+        var item =
+                new MenuItem(
+                        appearance.text("code.references.confirmRefresh")
+                                + ": "
+                                + expectedText.substring(symbolStart, symbolEnd)
+                                + " · "
+                                + request.origin.id()
+                                + ":"
+                                + (relocated.line() + 1)
+                                + ":"
+                                + (relocated.character() + 1));
+        item.setOnAction(event -> {
+            referenceChoices = null;
+            if (referencesRequest == request
+                    && lookup.apply(request.origin.id()) == request.origin
+                    && expectedText.equals(request.origin.area().getText())
+                    && allowed.getAsBoolean()) referencesRefresh.accept(request.origin, relocated);
+        });
+        menu.getItems().add(item);
+        var bounds = referencesPanel().localToScreen(referencesPanel().getBoundsInLocal());
+        if (bounds != null) menu.show(referencesPanel(), bounds.getMinX(), bounds.getMinY());
+    }
+
+    static int relocateReference(String oldText, String newText, int offset) {
+        if (offset < 0 || offset >= oldText.length()) return -1;
+        if (oldText.equals(newText)) return offset;
+        if (!Character.isJavaIdentifierPart(oldText.charAt(offset))) return -1;
+        int start = offset;
+        int end = offset + 1;
+        while (start > 0 && Character.isJavaIdentifierPart(oldText.charAt(start - 1))) start--;
+        while (end < oldText.length() && Character.isJavaIdentifierPart(oldText.charAt(end))) end++;
+        int prefix = 0;
+        while (prefix < oldText.length()
+                && prefix < newText.length()
+                && oldText.charAt(prefix) == newText.charAt(prefix)) prefix++;
+        int suffix = 0;
+        while (suffix < oldText.length() - prefix
+                && suffix < newText.length() - prefix
+                && oldText.charAt(oldText.length() - suffix - 1)
+                        == newText.charAt(newText.length() - suffix - 1)) suffix++;
+        int oldChangeEnd = oldText.length() - suffix;
+        int shift;
+        if (oldChangeEnd <= start && prefix < start) shift = newText.length() - oldText.length();
+        else if (prefix >= end) shift = 0;
+        else return -1;
+        int newStart = start + shift;
+        int newEnd = end + shift;
+        if (newStart < 0
+                || newEnd > newText.length()
+                || !oldText.substring(start, end).equals(newText.substring(newStart, newEnd))
+                || newStart > 0 && Character.isJavaIdentifierPart(newText.charAt(newStart - 1))
+                || newEnd < newText.length()
+                        && Character.isJavaIdentifierPart(newText.charAt(newEnd))) return -1;
+        return offset + shift;
+    }
+
+    private void visitReference(DefinitionTarget target) {
+        var request = referencesRequest;
+        if (pending != null && pending.referenceOwner == request && pending.openingId != null)
+            return;
+        if (request == null || !request.current()) {
+            staleReferences();
+            return;
+        }
+        cancel();
+        var next = new Pending(active.get(), null, null);
+        next.operation = request.query;
+        next.referenceOwner = request;
+        pending = next;
+        visit(next, target);
+    }
+
     private final class Pending {
         final Document origin;
         final Location location;
@@ -128,6 +520,8 @@ final class CodeNavigation {
         boolean choosing;
         boolean verifyConsultation;
         boolean fromInspector;
+        boolean rebased;
+        ReferenceRequest referenceOwner;
         DefinitionQuery operation;
         String openingId;
         Location expectedHistory;
@@ -171,7 +565,11 @@ final class CodeNavigation {
     }
 
     void accessChanged() {
-        if (!allowed.getAsBoolean()) cancel();
+        if (!allowed.getAsBoolean()) {
+            cancel();
+            staleReferences();
+        }
+        if (referencesPanel != null) referencesPanel.setDisable(!allowed.getAsBoolean());
         refreshButtons();
     }
 
@@ -209,7 +607,10 @@ final class CodeNavigation {
 
     void visible(boolean visible) {
         this.visible = visible;
-        if (!visible) cancel();
+        if (!visible) {
+            cancel();
+            staleReferences();
+        }
         refreshButtons();
     }
 
@@ -689,6 +1090,41 @@ final class CodeNavigation {
             Runnable completed,
             Consumer<DefinitionStatus> failed) {
         final var destination = lookup.apply(location.id());
+        if (!next.rebased
+                && next.openingId != null
+                && next.operation instanceof ReferenceQuery query
+                && destination != null
+                && destination.navigationRevision() != null) {
+            next.rebased = true;
+            var request = next.referenceOwner;
+            if (request == null || referencesRequest != request) {
+                finish(next);
+                return;
+            }
+            query.rebase(
+                            location.id(),
+                            destination.navigationRevision(),
+                            () ->
+                                    pending == next
+                                            && referencesRequest == request
+                                            && request != null
+                                            && !request.lifecycle.cancelled()
+                                            && visible
+                                            && allowed.getAsBoolean(),
+                            request.lifecycle::cancelled)
+                    .whenComplete((ok, failure) ->
+                            Platform.runLater(() -> {
+                                if (pending != next || referencesRequest != request) return;
+                                if (failure != null || !Boolean.TRUE.equals(ok) || !current(next)) {
+                                    finish(next);
+                                    staleReferences();
+                                    failed.accept(DefinitionStatus.STALE);
+                                    return;
+                                }
+                                arrived(next, location, completed, failed);
+                            }));
+            return;
+        }
         finish(next);
         final var revision = destination == null ? null : destination.navigationRevision();
         if (destination == null
@@ -761,6 +1197,9 @@ final class CodeNavigation {
                                                 request.expectedHistory.id(),
                                                 request.expectedHistory.revision().path()));
         return pending == request
+                && (request.referenceOwner == null
+                        || request.referenceOwner == referencesRequest
+                                && !request.referenceOwner.lifecycle.cancelled())
                 && !request.cancelled
                 && visible
                 && allowed.getAsBoolean()
@@ -776,7 +1215,13 @@ final class CodeNavigation {
         return generation;
     }
 
-    void focusLeftEditor() {
+    void focusLeftEditor(Node focusOwner) {
+        if (pending != null
+                && pending.referenceOwner != null
+                && pending.referenceOwner == referencesRequest
+                && pending.openingId != null
+                && referencesPanel != null
+                && referencesPanel.ownsResultFocus(focusOwner)) return;
         // Activating Code from the Inspector moves focus to the tab header during the lookup.
         if (pending == null || !pending.fromInspector) cancel();
     }
@@ -787,6 +1232,16 @@ final class CodeNavigation {
     }
 
     void cancelStale() {
+        // Admission can invalidate the baseline before the opener can validate it.
+        boolean openingReference =
+                pending != null
+                        && pending.openingId != null
+                        && referencesRequest != null
+                        && pending.operation == referencesRequest.query;
+        if (openingReference) return;
+        if (referencesRequest != null
+                && !referencesRequest.lifecycle.cancelled()
+                && !referencesRequest.query.current()) staleReferences();
         // Admission of a destination can itself publish document and VFS events. The
         // opening callback revalidates the captured context, including that admission.
         if (pending != null && pending.openingId != null) return;
@@ -800,6 +1255,9 @@ final class CodeNavigation {
         request.cancelled = true;
         if (request.response != null) request.response.cancel(true);
         chooser.hide();
+        if (referencesRequest != null
+                && !referencesRequest.lifecycle.cancelled()
+                && !referencesRequest.query.current()) staleReferences();
     }
 
     private void refreshButtons() {

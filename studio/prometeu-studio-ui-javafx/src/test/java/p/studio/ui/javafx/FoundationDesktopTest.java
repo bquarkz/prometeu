@@ -130,6 +130,27 @@ class FoundationDesktopTest {
     }
 
     @Test
+    void referencesWithoutLanguageEditorAreUnavailable() throws Exception {
+        var context =
+                fx(() ->
+                        new AppearanceContext(
+                                PresentationSettings.defaults(Locale.ENGLISH),
+                                messages,
+                                fonts,
+                                ignored -> {}));
+        var fixture = fx(() -> new HoverWithoutDefinitionFixture(context, 0));
+        try {
+            assertTrue(fx(fixture::missingEditorHasNoReferences));
+        } finally {
+            fx(() -> {
+                fixture.close();
+                context.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
     void hoverDoesNotDependOnDefinitionSupportOrCompletion() throws Exception {
         for (int mode : new int[] {0, 1, 2}) {
             var context =

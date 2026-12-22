@@ -102,6 +102,8 @@ final class CodeDocuments extends BorderPane {
     private static final KeyCombination CONTROL_SAVE =
             new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN);
     private static final KeyCombination RENAME_SYMBOL = new KeyCodeCombination(KeyCode.F2);
+    private static final KeyCombination FIND_REFERENCES =
+            new KeyCodeCombination(KeyCode.F12, KeyCombination.SHIFT_DOWN);
     private static final KeyCombination SAVE =
             new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN);
     private static final PseudoClass DIRTY = PseudoClass.getPseudoClass("dirty");
@@ -192,7 +194,7 @@ final class CodeDocuments extends BorderPane {
             };
     private final ChangeListener<Node> outsideNavigationFocus =
             (observable, before, after) -> {
-                if (after != null && outsideEditor(after)) navigation().focusLeftEditor();
+                if (after != null && outsideEditor(after)) navigation().focusLeftEditor(after);
             };
     private final ChangeListener<Scene> navigationScene =
             (observable, before, after) -> {
@@ -283,6 +285,10 @@ final class CodeDocuments extends BorderPane {
                         this::navigationNotice,
                         this::showNavigationLocation);
         navigation.allowed(this::manualEditingAllowed);
+        navigation.onReferencesRefresh((document, position) -> {
+            if (document instanceof Editor editor) editor.findReferences(position);
+        });
+        recognition.onReferenceInvalidation(navigation::cancelStale);
         navigation.versionLookup(
                 (request, id, path) -> recognition.navigationBackingVersion(request));
         status = new HBox(access, reviewRecovery, recoveryStatus, position);
@@ -3908,6 +3914,24 @@ final class CodeDocuments extends BorderPane {
             }
             refreshEditable();
             navigation.observe(this, this::definitionQuery);
+            area.addEventHandler(
+                    ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                    event -> {
+                        if (closePending || composing || !manualEditingAllowed()) return;
+                        int index = area.getCaretPosition();
+                        if (!event.isKeyboardTrigger()) {
+                            var local = area.sceneToLocal(event.getSceneX(), event.getSceneY());
+                            var hit = area.hit(local.getX(), local.getY()).getCharacterIndex();
+                            if (hit.isEmpty() || hit.getAsInt() >= area.getLength()) return;
+                            index = hit.getAsInt();
+                        }
+                        var point = area.offsetToPosition(index, Bias.Forward);
+                        var position = new Position(point.getMajor(), point.getMinor());
+                        var item = new MenuItem(appearance.text("code.references.find"));
+                        item.setOnAction(action -> findReferences(position));
+                        new ContextMenu(item).show(area, event.getScreenX(), event.getScreenY());
+                        event.consume();
+                    });
             area.addEventFilter(
                     ScrollEvent.SCROLL,
                     event -> {
@@ -3954,6 +3978,11 @@ final class CodeDocuments extends BorderPane {
                                 && !event.isMetaDown()
                                 && !event.isShiftDown()) {
                             toggleBreakpoint(area.getCurrentParagraph() + 1);
+                            event.consume();
+                        } else if (FIND_REFERENCES.match(event) && activeEditor() == this) {
+                            var point =
+                                    area.offsetToPosition(area.getCaretPosition(), Bias.Forward);
+                            findReferences(new Position(point.getMajor(), point.getMinor()));
                             event.consume();
                         } else if (RENAME_SYMBOL.match(event) && activeEditor() == this) {
                             renameActive();
@@ -4236,6 +4265,11 @@ final class CodeDocuments extends BorderPane {
         @Override
         public CompletionStage<ProjectLanguageService.ReadOnlyView> navigationContext() {
             return binding == null ? recognition.navigationContext(languageEditor) : null;
+        }
+
+        private void findReferences(Position position) {
+            if (closePending || composing || !manualEditingAllowed()) return;
+            navigation.findReferences(this, recognition.references(languageEditor), position);
         }
 
         private CodeNavigation.DefinitionQuery definitionQuery() {

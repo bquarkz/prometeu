@@ -95,6 +95,36 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this.declarations = java.util.Objects.requireNonNull(declarations);
     }
 
+    private Optional<p.studio.compiler.services.FrontendUsagesProvider> references =
+            Optional.empty();
+
+    public FrontendLanguageProvider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
+            p.studio.language.spi.FrontendDiagnosticRunner runner,
+            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
+            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions,
+            Optional<p.studio.compiler.services.FrontendUsagesProvider> references) {
+        this(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions);
+        this.references = java.util.Objects.requireNonNull(references);
+    }
+
+    @Override
+    public Optional<p.studio.language.api.ReferenceLanguage> references() {
+        return references.map(FrontendReferenceLanguage::new);
+    }
+
     @Override
     public Optional<p.studio.language.api.DeclarationLanguage> declaration() {
         return declarations.map(FrontendDeclarationLanguage::new);

@@ -24,6 +24,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<ReferenceLanguage> references() {
+        return Optional.empty();
+    }
+
     default Optional<DeclarationLanguage> declaration() {
         return Optional.empty();
     }

@@ -252,6 +252,7 @@ final class PbsFlowSemanticSupport {
 
     static final class Model {
         BiConsumer<Span, Span> callableSelection;
+        BiConsumer<Span, java.util.List<Span>> callableAmbiguity;
         PbsSourceBindings sourceBindings;
         java.util.Set<PbsRejectedTypeOccurrence> rejectedTypes = java.util.Set.of();
         FileId authoredFileId;

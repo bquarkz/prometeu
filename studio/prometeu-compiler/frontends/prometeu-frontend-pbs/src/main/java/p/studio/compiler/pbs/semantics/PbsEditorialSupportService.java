@@ -446,6 +446,60 @@ public final class PbsEditorialSupportService {
         return context.definitionAt(offset);
     }
 
+    /** Identifies declaration names without treating references inside declarations as names. */
+    public IntFunction<Span> referenceDeclarations(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            Runnable check) {
+        final var context = new DocumentContext(sourceText, ast, supplemental, surface, check);
+        return offset -> {
+            check.run();
+            return context.declarationAt(offset);
+        };
+    }
+
+    /** Builds one bound document context for repeated reference identity lookups. */
+    public IntFunction<List<PbsEditorialLocation>> referenceDefinitions(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        return referenceDefinitions(
+                sourceText, ast, supplemental, surface, check, sourceBindings, false);
+    }
+
+    public IntFunction<List<PbsEditorialLocation>> referenceDefinitions(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            FESurfaceContext surface,
+            Runnable check,
+            PbsSourceBindings sourceBindings,
+            boolean includeAmbiguousCandidates) {
+        final var context = new DocumentContext(sourceText, ast, supplemental, surface, check);
+        var bindings =
+                new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>(
+                        sourceBindings.declarations());
+        var locals = new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>();
+        for (var declaration : ast.topDecls()) {
+            check.run();
+            PbsSourceBindings.add(locals, context.topDeclName(declaration), declaration);
+        }
+        bindings.putAll(locals);
+        context.model.applySourceBindings(new PbsSourceBindings(bindings), ast);
+        return offset -> {
+            check.run();
+            var declaration = context.declarationAt(offset);
+            return declaration == null
+                    ? context.definitionAt(offset, includeAmbiguousCandidates)
+                    : List.of(new PbsEditorialLocation(declaration));
+        };
+    }
+
     public List<PbsEditorialLocation> references(
             final String sourceText,
             final PbsAst.File ast,
@@ -2046,6 +2100,14 @@ public final class PbsEditorialSupportService {
             if (index == null) return null;
             final var token = token(index);
             final var name = new Span(ast.span().getFileId(), token.start(), token.end());
+            for (var declaration : ast.topDecls()) {
+                if (declaration instanceof PbsAst.EnumDecl enumeration) {
+                    for (var entry : enumeration.cases()) {
+                        if (entry.name().equals(token.lexeme())
+                                && entry.span().getStart() == token.start()) return entry.span();
+                    }
+                }
+            }
             if (declarationSymbols == null) declarationSymbols = PbsAstDocumentSymbols.list(ast);
             final Span symbol = symbolDeclarationAt(declarationSymbols, name, index);
             if (symbol != null) return symbol;
@@ -2137,6 +2199,9 @@ public final class PbsEditorialSupportService {
                         token(index).start() == span.getStart()
                                 || fieldPrefixStartsAt(preceding, span);
                 case STRUCT, SERVICE, HOST, CONTRACT, ENUM, ERROR, GLOBAL, CONST, BUILTIN_TYPE -> {
+                    if (kind == PbsEditorialSymbolKind.STRUCT
+                            && previous.lexeme().equals("rom")
+                            && previous.start() == span.getStart()) yield true;
                     Integer start = previousSignificantTokenIndex(preceding);
                     if (kind == PbsEditorialSymbolKind.BUILTIN_TYPE && start != null) {
                         start = previousSignificantTokenIndex(start);
@@ -2173,6 +2238,11 @@ public final class PbsEditorialSupportService {
         }
 
         private List<PbsEditorialLocation> definitionAt(final int offset) {
+            return definitionAt(offset, false);
+        }
+
+        private List<PbsEditorialLocation> definitionAt(
+                final int offset, boolean includeAmbiguousCandidates) {
             final Integer tokenIndex = identifierTokenIndexAt(offset);
             if (tokenIndex == null) {
                 return List.of();
@@ -2180,7 +2250,7 @@ public final class PbsEditorialSupportService {
             final var scopeState = scopeStateAt(offset);
             final var token = token(tokenIndex);
             if (model.sourceBindings != null) {
-                var selectedCall = selectedCallAt(offset, scopeState);
+                var selectedCall = selectedCallAt(offset, scopeState, includeAmbiguousCandidates);
                 if (selectedCall != null) return selectedCall;
             }
             var parameter = typeParameterAt(token.lexeme(), offset);
@@ -2220,6 +2290,39 @@ public final class PbsEditorialSupportService {
                 }
                 final TypeView receiverType =
                         resolveReceiverTypeBeforeDot(previousTokenIndex, scopeState);
+                final Integer receiver = previousSignificantTokenIndex(previousTokenIndex);
+                if (receiver != null
+                        && token(receiver).kind() == PbsTokenKind.IDENTIFIER
+                        && receiverExpressionBefore(previousTokenIndex)
+                                instanceof PbsAst.IdentifierExpr) {
+                    var targets =
+                            resolveSymbolDefinition(
+                                    token(receiver).lexeme(),
+                                    receiver,
+                                    scopeState,
+                                    token(receiver).start());
+                    var uniqueTargets = new LinkedHashMap<String, PbsEditorialLocation>();
+                    for (var target : targets)
+                        uniqueTargets.putIfAbsent(locationKey(target.span()), target);
+                    if (uniqueTargets.size() == 1) {
+                        var target = uniqueTargets.values().iterator().next();
+                        var candidates = new ArrayList<PbsAst.TopDecl>();
+                        ast.topDecls().forEach(candidates::add);
+                        editorialSupplementalTopDecls.forEach(candidates::add);
+                        var result = new LinkedHashMap<String, PbsEditorialLocation>();
+                        for (var declaration : candidates) {
+                            if (!(declaration instanceof PbsAst.EnumDecl enumeration)
+                                    || !locationKey(enumeration.span())
+                                            .equals(locationKey(target.span()))) continue;
+                            for (var entry : enumeration.cases())
+                                if (entry.name().equals(token.lexeme()))
+                                    result.putIfAbsent(
+                                            locationKey(entry.span()),
+                                            new PbsEditorialLocation(entry.span()));
+                        }
+                        if (result.size() == 1) return List.copyOf(result.values());
+                    }
+                }
                 if (!visibleMember(
                         receiverType,
                         token.lexeme(),
@@ -2230,14 +2333,17 @@ public final class PbsEditorialSupportService {
             return resolveSymbolDefinition(token.lexeme(), tokenIndex, scopeState, offset);
         }
 
-        private List<PbsEditorialLocation> selectedCallAt(int offset, ScopeState scopeState) {
+        private List<PbsEditorialLocation> selectedCallAt(
+                int offset, ScopeState scopeState, boolean includeAmbiguousCandidates) {
             var calls = new ArrayList<PbsAst.Expression>();
             var tokenEnd = token(identifierTokenIndexAt(offset)).end();
             var expectedTypes = new ArrayList<TypeView>();
             var returned = new ArrayList<Span>();
+            var containingStatements = new ArrayList<PbsAst.Statement>();
             new PbsAstRewriter() {
                 @Override
                 public PbsAst.Statement statement(PbsAst.Statement statement) {
+                    if (statement.span().contains(offset)) containingStatements.add(statement);
                     if (statement instanceof PbsAst.ReturnStatement r && r.value() != null)
                         returned.add(r.value().span());
                     return super.statement(statement);
@@ -2268,20 +2374,52 @@ public final class PbsEditorialSupportService {
                 expected = scopeState.returnType();
             model.callableSelection =
                     (callee, declaration) -> {
-                        if (callee.contains(offset)) selected.add(declaration);
+                        if (callee.contains(offset) && callee.getEnd() == tokenEnd)
+                            selected.add(declaration);
                     };
+            if (includeAmbiguousCandidates)
+                model.callableAmbiguity =
+                        (callee, declarations) -> {
+                            if (callee.contains(offset) && callee.getEnd() == tokenEnd)
+                                selected.addAll(declarations);
+                        };
             try {
-                analyzeExpressionType(
-                        call,
-                        scopeState.scope(),
-                        expected,
-                        scopeState.returnType(),
-                        scopeState.resultErrorName(),
-                        scopeState.receiverType());
+                if (!containingStatements.isEmpty()) {
+                    var assignmentAnalyzer =
+                            new PbsFlowAssignmentAnalyzer(
+                                    typeOps, expressionAnalyzer, this::analyzeNestedBlock);
+                    var statementAnalyzer =
+                            new PbsFlowStatementAnalyzer(
+                                    typeOps,
+                                    expressionAnalyzer,
+                                    assignmentAnalyzer::analyzeAssignmentStatement,
+                                    PbsFlowStatementAnalyzer.InlineHintCollector.noop());
+                    var body =
+                            new PbsFlowBodyContext(
+                                    scopeState.scope().copy(),
+                                    scopeState.returnType(),
+                                    scopeState.resultErrorName(),
+                                    scopeState.receiverType(),
+                                    model,
+                                    DiagnosticSink.empty());
+                    statementAnalyzer.analyzeStatement(containingStatements.getLast(), body);
+                } else {
+                    analyzeExpressionType(
+                            call,
+                            scopeState.scope(),
+                            expected,
+                            scopeState.returnType(),
+                            scopeState.resultErrorName(),
+                            scopeState.receiverType());
+                }
             } finally {
                 model.callableSelection = null;
+                model.callableAmbiguity = null;
             }
-            return selected.size() == 1 ? locations(selected.getFirst()) : List.of();
+            var distinct = selected.stream().distinct().toList();
+            return distinct.size() == 1 || includeAmbiguousCandidates && distinct.size() > 1
+                    ? distinct.stream().flatMap(span -> locations(span).stream()).toList()
+                    : List.of();
         }
 
         private PbsAst.TypeParameter typeParameterAt(String name, long offset) {

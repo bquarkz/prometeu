@@ -113,6 +113,10 @@ public final class HoverWithoutDefinitionFixture {
         presentation.activate(editor);
     }
 
+    public boolean missingEditorHasNoReferences() {
+        return presentation.references(null) == null;
+    }
+
     public void hover() {
         area.fireEvent(MouseOverTextEvent.beginAt(area.localToScreen(10, 10), 1));
     }

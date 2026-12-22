@@ -585,6 +585,9 @@ final class PbsFlowCallableResolutionAnalyzer {
                 return narrowed.getFirst().callResult();
             }
             if (!narrowed.isEmpty()) {
+                if (model.callableAmbiguity != null)
+                    model.callableAmbiguity.accept(
+                            calleeSpan, narrowed.stream().map(CallableSymbol::span).toList());
                 diagnostics.error(
                         PbsSemanticsErrors.E_SEM_APPLY_AMBIGUOUS_OVERLOAD.name(),
                         "pbs.semantic.E_SEM_APPLY_AMBIGUOUS_OVERLOAD.2",
@@ -596,6 +599,9 @@ final class PbsFlowCallableResolutionAnalyzer {
         }
 
         if (compatible.size() > 1) {
+            if (model.callableAmbiguity != null)
+                model.callableAmbiguity.accept(
+                        calleeSpan, compatible.stream().map(CallableSymbol::span).toList());
             diagnostics.error(
                     PbsSemanticsErrors.E_SEM_APPLY_AMBIGUOUS_OVERLOAD.name(),
                     "pbs.semantic.E_SEM_APPLY_AMBIGUOUS_OVERLOAD.1",
