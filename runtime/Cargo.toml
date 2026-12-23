@@ -1,9 +1,11 @@
 [workspace]
 members = [
   "crates/console/prometeu-bytecode",
+  "crates/console/prometeu-collision",
   "crates/console/prometeu-drivers",
   "crates/console/prometeu-firmware",
   "crates/console/prometeu-hal",
+  "crates/console/prometeu-math",
   "crates/console/prometeu-system",
   "crates/console/prometeu-vm",
   "crates/host/prometeu-host-desktop-winit",

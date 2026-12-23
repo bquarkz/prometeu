@@ -2149,6 +2149,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "prometeu-collision"
+version = "0.1.0"
+dependencies = [
+ "prometeu-math",
+]
+
+[[package]]
 name = "prometeu-drivers"
 version = "0.1.0"
 dependencies = [
@@ -2248,6 +2255,10 @@ dependencies = [
  "prometeu-test-support",
  "prometeu-vm",
 ]
+
+[[package]]
+name = "prometeu-math"
+version = "0.1.0"
 
 [[package]]
 name = "prometeu-packer"

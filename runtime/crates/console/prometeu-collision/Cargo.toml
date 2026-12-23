@@ -1,0 +1,13 @@
+[package]
+name = "prometeu-collision"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[features]
+resource-diagnostics = []
+
+[dependencies]
+prometeu-math = { path = "../prometeu-math" }
+
+[dev-dependencies]
