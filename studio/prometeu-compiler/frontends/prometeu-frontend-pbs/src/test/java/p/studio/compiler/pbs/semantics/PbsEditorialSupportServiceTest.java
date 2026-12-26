@@ -21,6 +21,16 @@ final class PbsEditorialSupportServiceTest {
     private final PbsEditorialSupportService service = new PbsEditorialSupportService();
 
     @Test
+    void completesKeywordsForAnEmptyAstWithoutASpan() {
+        var empty = ReadOnlyList.<PbsAst.TopDecl>empty();
+        var ast = new PbsAst.File(ReadOnlyList.empty(), empty, null);
+
+        assertTrue(service.completion("", ast, empty, 0).stream()
+                .anyMatch(candidate -> candidate.label().equals("fn")
+                        && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
+    }
+
+    @Test
     void completesFamiliesMembersAndDeclaredDataFields() {
         var path = "enemies.octorok";
         var sound =
@@ -1504,6 +1514,52 @@ final class PbsEditorialSupportServiceTest {
                         .noneMatch(site ->
                                 site.span().getFileId().equals(importerAst.span().getFileId())
                                         && site.span().getStart() == aliasUse));
+    }
+
+    @Test
+    void renameKeepsTheCursorSiteFirstAndDeduplicatesRepeatedDocuments() {
+        var source =
+                """
+                fn helper() -> int { return 1; }
+                fn caller() -> int { return helper(); }
+                """;
+        var document =
+                new PbsEditorialSupportService.EditorialDocument(
+                        source,
+                        parseOrdinary(source),
+                        ReadOnlyList.empty(),
+                        FESurfaceContext.empty());
+        int cursor = source.lastIndexOf("helper");
+        var documents = List.of(document, document);
+
+        var prepared = service.prepareRename(document, cursor, documents).orElseThrow();
+        var rename = service.rename(document, cursor, "renamed", documents);
+
+        assertTrue(rename.allowed(), rename.refusal());
+        assertEquals(prepared.span().getStart(), rename.placeholder().span().getStart());
+        assertEquals(prepared.span().getEnd(), rename.placeholder().span().getEnd());
+        assertEquals(
+                List.of((long) cursor, (long) source.indexOf("helper")),
+                rename.sites().stream().map(site -> site.span().getStart()).toList());
+    }
+
+    @Test
+    void fieldRenameChecksCollisionsWithinTheOwningStruct() {
+        var source =
+                """
+                declare struct Holder(pub first: int, pub second: int);
+                declare struct Other(pub unrelated: int);
+                fn read(value: Holder) -> int { return value.first; }
+                """;
+        var ast = parseOrdinary(source);
+        int cursor = source.lastIndexOf("first");
+
+        var collision = service.rename(source, ast, ReadOnlyList.empty(), cursor, "second");
+        var unrelated = service.rename(source, ast, ReadOnlyList.empty(), cursor, "unrelated");
+
+        assertFalse(collision.allowed());
+        assertEquals("name collision", collision.refusal());
+        assertTrue(unrelated.allowed(), unrelated.refusal());
     }
 
     private PbsEditorialResolvedSymbol requireHover(
