@@ -53,8 +53,6 @@ import p.studio.api.session.TokenStyle;
 import p.studio.api.session.ViewDiagnostic;
 import p.studio.api.session.ViewPresentation;
 import p.studio.api.session.ViewTheme;
-import p.studio.editor.CodeTextSplice;
-import p.studio.editor.StudioEditorArea;
 import p.studio.language.api.DeclarationSnapshot;
 import p.studio.language.api.DeclarationStatus;
 import p.studio.language.api.DeclarationTarget;

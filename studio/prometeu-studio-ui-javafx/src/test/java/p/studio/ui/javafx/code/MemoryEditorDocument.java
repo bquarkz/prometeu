@@ -1,4 +1,4 @@
-package p.studio.editor;
+package p.studio.ui.javafx.code;
 
 import java.util.function.BooleanSupplier;
 import p.studio.api.session.ProjectDocuments;

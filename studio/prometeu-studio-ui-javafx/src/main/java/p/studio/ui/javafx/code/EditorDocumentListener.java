@@ -1,4 +1,4 @@
-package p.studio.editor;
+package p.studio.ui.javafx.code;
 
 import org.fxmisc.richtext.model.PlainTextChange;
 import p.studio.api.session.ProjectDocuments;

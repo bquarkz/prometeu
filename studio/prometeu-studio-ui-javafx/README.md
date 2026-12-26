@@ -47,7 +47,7 @@ foundation with the explicit module command above (or from that module directory
 ./gradlew -p ../integration-tests test -Pprometeu.desktop=true --tests p.studio.app.StudioArenasDesktopTest
 ```
 
-`desktopTest` requires a desktop session and opens temporary windows. It exercises actual JavaFX behavior and writes PNG captures with environment metadata under `build/desktop-captures`. Normal unit tests do not require a display. Clipboard testing replaces clipboard content with a test string. Preference tests use an isolated disposable node rather than application preferences.
+`desktopTest` requires a desktop session and opens temporary windows. It exercises actual JavaFX behavior and writes PNG captures with environment metadata under `build/desktop-captures`. The unit test for editor document binding also requires a display for JavaFX. Clipboard testing replaces clipboard content with a test string. Preference tests use an isolated disposable node rather than application preferences.
 
 The generated launcher is `build/install/prometeu-studio-ui-javafx/bin/prometeu-studio-ui-javafx`; pass `--gallery` to open the gallery. This development distribution uses an available Java installation, unlike the existing product installation's bundled runtime.
 

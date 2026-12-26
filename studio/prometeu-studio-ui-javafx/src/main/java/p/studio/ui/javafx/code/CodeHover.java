@@ -6,7 +6,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javafx.application.Platform;
 import p.studio.api.session.ProjectHighlightContext;
-import p.studio.editor.EditorHoverPopup;
 import p.studio.language.api.DeclarationSnapshot;
 import p.studio.language.api.LanguageCatalog;
 import p.studio.ui.javafx.appearance.AppearanceContext;

@@ -3,7 +3,6 @@ package p.studio.ui.javafx.code;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
-import p.studio.editor.CodeTextSplice;
 
 class CodeTextSpliceTest {
     @Test

@@ -1,4 +1,4 @@
-package p.studio.editor;
+package p.studio.ui.javafx.code;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;

@@ -1386,7 +1386,7 @@ fn project(x: float, y: float) -> Vec2 {
 		await { fx { editor.editable } }
 
 		then:
-		editor.class.name == 'p.studio.editor.StudioEditorArea'
+		editor.class.name == 'p.studio.ui.javafx.code.StudioEditorArea'
 		blocked
 		returned.success()
 		fx {

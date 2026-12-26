@@ -1,4 +1,4 @@
-package p.studio.editor;
+package p.studio.ui.javafx.code;
 
 import javafx.geometry.Pos;
 import javafx.scene.Node;

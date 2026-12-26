@@ -28,7 +28,6 @@ include("prometeu-studio-document")
 include("prometeu-studio-api")
 include("prometeu-studio-core")
 include("prometeu-studio-ui-javafx")
-include("prometeu-studio-ui-editor")
 
 include("prometeu-app")
 

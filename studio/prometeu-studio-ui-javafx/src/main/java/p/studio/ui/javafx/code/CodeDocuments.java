@@ -86,10 +86,6 @@ import p.studio.api.session.SemanticRenameHistoryAction;
 import p.studio.api.session.SemanticRenameIdentification;
 import p.studio.api.session.SemanticRenameStatus;
 import p.studio.api.session.ViewPresentation;
-import p.studio.editor.CodeTextSplice;
-import p.studio.editor.EditorDocumentBinding;
-import p.studio.editor.EditorDocumentListener;
-import p.studio.editor.StudioEditorArea;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeDocuments extends BorderPane {

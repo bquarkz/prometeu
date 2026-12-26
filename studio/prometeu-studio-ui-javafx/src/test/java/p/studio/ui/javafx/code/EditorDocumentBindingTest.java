@@ -1,4 +1,4 @@
-package p.studio.editor;
+package p.studio.ui.javafx.code;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -80,10 +80,6 @@ class EditorDocumentBindingTest {
                 done.completeExceptionally(failure);
             }
         });
-        try {
-            done.get(15, TimeUnit.SECONDS);
-        } finally {
-            Platform.exit();
-        }
+        done.get(15, TimeUnit.SECONDS);
     }
 }
