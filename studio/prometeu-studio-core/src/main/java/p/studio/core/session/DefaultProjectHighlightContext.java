@@ -35,6 +35,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private ProjectBundledSources.Snapshot inventoryCatalogue;
     private boolean inventoryIncomplete;
     private ProjectHighlightAvailability inventoryAvailability;
+    private ProjectHighlightModuleInventory inventoryModules;
     private Map<String, ProjectHighlightSource> missingProjectSources;
     private final Map<String, AutoCloseable> installedLeases = new ConcurrentHashMap<>();
 
@@ -161,6 +162,12 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     scan.state() == ProjectSolution.State.COMPLETE
                             && !(versions.containsKey("project")
                                     && versions.get("project").degraded());
+            boolean solutionEnumerated = projectComplete && scan.organizationFailure().isEmpty();
+            var expectedSurfaces =
+                    new HashMap<
+                            ProjectHighlightModuleInventory.Module,
+                            Set<ProjectSourceReader.Request>>();
+            var enumeratedFamilies = new HashSet<String>();
             var missing = new ArrayList<String>();
             var families = new LinkedHashMap<String, Boolean>();
             for (var family : ProjectBundledSources.Family.values())
@@ -169,11 +176,33 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             for (var group : scan.groups()) groups.put(group.id(), group);
             for (var occurrence : scan.occurrences()) {
                 var source = occurrence.source();
+                var request = new ProjectSourceReader.SolutionSource(source.id());
+                var coordinates =
+                        occurrence
+                                .groupId()
+                                .map(groups::get)
+                                .flatMap(ProjectSolution.Group::coordinates);
+                var roles =
+                        occurrence.participations().stream()
+                                .map(ProjectSolution.Participation::role)
+                                .flatMap(Optional::stream)
+                                .distinct()
+                                .toList();
+                if (roles.contains(ProjectSolution.SourceRole.MODULE_SURFACE)) {
+                    if (coordinates.isEmpty()) solutionEnumerated = false;
+                    else {
+                        var module = coordinates.orElseThrow();
+                        ProjectHighlightModuleInventory.include(
+                                expectedSurfaces,
+                                new ProjectHighlightModuleInventory.Module(
+                                        ProjectHighlightModuleInventory.SOLUTION,
+                                        module.owner(),
+                                        module.segments()),
+                                request);
+                    }
+                }
                 try {
-                    var read =
-                            reader.read(
-                                    new ProjectSourceReader.SolutionSource(source.id()),
-                                    () -> closed);
+                    var read = reader.read(request, () -> closed);
                     if (!(read instanceof ProjectSourceReader.Snapshot snapshot))
                         throw new IllegalStateException();
                     if (snapshot.origin() == ProjectSourceReader.Origin.PROJECT) {
@@ -192,17 +221,6 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                         snapshot.format(),
                                         snapshot.revision());
                     }
-                    var coordinates =
-                            occurrence
-                                    .groupId()
-                                    .map(groups::get)
-                                    .flatMap(ProjectSolution.Group::coordinates);
-                    var roles =
-                            occurrence.participations().stream()
-                                    .map(ProjectSolution.Participation::role)
-                                    .flatMap(Optional::stream)
-                                    .distinct()
-                                    .toList();
                     var role =
                             roles.size() == 1
                                     ? ProjectHighlightSourceRole.valueOf(roles.getFirst().name())
@@ -222,7 +240,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                                             ::segments)
                                             .orElse(List.of()),
                                     role,
-                                    new ProjectSourceReader.SolutionSource(source.id()));
+                                    request);
                     var previous = sources.get(id);
                     if (previous != null
                             && (!Objects.equals(previous.moduleProject(), candidate.moduleProject())
@@ -247,17 +265,6 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 } catch (java.io.IOException | RuntimeException failure) {
                     projectComplete = false;
                     missing.add(source.id());
-                    var coordinates =
-                            occurrence
-                                    .groupId()
-                                    .map(groups::get)
-                                    .flatMap(ProjectSolution.Group::coordinates);
-                    var roles =
-                            occurrence.participations().stream()
-                                    .map(ProjectSolution.Participation::role)
-                                    .flatMap(Optional::stream)
-                                    .distinct()
-                                    .toList();
                     var path = Path.of(source.relativePath());
                     if (!path.isAbsolute()) path = project.rootPath().resolve(path);
                     missingMetadata.put(
@@ -278,8 +285,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                                     roles.getFirst().name())
                                             : ProjectHighlightSourceRole.UNKNOWN,
                                     Optional.of(source.id()),
-                                    Optional.of(
-                                            new ProjectSourceReader.SolutionSource(source.id())),
+                                    Optional.of(request),
                                     Optional.empty()));
                 }
             }
@@ -315,10 +321,21 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             var installedResources = new ArrayList<ProjectHighlightResource>();
             for (var root : catalogue.roots()) {
                 if (root.state() != ProjectBundledSources.State.AVAILABLE) continue;
+                String family = root.family().name();
+                if (!installedDegraded) enumeratedFamilies.add(family);
                 var familySources = new LinkedHashMap<String, ProjectHighlightSource>();
                 boolean familyIncomplete = installedDegraded;
                 for (var module : root.modules())
                     for (var source : module.sources()) {
+                        var request = new ProjectSourceReader.InstalledSource(source.id());
+                        if (source.role() == ProjectBundledSources.Role.MODULE_SURFACE)
+                            ProjectHighlightModuleInventory.include(
+                                    expectedSurfaces,
+                                    new ProjectHighlightModuleInventory.Module(
+                                            family,
+                                            family.toLowerCase(Locale.ROOT),
+                                            module.pathSegments()),
+                                    request);
                         try {
                             if (closed) {
                                 var lease = installedLeases.remove(source.id());
@@ -330,7 +347,9 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 return;
                             }
                             var read = installedReads.get(source.id());
-                            if (!(read instanceof ProjectSourceReader.Snapshot snapshot)) {
+                            if (!(read instanceof ProjectSourceReader.Snapshot snapshot)
+                                    || !snapshot.id().equals(source.id())
+                                    || !snapshot.origin().name().equals(family)) {
                                 familyIncomplete = true;
                                 missing.add(source.id());
                                 continue;
@@ -343,7 +362,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                             module.pathSegments(),
                                             ProjectHighlightSourceRole.valueOf(
                                                     source.role().name()),
-                                            new ProjectSourceReader.InstalledSource(source.id())));
+                                            request));
                         } catch (RuntimeException failure) {
                             familyIncomplete = true;
                             missing.add(source.id());
@@ -375,7 +394,10 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 sources.putAll(familySources);
             }
             var availability = new ProjectHighlightAvailability(projectComplete, families, missing);
-            incomplete |= !availability.complete();
+            var moduleInventory =
+                    new ProjectHighlightModuleInventory(
+                            solutionEnumerated, enumeratedFamilies, expectedSurfaces);
+            incomplete |= !availability.complete() || !solutionEnumerated;
             boolean different;
             if (!versions.equals(documents.highlightSourceSnapshots())) return;
             synchronized (this) {
@@ -385,6 +407,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 || !installedResources.equals(inventoryResources)
                                 || !catalogue.equals(inventoryCatalogue)
                                 || !availability.equals(inventoryAvailability)
+                                || !moduleInventory.equals(inventoryModules)
                                 || !missingMetadata.equals(missingProjectSources);
                 inventory = Map.copyOf(sources);
                 inventoryResources = List.copyOf(installedResources);
@@ -394,6 +417,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 inventoryCatalogue = catalogue;
                 inventoryIncomplete = incomplete;
                 inventoryAvailability = availability;
+                inventoryModules = moduleInventory;
                 missingProjectSources = Map.copyOf(missingMetadata);
                 if (different) {
                     generation++;
@@ -511,6 +535,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         Map<String, ProjectHighlightSource> base;
         Map<String, p.vfs.api.VfsSnapshot> versions;
         ProjectHighlightAvailability availability;
+        ProjectHighlightModuleInventory moduleInventory;
         Map<String, ProjectHighlightSource> missingMetadata;
         DependencyIndexInventory.Snapshot dependencyView;
         synchronized (this) {
@@ -519,6 +544,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             base = inventory;
             versions = inventoryVersions;
             availability = inventoryAvailability;
+            moduleInventory = inventoryModules;
             missingMetadata = missingProjectSources;
             dependencyView = dependencySnapshot;
         }
@@ -636,6 +662,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                             dependencyView,
                             projectInputs(versions),
                             availability,
+                            moduleInventory,
                             open,
                             versions,
                             lifecycle,

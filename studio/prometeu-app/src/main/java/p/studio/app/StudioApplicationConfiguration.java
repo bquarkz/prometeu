@@ -508,7 +508,8 @@ public class StudioApplicationConfiguration {
                                         provider.signatureHelpProvider(),
                                         provider.documentSymbolsProvider(),
                                         provider.foldingProvider(),
-                                        provider.structuralSelectionProvider()))
+                                        provider.structuralSelectionProvider(),
+                                        provider.documentLinksProvider()))
                         .toList());
     }
 

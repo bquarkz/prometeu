@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.*;
@@ -164,6 +165,178 @@ final class DefaultProjectHighlightContextTest {
             listener.get().run();
             assertFalse(context.isCurrent(view));
         }
+    }
+
+    @Test
+    void unreadableSurfaceStillPreventsConfirmingAnotherSurfaceAtThoseCoordinates(
+            @TempDir Path root) throws Exception {
+        var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
+        for (String id : List.of("project-duplicate", "project-unique"))
+            Files.writeString(root.resolve(id), "");
+        var coordinates = new ProjectGroupCoordinates("game", List.of("math"));
+        var unique = new ProjectGroupCoordinates("game", List.of("color"));
+        var solution =
+                (ProjectSolution)
+                        cancelled ->
+                                new ProjectSolution.Snapshot(
+                                        Optional.empty(),
+                                        "game",
+                                        ProjectSolution.State.COMPLETE,
+                                        List.of(),
+                                        List.of(
+                                                surfaceGroup("duplicate", coordinates),
+                                                surfaceGroup("unique", unique)),
+                                        List.of(
+                                                surfaceOccurrence("duplicate", "project-duplicate"),
+                                                surfaceOccurrence("duplicate", "missing-project"),
+                                                surfaceOccurrence("unique", "project-unique")),
+                                        List.of(),
+                                        Optional.empty());
+        var bundle =
+                (ProjectBundledSources)
+                        cancelled ->
+                                new ProjectBundledSources.Snapshot(
+                                        new ProjectBundledSources.Selection(
+                                                "pbs", 1, ProjectTarget.Game),
+                                        List.of(
+                                                new ProjectBundledSources.Root(
+                                                        ProjectBundledSources.Family.CORE,
+                                                        ProjectBundledSources.State.AVAILABLE,
+                                                        List.of(
+                                                                new ProjectBundledSources.Module(
+                                                                        "duplicate",
+                                                                        List.of("math"),
+                                                                        List.of(
+                                                                                installedSurface(
+                                                                                        "installed-duplicate"),
+                                                                                installedSurface(
+                                                                                        "missing-installed")),
+                                                                        List.of()),
+                                                                new ProjectBundledSources.Module(
+                                                                        "unique",
+                                                                        List.of("color"),
+                                                                        List.of(
+                                                                                installedSurface(
+                                                                                        "installed-unique")),
+                                                                        List.of(
+                                                                                new ProjectBundledSources
+                                                                                        .Resource(
+                                                                                        "missing-docs",
+                                                                                        "i18n/pt.properties")))),
+                                                        Optional.empty())));
+        var reader =
+                (ProjectSourceReader)
+                        (request, cancelled) -> {
+                            boolean installed =
+                                    request instanceof ProjectSourceReader.InstalledSource;
+                            String id =
+                                    installed
+                                            ? ((ProjectSourceReader.InstalledSource) request)
+                                                    .sourceId()
+                                            : ((ProjectSourceReader.SolutionSource) request)
+                                                    .sourceId();
+                            if (id.startsWith("missing-"))
+                                return new ProjectSourceReader.Problem(
+                                        ProjectSourceReader.Issue.READ_FAILED);
+                            return new ProjectSourceReader.Snapshot(
+                                    installed ? id : "local:" + id,
+                                    id,
+                                    installed
+                                            ? ProjectSourceReader.Origin.CORE
+                                            : ProjectSourceReader.Origin.PROJECT,
+                                    "pbs",
+                                    "",
+                                    new ProjectSourceReader.Format(
+                                            false,
+                                            ProjectSourceReader.LineEndings.NONE,
+                                            false,
+                                            "",
+                                            0));
+                        };
+
+        try (var vfs = LocalVfs.open(root);
+                var docs =
+                        new DefaultDocumentSession(
+                                Map.of(
+                                        "project",
+                                        new DocumentOrigin(
+                                                vfs,
+                                                false,
+                                                (DocumentPublisher)
+                                                        Proxy.newProxyInstance(
+                                                                getClass().getClassLoader(),
+                                                                new Class<?>[] {
+                                                                    DocumentPublisher.class
+                                                                },
+                                                                (proxy, method, args) -> {
+                                                                    throw new UnsupportedOperationException();
+                                                                }),
+                                                path -> {})),
+                                new FileDraftStore(root.resolve(".drafts")));
+                var context =
+                        new DefaultProjectHighlightContext(
+                                project,
+                                new ProjectDocumentAdapter(docs, () -> () -> {}, null),
+                                solution,
+                                bundle,
+                                reader,
+                                List::of)) {
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            Optional<ProjectHighlightView> captured;
+            do {
+                captured =
+                        context.captureInstalled(
+                                new ProjectSourceReader.InstalledSource("installed-unique"),
+                                () -> false);
+                if (captured.isEmpty()) Thread.sleep(10);
+            } while (captured.isEmpty() && System.nanoTime() < deadline);
+            var view = captured.orElseThrow();
+            var moduleSources =
+                    view.sources().stream()
+                            .collect(
+                                    Collectors.toMap(
+                                            source -> source.sourceId().orElseThrow(),
+                                            source -> source));
+            assertEquals(
+                    Set.of(
+                            "local:project-duplicate",
+                            "local:project-unique",
+                            "installed-duplicate",
+                            "installed-unique"),
+                    moduleSources.keySet());
+            assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("local:project-duplicate")));
+            assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("installed-duplicate")));
+            assertTrue(view.moduleSurfaceConfirmed(moduleSources.get("local:project-unique")));
+            assertTrue(view.moduleSurfaceConfirmed(moduleSources.get("installed-unique")));
+            assertFalse(view.availability().complete());
+        }
+    }
+
+    private static ProjectSolution.Group surfaceGroup(
+            String id, ProjectGroupCoordinates coordinates) {
+        return new ProjectSolution.Group(
+                id,
+                Optional.empty(),
+                id,
+                ProjectSolution.GroupKind.UNIT,
+                ProjectSolution.GroupPresentation.GROUP_NODE,
+                Optional.of(coordinates));
+    }
+
+    private static ProjectSolution.Occurrence surfaceOccurrence(String group, String id) {
+        return new ProjectSolution.Occurrence(
+                Optional.of(group),
+                new ProjectSolution.Source(id, id, id),
+                List.of(
+                        new ProjectSolution.Participation(
+                                "game",
+                                Set.of(),
+                                false,
+                                Optional.of(ProjectSolution.SourceRole.MODULE_SURFACE))));
+    }
+
+    private static ProjectBundledSources.Source installedSurface(String id) {
+        return new ProjectBundledSources.Source(id, id, ProjectBundledSources.Role.MODULE_SURFACE);
     }
 
     @Test

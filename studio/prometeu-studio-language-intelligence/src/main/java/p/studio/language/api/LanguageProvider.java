@@ -44,6 +44,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<DocumentLinksLanguage> documentLinks() {
+        return Optional.empty();
+    }
+
     default Optional<DocumentSymbolsLanguage> documentSymbols() {
         return Optional.empty();
     }

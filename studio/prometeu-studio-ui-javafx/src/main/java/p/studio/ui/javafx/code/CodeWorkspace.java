@@ -83,6 +83,10 @@ public final class CodeWorkspace extends BorderPane {
             new KeyCodeCombination(
                     KeyCode.DOWN, KeyCombination.ALT_DOWN, KeyCombination.SHIFT_DOWN);
 
+    private static final KeyCombination DOCUMENT_LINKS =
+            new KeyCodeCombination(
+                    KeyCode.L, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
+
     private static final KeyCombination FILE_SYMBOLS =
             new KeyCodeCombination(
                     KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
@@ -1107,6 +1111,7 @@ public final class CodeWorkspace extends BorderPane {
                 .setAll(
                         structureItem("goToLine", canvas::goToLine),
                         structureItem("fileSymbols", this::openFileSymbols),
+                        structureItem("documentLinks", canvas::showDocumentLinks, DOCUMENT_LINKS),
                         new javafx.scene.control.SeparatorMenuItem(),
                         foldCurrent,
                         unfoldCurrent,
@@ -1683,6 +1688,11 @@ public final class CodeWorkspace extends BorderPane {
         boolean expand = EXPAND_SELECTION.match(event);
         if ((expand || SHRINK_SELECTION.match(event))
                 && canvas.structuralSelectionShortcut(event, expand)) {
+            event.consume();
+            return;
+        }
+        if (DOCUMENT_LINKS.match(event) && canvas.canStructureProperty().get()) {
+            canvas.showDocumentLinks();
             event.consume();
             return;
         }

@@ -14,6 +14,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
@@ -515,6 +516,7 @@ final class CodeNavigation {
         volatile CompletableFuture<DefinitionResult> response;
         boolean choosing;
         boolean verifyConsultation;
+        boolean documentLink;
         boolean fromInspector;
         boolean rebased;
         ReferenceRequest referenceOwner;
@@ -624,7 +626,7 @@ final class CodeNavigation {
         return canForward.getReadOnlyProperty();
     }
 
-    void observe(Document document, Supplier<DefinitionQuery> query) {
+    void observe(Document document, Supplier<DefinitionQuery> query, IntPredicate documentLink) {
         final var area = document.area();
         area.addEventFilter(
                 KeyEvent.KEY_PRESSED,
@@ -673,14 +675,12 @@ final class CodeNavigation {
                             gesture = null;
                             suppressMenu = false;
                             final var button = event.getButton();
-                            if (!event.isShortcutDown() || button != MouseButton.PRIMARY) {
+                            if (!(event.isShortcutDown() || event.isControlDown())
+                                    || button != MouseButton.PRIMARY) {
                                 if (event.getButton() != MouseButton.NONE) cancel();
                                 return;
                             }
-                            if (!visible
-                                    || !allowed.getAsBoolean()
-                                    || active.get() != document
-                                    || executor == null) return;
+                            if (!visible || active.get() != document || executor == null) return;
                             final var local =
                                     area.sceneToLocal(event.getSceneX(), event.getSceneY());
                             final var hit =
@@ -704,9 +704,13 @@ final class CodeNavigation {
                                                     bounds.contains(
                                                             event.getScreenX(), event.getScreenY()))
                                             .isEmpty()) return;
+                            boolean followedLink = documentLink.test(start);
+                            if (!followedLink
+                                    && (!allowed.getAsBoolean() || !event.isShortcutDown())) return;
                             gesture = button;
                             suppressMenu = true;
                             event.consume();
+                            if (followedLink) return;
                             cancel();
                             final var offset = area.offsetToPosition(start, Bias.Forward);
                             final var position = new Position(offset.getMajor(), offset.getMinor());
@@ -949,6 +953,19 @@ final class CodeNavigation {
         pending = next;
         notice.accept(null);
         visit(next, target);
+    }
+
+    void visitDocumentLink(DefinitionTarget target, DefinitionQuery query) {
+        cancel();
+        if (!visible
+                || executor == null
+                || !readOnlyHistoryAllowed.getAsBoolean()
+                || !query.current()) return;
+        var next = new Pending(active.get(), null, null);
+        next.documentLink = true;
+        next.verifyConsultation = true;
+        next.operation = query;
+        resolve(next, cancelled -> query.resolve(target.start(), cancelled));
     }
 
     private void visit(Pending next, DefinitionTarget target) {
@@ -1268,7 +1285,8 @@ final class CodeNavigation {
                                 && !request.referenceOwner.lifecycle.cancelled())
                 && !request.cancelled
                 && visible
-                && allowed.getAsBoolean()
+                && (allowed.getAsBoolean()
+                        || request.documentLink && readOnlyHistoryAllowed.getAsBoolean())
                 && validOperation
                 && validHistory
                 && active.get() == request.origin

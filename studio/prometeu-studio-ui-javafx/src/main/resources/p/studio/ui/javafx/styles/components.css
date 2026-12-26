@@ -683,6 +683,7 @@
 .code-editor .text.code-token-heading { -fx-fill: -studio-code-heading; }
 .code-editor .text.code-token-emphasis { -fx-fill: -studio-code-emphasis; }
 .code-editor .text.code-token-link { -fx-fill: -studio-code-link; }
+.code-editor .text.code-document-link { -fx-fill: -studio-code-link; -fx-underline: true; }
 .code-editor { -studio-code-tab-size: 8; }
 .code-editor:project-tabs .paragraph-text { -fx-tab-size: -studio-code-tab-size; }
 

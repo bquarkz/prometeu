@@ -142,6 +142,22 @@ final class CodeVisualSpans {
         preserveViewport(area, () -> area.setStyleSpans(0, desired));
     }
 
+    static void applyDocumentLinks(CodeArea area, List<CodeMarkup.Span> links) {
+        int length = area.getLength();
+        if (length == 0) return;
+        var existing = area.getStyleSpans(0, length);
+        var desired =
+                existing.overlay(
+                        build(length, links),
+                        (styles, added) -> {
+                            var combined = new ArrayList<>(styles);
+                            combined.remove("code-document-link");
+                            combined.addAll(added);
+                            return combined;
+                        });
+        if (!desired.equals(existing)) preserveViewport(area, () -> area.setStyleSpans(0, desired));
+    }
+
     static void applyDiagnostics(CodeArea area, List<CodeMarkup.Span> diagnostics) {
         int length = area.getLength();
         if (length == 0) return;

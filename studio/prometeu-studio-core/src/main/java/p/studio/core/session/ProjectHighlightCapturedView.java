@@ -21,11 +21,17 @@ record ProjectHighlightCapturedView(
         DependencyIndexInventory.Snapshot dependencySnapshot,
         java.util.Optional<ProjectAnalysisInputs> projectInputs,
         ProjectHighlightAvailability availability,
+        ProjectHighlightModuleInventory moduleInventory,
         List<ProjectDocuments.Document> documents,
         Map<String, VfsSnapshot> versions,
         long lifecycle,
         Map<p.studio.document.api.TextDocument, Long> documentStamps)
         implements ProjectHighlightView {
+    @Override
+    public boolean moduleSurfaceConfirmed(ProjectHighlightSource source) {
+        return moduleInventory.confirms(source);
+    }
+
     @Override
     public boolean dependencyIndicesAvailable() {
         return dependencySnapshot.available();

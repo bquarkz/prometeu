@@ -1212,6 +1212,7 @@ final class CodeLanguagePresentation {
                             for (var destination : result.declarations()) {
                                 var converted =
                                         referenceTarget(
+                                                bridge,
                                                 view,
                                                 destination.sourceKey(),
                                                 destination.startUtf16(),
@@ -1223,6 +1224,7 @@ final class CodeLanguagePresentation {
                             for (var destination : result.usages()) {
                                 var converted =
                                         referenceTarget(
+                                                bridge,
                                                 view,
                                                 destination.sourceKey(),
                                                 destination.startUtf16(),
@@ -1242,32 +1244,37 @@ final class CodeLanguagePresentation {
                         },
                         worker);
             }
-
-            private DefinitionTarget referenceTarget(
-                    HighlightSnapshot view, Path key, int from, int to, String label) {
-                var source = bridge.source(view, key);
-                if (source.isEmpty()
-                        || source.get().request().isEmpty()
-                        || source.get().sourceId().isEmpty()) return null;
-                var item = source.orElseThrow();
-                var text = item.text();
-                int startOffset = navigationOffset(text, from);
-                int endOffset = navigationOffset(text, to);
-                if (startOffset < 0 || endOffset < startOffset) return null;
-                var normalized = text.startsWith("\ufeff") ? text.substring(1) : text;
-                normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
-                var offsets = lines(normalized);
-                return new DefinitionTarget(
-                        item.sourceId().orElseThrow(),
-                        label.isEmpty()
-                                ? item.sourceId().orElseThrow()
-                                : label + " · " + item.sourceId().orElseThrow(),
-                        item.request().orElseThrow(),
-                        text,
-                        diagnosticPosition(offsets, normalized, startOffset),
-                        diagnosticPosition(offsets, normalized, endOffset));
-            }
         };
+    }
+
+    static DefinitionTarget referenceTarget(
+            CodeHighlightContext bridge,
+            HighlightSnapshot view,
+            Path key,
+            int from,
+            int to,
+            String label) {
+        var source = bridge.source(view, key);
+        if (source.isEmpty()
+                || source.get().request().isEmpty()
+                || source.get().sourceId().isEmpty()) return null;
+        var item = source.orElseThrow();
+        var text = item.text();
+        int startOffset = navigationOffset(text, from);
+        int endOffset = navigationOffset(text, to);
+        if (startOffset < 0 || endOffset < startOffset) return null;
+        var normalized = text.startsWith("\ufeff") ? text.substring(1) : text;
+        normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
+        var offsets = lines(normalized);
+        return new DefinitionTarget(
+                item.sourceId().orElseThrow(),
+                label.isEmpty()
+                        ? item.sourceId().orElseThrow()
+                        : label + " · " + item.sourceId().orElseThrow(),
+                item.request().orElseThrow(),
+                text,
+                diagnosticPosition(offsets, normalized, startOffset),
+                diagnosticPosition(offsets, normalized, endOffset));
     }
 
     static int navigationOffset(String text, int offset) {

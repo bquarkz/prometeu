@@ -2,11 +2,13 @@ package p.studio.language.internal;
 
 import java.util.Optional;
 import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendDocumentLinksProvider;
 import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
 import p.studio.compiler.services.FrontendStructuralSelectionProvider;
+import p.studio.language.api.DocumentLinksLanguage;
 import p.studio.language.api.DocumentSymbolsLanguage;
 import p.studio.language.api.FoldingLanguage;
 import p.studio.language.api.HighlightLanguage;
@@ -164,6 +166,19 @@ public final class FrontendLanguageProvider implements LanguageProvider {
     @Override
     public Optional<p.studio.language.api.SignatureHelpLanguage> signatureHelp() {
         return signatureHelp.map(FrontendSignatureHelpLanguage::new);
+    }
+
+    private Optional<DocumentLinksLanguage> documentLinks = Optional.empty();
+
+    public FrontendLanguageProvider withDocumentLinks(
+            Optional<FrontendDocumentLinksProvider> provider) {
+        this.documentLinks = provider.map(FrontendDocumentLinksLanguage::new);
+        return this;
+    }
+
+    @Override
+    public Optional<DocumentLinksLanguage> documentLinks() {
+        return documentLinks;
     }
 
     private Optional<DocumentSymbolsLanguage> documentSymbols = Optional.empty();

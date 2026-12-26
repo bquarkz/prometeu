@@ -14,6 +14,11 @@ public interface ProjectHighlightView {
 
     List<ProjectHighlightSource> sources();
 
+    /** Whether the source is the only enumerated module surface at its coordinates. */
+    default boolean moduleSurfaceConfirmed(ProjectHighlightSource source) {
+        return false;
+    }
+
     default Optional<ProjectAnalysisInputs> projectInputs() {
         return Optional.empty();
     }

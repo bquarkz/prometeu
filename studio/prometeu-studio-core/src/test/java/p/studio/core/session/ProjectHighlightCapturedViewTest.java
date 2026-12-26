@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import p.studio.api.project.SourceRevision;
@@ -42,6 +43,7 @@ final class ProjectHighlightCapturedViewTest {
                         new DependencyIndexInventory.Snapshot(true, List.of(), List.of()),
                         Optional.empty(),
                         null,
+                        new ProjectHighlightModuleInventory(false, Set.of(), Map.of()),
                         List.of(),
                         versions,
                         0,
