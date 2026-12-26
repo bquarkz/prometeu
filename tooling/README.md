@@ -17,7 +17,7 @@ pipelines remain unit-only; this repository explicitly orchestrates integration.
 `make -C tooling unit-tests-runtime` runs the Rust workspace library and binary
 unit tests without requiring Java, Studio or coverage tools. Formatting, clippy,
 native contract tests and coverage remain part of the full verification gate.
-`unit-tests-studio` runs Studio's local JVM tests; cross-component tests run in `integration-tests`.
+`unit-tests-studio` runs Studio's local JVM tests; cross-component tests run from the standalone `integration-tests` project.
 `unit-tests` runs both local suites; `tests` runs units and integration.
 `coverage` measures both producers and `verify` remains the delivery gate.
 Runtime coverage uses a separate instrumented target and runs in the runtime
@@ -131,9 +131,10 @@ macOS is confirmed by the actual JavaFX tests, not inferred from `DISPLAY`.
 
 ## Selected integration suites
 
-Integration runs Runtime integration, installed CLI and debugger socket tests,
-and Java-produced IRBackend fixtures consumed by Rust. The removed Studio
-cross-component suites and their PBX fixture producers are not included.
+Integration runs native packer and Runtime integration tests, the Java/Rust
+IRBackend contract, tests from the standalone `integration-tests` project,
+and installed CLI and debugger socket tests. The historical Studio PBX fixture
+producers are not part of this workflow.
 Desktop runs the Studio desktop test task.
 
 ## Additional maintenance and conformance checks
@@ -165,10 +166,11 @@ corresponding check. No existing validation is skipped to make relocation pass.
 
 ## Qualification, reports and failures
 
-Before managed integration, tooling calls this repository's
-`scripts/qualify.py` with explicit `--studio` and `--runtime` paths. The script runs
-Studio's native 16/17 tests and captures their evidence. Its Python unit tests live
-in `tests/test_qualify.py`; the Java integration tests and fixtures remain in Studio.
+`make qualify-runtime` calls `scripts/qualify.py` and `scripts/qualify_sceneplay.py`
+with explicit `--studio` and `--runtime` paths. These scripts expect the native
+16/17 capacity and Scene Play evidence producers, which are absent from this
+checkout. Python tests for the capacity qualifier live in `tests/test_qualify.py`.
+Managed integration and `verify` run without this qualification step.
 The qualifier writes generated records into the run's ignored
 `qualification-resources` directory. Tooling checks the evidence and
 artifact hashes and retains the records with the run. Studio checks the selected

@@ -27,6 +27,7 @@ Start with the [repository README](../README.md) for setup and validation.
 
 ## Engineering
 
+- [Codex agents](engineering/codex-agents.md): profiles, skills and validation.
 - [Studio development](engineering/studio-development.md): installation,
   runtime qualification and integration checks.
 - [Tooling](../tooling/README.md): workspace validation and reports.

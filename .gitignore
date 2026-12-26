@@ -32,5 +32,15 @@
 /studio/discussion/lessons/**/generated-pbx-manifest.json
 /studio/discussion/lessons/**/*.log.gz
 
-# Track repository-local Codex skills.
+# Track repository-local Codex skills and team configuration.
 !/.agents/
+!/.codex/
+/.codex/*
+!/.codex/config.toml
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/architect.toml
+!/.codex/agents/consultant.toml
+!/.codex/agents/engineer.toml
+!/.codex/agents/operator.toml
+!/.codex/agents/reviewer.toml
