@@ -108,6 +108,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendCallHierarchyProvider> callHierarchyProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendDocumentLinksProvider> documentLinksProvider() {
         return Optional.empty();
     }

@@ -31,6 +31,7 @@ import p.studio.utilities.structures.ReadOnlyList;
 final class PbsHighlightImports {
     private enum Purpose {
         STRICT,
+        HIERARCHY,
         HIGHLIGHT,
         COMPLETION,
         SIGNATURE_HELP
@@ -77,6 +78,59 @@ final class PbsHighlightImports {
             Runnable check,
             Consumer<PbsDeclarationContext> capture,
             Purpose purpose) {
+        return resolve(snapshot, current, check, capture, purpose, index(snapshot, check, purpose));
+    }
+
+    static ModuleIndex hierarchyIndex(FrontendHighlightSnapshot snapshot, Runnable check) {
+        return index(snapshot, check, Purpose.STRICT);
+    }
+
+    static PbsDeclarationContext hierarchyContext(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File file,
+            Runnable check,
+            ModuleIndex index) {
+        var result = new PbsDeclarationContext[1];
+        resolve(snapshot, file, check, value -> result[0] = value, Purpose.HIERARCHY, index);
+        return result[0];
+    }
+
+    static final class ModuleIndex {
+        private final List<PbsModuleVisibilityValidator.ModuleUnit> units;
+        private final Map<PbsAst.BarrelItem, Span> bound;
+        private final Map<FileId, Path> paths;
+        private final boolean incomplete;
+        private final Map<List<String>, Map<String, List<String>>> importBindings;
+        private final Map<List<String>, Set<String>> ambiguousNames;
+        private PbsHighlightDependencyIndex dependencies;
+
+        private ModuleIndex(
+                List<PbsModuleVisibilityValidator.ModuleUnit> units,
+                Map<PbsAst.BarrelItem, Span> bound,
+                Map<FileId, Path> paths,
+                boolean incomplete,
+                Map<List<String>, Map<String, List<String>>> importBindings,
+                Map<List<String>, Set<String>> ambiguousNames) {
+            this.units = units;
+            this.bound = bound;
+            this.paths = paths;
+            this.incomplete = incomplete;
+            this.importBindings = importBindings;
+            this.ambiguousNames = ambiguousNames;
+        }
+
+        // A module index belongs to the single worker processing a capture.
+        private PbsHighlightDependencyIndex dependencies(Runnable check) {
+            if (dependencies == null)
+                dependencies =
+                        PbsHighlightDependencyIndex.build(
+                                units, bound, importBindings, ambiguousNames, check);
+            return dependencies;
+        }
+    }
+
+    private static ModuleIndex index(
+            FrontendHighlightSnapshot snapshot, Runnable check, Purpose purpose) {
         boolean completion = purpose == Purpose.COMPLETION;
         boolean highlight = purpose == Purpose.HIGHLIGHT;
         boolean signatureHelp = purpose == Purpose.SIGNATURE_HELP;
@@ -179,6 +233,30 @@ final class PbsHighlightImports {
                 new PbsModuleVisibilityValidator()
                         .boundBarrelDeclarations(ReadOnlyList.wrap(units), new NameTable(), check);
         check.run();
+        return new ModuleIndex(
+                List.copyOf(units),
+                bound,
+                Map.copyOf(paths),
+                !invalid.isEmpty(),
+                importBindings,
+                ambiguousNames);
+    }
+
+    private static Map<Integer, PbsSemanticKind> resolve(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File current,
+            Runnable check,
+            Consumer<PbsDeclarationContext> capture,
+            Purpose purpose,
+            ModuleIndex moduleIndex) {
+        boolean completion = purpose == Purpose.COMPLETION;
+        boolean highlight = purpose == Purpose.HIGHLIGHT;
+        boolean signatureHelp = purpose == Purpose.SIGNATURE_HELP;
+        var units = moduleIndex.units;
+        var bound = moduleIndex.bound;
+        var paths = moduleIndex.paths;
+        var importBindings = moduleIndex.importBindings;
+        var ambiguousNames = moduleIndex.ambiguousNames;
         var exports = new HashMap<List<String>, List<String>>();
         if (completion)
             for (var unit : units) {
@@ -433,12 +511,10 @@ final class PbsHighlightImports {
                             Map.copyOf(paths),
                             Map.of(),
                             Map.copyOf(exports),
-                            !invalid.isEmpty()));
+                            moduleIndex.incomplete));
             return result;
         }
-        var dependencies =
-                PbsHighlightDependencyIndex.build(
-                        units, bound, importBindings, ambiguousNames, check);
+        var dependencies = moduleIndex.dependencies(check);
         var indexes = dependencies.indexes();
         var owners = dependencies.owners();
         var roots = new HashSet<Span>();
@@ -521,7 +597,7 @@ final class PbsHighlightImports {
                             Map.copyOf(paths),
                             Map.copyOf(selected),
                             Map.copyOf(exports),
-                            !invalid.isEmpty()));
+                            moduleIndex.incomplete));
             return result;
         }
         var sourceBindings = new HashMap<String, List<PbsAst.TopDecl>>();
@@ -548,8 +624,8 @@ final class PbsHighlightImports {
                         Map.copyOf(paths),
                         Map.copyOf(selected),
                         Map.copyOf(exports),
-                        !invalid.isEmpty()));
-        if (completion || signatureHelp) return result;
+                        moduleIndex.incomplete));
+        if (completion || signatureHelp || purpose == Purpose.HIERARCHY) return result;
         var members = new HashMap<Span, PbsSemanticKind>();
         var memberNames = new HashSet<String>();
         for (var declaration : supplemental) {

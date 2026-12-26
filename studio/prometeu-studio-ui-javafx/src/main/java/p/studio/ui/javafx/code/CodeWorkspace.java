@@ -1112,6 +1112,7 @@ public final class CodeWorkspace extends BorderPane {
                         structureItem("goToLine", canvas::goToLine),
                         structureItem("fileSymbols", this::openFileSymbols),
                         structureItem("documentLinks", canvas::showDocumentLinks, DOCUMENT_LINKS),
+                        structureItem("callHierarchy", canvas::showCallHierarchy),
                         new javafx.scene.control.SeparatorMenuItem(),
                         foldCurrent,
                         unfoldCurrent,

@@ -20,9 +20,6 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import javafx.util.Duration;
 import org.fxmisc.richtext.CodeArea;
-import p.studio.api.project.ProjectSourceReader;
-import p.studio.api.session.Position;
-import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightContext;
 import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
@@ -34,14 +31,6 @@ import p.studio.language.api.LanguageProvider;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeDocumentLinks implements AutoCloseable {
-    record Input(
-            CodeArea area,
-            ProjectDocuments.Document revision,
-            ProjectSourceReader.Request request,
-            String language,
-            String text,
-            boolean manual) {}
-
     record Entry(
             int start,
             int end,
@@ -60,14 +49,14 @@ final class CodeDocumentLinks implements AutoCloseable {
             List<Entry> entries,
             DeclarationStatus status) {}
 
-    private final Supplier<Input> source;
+    private final Supplier<CodeConsultationInput> source;
     private final CodeNavigation navigation;
     private final AppearanceContext appearance;
     private final PauseTransition debounce = new PauseTransition(Duration.millis(120));
     private LanguageCatalog catalog = new LanguageCatalog(List.of());
     private Executor executor;
     private CodeHighlightContext context;
-    private Input active;
+    private CodeConsultationInput active;
     private AtomicBoolean cancelled = new AtomicBoolean(true);
     private Result published;
     private Dialog<Entry> dialog;
@@ -77,7 +66,9 @@ final class CodeDocumentLinks implements AutoCloseable {
     private boolean closed;
 
     CodeDocumentLinks(
-            Supplier<Input> source, CodeNavigation navigation, AppearanceContext appearance) {
+            Supplier<CodeConsultationInput> source,
+            CodeNavigation navigation,
+            AppearanceContext appearance) {
         this.source = source;
         this.navigation = navigation;
         this.appearance = appearance;
@@ -109,7 +100,7 @@ final class CodeDocumentLinks implements AutoCloseable {
     }
 
     void refresh() {
-        Input next = closed ? null : source.get();
+        CodeConsultationInput next = closed ? null : source.get();
         if (Objects.equals(active, next)) return;
         clear();
         active = next;
@@ -121,7 +112,7 @@ final class CodeDocumentLinks implements AutoCloseable {
         }
     }
 
-    private DocumentLinksLanguage language(Input input) {
+    private DocumentLinksLanguage language(CodeConsultationInput input) {
         return catalog.find(input.language()).flatMap(LanguageProvider::documentLinks).orElse(null);
     }
 
@@ -169,19 +160,16 @@ final class CodeDocumentLinks implements AutoCloseable {
     }
 
     static Result resolve(
-            Input input,
+            CodeConsultationInput input,
             CodeHighlightContext bridge,
             DocumentLinksLanguage language,
             AtomicBoolean token) {
-        var captured =
-                input.revision() == null
-                        ? bridge.captureInstalled(input.request(), token::get)
-                        : bridge.capture(input.revision(), token::get);
+        var captured = input.capture(bridge, token::get);
         if (captured.isEmpty() || token.get()) return null;
         var snapshot = captured.orElseThrow();
         var view = bridge.view(snapshot).orElse(null);
         String raw = snapshot.document().text();
-        if (view == null || !input.text().equals(normalize(raw))) return null;
+        if (view == null || !input.text().equals(CodeConsultationInput.normalize(raw))) return null;
         var result = language.resolve(snapshot, token::get);
         var state = result.status();
         var entries = new ArrayList<Entry>();
@@ -227,12 +215,6 @@ final class CodeDocumentLinks implements AutoCloseable {
         }
         if (token.get() || !bridge.isCurrentOnDisk(snapshot, token::get)) return null;
         return new Result(snapshot, view, List.copyOf(entries), state);
-    }
-
-    private static String normalize(String text) {
-        return (text.startsWith("\ufeff") ? text.substring(1) : text)
-                .replace("\r\n", "\n")
-                .replace('\r', '\n');
     }
 
     private static List<CodeMarkup.Span> styles(List<Entry> entries) {
@@ -341,53 +323,13 @@ final class CodeDocumentLinks implements AutoCloseable {
         var input = active;
         var result = published;
         var bridge = context;
-        navigation.visitDocumentLink(
+        navigation.visitCapturedTarget(
                 entry.target(),
-                new CodeNavigation.DefinitionQuery() {
-                    @Override
-                    public boolean current() {
-                        return bridge == context
-                                && input.equals(source.get())
-                                && bridge.isCurrent(result.snapshot());
-                    }
-
-                    @Override
-                    public boolean currentAfterOpening(
-                            String sourceId, ProjectDocuments.Document opened) {
-                        return bridge == context
-                                && input.equals(source.get())
-                                && entry.target().id().equals(sourceId)
-                                && bridge.currentAfterOpening(
-                                        result.view(), entry.source(), opened);
-                    }
-
-                    @Override
-                    public boolean accepts(String sourceId, ProjectSourceReader.Snapshot opened) {
-                        if (!entry.target().id().equals(sourceId)) return false;
-                        var revision = entry.source().revision();
-                        return revision.isPresent()
-                                ? revision.equals(opened.revision())
-                                : entry.source().fileVersion().isPresent();
-                    }
-
-                    @Override
-                    public java.util.concurrent.CompletionStage<DefinitionResult> resolve(
-                            Position position, java.util.function.BooleanSupplier token) {
-                        return CompletableFuture.completedFuture(
-                                verifyVisit(bridge, result.snapshot(), entry.target(), token));
-                    }
-                });
-    }
-
-    static DefinitionResult verifyVisit(
-            CodeHighlightContext bridge,
-            HighlightSnapshot snapshot,
-            DefinitionTarget target,
-            java.util.function.BooleanSupplier cancelled) {
-        if (cancelled.getAsBoolean()
-                || !bridge.isCurrentOnDisk(snapshot, cancelled)
-                || cancelled.getAsBoolean()) return new DefinitionResult(DefinitionStatus.STALE);
-        return new DefinitionResult(DefinitionStatus.FOUND, List.of(target));
+                entry.source(),
+                bridge,
+                result.snapshot(),
+                result.view(),
+                () -> bridge == context && input.equals(source.get()));
     }
 
     private void closeContext() {

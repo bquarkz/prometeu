@@ -35,7 +35,10 @@ import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.SourceRevision;
 import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
+import p.studio.api.session.ProjectHighlightSource;
+import p.studio.api.session.ProjectHighlightView;
 import p.studio.language.api.DeclarationTarget;
+import p.studio.language.api.HighlightSnapshot;
 import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
@@ -516,7 +519,7 @@ final class CodeNavigation {
         volatile CompletableFuture<DefinitionResult> response;
         boolean choosing;
         boolean verifyConsultation;
-        boolean documentLink;
+        boolean capturedVisit;
         boolean fromInspector;
         boolean rebased;
         ReferenceRequest referenceOwner;
@@ -955,14 +958,75 @@ final class CodeNavigation {
         visit(next, target);
     }
 
-    void visitDocumentLink(DefinitionTarget target, DefinitionQuery query) {
+    void visitCapturedTarget(
+            DefinitionTarget target,
+            ProjectHighlightSource source,
+            CodeHighlightContext bridge,
+            HighlightSnapshot snapshot,
+            ProjectHighlightView view,
+            BooleanSupplier contextCurrent) {
+        visitCaptured(
+                target,
+                capturedTargetQuery(target, source, bridge, snapshot, view, contextCurrent));
+    }
+
+    static DefinitionQuery capturedTargetQuery(
+            DefinitionTarget target,
+            ProjectHighlightSource source,
+            CodeHighlightContext bridge,
+            HighlightSnapshot snapshot,
+            ProjectHighlightView view,
+            BooleanSupplier contextCurrent) {
+        return new DefinitionQuery() {
+            @Override
+            public boolean current() {
+                return contextCurrent.getAsBoolean() && bridge.isCurrent(snapshot);
+            }
+
+            @Override
+            public boolean currentAfterOpening(String sourceId, ProjectDocuments.Document opened) {
+                return contextCurrent.getAsBoolean()
+                        && target.id().equals(sourceId)
+                        && bridge.currentAfterOpening(view, source, opened);
+            }
+
+            @Override
+            public boolean accepts(String sourceId, ProjectSourceReader.Snapshot opened) {
+                if (!target.id().equals(sourceId)) return false;
+                var revision = source.revision();
+                return revision.isPresent()
+                        ? revision.equals(opened.revision())
+                        : source.fileVersion().isPresent();
+            }
+
+            @Override
+            public CompletionStage<DefinitionResult> resolve(
+                    Position position, BooleanSupplier token) {
+                return CompletableFuture.completedFuture(
+                        verifyCapturedVisit(bridge, snapshot, target, token));
+            }
+        };
+    }
+
+    static DefinitionResult verifyCapturedVisit(
+            CodeHighlightContext bridge,
+            HighlightSnapshot snapshot,
+            DefinitionTarget target,
+            BooleanSupplier cancelled) {
+        if (cancelled.getAsBoolean()
+                || !bridge.isCurrentOnDisk(snapshot, cancelled)
+                || cancelled.getAsBoolean()) return new DefinitionResult(DefinitionStatus.STALE);
+        return new DefinitionResult(DefinitionStatus.FOUND, List.of(target));
+    }
+
+    private void visitCaptured(DefinitionTarget target, DefinitionQuery query) {
         cancel();
         if (!visible
                 || executor == null
                 || !readOnlyHistoryAllowed.getAsBoolean()
                 || !query.current()) return;
         var next = new Pending(active.get(), null, null);
-        next.documentLink = true;
+        next.capturedVisit = true;
         next.verifyConsultation = true;
         next.operation = query;
         resolve(next, cancelled -> query.resolve(target.start(), cancelled));
@@ -1286,7 +1350,7 @@ final class CodeNavigation {
                 && !request.cancelled
                 && visible
                 && (allowed.getAsBoolean()
-                        || request.documentLink && readOnlyHistoryAllowed.getAsBoolean())
+                        || request.capturedVisit && readOnlyHistoryAllowed.getAsBoolean())
                 && validOperation
                 && validHistory
                 && active.get() == request.origin

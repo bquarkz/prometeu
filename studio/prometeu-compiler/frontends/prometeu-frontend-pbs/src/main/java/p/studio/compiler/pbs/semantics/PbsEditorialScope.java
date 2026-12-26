@@ -284,6 +284,7 @@ final class PbsEditorialScope {
             if (!PbsGenericInstantiation.parameters(d).isEmpty()) declarations.add(d);
         declarations.addAll(semanticAst.topDecls().asList());
         for (final var topDecl : declarations) {
+            if (!topDecl.span().getFileId().equals(ast.span().getFileId())) continue;
             if (topDecl instanceof PbsAst.FunctionDecl functionDecl
                     && functionDecl.span().contains(offset)) {
                 return new CallableFrame(

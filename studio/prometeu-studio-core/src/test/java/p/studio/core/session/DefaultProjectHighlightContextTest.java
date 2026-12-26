@@ -24,6 +24,8 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import p.studio.api.project.*;
 import p.studio.api.project.ProjectGroupCoordinates;
 import p.studio.api.project.SourceRevision;
@@ -167,11 +169,12 @@ final class DefaultProjectHighlightContextTest {
         }
     }
 
-    @Test
-    void unreadableSurfaceStillPreventsConfirmingAnotherSurfaceAtThoseCoordinates(
-            @TempDir Path root) throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void distinguishesUnreadableSourcesFromMissingDocumentation(
+            boolean omitSource, @TempDir Path root) throws Exception {
         var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
-        for (String id : List.of("project-duplicate", "project-unique"))
+        for (String id : List.of("project-duplicate", "project-unique", "missing-project"))
             Files.writeString(root.resolve(id), "");
         var coordinates = new ProjectGroupCoordinates("game", List.of("math"));
         var unique = new ProjectGroupCoordinates("game", List.of("color"));
@@ -235,7 +238,8 @@ final class DefaultProjectHighlightContextTest {
                                                     .sourceId()
                                             : ((ProjectSourceReader.SolutionSource) request)
                                                     .sourceId();
-                            if (id.startsWith("missing-"))
+                            if (id.equals("missing-docs")
+                                    || omitSource && id.startsWith("missing-"))
                                 return new ProjectSourceReader.Problem(
                                         ProjectSourceReader.Issue.READ_FAILED);
                             return new ProjectSourceReader.Snapshot(
@@ -297,18 +301,13 @@ final class DefaultProjectHighlightContextTest {
                                     Collectors.toMap(
                                             source -> source.sourceId().orElseThrow(),
                                             source -> source));
-            assertEquals(
-                    Set.of(
-                            "local:project-duplicate",
-                            "local:project-unique",
-                            "installed-duplicate",
-                            "installed-unique"),
-                    moduleSources.keySet());
+            assertEquals(omitSource ? 4 : 6, moduleSources.size());
             assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("local:project-duplicate")));
             assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("installed-duplicate")));
             assertTrue(view.moduleSurfaceConfirmed(moduleSources.get("local:project-unique")));
             assertTrue(view.moduleSurfaceConfirmed(moduleSources.get("installed-unique")));
             assertFalse(view.availability().complete());
+            assertEquals(!omitSource, view.availability().sourceInventoryComplete());
         }
     }
 

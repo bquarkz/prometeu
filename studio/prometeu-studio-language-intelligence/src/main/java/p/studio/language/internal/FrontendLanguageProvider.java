@@ -168,6 +168,19 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         return signatureHelp.map(FrontendSignatureHelpLanguage::new);
     }
 
+    private Optional<p.studio.language.api.CallHierarchyLanguage> callHierarchy = Optional.empty();
+
+    public FrontendLanguageProvider withCallHierarchy(
+            Optional<p.studio.compiler.services.FrontendCallHierarchyProvider> provider) {
+        this.callHierarchy = provider.map(FrontendCallHierarchyLanguage::new);
+        return this;
+    }
+
+    @Override
+    public Optional<p.studio.language.api.CallHierarchyLanguage> callHierarchy() {
+        return callHierarchy;
+    }
+
     private Optional<DocumentLinksLanguage> documentLinks = Optional.empty();
 
     public FrontendLanguageProvider withDocumentLinks(

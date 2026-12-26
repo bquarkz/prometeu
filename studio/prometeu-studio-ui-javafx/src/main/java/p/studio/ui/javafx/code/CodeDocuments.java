@@ -164,6 +164,7 @@ final class CodeDocuments extends BorderPane {
         completion.setLanguageCatalog(catalog);
         hover.catalog(catalog);
         documentLinks.catalog(catalog);
+        callHierarchy.catalog(catalog);
         signatureHelp.catalog(catalog);
         foldingAnalysis.catalog(catalog);
         structuralSelection.catalog(catalog);
@@ -172,6 +173,7 @@ final class CodeDocuments extends BorderPane {
     private final CodeCompletion completion;
     private final CodeHover hover;
     private final CodeDocumentLinks documentLinks;
+    private final CodeCallHierarchy callHierarchy;
     private final CodeFoldingAnalysis foldingAnalysis = new CodeFoldingAnalysis(this::foldingInput);
     private final ReadOnlyBooleanWrapper canFold = new ReadOnlyBooleanWrapper();
     private final ReadOnlyBooleanWrapper canUnfold = new ReadOnlyBooleanWrapper();
@@ -393,7 +395,8 @@ final class CodeDocuments extends BorderPane {
                         this::navigationNotice,
                         this::showNavigationLocation);
         navigation.allowed(this::manualEditingAllowed);
-        documentLinks = new CodeDocumentLinks(this::documentLinksInput, navigation, appearance);
+        documentLinks = new CodeDocumentLinks(this::consultationInput, navigation, appearance);
+        callHierarchy = new CodeCallHierarchy(this::consultationInput, navigation, appearance);
         navigation.readOnlyHistoryAllowed(() -> structureReady(activeNavigationEditor()));
         navigation.onReferencesRefresh((document, position) -> {
             if (document instanceof Editor editor) editor.findReferences(position);
@@ -1090,6 +1093,7 @@ final class CodeDocuments extends BorderPane {
         completion.configure(executor);
         hover.configure(executor);
         documentLinks.configure(executor);
+        callHierarchy.configure(executor);
         signatureHelp.configure(executor);
         foldingAnalysis.executor(executor);
         structuralSelection.executor(executor);
@@ -1372,7 +1376,11 @@ final class CodeDocuments extends BorderPane {
         documentLinks.open(navigationDialogOwner);
     }
 
-    private CodeDocumentLinks.Input documentLinksInput() {
+    void showCallHierarchy() {
+        callHierarchy.open(navigationDialogOwner);
+    }
+
+    private CodeConsultationInput consultationInput() {
         var editor = activeNavigationEditor();
         if (!structureReady(editor)
                 || editor.installedUnavailable
@@ -1384,7 +1392,7 @@ final class CodeDocuments extends BorderPane {
                 ? !(request instanceof ProjectSourceReader.InstalledSource)
                 : !revision.available() || !revision.bound() || !revision.text().equals(text))
             return null;
-        return new CodeDocumentLinks.Input(
+        return new CodeConsultationInput(
                 editor.area,
                 revision,
                 request,
@@ -1436,6 +1444,7 @@ final class CodeDocuments extends BorderPane {
 
     private void invalidateStructure() {
         documentLinks.refresh();
+        callHierarchy.refresh();
         foldingAnalysis.refresh();
         refreshFoldingCommands();
         structureGeneration++;
@@ -1445,6 +1454,7 @@ final class CodeDocuments extends BorderPane {
 
     private void refreshStructure() {
         documentLinks.refresh();
+        callHierarchy.refresh();
         structuralSelection.changed();
         foldingAnalysis.refresh();
         refreshFoldingCommands();
@@ -1675,6 +1685,7 @@ final class CodeDocuments extends BorderPane {
 
     void projectFilesChanged() {
         documentLinks.invalidate();
+        callHierarchy.invalidate();
         hover.dismiss();
         signatureHelp.dismiss();
         clearStructure();
@@ -1785,6 +1796,7 @@ final class CodeDocuments extends BorderPane {
         completion.configureHighlightContext(context);
         hover.context(context);
         documentLinks.context(context);
+        callHierarchy.context(context);
         signatureHelp.context(context);
         editors.values().forEach(editor -> editor.folding.invalidate(false));
         foldingAnalysis.context(context);
@@ -3445,6 +3457,7 @@ final class CodeDocuments extends BorderPane {
         completion.close();
         hover.close();
         documentLinks.close();
+        callHierarchy.close();
         signatureHelp.close();
         recognition.close();
         editors.clear();

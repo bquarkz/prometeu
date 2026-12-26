@@ -45,6 +45,7 @@ import p.studio.api.session.EditorPalette;
 import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightContext;
+import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.api.session.ProjectTextChange;
 import p.studio.api.session.Severity;
@@ -1254,11 +1255,14 @@ final class CodeLanguagePresentation {
             int from,
             int to,
             String label) {
-        var source = bridge.source(view, key);
-        if (source.isEmpty()
-                || source.get().request().isEmpty()
-                || source.get().sourceId().isEmpty()) return null;
-        var item = source.orElseThrow();
+        return bridge.source(view, key)
+                .map(item -> referenceTarget(item, from, to, label))
+                .orElse(null);
+    }
+
+    static DefinitionTarget referenceTarget(
+            ProjectHighlightSource item, int from, int to, String label) {
+        if (item.request().isEmpty() || item.sourceId().isEmpty()) return null;
         var text = item.text();
         int startOffset = navigationOffset(text, from);
         int endOffset = navigationOffset(text, to);

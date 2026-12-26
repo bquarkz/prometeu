@@ -6,6 +6,7 @@ import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.models.FrontendSpec;
 import p.studio.compiler.pbs.PbsArenaBehaviours;
 import p.studio.compiler.pbs.PbsArenaRomAuthoring;
+import p.studio.compiler.services.FrontendCallHierarchyProvider;
 import p.studio.compiler.services.FrontendDocumentLinksProvider;
 import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
@@ -125,6 +126,11 @@ public final class PbsFrontendProvider implements FrontendProvider {
     @Override
     public Optional<FrontendDocumentSymbolsProvider> documentSymbolsProvider() {
         return Optional.of(PbsFrontendStructure::symbols);
+    }
+
+    @Override
+    public Optional<FrontendCallHierarchyProvider> callHierarchyProvider() {
+        return Optional.of(new PbsFrontendCallHierarchyProvider());
     }
 
     @Override

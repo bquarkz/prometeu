@@ -307,6 +307,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 }
             }
             boolean incomplete = false;
+            boolean installedSourcesComplete = true;
             boolean installedDegraded =
                     versions.containsKey("installed") && versions.get("installed").degraded();
             for (var root : catalogue.roots()) {
@@ -368,6 +369,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                             missing.add(source.id());
                         }
                     }
+                installedSourcesComplete &= !familyIncomplete;
                 for (var module : root.modules()) {
                     for (var resource : module.resources()) {
                         var read = installedReads.get(resource.id());
@@ -393,7 +395,12 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 if (familyIncomplete) incomplete = true;
                 sources.putAll(familySources);
             }
-            var availability = new ProjectHighlightAvailability(projectComplete, families, missing);
+            var availability =
+                    new ProjectHighlightAvailability(
+                            projectComplete,
+                            families,
+                            missing,
+                            projectComplete && solutionEnumerated && installedSourcesComplete);
             var moduleInventory =
                     new ProjectHighlightModuleInventory(
                             solutionEnumerated, enumeratedFamilies, expectedSurfaces);

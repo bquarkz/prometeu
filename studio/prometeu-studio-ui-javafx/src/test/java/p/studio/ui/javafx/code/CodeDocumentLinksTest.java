@@ -68,7 +68,7 @@ class CodeDocumentLinksTest {
         try (var bridge =
                 new CodeHighlightContext(
                         context(revision, origin, destination, () -> true), () -> {})) {
-            var input = new CodeDocumentLinks.Input(null, revision, request, "pbs", text, true);
+            var input = new CodeConsultationInput(null, revision, request, "pbs", text, true);
             var target =
                     new DeclarationTarget(
                             destination.path(), 0, 0, "math", DeclarationTargetKind.DECLARATION);
@@ -161,7 +161,7 @@ class CodeDocumentLinksTest {
             try {
                 var response =
                         executor.submit(() ->
-                                CodeDocumentLinks.verifyVisit(
+                                CodeNavigation.verifyCapturedVisit(
                                         bridge, snapshot, target, cancelled::get));
                 assertTrue(entered.await(5, TimeUnit.SECONDS));
                 cancelled.set(true);
@@ -174,7 +174,7 @@ class CodeDocumentLinksTest {
         }
     }
 
-    private static ProjectHighlightContext context(
+    static ProjectHighlightContext context(
             ProjectDocuments.Document revision,
             ProjectHighlightSource origin,
             ProjectHighlightSource destination,

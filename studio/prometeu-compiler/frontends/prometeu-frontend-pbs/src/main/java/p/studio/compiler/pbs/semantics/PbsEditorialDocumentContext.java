@@ -535,6 +535,15 @@ final class PbsEditorialDocumentContext {
 
     Optional<PbsEditorialSignatureHelp> signatureHelpAt(
             int offset, PbsSourceBindings sourceBindings, boolean[] incomplete, int[] callRange) {
+        return signatureHelpAt(offset, sourceBindings, incomplete, callRange, false);
+    }
+
+    Optional<PbsEditorialSignatureHelp> signatureHelpAt(
+            int offset,
+            PbsSourceBindings sourceBindings,
+            boolean[] incomplete,
+            int[] callRange,
+            boolean constructorIdentity) {
         if (sourceBindings != null) applySourceBindings(sourceBindings);
         check.run();
         final var argument =
@@ -553,7 +562,13 @@ final class PbsEditorialDocumentContext {
         callRange[1] = callArguments.endOfCall(callRange[0]);
         final var scopeState = editorialScope.scopeStateAt(offset);
         final var signatures =
-                callSignatures(callSite, argument, scopeState, incomplete, sourceBindings);
+                callSignatures(
+                        callSite,
+                        argument,
+                        scopeState,
+                        incomplete,
+                        sourceBindings,
+                        constructorIdentity);
         if (signatures.isEmpty()) {
             return Optional.empty();
         }
@@ -850,57 +865,40 @@ final class PbsEditorialDocumentContext {
         return resolveSymbolDefinition(token.lexeme(), tokenIndex, scopeState, offset);
     }
 
+    List<PbsEditorialLocation> confirmedCallAt(int offset) {
+        if (lexical.identifierTokenIndexAt(offset) == null) return List.of();
+        var result = selectedCallAt(offset, editorialScope.scopeStateAt(offset), false);
+        return result == null ? List.of() : result;
+    }
+
     private List<PbsEditorialLocation> selectedCallAt(
             int offset, ScopeState scopeState, boolean includeAmbiguousCandidates) {
-        var calls = new ArrayList<PbsAst.Expression>();
-        var tokenEnd = lexical.token(lexical.identifierTokenIndexAt(offset)).end();
-        var expectedTypes = new ArrayList<TypeView>();
-        var returned = new ArrayList<Span>();
-        var containingStatements = new ArrayList<PbsAst.Statement>();
-        new PbsAstRewriter() {
-            @Override
-            public PbsAst.Statement statement(PbsAst.Statement statement) {
-                if (statement.span().contains(offset)) containingStatements.add(statement);
-                if (statement instanceof PbsAst.ReturnStatement r && r.value() != null)
-                    returned.add(r.value().span());
-                return super.statement(statement);
-            }
-
-            @Override
-            public PbsAst.Expression expression(PbsAst.Expression e, PbsAst.TypeRef expected) {
-                check.run();
-                if (e instanceof PbsAst.CallExpr call && call.callee().span().getEnd() == tokenEnd
-                        || e instanceof PbsAst.ApplyExpr apply
-                                && apply.callee().span().getEnd() == tokenEnd) {
-                    calls.add(e);
-                    expectedTypes.add(expected == null ? null : model.typeFrom(expected));
-                }
-                return super.expression(e, expected);
-            }
-        }.file(semanticAst);
-        if (calls.isEmpty()) return null;
-        var call = calls.getLast();
+        var token = lexical.token(lexical.identifierTokenIndexAt(offset));
+        var index = callSyntax();
+        var syntax = index.projectedByStart().get((long) token.start());
+        if (syntax == null) syntax = index.byEnd().get((long) token.end());
+        if (syntax == null) return null;
+        var call = syntax.call();
+        var targetSpan = syntax.callee().span();
         var selected = new ArrayList<Span>();
-        var expected = expectedTypes.getLast();
+        var expected = syntax.expected() == null ? null : model.typeFrom(syntax.expected());
         if (expected == null
-                && returned.stream()
-                        .anyMatch(span ->
-                                span.getStart() == call.span().getStart()
-                                        && span.getEnd() == call.span().getEnd()))
-            expected = scopeState.returnType();
+                && syntax.statement() instanceof PbsAst.ReturnStatement returned
+                && returned.value() != null
+                && returned.value().span().equals(call.span())) expected = scopeState.returnType();
         model.callableSelection =
                 (callee, declaration) -> {
-                    if (callee.contains(offset) && callee.getEnd() == tokenEnd)
+                    if (callee.equals(targetSpan) && callee.contains(offset))
                         selected.add(declaration);
                 };
         if (includeAmbiguousCandidates)
             model.callableAmbiguity =
                     (callee, declarations) -> {
-                        if (callee.contains(offset) && callee.getEnd() == tokenEnd)
+                        if (callee.equals(targetSpan) && callee.contains(offset))
                             selected.addAll(declarations);
                     };
         try {
-            if (!containingStatements.isEmpty()) {
+            if (syntax.statement() != null) {
                 var assignmentAnalyzer =
                         new PbsFlowAssignmentAnalyzer(
                                 typeOps, expressionAnalyzer, editorialScope::analyzeNestedBlock);
@@ -918,7 +916,7 @@ final class PbsEditorialDocumentContext {
                                 scopeState.receiverType(),
                                 model,
                                 DiagnosticSink.empty());
-                statementAnalyzer.analyzeStatement(containingStatements.getLast(), body);
+                statementAnalyzer.analyzeStatement(syntax.statement(), body);
             } else {
                 editorialScope.analyzeExpressionType(
                         call,
@@ -936,6 +934,57 @@ final class PbsEditorialDocumentContext {
         return distinct.size() == 1 || includeAmbiguousCandidates && distinct.size() > 1
                 ? distinct.stream().flatMap(span -> locations(span).stream()).toList()
                 : List.of();
+    }
+
+    private record CallSyntax(
+            PbsAst.Expression call,
+            PbsAst.Expression callee,
+            PbsAst.TypeRef expected,
+            PbsAst.Statement statement) {}
+
+    private record CallSyntaxIndex(
+            Map<Long, CallSyntax> byEnd, Map<Long, CallSyntax> projectedByStart) {}
+
+    private CallSyntaxIndex indexedCalls;
+
+    private CallSyntaxIndex callSyntax() {
+        if (indexedCalls != null) return indexedCalls;
+        var byEnd = new HashMap<Long, CallSyntax>();
+        var projectedByStart = new HashMap<Long, CallSyntax>();
+        var statements = new ArrayDeque<PbsAst.Statement>();
+        new PbsAstRewriter() {
+            @Override
+            public PbsAst.Statement statement(PbsAst.Statement statement) {
+                statements.push(statement);
+                try {
+                    return super.statement(statement);
+                } finally {
+                    statements.pop();
+                }
+            }
+
+            @Override
+            public PbsAst.Expression expression(
+                    PbsAst.Expression expression, PbsAst.TypeRef expected) {
+                check.run();
+                var callee =
+                        switch (expression) {
+                            case PbsAst.CallExpr call -> call.callee();
+                            case PbsAst.ApplyExpr apply -> apply.callee();
+                            case null, default -> null;
+                        };
+                if (callee != null && callee.span().getFileId().equals(ast.span().getFileId())) {
+                    var item = new CallSyntax(expression, callee, expected, statements.peek());
+                    byEnd.put(callee.span().getEnd(), item);
+                    if (callee instanceof PbsAst.IdentifierExpr
+                            && genericResolutions.containsKey(callee.span()))
+                        projectedByStart.put(callee.span().getStart(), item);
+                }
+                return super.expression(expression, expected);
+            }
+        }.file(semanticAst);
+        indexedCalls = new CallSyntaxIndex(Map.copyOf(byEnd), Map.copyOf(projectedByStart));
+        return indexedCalls;
     }
 
     private Optional<PbsEditorialResolvedSymbol> genericHover(String name, long offset) {
@@ -1105,7 +1154,8 @@ final class PbsEditorialDocumentContext {
             ArgumentSite argument,
             ScopeState scopeState,
             boolean[] incomplete,
-            PbsSourceBindings capturedBindings) {
+            PbsSourceBindings capturedBindings,
+            boolean constructorIdentity) {
         return switch (callSite.kind()) {
             case FUNCTION -> {
                 if (capturedBindings != null
@@ -1138,7 +1188,7 @@ final class PbsEditorialDocumentContext {
             }
             case CONSTRUCTOR, NAMED_CONSTRUCTOR, UNRESOLVED_GENERIC_CONSTRUCTOR ->
                     resolveConstructorCallSignatures(
-                            callSite, argument, incomplete, capturedBindings);
+                            callSite, argument, incomplete, capturedBindings, constructorIdentity);
         };
     }
 
@@ -1209,7 +1259,8 @@ final class PbsEditorialDocumentContext {
             CallSite site,
             ArgumentSite argument,
             boolean[] incomplete,
-            PbsSourceBindings capturedBindings) {
+            PbsSourceBindings capturedBindings,
+            boolean constructorIdentity) {
         var writtenType = writtenConstructorType(site, argument);
         if (capturedBindings != null
                 && capturedBindings.suppressedTypeImports().contains(writtenType)) {
@@ -1250,11 +1301,14 @@ final class PbsEditorialDocumentContext {
                         : struct.applicationOrigin().display();
         return struct.ctors().stream()
                 .filter(ctor -> ctor.name().equals(site.constructorName()))
-                .map(ctor ->
-                        presentation.withConstructorDocumentation(
-                                presentation.signatureFromCtor(
-                                        display + "." + site.constructorName(), ctor),
-                                struct))
+                .map(ctor -> {
+                    var signature =
+                            presentation.signatureFromCtor(
+                                    display + "." + site.constructorName(), ctor);
+                    return constructorIdentity
+                            ? signature.withResource("", ctor.span())
+                            : presentation.withConstructorDocumentation(signature, struct);
+                })
                 .distinct()
                 .toList();
     }
@@ -1328,7 +1382,7 @@ final class PbsEditorialDocumentContext {
         var incomplete = new boolean[1];
         var call = callSite(argument);
         if (call == null) return ArgumentExpectation.UNKNOWN;
-        var signatures = callSignatures(call, argument, scope, incomplete, null);
+        var signatures = callSignatures(call, argument, scope, incomplete, null, false);
         if (incomplete[0] || signatures.isEmpty()) return ArgumentExpectation.UNKNOWN;
 
         int callOpen = open.start();

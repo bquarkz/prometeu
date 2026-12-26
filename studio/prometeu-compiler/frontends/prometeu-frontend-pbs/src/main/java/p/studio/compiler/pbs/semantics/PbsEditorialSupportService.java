@@ -165,6 +165,20 @@ public final class PbsEditorialSupportService {
         };
     }
 
+    /** Identifies only semantically selected callees, without reference lookup fallback. */
+    public IntFunction<List<PbsEditorialLocation>> confirmedCalls(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        final var context =
+                new PbsEditorialDocumentContext(
+                        sourceText, ast, supplemental, FESurfaceContext.empty(), check);
+        context.applySourceBindings(sourceBindings);
+        return context::confirmedCallAt;
+    }
+
     /** Builds one bound document context for repeated reference identity lookups. */
     public IntFunction<List<PbsEditorialLocation>> referenceDefinitions(
             String sourceText,
@@ -428,6 +442,21 @@ public final class PbsEditorialSupportService {
                 new PbsEditorialDocumentContext(
                         sourceText, ast, supplementalTopDecls, feSurfaceContext, check);
         return context.signatureHelpAt(offset, sourceBindings, incomplete, callRange);
+    }
+
+    public IntFunction<Optional<PbsEditorialSignatureHelp>> constructorCandidates(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplemental,
+            Runnable check,
+            PbsSourceBindings sourceBindings,
+            boolean[] incomplete,
+            int[] range) {
+        final var context =
+                new PbsEditorialDocumentContext(
+                        sourceText, ast, supplemental, FESurfaceContext.empty(), check);
+        context.applySourceBindings(sourceBindings);
+        return offset -> context.signatureHelpAt(offset, sourceBindings, incomplete, range, true);
     }
 
     private PbsEditorialDocumentContext buildContext(

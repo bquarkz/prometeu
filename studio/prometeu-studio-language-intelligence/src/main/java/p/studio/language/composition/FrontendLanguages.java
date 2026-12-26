@@ -2,6 +2,7 @@ package p.studio.language.composition;
 
 import java.util.Optional;
 import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendCallHierarchyProvider;
 import p.studio.compiler.services.FrontendCompletionProvider;
 import p.studio.compiler.services.FrontendDeclarationProvider;
 import p.studio.compiler.services.FrontendDiagnosticProvider;
@@ -284,6 +285,44 @@ public final class FrontendLanguages {
             Optional<FrontendFoldingProvider> folding,
             Optional<FrontendStructuralSelectionProvider> selection,
             Optional<FrontendDocumentLinksProvider> documentLinks) {
+        return provider(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions,
+                references,
+                rename,
+                hover,
+                signatureHelp,
+                symbols,
+                folding,
+                selection,
+                documentLinks,
+                Optional.empty());
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner,
+            Optional<FrontendDeclarationProvider> declarations,
+            Optional<FrontendCompletionProvider> completions,
+            Optional<FrontendUsagesProvider> references,
+            Optional<FrontendRenameProvider> rename,
+            Optional<FrontendHoverProvider> hover,
+            Optional<FrontendSignatureHelpProvider> signatureHelp,
+            Optional<FrontendDocumentSymbolsProvider> symbols,
+            Optional<FrontendFoldingProvider> folding,
+            Optional<FrontendStructuralSelectionProvider> selection,
+            Optional<FrontendDocumentLinksProvider> documentLinks,
+            Optional<FrontendCallHierarchyProvider> callHierarchy) {
         return new FrontendLanguageProvider(
                         id,
                         scanner,
@@ -299,6 +338,7 @@ public final class FrontendLanguages {
                 .withSignatureHelp(signatureHelp)
                 .withStructure(symbols, folding)
                 .withStructuralSelection(selection)
-                .withDocumentLinks(documentLinks);
+                .withDocumentLinks(documentLinks)
+                .withCallHierarchy(callHierarchy);
     }
 }
