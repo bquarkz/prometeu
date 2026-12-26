@@ -1,4 +1,4 @@
-rootProject.name = 'prometeu-integration-tests'
+rootProject.name = 'integration-tests'
 
 def studioRoot = providers.gradleProperty('studioRoot').getOrElse('../studio')
 includeBuild(studioRoot) {
