@@ -99,4 +99,12 @@ public interface FrontendProvider {
             Path project, List<Path> dependencies, int stdlib, Map<Path, List<Path>> sourceRoots) {
         return authoringResources(project, dependencies, stdlib);
     }
+
+    default Optional<FrontendDocumentSymbolsProvider> documentSymbolsProvider() {
+        return Optional.empty();
+    }
+
+    default Optional<FrontendFoldingProvider> foldingProvider() {
+        return Optional.empty();
+    }
 }

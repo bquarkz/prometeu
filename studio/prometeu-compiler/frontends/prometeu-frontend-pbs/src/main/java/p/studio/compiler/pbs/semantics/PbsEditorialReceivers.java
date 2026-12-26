@@ -40,8 +40,7 @@ final class PbsEditorialReceivers {
         this.check = check;
     }
 
-    TypeView resolveReceiverTypeBeforeDot(
-            final int dotTokenIndex, final ScopeState scopeState) {
+    TypeView resolveReceiverTypeBeforeDot(final int dotTokenIndex, final ScopeState scopeState) {
         final PbsAst.Expression receiver = receiverExpressionBefore(dotTokenIndex);
         if (receiver != null) {
             return editorialScope.analyzeExpressionType(
@@ -115,8 +114,7 @@ final class PbsEditorialReceivers {
         }
         if (start == separatorIndex || depth != 0) return null;
         final var fragment = new ArrayList<PbsToken>();
-        for (int index = start; index < separatorIndex; index++)
-            fragment.add(lexical.token(index));
+        for (int index = start; index < separatorIndex; index++) fragment.add(lexical.token(index));
         final int end = lexical.token(separatorIndex).start();
         fragment.add(new PbsToken(PbsTokenKind.EOF, "", end, end));
         return PbsParser.parseExpression(
@@ -141,7 +139,8 @@ final class PbsEditorialReceivers {
         if (topLevelSymbol != null) {
             return typeForTopDecl(topLevelSymbol.decl());
         }
-        final TopDeclSymbol supplementalSymbol = sourceDeclarations.supplementalSymbols().get(baseName);
+        final TopDeclSymbol supplementalSymbol =
+                sourceDeclarations.supplementalSymbols().get(baseName);
         if (supplementalSymbol != null) {
             return typeForTopDecl(supplementalSymbol.decl());
         }
@@ -151,8 +150,7 @@ final class PbsEditorialReceivers {
         return TypeView.unknown();
     }
 
-    private TypeView resolveChainMemberType(
-            final TypeView receiverType, final String memberName) {
+    private TypeView resolveChainMemberType(final TypeView receiverType, final String memberName) {
         if (receiverType.kind() == Kind.STRUCT) {
             final StructInfo structInfo = model.structInfo(receiverType);
             if (structInfo == null) {

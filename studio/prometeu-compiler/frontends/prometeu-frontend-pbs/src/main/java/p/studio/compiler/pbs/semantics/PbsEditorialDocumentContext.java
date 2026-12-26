@@ -102,7 +102,6 @@ final class PbsEditorialDocumentContext {
     private final PbsEditorialReceivers receivers;
     private final PbsEditorialMembers members;
 
-
     PbsEditorialDocumentContext(
             final String sourceText,
             final PbsAst.File ast,
@@ -123,11 +122,10 @@ final class PbsEditorialDocumentContext {
         this.ast = Objects.requireNonNull(ast, "ast");
         final ArrayList<PbsAst.TopDecl> expandedSupplementals =
                 new ArrayList<>(
-                        supplementalTopDecls == null
-                                ? List.of()
-                                : supplementalTopDecls.asList());
+                        supplementalTopDecls == null ? List.of() : supplementalTopDecls.asList());
         var importedSymbols =
-                PbsEditorialSourceDeclarations.buildImportedSymbols(ast, expandedSupplementals, check);
+                PbsEditorialSourceDeclarations.buildImportedSymbols(
+                        ast, expandedSupplementals, check);
         this.editorialSupplementalTopDecls = ReadOnlyList.wrap(expandedSupplementals);
         this.lexical = new PbsEditorialTokens(this.sourceText, check);
         var fileId = ast.span() == null ? FileId.none() : ast.span().getFileId();
@@ -217,7 +215,13 @@ final class PbsEditorialDocumentContext {
                 new PbsEditorialDeclarationLocations(ast, lexical, editorialScope);
         this.receivers =
                 new PbsEditorialReceivers(
-                        ast, semanticAst, lexical, editorialScope, sourceDeclarations, model, check);
+                        ast,
+                        semanticAst,
+                        lexical,
+                        editorialScope,
+                        sourceDeclarations,
+                        model,
+                        check);
         this.members =
                 new PbsEditorialMembers(
                         ast, declarationLocations, sourceDeclarations, model, presentation, check);
@@ -227,9 +231,7 @@ final class PbsEditorialDocumentContext {
         if (lexical.inCompletionLiteralOrComment(offset)) {
             return new Completion(offset, offset, "", List.of());
         }
-        var route =
-                PbsAssetCompletion.at(
-                        sourceText, offset, feSurfaceContext, model.romModels);
+        var route = PbsAssetCompletion.at(sourceText, offset, feSurfaceContext, model.romModels);
         if (route != null) return route;
         final var word = lexical.completionWord(offset);
         final int start = word == null ? offset : word.start();
@@ -242,8 +244,7 @@ final class PbsEditorialDocumentContext {
                                 0,
                                 offset - start,
                                 StandardCharsets.UTF_8);
-        return new Completion(
-                start, end, prefix, completionCandidates(offset, start, end));
+        return new Completion(start, end, prefix, completionCandidates(offset, start, end));
     }
 
     Completion completionWithBindingsAt(
@@ -264,11 +265,7 @@ final class PbsEditorialDocumentContext {
                                 StandardCharsets.UTF_8);
         var candidates =
                 completionCandidates(
-                        offset,
-                        start,
-                        end,
-                        visible,
-                        allowEmptyGeneralPrefix || !prefix.isEmpty());
+                        offset, start, end, visible, allowEmptyGeneralPrefix || !prefix.isEmpty());
         check.run();
         return new Completion(start, end, prefix, candidates);
     }
@@ -318,12 +315,12 @@ final class PbsEditorialDocumentContext {
                             expected.types(),
                             invocation,
                             (arguments, signatures) ->
-                                    signatureArgumentTypes(arguments, scopeState, signatures, false))
+                                    signatureArgumentTypes(
+                                            arguments, scopeState, signatures, false))
                     : List.of();
         }
         if (previousTokenIndex != null
-                && Set.of("with", "extends")
-                        .contains(lexical.token(previousTokenIndex).lexeme())) {
+                && Set.of("with", "extends").contains(lexical.token(previousTokenIndex).lexeme())) {
             var mixins = new LinkedHashMap<String, PbsEditorialCompletionCandidate>();
             if (visible != null) {
                 for (var entry : model.sourceBindings.declarations().entrySet()) {
@@ -364,8 +361,7 @@ final class PbsEditorialDocumentContext {
         var previous = lexical.token(previousTokenIndex);
         if (previous.kind() == PbsTokenKind.NEW || previous.kind() == PbsTokenKind.AS)
             return candidates;
-        var expected =
-                argumentTypes(argument, scope, previous, replacementStart, replacementEnd);
+        var expected = argumentTypes(argument, scope, previous, replacementStart, replacementEnd);
         return expected.hasSlot()
                 ? argumentCompletion.values(
                         candidates,
@@ -425,8 +421,7 @@ final class PbsEditorialDocumentContext {
         final Integer index = lexical.identifierTokenIndexAt(offset);
         if (index != null) {
             final Integer previous = lexical.previousSignificantTokenIndex(index);
-            if (previous != null
-                    && lexical.token(previous).kind() == PbsTokenKind.DOT) {
+            if (previous != null && lexical.token(previous).kind() == PbsTokenKind.DOT) {
                 var root = receivers.receiverExpressionBefore(previous);
                 while (true) {
                     if (root instanceof PbsAst.MemberExpr member) root = member.receiver();
@@ -447,13 +442,7 @@ final class PbsEditorialDocumentContext {
                     var symbol = hover((int) id.span().getStart());
                     if (symbol.isPresent()
                             && switch (symbol.get().kind()) {
-                                case BUILTIN_TYPE,
-                                        STRUCT,
-                                        HOST,
-                                        SERVICE,
-                                        CONTRACT,
-                                        ENUM,
-                                        ERROR ->
+                                case BUILTIN_TYPE, STRUCT, HOST, SERVICE, CONTRACT, ENUM, ERROR ->
                                         true;
                                 default -> false;
                             }) return Optional.empty();
@@ -474,8 +463,7 @@ final class PbsEditorialDocumentContext {
         if (declaration.isPresent()) return declaration;
         var generic = genericHover(token.lexeme(), offset);
         if (generic.isPresent()) return generic;
-        final Integer previousTokenIndex =
-                lexical.previousSignificantTokenIndex(tokenIndex);
+        final Integer previousTokenIndex = lexical.previousSignificantTokenIndex(tokenIndex);
         if (previousTokenIndex != null
                 && lexical.token(previousTokenIndex).kind() == PbsTokenKind.DOT) {
             if (receivers.isBaseReceiver(previousTokenIndex, scopeState)) {
@@ -510,9 +498,7 @@ final class PbsEditorialDocumentContext {
                 uses.add(
                         new BankReference(
                                 new Span(
-                                        ast.span().getFileId(),
-                                        token.start(),
-                                        token.start() + end),
+                                        ast.span().getFileId(), token.start(), token.start() + end),
                                 true));
             }
         }
@@ -585,8 +571,7 @@ final class PbsEditorialDocumentContext {
         var candidates = signatures;
         if (!incomplete[0] && !indexedCollection) {
             var entered = arguments.enteredArguments();
-            var values =
-                    signatureArgumentTypes(entered, scopeState, signatures, constructor);
+            var values = signatureArgumentTypes(entered, scopeState, signatures, constructor);
             candidates =
                     signatures.stream()
                             .map(signature ->
@@ -602,8 +587,7 @@ final class PbsEditorialDocumentContext {
 
     Set<String> applySourceBindings(PbsSourceBindings sourceBindings) {
         var bindings =
-                new LinkedHashMap<String, List<PbsAst.TopDecl>>(
-                        sourceBindings.declarations());
+                new LinkedHashMap<String, List<PbsAst.TopDecl>>(sourceBindings.declarations());
         var locals = new LinkedHashMap<String, List<PbsAst.TopDecl>>();
         for (var declaration : ast.topDecls()) {
             check.run();
@@ -677,7 +661,9 @@ final class PbsEditorialDocumentContext {
                                         entry.getValue().stream()
                                                 .filter(PbsAst.FunctionDecl.class::isInstance)
                                                 .flatMap(function ->
-                                                        presentation.signaturesForTopDecl(function).stream())
+                                                        presentation
+                                                                .signaturesForTopDecl(function)
+                                                                .stream())
                                                 .toList())
                                 : presentation.completionFromTopDecl(symbol);
                 completions.putIfAbsent(entry.getKey(), candidate);
@@ -733,9 +719,11 @@ final class PbsEditorialDocumentContext {
         if (importedSymbol != null) {
             return Optional.of(
                     presentation.symbolFromTopDecl(
-                            importedSymbol, presentation.signaturesForTopDecl(importedSymbol.decl())));
+                            importedSymbol,
+                            presentation.signaturesForTopDecl(importedSymbol.decl())));
         }
-        final TopDeclSymbol supplementalSymbol = sourceDeclarations.supplementalSymbols().get(symbolName);
+        final TopDeclSymbol supplementalSymbol =
+                sourceDeclarations.supplementalSymbols().get(symbolName);
         if (supplementalSymbol != null) {
             return Optional.of(
                     presentation.symbolFromTopDecl(
@@ -746,7 +734,8 @@ final class PbsEditorialDocumentContext {
         if (topLevelSymbol != null) {
             return Optional.of(
                     presentation.symbolFromTopDecl(
-                            topLevelSymbol, presentation.signaturesForTopDecl(topLevelSymbol.decl())));
+                            topLevelSymbol,
+                            presentation.signaturesForTopDecl(topLevelSymbol.decl())));
         }
         if (PbsPrimitiveTypes.contains(symbolName)) {
             return Optional.of(
@@ -769,8 +758,7 @@ final class PbsEditorialDocumentContext {
         return definitionAt(offset, false);
     }
 
-    List<PbsEditorialLocation> definitionAt(
-            final int offset, boolean includeAmbiguousCandidates) {
+    List<PbsEditorialLocation> definitionAt(final int offset, boolean includeAmbiguousCandidates) {
         final Integer tokenIndex = lexical.identifierTokenIndexAt(offset);
         if (tokenIndex == null) {
             return List.of();
@@ -855,8 +843,8 @@ final class PbsEditorialDocumentContext {
             if (!members.visibleMember(
                     receiverType,
                     token.lexeme(),
-                    receivers.receiverExpressionBefore(previousTokenIndex) instanceof PbsAst.ThisExpr))
-                return List.of();
+                    receivers.receiverExpressionBefore(previousTokenIndex)
+                            instanceof PbsAst.ThisExpr)) return List.of();
             return members.resolveMemberDefinition(receiverType, token.lexeme());
         }
         return resolveSymbolDefinition(token.lexeme(), tokenIndex, scopeState, offset);
@@ -881,8 +869,7 @@ final class PbsEditorialDocumentContext {
             @Override
             public PbsAst.Expression expression(PbsAst.Expression e, PbsAst.TypeRef expected) {
                 check.run();
-                if (e instanceof PbsAst.CallExpr call
-                                && call.callee().span().getEnd() == tokenEnd
+                if (e instanceof PbsAst.CallExpr call && call.callee().span().getEnd() == tokenEnd
                         || e instanceof PbsAst.ApplyExpr apply
                                 && apply.callee().span().getEnd() == tokenEnd) {
                     calls.add(e);
@@ -988,8 +975,7 @@ final class PbsEditorialDocumentContext {
                             presentation.documentationFromTopDecl(declaration)));
         }
         var references = new ArrayList<PbsAst.TypeRef>();
-        for (var declaration : ast.topDecls())
-            PbsTypeTraversal.visit(declaration, references::add);
+        for (var declaration : ast.topDecls()) PbsTypeTraversal.visit(declaration, references::add);
         var pending = new ArrayDeque<>(references);
         while (!pending.isEmpty()) {
             var reference = pending.removeFirst();
@@ -1078,7 +1064,8 @@ final class PbsEditorialDocumentContext {
         if (importedSymbol != null) {
             return topDeclLocations(importedSymbol);
         }
-        final TopDeclSymbol supplementalSymbol = sourceDeclarations.supplementalSymbols().get(symbolName);
+        final TopDeclSymbol supplementalSymbol =
+                sourceDeclarations.supplementalSymbols().get(symbolName);
         if (supplementalSymbol != null) {
             return topDeclLocations(supplementalSymbol);
         }
@@ -1122,9 +1109,7 @@ final class PbsEditorialDocumentContext {
         return switch (callSite.kind()) {
             case FUNCTION -> {
                 if (capturedBindings != null
-                        && capturedBindings
-                                .suppressedFunctionImports()
-                                .contains(callSite.name())) {
+                        && capturedBindings.suppressedFunctionImports().contains(callSite.name())) {
                     if (scopeState.scope().resolve(callSite.name()) == null) {
                         incomplete[0] = true;
                         yield List.of();
@@ -1160,7 +1145,8 @@ final class PbsEditorialDocumentContext {
     private List<PbsEditorialSignature> resolveCallableSignatures(
             final String callableName, int callOpen, final ScopeState scopeState) {
         var applied = concreteSymbols.get(callableName);
-        if (applied instanceof PbsAst.FunctionDecl) return presentation.signaturesForTopDecl(applied);
+        if (applied instanceof PbsAst.FunctionDecl)
+            return presentation.signaturesForTopDecl(applied);
 
         var callee =
                 new PbsAst.IdentifierExpr(
@@ -1191,9 +1177,7 @@ final class PbsEditorialDocumentContext {
                                         ast.topDecls().stream(),
                                         editorialSupplementalTopDecls.stream())
                                 .toList()
-                        : model.sourceBindings
-                                .declarations()
-                                .getOrDefault(callableName, List.of());
+                        : model.sourceBindings.declarations().getOrDefault(callableName, List.of());
         return target.callables().stream()
                 .map(callable ->
                         declarations.stream()
@@ -1202,11 +1186,14 @@ final class PbsEditorialDocumentContext {
                                                 && decl.span().equals(callable.span()))
                                 .findFirst()
                                 .map(decl ->
-                                        presentation.signaturesForTopDecl(decl)
+                                        presentation
+                                                .signaturesForTopDecl(decl)
                                                 .getFirst()
                                                 .withParameterTypes(callable.inputTypes()))
                                 .orElseGet(() ->
-                                        presentation.signaturesFromCallables(List.of(callable)).getFirst()))
+                                        presentation
+                                                .signaturesFromCallables(List.of(callable))
+                                                .getFirst()))
                 .map(signature -> signature.withCallableAlias(callableName))
                 .toList();
     }
@@ -1234,10 +1221,7 @@ final class PbsEditorialDocumentContext {
             // Local bindings in the editorial model replace captured bindings by name.
             // A competing captured type still makes the constructor owner ambiguous.
             var capturedOwners =
-                    capturedBindings
-                            .declarations()
-                            .getOrDefault(writtenType, List.of())
-                            .stream()
+                    capturedBindings.declarations().getOrDefault(writtenType, List.of()).stream()
                             .filter(PbsEditorialDocumentContext::isConstructorOwnerType);
             writtenOwners =
                     Stream.concat(writtenOwners.stream(), capturedOwners).distinct().toList();
@@ -1268,7 +1252,8 @@ final class PbsEditorialDocumentContext {
                 .filter(ctor -> ctor.name().equals(site.constructorName()))
                 .map(ctor ->
                         presentation.withConstructorDocumentation(
-                                presentation.signatureFromCtor(display + "." + site.constructorName(), ctor),
+                                presentation.signatureFromCtor(
+                                        display + "." + site.constructorName(), ctor),
                                 struct))
                 .distinct()
                 .toList();
@@ -1278,11 +1263,7 @@ final class PbsEditorialDocumentContext {
         var applied = concreteSymbols.get(typeName);
         if (applied != null) return List.of(applied);
         if (model.sourceBindings != null)
-            return model
-                    .sourceBindings
-                    .declarations()
-                    .getOrDefault(typeName, List.of())
-                    .stream()
+            return model.sourceBindings.declarations().getOrDefault(typeName, List.of()).stream()
                     .filter(PbsEditorialDocumentContext::isConstructorOwnerType)
                     .toList();
         final TopDeclSymbol importedSymbol = sourceDeclarations.importedSymbols().get(typeName);
@@ -1294,7 +1275,8 @@ final class PbsEditorialDocumentContext {
                     .filter(decl ->
                             isConstructorOwnerType(decl) && typeName.equals(topDeclName(decl)))
                     .toList();
-        final TopDeclSymbol supplementalSymbol = sourceDeclarations.supplementalSymbols().get(typeName);
+        final TopDeclSymbol supplementalSymbol =
+                sourceDeclarations.supplementalSymbols().get(typeName);
         return supplementalSymbol == null ? List.of() : List.of(supplementalSymbol.decl());
     }
 
@@ -1311,8 +1293,9 @@ final class PbsEditorialDocumentContext {
         return callArguments.siteAt(
                 offset,
                 open -> suppressedGenericFunctionAt(open, suppressedFunctions),
-                callee -> explicitGenericAt(lexical.token(callee)) != null
-                        || writtenGenericConstructorType(callee) != null);
+                callee ->
+                        explicitGenericAt(lexical.token(callee)) != null
+                                || writtenGenericConstructorType(callee) != null);
     }
 
     private String suppressedGenericFunctionAt(int open, Set<String> suppressedFunctions) {
@@ -1353,16 +1336,13 @@ final class PbsEditorialDocumentContext {
                 callArguments.read(
                         callOpen, start, callArguments.endOfCall(callOpen), end, end >= start);
         int index =
-                arguments.parameterIndex() < 0
-                        ? argument.parameter()
-                        : arguments.parameterIndex();
+                arguments.parameterIndex() < 0 ? argument.parameter() : arguments.parameterIndex();
         boolean constructor =
                 call.kind() == CallSiteKind.CONSTRUCTOR
                         || call.kind() == CallSiteKind.NAMED_CONSTRUCTOR;
         var preceding =
                 new SignatureArguments(
-                        ReadOnlyList.wrap(
-                                arguments.expressions().stream().limit(index).toList()),
+                        ReadOnlyList.wrap(arguments.expressions().stream().limit(index).toList()),
                         false,
                         true,
                         false,
@@ -1371,13 +1351,11 @@ final class PbsEditorialDocumentContext {
         var prefixCandidates =
                 signatures.stream()
                         .filter(signature ->
-                                callCompatibility.compare(
-                                                signature, preceding, values, constructor)
+                                callCompatibility.compare(signature, preceding, values, constructor)
                                         != FrontendSignatureCompatibility.INCOMPATIBLE)
                         .toList();
         var candidates =
-                narrowByFollowingArguments(
-                        arguments, index, scope, prefixCandidates, constructor);
+                narrowByFollowingArguments(arguments, index, scope, prefixCandidates, constructor);
         var types = new LinkedHashSet<TypeView>();
         for (var signature : candidates) {
             check.run();
@@ -1385,19 +1363,15 @@ final class PbsEditorialDocumentContext {
             if (inputs.size() != signature.parameterLabels().size())
                 return ArgumentExpectation.UNKNOWN;
             if (!constructor && inputs.size() == 1 && inputs.getFirst().kind() == Kind.TUPLE) {
-                if (index == 0 && arguments.expressions().size() <= 1)
-                    types.add(inputs.getFirst());
-                inputs =
-                        inputs.getFirst().tupleFields().stream().map(TupleField::type).toList();
+                if (index == 0 && arguments.expressions().size() <= 1) types.add(inputs.getFirst());
+                inputs = inputs.getFirst().tupleFields().stream().map(TupleField::type).toList();
             } else if (!constructor
                     && inputs.size() > 1
                     && index == 0
                     && arguments.expressions().size() <= 1) {
                 types.add(
                         TypeView.tuple(
-                                inputs.stream()
-                                        .map(type -> new TupleField(null, type))
-                                        .toList()));
+                                inputs.stream().map(type -> new TupleField(null, type)).toList()));
             }
             if (index < inputs.size()) types.add(inputs.get(index));
         }
@@ -1415,8 +1389,7 @@ final class PbsEditorialDocumentContext {
         if (!arguments.closed()
                 || arguments.expressions().size() <= activeIndex + 1
                 || candidates.size() < 2) return candidates;
-        var values =
-                signatureArgumentTypes(arguments, scope, candidates, constructor, activeIndex);
+        var values = signatureArgumentTypes(arguments, scope, candidates, constructor, activeIndex);
         int evidenceEnd = values.size();
         // A draft after the cursor only constrains a call through known argument types.
         while (evidenceEnd > activeIndex + 1
@@ -1425,13 +1398,11 @@ final class PbsEditorialDocumentContext {
         if (evidenceEnd == activeIndex + 1) return candidates;
         var knownRange = values.subList(0, evidenceEnd);
         var draft =
-                new SignatureArguments(
-                        arguments.expressions(), false, false, true, activeIndex);
+                new SignatureArguments(arguments.expressions(), false, false, true, activeIndex);
         var compatible =
                 candidates.stream()
                         .filter(signature ->
-                                callCompatibility.compare(
-                                                signature, draft, knownRange, constructor)
+                                callCompatibility.compare(signature, draft, knownRange, constructor)
                                         != FrontendSignatureCompatibility.INCOMPATIBLE)
                         .toList();
         return compatible.isEmpty() ? candidates : compatible;
@@ -1478,9 +1449,7 @@ final class PbsEditorialDocumentContext {
 
     private String writtenConstructorType(CallSite site, ArgumentSite argument) {
         int afterType =
-                site.memberDotTokenIndex() >= 0
-                        ? site.memberDotTokenIndex()
-                        : argument.openToken();
+                site.memberDotTokenIndex() >= 0 ? site.memberDotTokenIndex() : argument.openToken();
         var typeEnd = lexical.previousSignificantTokenIndex(afterType);
         if (typeEnd != null) {
             if (lexical.token(typeEnd).kind() == PbsTokenKind.IDENTIFIER)
@@ -1551,8 +1520,7 @@ final class PbsEditorialDocumentContext {
                             activeParameter,
                             maybeDotIndex);
                 var beforeOwner = lexical.previousSignificantTokenIndex(ownerIndex);
-                if (beforeOwner != null
-                        && lexical.token(beforeOwner).kind() == PbsTokenKind.NEW)
+                if (beforeOwner != null && lexical.token(beforeOwner).kind() == PbsTokenKind.NEW)
                     return new CallSite(
                             CallSiteKind.NAMED_CONSTRUCTOR,
                             lexical.token(ownerIndex).lexeme(),
@@ -1569,13 +1537,9 @@ final class PbsEditorialDocumentContext {
             for (var resolution : genericResolutions.entrySet())
                 if (resolution.getKey().getStart() == lexical.token(maybeDotIndex).start()
                         && resolution.getKey().getEnd() >= calleeToken.end()
-                        && concreteSymbols.get(resolution.getValue())
-                                instanceof PbsAst.StructDecl)
+                        && concreteSymbols.get(resolution.getValue()) instanceof PbsAst.StructDecl)
                     return new CallSite(
-                            CallSiteKind.CONSTRUCTOR,
-                            resolution.getValue(),
-                            activeParameter,
-                            -1);
+                            CallSiteKind.CONSTRUCTOR, resolution.getValue(), activeParameter, -1);
             return new CallSite(
                     CallSiteKind.CONSTRUCTOR, calleeToken.lexeme(), activeParameter, -1);
         }
@@ -1624,8 +1588,7 @@ final class PbsEditorialDocumentContext {
             var expected =
                     constructor
                             ? i < expectedInputs.size() ? expectedInputs.get(i) : null
-                            : typeOps.expectedCallArgumentType(
-                                    expectedInputs, argumentCount, i);
+                            : typeOps.expectedCallArgumentType(expectedInputs, argumentCount, i);
             var diagnostics = DiagnosticSink.empty();
             var type =
                     expressionAnalyzer

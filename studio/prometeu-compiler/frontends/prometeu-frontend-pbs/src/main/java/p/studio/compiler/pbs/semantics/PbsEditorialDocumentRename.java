@@ -75,8 +75,7 @@ final class PbsEditorialDocumentRename {
         if (!hasPhysicalSpan(placeholderSpan)) {
             return RenameCursor.refused("not renameable");
         }
-        return new RenameCursor(
-                lexeme, new PbsEditorialLocation(placeholderSpan), identity, null);
+        return new RenameCursor(lexeme, new PbsEditorialLocation(placeholderSpan), identity, null);
     }
 
     List<PbsEditorialLocation> renameSitesMatching(
@@ -91,8 +90,7 @@ final class PbsEditorialDocumentRename {
         final LinkedHashMap<String, PbsEditorialLocation> sites = new LinkedHashMap<>();
         for (int index = 0; index < lexical.all().size(); index++) {
             final var token = lexical.token(index);
-            if (token.kind() != PbsTokenKind.IDENTIFIER
-                    || !originalName.equals(token.lexeme())) {
+            if (token.kind() != PbsTokenKind.IDENTIFIER || !originalName.equals(token.lexeme())) {
                 continue;
             }
             if (isImportAliasLexeme(token.lexeme())
@@ -135,8 +133,7 @@ final class PbsEditorialDocumentRename {
             if (!(topDecl instanceof PbsAst.ErrorDecl errorDecl)) {
                 continue;
             }
-            if (lexeme.equals(errorDecl.name())
-                    || !errorDecl.cases().asList().contains(lexeme)) {
+            if (lexeme.equals(errorDecl.name()) || !errorDecl.cases().asList().contains(lexeme)) {
                 continue;
             }
             if (errorDecl.span() != null && errorDecl.span().contains(offset)) {
@@ -314,8 +311,7 @@ final class PbsEditorialDocumentRename {
             if (declaration instanceof PbsAst.ImplementsDecl implementation) {
                 if (hasMethodIdentity(implementation.methods(), keys)) return true;
                 var previous = implementation.previousImplementation();
-                if (previous != null && hasMethodIdentity(previous.methods(), keys))
-                    return true;
+                if (previous != null && hasMethodIdentity(previous.methods(), keys)) return true;
             }
         }
         return false;

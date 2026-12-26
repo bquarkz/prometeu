@@ -61,8 +61,7 @@ final class PbsEditorialPresentation {
 
     PbsEditorialResolvedSymbol constructorSymbolFromTopDecl(
             final TopDeclSymbol topDeclSymbol, final List<PbsEditorialSignature> signatures) {
-        final String detail =
-                signatures.isEmpty() ? "constructor" : signatures.getFirst().label();
+        final String detail = signatures.isEmpty() ? "constructor" : signatures.getFirst().label();
         return new PbsEditorialResolvedSymbol(
                 topDeclSymbol.localName(),
                 PbsEditorialSymbolKind.CONSTRUCTOR,
@@ -120,8 +119,7 @@ final class PbsEditorialPresentation {
         return ReadOnlyList.empty();
     }
 
-    String documentationFromAttributes(
-            final ReadOnlyList<PbsAst.Attribute> attributes) {
+    String documentationFromAttributes(final ReadOnlyList<PbsAst.Attribute> attributes) {
         return PbsDocumentationTextBlockNormalizer.fromAttributes(attributes);
     }
 
@@ -143,15 +141,12 @@ final class PbsEditorialPresentation {
                                 .findFirst()
                                 .orElse("")
                         : first.documentation(),
-                signatures.stream()
-                        .anyMatch(signature -> !signature.parameterLabels().isEmpty()),
+                signatures.stream().anyMatch(signature -> !signature.parameterLabels().isEmpty()),
                 signatures);
     }
 
-    PbsEditorialCompletionCandidate completionFromTopDecl(
-            final TopDeclSymbol topDeclSymbol) {
-        final List<PbsEditorialSignature> signatures =
-                signaturesForTopDecl(topDeclSymbol.decl());
+    PbsEditorialCompletionCandidate completionFromTopDecl(final TopDeclSymbol topDeclSymbol) {
+        final List<PbsEditorialSignature> signatures = signaturesForTopDecl(topDeclSymbol.decl());
         final String detail =
                 signatures.isEmpty()
                         ? symbolKind(topDeclSymbol.decl())
@@ -195,8 +190,7 @@ final class PbsEditorialPresentation {
         if (topDecl instanceof PbsAst.StructDecl structDecl)
             return structDecl.methods().stream()
                     .filter(method ->
-                            PbsSdkCollections.attribute(method.attributes(), "SdkPrivate")
-                                    == null)
+                            PbsSdkCollections.attribute(method.attributes(), "SdkPrivate") == null)
                     .map(method ->
                             signatureFromFunction(
                                             method.name(),
@@ -207,8 +201,8 @@ final class PbsEditorialPresentation {
                                     .withDocumentation(
                                             documentationFromAttributes(method.attributes()))
                                     .withResource(
-                                            PbsDocumentationTextBlockNormalizer
-                                                    .codeFromAttributes(method.attributes()),
+                                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                    method.attributes()),
                                             method.span()))
                     .toList();
 
@@ -224,8 +218,8 @@ final class PbsEditorialPresentation {
                                     .withDocumentation(
                                             documentationFromAttributes(method.attributes()))
                                     .withResource(
-                                            PbsDocumentationTextBlockNormalizer
-                                                    .codeFromAttributes(method.attributes()),
+                                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                    method.attributes()),
                                             method.span()))
                     .toList();
         }
@@ -241,8 +235,8 @@ final class PbsEditorialPresentation {
                                     .withDocumentation(
                                             documentationFromAttributes(signature.attributes()))
                                     .withResource(
-                                            PbsDocumentationTextBlockNormalizer
-                                                    .codeFromAttributes(signature.attributes()),
+                                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                    signature.attributes()),
                                             signature.span()))
                     .toList();
         }
@@ -258,8 +252,8 @@ final class PbsEditorialPresentation {
                                     .withDocumentation(
                                             documentationFromAttributes(signature.attributes()))
                                     .withResource(
-                                            PbsDocumentationTextBlockNormalizer
-                                                    .codeFromAttributes(signature.attributes()),
+                                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                    signature.attributes()),
                                             signature.span()))
                     .toList();
         }
@@ -275,16 +269,15 @@ final class PbsEditorialPresentation {
                                     .withDocumentation(
                                             documentationFromAttributes(signature.attributes()))
                                     .withResource(
-                                            PbsDocumentationTextBlockNormalizer
-                                                    .codeFromAttributes(signature.attributes()),
+                                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                    signature.attributes()),
                                             signature.span()))
                     .toList();
         }
         return List.of();
     }
 
-    List<PbsEditorialSignature> constructorSignaturesForTopDecl(
-            final PbsAst.TopDecl topDecl) {
+    List<PbsEditorialSignature> constructorSignaturesForTopDecl(final PbsAst.TopDecl topDecl) {
         if (PbsMixins.isMixin(topDecl)) return List.of();
         if (!PbsStdlibConstruction.allowed(topDecl, ast, editorialSupplementalTopDecls))
             return List.of();
@@ -307,12 +300,10 @@ final class PbsEditorialPresentation {
                             .map(field ->
                                     field.name()
                                             + ": "
-                                            + formatTypeRef(
-                                                    expandAlias.apply(field.typeRef())))
+                                            + formatTypeRef(expandAlias.apply(field.typeRef())))
                             .toList();
             var signatures = new ArrayList<PbsEditorialSignature>();
-            if (!fields.isEmpty()
-                    && PbsFieldDefaults.canConstructWithoutArguments(structDecl)) {
+            if (!fields.isEmpty() && PbsFieldDefaults.canConstructWithoutArguments(structDecl)) {
                 signatures.add(
                         withConstructorDocumentation(
                                 new PbsEditorialSignature(
@@ -329,8 +320,7 @@ final class PbsEditorialPresentation {
                                     .withParameterTypes(
                                             structDecl.fields().stream()
                                                     .map(field ->
-                                                            signatureParameterType(
-                                                                    field.typeRef()))
+                                                            signatureParameterType(field.typeRef()))
                                                     .toList()),
                             structDecl));
             return List.copyOf(signatures);
@@ -343,20 +333,17 @@ final class PbsEditorialPresentation {
         return signature
                 .withDocumentation(documentationFromAttributes(owner.attributes()))
                 .withResource(
-                        PbsDocumentationTextBlockNormalizer.codeFromAttributes(
-                                owner.attributes()),
+                        PbsDocumentationTextBlockNormalizer.codeFromAttributes(owner.attributes()),
                         owner.span());
     }
 
-    List<PbsEditorialSignature> signaturesFromCallables(
-            final List<CallableSymbol> callables) {
+    List<PbsEditorialSignature> signaturesFromCallables(final List<CallableSymbol> callables) {
         if (callables == null || callables.isEmpty()) {
             return List.of();
         }
         final ArrayList<PbsEditorialSignature> signatures = new ArrayList<>(callables.size());
         for (final var callable : callables) {
-            final ArrayList<String> parameterLabels =
-                    new ArrayList<>(callable.parameters().size());
+            final ArrayList<String> parameterLabels = new ArrayList<>(callable.parameters().size());
             for (final var parameter : callable.parameters()) {
                 if (parameter.name() == null || parameter.name().isBlank()) {
                     parameterLabels.add(formatType(parameter.type()));

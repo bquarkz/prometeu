@@ -41,9 +41,7 @@ final class PbsEditorialCallCompatibility {
         }
 
         boolean unknown = arguments.unknownArgument();
-        if (!constructor
-                && parameters.size() == 1
-                && parameters.getFirst().kind() == Kind.TUPLE) {
+        if (!constructor && parameters.size() == 1 && parameters.getFirst().kind() == Kind.TUPLE) {
             if (values.size() == 1
                     && values.getFirst().kind() == Kind.TUPLE
                     && !arguments.nextArgument())
@@ -84,8 +82,7 @@ final class PbsEditorialCallCompatibility {
         return type.kind() != Kind.UNKNOWN
                 && (type.inner() == null || isKnownSignatureType(type.inner()))
                 && (type.errorType() == null || isKnownSignatureType(type.errorType()))
-                && (type.functionOutput() == null
-                        || isKnownSignatureType(type.functionOutput()))
+                && (type.functionOutput() == null || isKnownSignatureType(type.functionOutput()))
                 && type.functionInputs().stream().allMatch(this::isKnownSignatureType)
                 && type.tupleFields().stream()
                         .allMatch(field -> isKnownSignatureType(field.type()));

@@ -77,9 +77,10 @@ final class CodeNavigation {
         }
 
         static Location capture(Document document, CodeNavigationVersionLookup versions) {
-            if (document == null || document.request() == null) return null;
+            if (document == null) return null;
             final var area = document.area();
             final var revision = document.navigationRevision();
+            if (document.request() == null && revision == null) return null;
             return new Location(
                     document.id(),
                     document.request(),
@@ -553,9 +554,15 @@ final class CodeNavigation {
     }
 
     private BooleanSupplier allowed = () -> true;
+    private BooleanSupplier readOnlyHistoryAllowed = () -> false;
 
     void allowed(BooleanSupplier allowed) {
         this.allowed = Objects.requireNonNull(allowed);
+        refreshButtons();
+    }
+
+    void readOnlyHistoryAllowed(BooleanSupplier allowed) {
+        readOnlyHistoryAllowed = Objects.requireNonNull(allowed);
         refreshButtons();
     }
 
@@ -916,6 +923,24 @@ final class CodeNavigation {
                 this::report);
     }
 
+    boolean visitCurrentSymbol(Document expected, String text, int start, int end) {
+        if (!visible
+                || active.get() != expected
+                || !expected.area().getText().equals(text)
+                || !CodeEditorTarget.characterBoundary(text, start)
+                || !CodeEditorTarget.characterBoundary(text, end)
+                || start > end) return false;
+        var origin = Location.capture(expected, versionLookup);
+        if (origin == null) return false;
+        cancel();
+        notice.accept(null);
+        show.accept(new Location(origin.id(), origin.request(), text, null, start, end, null));
+        if (origin.anchor() != start || origin.caret() != end) remember(back, origin);
+        forward.clear();
+        refreshButtons();
+        return true;
+    }
+
     void visitSymbol(DefinitionTarget target) {
         cancel();
         if (!visible || !allowed.getAsBoolean()) return;
@@ -996,7 +1021,11 @@ final class CodeNavigation {
     private void history(ArrayDeque<Location> from, ArrayDeque<Location> to) {
         cancel();
         final var location = from.peekLast();
-        if (!visible || !allowed.getAsBoolean() || location == null) return;
+        if (!visible || location == null) return;
+        if (!allowed.getAsBoolean()) {
+            visitReadOnlyHistory(from, to, location);
+            return;
+        }
         var existing = lookup.apply(location.id());
         var existingRevision = existing == null ? null : existing.navigationRevision();
         boolean sameBinding =
@@ -1006,15 +1035,21 @@ final class CodeNavigation {
                         ? Optional.<SourceRevision>empty()
                         : versionLookup.lookup(
                                 location.request(), location.id(), location.revision().path());
-        if (!CodeNavigationHistory.accepts(
-                location.revision(), existingRevision, location.backingVersion(), currentVersion)) {
+        boolean sameConsultation =
+                location.revision() == null && currentOpenLocation(location, existing);
+        if (!sameConsultation
+                && !CodeNavigationHistory.accepts(
+                        location.revision(),
+                        existingRevision,
+                        location.backingVersion(),
+                        currentVersion)) {
             from.removeLast();
             refreshButtons();
             report(DefinitionStatus.STALE);
             return;
         }
         final var next = new Pending(active.get(), null, null);
-        if (!sameBinding) next.expectedHistory = location;
+        if (!sameBinding && !sameConsultation) next.expectedHistory = location;
         pending = next;
         notice.accept(null);
         open(
@@ -1033,6 +1068,42 @@ final class CodeNavigation {
                 });
     }
 
+    private boolean currentOpenLocation(Location location, Document existing) {
+        if (existing == null
+                || !Objects.equals(location.request(), existing.request())
+                || !location.text().equals(existing.area().getText())) return false;
+        var current = existing.navigationRevision();
+        if (current == null) return location.revision() == null && location.request() != null;
+        return current.available()
+                && current.equals(location.revision())
+                && (location.backingVersion().isEmpty()
+                        || location.backingVersion()
+                                .equals(
+                                        versionLookup.lookup(
+                                                location.request(),
+                                                location.id(),
+                                                current.path())));
+    }
+
+    private boolean canVisitHistory(Location location) {
+        return visible
+                && location != null
+                && (allowed.getAsBoolean()
+                        || readOnlyHistoryAllowed.getAsBoolean()
+                                && currentOpenLocation(location, lookup.apply(location.id())));
+    }
+
+    private void visitReadOnlyHistory(
+            ArrayDeque<Location> from, ArrayDeque<Location> to, Location location) {
+        if (!canVisitHistory(location)) return;
+        var origin = Location.capture(active.get(), versionLookup);
+        notice.accept(null);
+        show.accept(location);
+        from.removeLast();
+        remember(to, origin);
+        refreshButtons();
+    }
+
     private void open(
             Pending next,
             Location destination,
@@ -1043,7 +1114,7 @@ final class CodeNavigation {
         if (existing != null
                 && (!next.verifyConsultation || existing.navigationRevision() != null)) {
             arrived(next, destination, completed, failed);
-        } else if (opener == null) {
+        } else if (opener == null || destination.request() == null) {
             finish(next);
             failed.accept(DefinitionStatus.UNAVAILABLE);
         } else {
@@ -1256,7 +1327,7 @@ final class CodeNavigation {
     }
 
     private void refreshButtons() {
-        canBack.set(visible && allowed.getAsBoolean() && !back.isEmpty());
-        canForward.set(visible && allowed.getAsBoolean() && !forward.isEmpty());
+        canBack.set(canVisitHistory(back.peekLast()));
+        canForward.set(canVisitHistory(forward.peekLast()));
     }
 }

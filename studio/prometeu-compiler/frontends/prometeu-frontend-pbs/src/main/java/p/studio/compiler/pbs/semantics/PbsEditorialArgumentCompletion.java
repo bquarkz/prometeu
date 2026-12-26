@@ -76,8 +76,7 @@ final class PbsEditorialArgumentCompletion {
                                             acceptsArgumentKind(expected, Kind.BOOL);
                                     case "some", "none" ->
                                             acceptsArgumentKind(expected, Kind.OPTIONAL);
-                                    case "ok", "err" ->
-                                            acceptsArgumentKind(expected, Kind.RESULT);
+                                    case "ok", "err" -> acceptsArgumentKind(expected, Kind.RESULT);
                                     case "fn" -> acceptsArgumentKind(expected, Kind.FN);
                                     case "new" ->
                                             acceptsArgumentKind(
@@ -88,11 +87,9 @@ final class PbsEditorialArgumentCompletion {
                                     default -> false;
                                 };
                         case CONST -> acceptsArgumentType(expected, model.constTypes.get(name));
-                        case GLOBAL ->
-                                acceptsArgumentType(expected, model.globalTypes.get(name));
+                        case GLOBAL -> acceptsArgumentType(expected, model.globalTypes.get(name));
                         case SERVICE, HOST ->
-                                acceptsArgumentType(
-                                        expected, model.serviceSingletons.get(name));
+                                acceptsArgumentType(expected, model.serviceSingletons.get(name));
                         default -> false;
                     };
             if (usable) {
@@ -100,8 +97,7 @@ final class PbsEditorialArgumentCompletion {
                 else result.add(candidate);
             }
         }
-        if (scope.receiverType() != null
-                && acceptsArgumentType(expected, scope.receiverType())) {
+        if (scope.receiverType() != null && acceptsArgumentType(expected, scope.receiverType())) {
             result.add(
                     new PbsEditorialCompletionCandidate(
                             "this",
@@ -118,15 +114,15 @@ final class PbsEditorialArgumentCompletion {
             TypeView receiver,
             List<TypeView> expected,
             CompletedInvocation invocation,
-            BiFunction<SignatureArguments, List<PbsEditorialSignature>, List<TypeView>> argumentTypes) {
+            BiFunction<SignatureArguments, List<PbsEditorialSignature>, List<TypeView>>
+                    argumentTypes) {
         if (expected.isEmpty()) return members;
         var struct = receiver.kind() == Kind.STRUCT ? model.structInfo(receiver) : null;
         var arguments = invocation == null ? null : callArguments.readCompleted(invocation);
         var result = new ArrayList<PbsEditorialCompletionCandidate>();
         for (var member : members) {
             check.run();
-            if (member.kind() == PbsEditorialSymbolKind.METHOD
-                    && !member.signatures().isEmpty()) {
+            if (member.kind() == PbsEditorialSymbolKind.METHOD && !member.signatures().isEmpty()) {
                 var values =
                         arguments == null
                                 ? List.<TypeView>of()
@@ -209,10 +205,7 @@ final class PbsEditorialArgumentCompletion {
         if (references.size() == 1) {
             result.add(
                     presentation.callableCompletion(
-                            name,
-                            PbsEditorialSymbolKind.CALLBACK,
-                            candidate.origin(),
-                            references));
+                            name, PbsEditorialSymbolKind.CALLBACK, candidate.origin(), references));
         }
     }
 

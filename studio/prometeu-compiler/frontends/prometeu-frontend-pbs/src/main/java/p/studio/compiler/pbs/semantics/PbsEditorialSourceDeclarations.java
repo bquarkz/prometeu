@@ -75,9 +75,7 @@ final class PbsEditorialSourceDeclarations {
             for (final var item : importDecl.items()) {
                 check.run();
                 final String localName =
-                        item.alias() == null || item.alias().isBlank()
-                                ? item.name()
-                                : item.alias();
+                        item.alias() == null || item.alias().isBlank() ? item.name() : item.alias();
                 final var bindings =
                         expandedSupplementals.stream()
                                 .filter(d ->
@@ -102,9 +100,7 @@ final class PbsEditorialSourceDeclarations {
                 symbols.put(
                         localName,
                         new TopDeclSymbol(
-                                localName,
-                                cloneTopDeclWithName(target, localName),
-                                moduleLabel));
+                                localName, cloneTopDeclWithName(target, localName), moduleLabel));
                 if (!localName.equals(item.name())) {
                     expandedSupplementals.add(cloneTopDeclWithName(target, localName));
                 }
@@ -118,9 +114,7 @@ final class PbsEditorialSourceDeclarations {
         for (final var topDecl : editorialSupplementalTopDecls) {
             check.run();
             final String name = topDeclName(topDecl);
-            if (name == null
-                    || importedSymbols.containsKey(name)
-                    || symbols.containsKey(name)) {
+            if (name == null || importedSymbols.containsKey(name) || symbols.containsKey(name)) {
                 continue;
             }
             symbols.put(name, new TopDeclSymbol(name, topDecl, "imported context"));
@@ -135,8 +129,7 @@ final class PbsEditorialSourceDeclarations {
                 typeRefs.put(
                         entry.getKey(),
                         PbsAst.TypeRef.simple(structDecl.name(), structDecl.span()));
-            } else if (entry.getValue().decl()
-                    instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
+            } else if (entry.getValue().decl() instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
                 typeRefs.put(
                         entry.getKey(),
                         PbsAst.TypeRef.simple(builtinTypeDecl.name(), builtinTypeDecl.span()));
@@ -146,20 +139,17 @@ final class PbsEditorialSourceDeclarations {
                         PbsAst.TypeRef.simple(serviceDecl.name(), serviceDecl.span()));
             } else if (entry.getValue().decl() instanceof PbsAst.HostDecl hostDecl) {
                 typeRefs.put(
-                        entry.getKey(),
-                        PbsAst.TypeRef.simple(hostDecl.name(), hostDecl.span()));
+                        entry.getKey(), PbsAst.TypeRef.simple(hostDecl.name(), hostDecl.span()));
             } else if (entry.getValue().decl() instanceof PbsAst.ContractDecl contractDecl) {
                 typeRefs.put(
                         entry.getKey(),
                         PbsAst.TypeRef.simple(contractDecl.name(), contractDecl.span()));
             } else if (entry.getValue().decl() instanceof PbsAst.EnumDecl enumDecl) {
                 typeRefs.put(
-                        entry.getKey(),
-                        PbsAst.TypeRef.simple(enumDecl.name(), enumDecl.span()));
+                        entry.getKey(), PbsAst.TypeRef.simple(enumDecl.name(), enumDecl.span()));
             } else if (entry.getValue().decl() instanceof PbsAst.ErrorDecl errorDecl) {
                 typeRefs.put(
-                        entry.getKey(),
-                        PbsAst.TypeRef.simple(errorDecl.name(), errorDecl.span()));
+                        entry.getKey(), PbsAst.TypeRef.simple(errorDecl.name(), errorDecl.span()));
             }
         }
         return Map.copyOf(typeRefs);
@@ -209,15 +199,12 @@ final class PbsEditorialSourceDeclarations {
             case ARRAY ->
                     PbsAst.TypeRef.array(aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
             case ROM_ARRAY ->
-                    PbsAst.TypeRef.romArray(
-                            aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
+                    PbsAst.TypeRef.romArray(aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
             case ROM_TABLE -> PbsAst.TypeRef.romTable(typeRef.span());
             case ROM_MAP ->
-                    PbsAst.TypeRef.romMap(
-                            aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
+                    PbsAst.TypeRef.romMap(aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
             case OPTIONAL ->
-                    PbsAst.TypeRef.optional(
-                            aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
+                    PbsAst.TypeRef.optional(aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
             case GROUP ->
                     PbsAst.TypeRef.group(aliasExpandedTypeRef(typeRef.inner()), typeRef.span());
             case NAMED_TUPLE -> {
@@ -398,8 +385,7 @@ final class PbsEditorialSourceDeclarations {
 
     TopDeclSymbol resolveTopDeclSymbol(final String symbolName) {
         var concrete = concreteSymbols.get(symbolName);
-        if (concrete != null)
-            return new TopDeclSymbol(symbolName, concrete, "generic application");
+        if (concrete != null) return new TopDeclSymbol(symbolName, concrete, "generic application");
         final TopDeclSymbol importedSymbol = importedSymbols.get(symbolName);
         if (importedSymbol != null) {
             return importedSymbol;

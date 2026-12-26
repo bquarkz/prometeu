@@ -86,6 +86,7 @@ import p.studio.api.session.SemanticRenameHistoryAction;
 import p.studio.api.session.SemanticRenameIdentification;
 import p.studio.api.session.SemanticRenameStatus;
 import p.studio.api.session.ViewPresentation;
+import p.studio.language.api.StructureDocument;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeDocuments extends BorderPane {
@@ -163,16 +164,106 @@ final class CodeDocuments extends BorderPane {
         completion.setLanguageCatalog(catalog);
         hover.catalog(catalog);
         signatureHelp.catalog(catalog);
+        foldingAnalysis.catalog(catalog);
     }
 
     private final CodeCompletion completion;
     private final CodeHover hover;
+    private final CodeFoldingAnalysis foldingAnalysis = new CodeFoldingAnalysis(this::foldingInput);
+    private final ReadOnlyBooleanWrapper canFold = new ReadOnlyBooleanWrapper();
+    private final ReadOnlyBooleanWrapper canUnfold = new ReadOnlyBooleanWrapper();
+
+    private CodeFoldingAnalysis.Input foldingInput() {
+        var editor = activeNavigationEditor();
+        if (!structureReady(editor)
+                || editor.installedUnavailable
+                || editor.structureInstalledLoading) return null;
+        var revision = editor.navigationRevision();
+        var text = editor.area.getText();
+        if (revision != null && (!revision.available() || !revision.text().equals(text)))
+            return null;
+        var request = revision != null && !revision.bound() ? null : editor.request;
+        return new CodeFoldingAnalysis.Input(
+                editor.folding,
+                request,
+                revision,
+                editor.document.language(),
+                structureDocument(editor, text),
+                manualEditingAllowed());
+    }
+
+    private void refreshFoldingCommands() {
+        var editor = activeNavigationEditor();
+        canFold.set(editor != null && editor.folding.available());
+        canUnfold.set(editor != null && editor.folding.hasCollapsed());
+    }
+
+    ReadOnlyBooleanProperty canFoldProperty() {
+        return canFold.getReadOnlyProperty();
+    }
+
+    ReadOnlyBooleanProperty canUnfoldProperty() {
+        return canUnfold.getReadOnlyProperty();
+    }
+
+    void foldCurrent(boolean collapse) {
+        var editor = activeNavigationEditor();
+        if (editor != null) editor.folding.current(collapse);
+    }
+
+    void foldAll(boolean collapse) {
+        var editor = activeNavigationEditor();
+        if (editor != null) editor.folding.all(collapse);
+    }
+
     private final CodeSignatureHelp signatureHelp;
     private final CodeNavigation navigation;
     private Window navigationDialogOwner;
     private Supplier<AppearanceContext> navigationDialogs;
     private TextInputDialog lineDialog;
     private StructureIntent structureIntent;
+    private Runnable structureChanged = () -> {};
+    private long structureGeneration;
+
+    void onStructureChanged(Runnable changed) {
+        structureChanged = changed;
+    }
+
+    CodeDocumentSymbols.Input structureInput() {
+        var editor = activeNavigationEditor();
+        if (!structureReady(editor)
+                || editor.installedUnavailable
+                || editor.structureInstalledLoading) return null;
+        var revision = editor.navigationRevision();
+        var text = editor.area.getText();
+        if (revision != null && (!revision.available() || !revision.text().equals(text)))
+            return null;
+        return new CodeDocumentSymbols.Input(
+                editor,
+                revision,
+                editor.request(),
+                structureGeneration,
+                manualAllowed && manualAuthority.getAsBoolean(),
+                editor.document.language(),
+                structureDocument(editor, text));
+    }
+
+    private static StructureDocument structureDocument(Editor editor, String text) {
+        var origin = editor.document.sourceOrigin();
+        String path = editor.document.path();
+        return new StructureDocument(
+                java.nio.file.Path.of(path == null ? "" : path),
+                text,
+                origin == null ? Origin.PROJECT.name() : origin.name(),
+                false);
+    }
+
+    boolean visitStructureSymbol(CodeDocumentSymbols.Input input, int start, int end) {
+        return input.equals(structureInput())
+                && navigation.visitCurrentSymbol(
+                        (Editor) input.editor(), input.document().text(), start, end);
+    }
+
     private final ReadOnlyBooleanWrapper canStructure = new ReadOnlyBooleanWrapper();
     private final EventHandler<MouseEvent> outsideNavigationPress =
             event -> {
@@ -267,10 +358,14 @@ final class CodeDocuments extends BorderPane {
                         this::navigationNotice,
                         this::showNavigationLocation);
         navigation.allowed(this::manualEditingAllowed);
+        navigation.readOnlyHistoryAllowed(() -> structureReady(activeNavigationEditor()));
         navigation.onReferencesRefresh((document, position) -> {
             if (document instanceof Editor editor) editor.findReferences(position);
         });
-        recognition.onReferenceInvalidation(navigation::cancelStale);
+        recognition.onReferenceInvalidation(() -> {
+            navigation.cancelStale();
+            invalidateStructure();
+        });
         navigation.versionLookup(
                 (request, id, path) -> recognition.navigationBackingVersion(request));
         status = new HBox(access, reviewRecovery, recoveryStatus, position);
@@ -959,6 +1054,7 @@ final class CodeDocuments extends BorderPane {
         completion.configure(executor);
         hover.configure(executor);
         signatureHelp.configure(executor);
+        foldingAnalysis.executor(executor);
         languageExecutor = executor;
         clearStructure();
         navigation.configure(executor);
@@ -1234,17 +1330,19 @@ final class CodeDocuments extends BorderPane {
         refreshSymbolCommands();
     }
 
+    private boolean structureReady(Editor editor) {
+        return languageVisible
+                && languageExecutor != null
+                && !applyingWorkspaceEdit
+                && !recoveryRestoring
+                && !disposed.get()
+                && editor != null
+                && !editor.composing
+                && (editor.request() != null || editor.binding != null);
+    }
+
     private void refreshSymbolCommands() {
-        var editor = activeNavigationEditor();
-        canStructure.set(
-                languageVisible
-                        && languageExecutor != null
-                        && !applyingWorkspaceEdit
-                        && !recoveryRestoring
-                        && !disposed.get()
-                        && !isComposing()
-                        && editor != null
-                        && editor.request() != null);
+        canStructure.set(structureReady(activeNavigationEditor()));
         refreshStructure();
     }
 
@@ -1273,11 +1371,21 @@ final class CodeDocuments extends BorderPane {
         }
     }
 
+    private void invalidateStructure() {
+        foldingAnalysis.refresh();
+        refreshFoldingCommands();
+        structureGeneration++;
+        structureChanged.run();
+    }
+
     private void refreshStructure() {
+        foldingAnalysis.refresh();
+        refreshFoldingCommands();
+        structureChanged.run();
         if (structureIntent != null && structureIntent.current()) return;
         clearStructure();
         var editor = activeNavigationEditor();
-        if (canStructure.get() && editor != null && editor.request() != null) {
+        if (canStructure.get() && editor != null) {
             structureIntent = new StructureIntent(editor);
         }
     }
@@ -1502,6 +1610,7 @@ final class CodeDocuments extends BorderPane {
         hover.dismiss();
         signatureHelp.dismiss();
         clearStructure();
+        invalidateStructure();
         navigation.cancelStale();
         completion.activate(null);
         recognition.activate(null);
@@ -1556,6 +1665,7 @@ final class CodeDocuments extends BorderPane {
         // Keep authoring paused until every tab reflects Core's reconciled document generation.
         List.copyOf(editors.values()).forEach(Editor::synchronize);
         manualAllowed = allowed;
+        if (changed) invalidateStructure();
         navigation.accessChanged();
         if (changed) {
             refreshEditing();
@@ -1607,6 +1717,9 @@ final class CodeDocuments extends BorderPane {
         completion.configureHighlightContext(context);
         hover.context(context);
         signatureHelp.context(context);
+        editors.values().forEach(editor -> editor.folding.invalidate(false));
+        foldingAnalysis.context(context);
+        invalidateStructure();
     }
 
     void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {
@@ -3233,6 +3346,7 @@ final class CodeDocuments extends BorderPane {
 
     private void dispose() {
         disposed.set(true);
+        foldingAnalysis.close();
         if (lineDialog != null) lineDialog.close();
         clearStructure();
         if (workspaceEditRequest != null) workspaceEditRequest.cancelled.set(true);
@@ -3271,6 +3385,8 @@ final class CodeDocuments extends BorderPane {
         ProjectDocumentRecovery.Tab recoveryViewport;
         CodeDocumentRef reference;
         final StudioEditorArea area = new StudioEditorArea(indentation.width());
+        final CodeFolding folding =
+                new CodeFolding(area, appearance, CodeDocuments.this::refreshFoldingCommands);
         final Tab tab = new Tab();
         final Tooltip tooltip = new Tooltip();
         final ContextMenu menu = new ContextMenu();
@@ -3285,6 +3401,7 @@ final class CodeDocuments extends BorderPane {
         AutoCloseable installedObservation;
         long installedGeneration;
         boolean installedUnavailable;
+        boolean structureInstalledLoading;
         boolean mixedEndings;
         final VirtualizedScrollPane<CodeArea> viewport;
         CompletableFuture<Boolean> saving;
@@ -3652,6 +3769,8 @@ final class CodeDocuments extends BorderPane {
             Platform.runLater(() -> {
                 if (disposed.get() || !contains(this)) return;
                 long generation = ++installedGeneration;
+                structureInstalledLoading = true;
+                if (activeEditor() == this) invalidateStructure();
                 CompletableFuture.supplyAsync(
                                 () -> {
                                     var result =
@@ -3671,6 +3790,7 @@ final class CodeDocuments extends BorderPane {
                                     if (disposed.get()
                                             || !contains(this)
                                             || generation != installedGeneration) return;
+                                    structureInstalledLoading = false;
                                     if (failure != null || prepared == null) {
                                         installedUnavailable = true;
                                         installedFailure.accept(
@@ -3692,6 +3812,7 @@ final class CodeDocuments extends BorderPane {
                                             publishInstalled(sourceText);
                                         }
                                     }
+                                    if (activeEditor() == this) refreshStructure();
                                 }));
             });
         }
@@ -3856,6 +3977,7 @@ final class CodeDocuments extends BorderPane {
 
         private void show(CodeNavigation.Location location) {
             recoveryViewport = null;
+            area.revealFold(location.anchor(), location.caret());
             area.selectRange(location.anchor(), location.caret());
             final long intent = navigation.generation();
             final Runnable viewport =
@@ -3954,6 +4076,8 @@ final class CodeDocuments extends BorderPane {
         }
 
         private void textChanged(PlainTextChange change, boolean suppressed) {
+            foldingAnalysis.edited(folding);
+            Platform.runLater(foldingAnalysis::refresh);
             hover.dismiss();
             signatureHelp.changed(hoverTarget);
             if (executionLine >= 0) {
@@ -4355,6 +4479,8 @@ final class CodeDocuments extends BorderPane {
         }
 
         void dispose() {
+            foldingAnalysis.edited(folding);
+            folding.close();
             navigation.invalidateOrigin(this);
             completion.dismiss(editorTarget);
             menu.hide();

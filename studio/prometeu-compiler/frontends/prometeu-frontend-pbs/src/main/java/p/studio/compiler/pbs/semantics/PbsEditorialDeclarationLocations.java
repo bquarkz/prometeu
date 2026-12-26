@@ -44,8 +44,7 @@ final class PbsEditorialDeclarationLocations {
         final Span symbol = symbolDeclarationAt(declarationSymbols, name, index);
         if (symbol != null) return symbol;
         final var typeParameter = typeParameterAt(token.lexeme(), offset);
-        if (typeParameter != null
-                && locationKey(name).equals(locationKey(typeParameter.span()))) {
+        if (typeParameter != null && locationKey(name).equals(locationKey(typeParameter.span()))) {
             return typeParameter.span();
         }
         final var frame = editorialScope.callableFrameAt(offset, true);
@@ -170,8 +169,7 @@ final class PbsEditorialDeclarationLocations {
         return false;
     }
 
-    List<PbsEditorialLocation> parameterLocations(
-            final String symbolName, final int offset) {
+    List<PbsEditorialLocation> parameterLocations(final String symbolName, final int offset) {
         final CallableFrame callableFrame = editorialScope.callableFrameAt(offset);
         if (callableFrame == null) {
             return List.of();
@@ -179,15 +177,13 @@ final class PbsEditorialDeclarationLocations {
         for (final var parameter : callableFrame.parameters()) {
             if (symbolName.equals(parameter.name())) {
                 return locations(
-                        bindingSpan(
-                                callableFrame.body(), symbolName, offset, parameter.span()));
+                        bindingSpan(callableFrame.body(), symbolName, offset, parameter.span()));
             }
         }
         return List.of();
     }
 
-    List<PbsEditorialLocation> localLocations(
-            final String symbolName, final int offset) {
+    List<PbsEditorialLocation> localLocations(final String symbolName, final int offset) {
         final CallableFrame callableFrame = editorialScope.callableFrameAt(offset);
         if (callableFrame == null) {
             return List.of();
@@ -224,8 +220,7 @@ final class PbsEditorialDeclarationLocations {
                         if (parameter.name().equals(symbolName)
                                 && (parameter.span().contains(offset)
                                         || lambda.body().span().contains(offset)))
-                            return bindingSpan(
-                                    lambda.body(), symbolName, offset, parameter.span());
+                            return bindingSpan(lambda.body(), symbolName, offset, parameter.span());
                     if (lambda.body().span().contains(offset)) {
                         boolean captured =
                                 lambda.captures().stream()
@@ -266,8 +261,7 @@ final class PbsEditorialDeclarationLocations {
                     if (symbolName.equals(forStatement.iteratorName())) {
                         loopFound = forStatement.span();
                         final Integer index = lexical.identifierTokenIndexAt(offset);
-                        if (index != null && loopNameFollows(index, loopFound))
-                            return loopFound;
+                        if (index != null && loopNameFollows(index, loopFound)) return loopFound;
                     }
                     if (forStatement.body().span().contains(offset)) {
                         return bindingSpan(forStatement.body(), symbolName, offset, loopFound);

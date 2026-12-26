@@ -5,8 +5,10 @@ import static p.studio.compiler.PbsFrontendDocumentSupport.*;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -57,20 +59,12 @@ final class PbsFrontendSymbolService {
             final FrontendEditorialContext editorialContext) {
         if (editorialContext != null
                 && editorialContext.syntaxTree() instanceof BarrelDocument barrel) {
-            return barrel.ast().items().stream()
-                    .flatMap(item ->
-                            Optional.ofNullable(barrel.ast().nameSpans().get(item)).stream()
-                                    .map(name ->
-                                            new FrontendDocumentSymbol(
-                                                    item.name(),
-                                                    barrelSymbolKind(item),
-                                                    "",
-                                                    toOffset(item.span().getStart()),
-                                                    toOffset(item.span().getEnd()),
-                                                    toOffset(name.getStart()),
-                                                    toOffset(name.getEnd()),
-                                                    List.of())))
-                    .toList();
+            return documentSymbols(
+                    barrel.ast(),
+                    declarationTokens(
+                            request == null ? "" : request.documentText(),
+                            barrel.ast().span().getFileId()),
+                    () -> {});
         }
         if (editorialContext == null
                 || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
@@ -79,8 +73,32 @@ final class PbsFrontendSymbolService {
         final var tokens =
                 declarationTokens(
                         request == null ? "" : request.documentText(), ast.span().getFileId());
-        return editorialSupportService.documentSymbols(ast).stream()
-                .map(symbol -> toFrontendDocumentSymbol(symbol, tokens))
+        return documentSymbols(ast, tokens, () -> {});
+    }
+
+    List<FrontendDocumentSymbol> documentSymbols(
+            PbsAst.BarrelFile barrel, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        return barrel.items().stream()
+                .peek(ignored -> check.run())
+                .flatMap(item ->
+                        Optional.ofNullable(barrel.nameSpans().get(item)).stream()
+                                .map(name ->
+                                        new FrontendDocumentSymbol(
+                                                item.name(),
+                                                barrelSymbolKind(item),
+                                                barrelDetail(item, name, tokens, check),
+                                                toOffset(item.span().getStart()),
+                                                toOffset(item.span().getEnd()),
+                                                toOffset(name.getStart()),
+                                                toOffset(name.getEnd()),
+                                                List.of())))
+                .toList();
+    }
+
+    List<FrontendDocumentSymbol> documentSymbols(
+            PbsAst.File ast, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        return editorialSupportService.documentSymbols(ast, check).stream()
+                .map(symbol -> toFrontendDocumentSymbol(symbol, tokens, check))
                 .toList();
     }
 
@@ -156,6 +174,31 @@ final class PbsFrontendSymbolService {
         if (declaration instanceof PbsAst.ErrorDecl)
             return child.kind() == FrontendSymbolKind.ERROR;
         return false;
+    }
+
+    private static String barrelDetail(
+            PbsAst.BarrelItem item, Span name, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        if (!(item instanceof PbsAst.BarrelFunctionItem function)) return "";
+        var detail = new StringBuilder();
+        PbsToken previous = null;
+        for (int i = firstToken(tokens, name.getEnd()); i < tokens.size(); i++) {
+            check.run();
+            var token = tokens.get(i);
+            if (token.end() > item.span().getEnd() || token.kind() == PbsTokenKind.SEMICOLON) break;
+            if (token.kind() == PbsTokenKind.COMMENT || token.kind() == PbsTokenKind.EOF) continue;
+            if (previous != null
+                    && previous.end() < token.start()
+                    && previous.kind() != PbsTokenKind.LEFT_PAREN
+                    && previous.kind() != PbsTokenKind.LESS
+                    && token.kind() != PbsTokenKind.RIGHT_PAREN
+                    && token.kind() != PbsTokenKind.GREATER
+                    && token.kind() != PbsTokenKind.COMMA) detail.append(' ');
+            detail.append(token.lexeme());
+            previous = token;
+        }
+        if (!detail.isEmpty() && function.returnKind() == PbsAst.ReturnKind.INFERRED_UNIT)
+            detail.append(" -> void");
+        return detail.toString();
     }
 
     private static FrontendSymbolKind barrelSymbolKind(PbsAst.BarrelItem item) {
@@ -235,10 +278,16 @@ final class PbsFrontendSymbolService {
     }
 
     private FrontendDocumentSymbol toFrontendDocumentSymbol(
-            PbsEditorialDocumentSymbol symbol, ReadOnlyList<PbsToken> tokens) {
+            PbsEditorialDocumentSymbol symbol, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        check.run();
         final var declaration = symbol.span();
         final var selection =
                 declarationSelection(symbol.name(), symbol.kind(), declaration, tokens);
+        boolean errorDeclaration = symbol.kind() == PbsEditorialSymbolKind.ERROR;
+        var errorCases =
+                errorDeclaration && !symbol.children().isEmpty()
+                        ? errorCaseSpans(declaration, tokens, check)
+                        : Map.<String, Optional<Span>>of();
         return new FrontendDocumentSymbol(
                 symbol.name(),
                 toFrontendSymbolKind(symbol.kind()),
@@ -248,8 +297,67 @@ final class PbsFrontendSymbolService {
                 toOffset(selection.getStart()),
                 toOffset(selection.getEnd()),
                 symbol.children().stream()
-                        .map(child -> toFrontendDocumentSymbol(child, tokens))
-                        .toList());
+                        .map(child ->
+                                errorDeclaration
+                                        ? errorCaseSymbol(
+                                                child,
+                                                errorCases.getOrDefault(
+                                                        child.name(), Optional.empty()),
+                                                check)
+                                        : toFrontendDocumentSymbol(child, tokens, check))
+                        .toList(),
+                symbol.mutable());
+    }
+
+    private static FrontendDocumentSymbol errorCaseSymbol(
+            PbsEditorialDocumentSymbol child, Optional<Span> span, Runnable check) {
+        check.run();
+        var spanStart = span.map(Span::getStart).orElse(child.span().getStart());
+        var spanEnd = span.map(Span::getEnd).orElse(spanStart);
+        return new FrontendDocumentSymbol(
+                child.name(),
+                toFrontendSymbolKind(child.kind()),
+                child.detail(),
+                toOffset(spanStart),
+                toOffset(spanEnd),
+                toOffset(spanStart),
+                toOffset(spanEnd),
+                List.of());
+    }
+
+    private static Map<String, Optional<Span>> errorCaseSpans(
+            Span declaration, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        var cases = new HashMap<String, Optional<Span>>();
+        boolean inBody = false;
+        boolean afterErrorKeyword = false;
+        int tokensInCase = 0;
+        PbsToken label = null;
+        for (int i = firstToken(tokens, declaration.getStart()); i < tokens.size(); i++) {
+            check.run();
+            var token = tokens.get(i);
+            if (token.start() >= declaration.getEnd()) break;
+            if (token.kind() == PbsTokenKind.COMMENT) continue;
+            if (!inBody) {
+                if (token.kind() == PbsTokenKind.ERROR) afterErrorKeyword = true;
+                inBody = afterErrorKeyword && token.kind() == PbsTokenKind.LEFT_BRACE;
+                continue;
+            }
+            if (token.kind() == PbsTokenKind.RIGHT_BRACE) break;
+            if (token.kind() == PbsTokenKind.SEMICOLON) {
+                if (label != null && tokensInCase == 1) {
+                    cases.merge(
+                            label.lexeme(),
+                            Optional.of(
+                                    new Span(declaration.getFileId(), label.start(), label.end())),
+                            (previous, duplicate) -> Optional.empty());
+                }
+                tokensInCase = 0;
+                label = null;
+            } else if (tokensInCase++ == 0 && token.kind() == PbsTokenKind.IDENTIFIER) {
+                label = token;
+            }
+        }
+        return cases;
     }
 
     private static ReadOnlyList<PbsToken> declarationTokens(String text, FileId file) {
@@ -262,12 +370,11 @@ final class PbsFrontendSymbolService {
             PbsEditorialSymbolKind kind,
             Span declaration,
             ReadOnlyList<PbsToken> tokens) {
-        int low = 0;
-        int high = tokens.size();
-        while (low < high) {
-            final int middle = (low + high) >>> 1;
-            if (tokens.get(middle).start() < declaration.getStart()) low = middle + 1;
-            else high = middle;
+        int low = firstToken(tokens, declaration.getStart());
+        if (kind == PbsEditorialSymbolKind.CONTRACT
+                && low < tokens.size()
+                && tokens.get(low).kind() == PbsTokenKind.IMPLEMENTS) {
+            return implementedContractName(name, declaration, tokens, low + 1);
         }
         final var prefix =
                 switch (kind) {
@@ -284,7 +391,7 @@ final class PbsFrontendSymbolService {
                     case CONST -> PbsTokenKind.CONST;
                     default -> null;
                 };
-        PbsTokenKind previous = null;
+        PbsToken previous = null;
         for (int i = low; i < tokens.size(); i++) {
             final var token = tokens.get(i);
             if (token.start() >= declaration.getEnd()
@@ -294,14 +401,61 @@ final class PbsFrontendSymbolService {
             if (token.kind() == PbsTokenKind.IDENTIFIER
                     && token.lexeme().equals(name)
                     && (i == low
-                            || previous != null && previous == prefix
+                            || previous != null && previous.kind() == prefix
+                            || kind == PbsEditorialSymbolKind.STRUCT
+                                    && previous != null
+                                    && previous.lexeme().equals("mixin")
                             || kind == PbsEditorialSymbolKind.FIELD
                                     && i + 1 < tokens.size()
                                     && tokens.get(i + 1).kind() == PbsTokenKind.COLON)) {
                 return new Span(declaration.getFileId(), token.start(), token.end());
             }
-            previous = token.kind();
+            previous = token;
         }
         return new Span(declaration.getFileId(), declaration.getStart(), declaration.getStart());
+    }
+
+    private static Span implementedContractName(
+            String name, Span declaration, ReadOnlyList<PbsToken> tokens, int start) {
+        int typeArguments = name.indexOf('<');
+        String baseName = typeArguments < 0 ? name : name.substring(0, typeArguments);
+        int typeParameters = 0;
+        for (int i = start; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.start() >= declaration.getEnd()) break;
+            switch (token.kind()) {
+                case LESS -> typeParameters++;
+                case GREATER -> typeParameters--;
+                case COMMENT -> {}
+                case IDENTIFIER -> {
+                    if (typeParameters == 0 && token.lexeme().equals(baseName))
+                        return new Span(declaration.getFileId(), token.start(), token.end());
+                    if (typeParameters == 0)
+                        return new Span(
+                                declaration.getFileId(),
+                                declaration.getStart(),
+                                declaration.getStart());
+                }
+                default -> {
+                    if (typeParameters == 0)
+                        return new Span(
+                                declaration.getFileId(),
+                                declaration.getStart(),
+                                declaration.getStart());
+                }
+            }
+        }
+        return new Span(declaration.getFileId(), declaration.getStart(), declaration.getStart());
+    }
+
+    private static int firstToken(ReadOnlyList<PbsToken> tokens, long start) {
+        int low = 0;
+        int high = tokens.size();
+        while (low < high) {
+            final int middle = (low + high) >>> 1;
+            if (tokens.get(middle).start() < start) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 }

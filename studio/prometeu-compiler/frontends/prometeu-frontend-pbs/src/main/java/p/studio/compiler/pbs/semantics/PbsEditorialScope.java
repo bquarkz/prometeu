@@ -43,8 +43,7 @@ final class PbsEditorialScope {
         }
         final Scope scope = new Scope();
         if (callableFrame.implementation() != null) {
-            scope.bind(
-                    callableFrame.implementation().binderName(), callableFrame.receiverType());
+            scope.bind(callableFrame.implementation().binderName(), callableFrame.receiverType());
         }
         for (final var parameter : callableFrame.parameters()) {
             scope.bindParameter(
@@ -111,8 +110,7 @@ final class PbsEditorialScope {
                                 successScope.bind(ifStatement.bindingName(), optional.inner());
                         }
                         if (ifStatement.bindingSpan() != null
-                                && ifStatement.bindingSpan().contains(offset))
-                            return successScope;
+                                && ifStatement.bindingSpan().contains(offset)) return successScope;
                         return populateScopeUntilOffset(
                                 ifStatement.thenBlock(), successScope, frame, offset);
                     }
@@ -136,16 +134,13 @@ final class PbsEditorialScope {
                         loopScope.bind(
                                 forStatement.iteratorName(),
                                 typeOps.typeFromTypeRef(
-                                        forStatement.iteratorType(),
-                                        model,
-                                        frame.receiverType()));
+                                        forStatement.iteratorType(), model, frame.receiverType()));
                         return populateScopeUntilOffset(
                                 forStatement.body(), loopScope, frame, offset);
                     }
                 } else if (statement instanceof PbsAst.WhileStatement whileStatement
                         && whileStatement.body().span().contains(offset)) {
-                    return populateScopeUntilOffset(
-                            whileStatement.body(), scope, frame, offset);
+                    return populateScopeUntilOffset(whileStatement.body(), scope, frame, offset);
                 }
                 return scope;
             }
@@ -157,13 +152,11 @@ final class PbsEditorialScope {
     private void applyStatementEffects(
             final PbsAst.Statement statement, final Scope scope, final CallableFrame frame) {
         if (statement instanceof PbsAst.LetStatement letStatement) {
-            final PbsAst.TypeRef explicitType =
-                    expandAlias.apply(letStatement.explicitType());
+            final PbsAst.TypeRef explicitType = expandAlias.apply(letStatement.explicitType());
             final TypeView expectedType =
                     explicitType == null
                             ? null
-                            : typeOps.typeFromTypeRef(
-                                    explicitType, model, frame.receiverType());
+                            : typeOps.typeFromTypeRef(explicitType, model, frame.receiverType());
             final TypeView inferredType =
                     analyzeExpressionType(
                             letStatement.initializer(),
@@ -213,8 +206,7 @@ final class PbsEditorialScope {
         final Scope scoped = outerScope.copy();
         for (final var statement : block.statements()) {
             if (statement instanceof PbsAst.LetStatement letStatement) {
-                final PbsAst.TypeRef explicitType =
-                        expandAlias.apply(letStatement.explicitType());
+                final PbsAst.TypeRef explicitType = expandAlias.apply(letStatement.explicitType());
                 final TypeView expectedType =
                         explicitType == null
                                 ? null
@@ -263,8 +255,7 @@ final class PbsEditorialScope {
         return callableFrameAt(offset, false);
     }
 
-    CallableFrame callableFrameAt(
-            final int offset, final boolean includeImplementationHeaders) {
+    CallableFrame callableFrameAt(final int offset, final boolean includeImplementationHeaders) {
         for (var declaration : ast.topDecls()) {
             if (!(declaration instanceof PbsAst.ImplementsDecl implementation)
                     || !implementation.span().contains(offset)) {

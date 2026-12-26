@@ -84,9 +84,7 @@ final class PbsEditorialMembers {
         final var previous = scopeState.implementation().previousImplementation();
         if (previous == null) return Optional.empty();
         final var methods =
-                previous.methods().stream()
-                        .filter(method -> method.name().equals(name))
-                        .toList();
+                previous.methods().stream().filter(method -> method.name().equals(name)).toList();
         if (methods.isEmpty()) return Optional.empty();
         final var signatures = methods.stream().map(this::declaredMethodSignature).toList();
         return Optional.of(
@@ -99,8 +97,7 @@ final class PbsEditorialMembers {
                         presentation.documentationFromAttributes(methods.getFirst().attributes())));
     }
 
-    List<PbsEditorialCompletionCandidate> memberCompletions(
-            final TypeView receiverType) {
+    List<PbsEditorialCompletionCandidate> memberCompletions(final TypeView receiverType) {
         return memberCompletions(receiverType, false);
     }
 
@@ -131,8 +128,7 @@ final class PbsEditorialMembers {
         if (!ownFields && privateHelper(receiverType, name)) return false;
         var symbolic = symbolicStruct(receiverType);
         if (symbolic != null) {
-            var field =
-                    symbolic.fields().stream().filter(f -> f.name().equals(name)).findFirst();
+            var field = symbolic.fields().stream().filter(f -> f.name().equals(name)).findFirst();
             if (field.isPresent()) return ownFields || field.get().isPublic();
         }
         var owner = model.structInfo(receiverType);
@@ -160,8 +156,7 @@ final class PbsEditorialMembers {
             var visibleMethods =
                     symbolic.methods().stream()
                             .filter(method ->
-                                    PbsSdkCollections.attribute(
-                                                            method.attributes(), "SdkPrivate")
+                                    PbsSdkCollections.attribute(method.attributes(), "SdkPrivate")
                                                     == null
                                             && (ownFields || !PbsMixins.privateMethod(method)))
                             .toList();
@@ -199,8 +194,7 @@ final class PbsEditorialMembers {
                 }
                 for (final var method : structInfo.methods().entrySet()) {
                     if (model.isSdkPrivateMember(receiverType, method.getKey())
-                            || !ownFields && privateHelper(receiverType, method.getKey()))
-                        continue;
+                            || !ownFields && privateHelper(receiverType, method.getKey())) continue;
                     completions.put(
                             method.getKey(),
                             presentation.callableCompletion(
@@ -210,8 +204,7 @@ final class PbsEditorialMembers {
                                     presentation.signaturesFromCallables(method.getValue())));
                 }
             }
-        } else if (receiverType.kind() == Kind.SERVICE
-                || receiverType.kind() == Kind.CONTRACT) {
+        } else if (receiverType.kind() == Kind.SERVICE || receiverType.kind() == Kind.CONTRACT) {
             var prefix = receiverType.name() + ".";
             model.serviceConstants.forEach((name, constant) -> {
                 if (name.startsWith(prefix)
@@ -259,8 +252,7 @@ final class PbsEditorialMembers {
                 .orElse(null);
     }
 
-    Optional<PbsEditorialResolvedSymbol> memberDeclarationHover(
-            String name, int offset) {
+    Optional<PbsEditorialResolvedSymbol> memberDeclarationHover(String name, int offset) {
         final var declaration = declarationLocations.declarationAt(offset);
         if (declaration == null) return Optional.empty();
         for (final var owner : ast.topDecls()) {
@@ -270,7 +262,9 @@ final class PbsEditorialMembers {
                     && function.span().getStart() == declaration.getStart()
                     && function.span().getEnd() == declaration.getEnd()) {
                 final var symbol = new TopDeclSymbol(name, function, "current module");
-                return Optional.of(presentation.symbolFromTopDecl(symbol, presentation.signaturesForTopDecl(function)));
+                return Optional.of(
+                        presentation.symbolFromTopDecl(
+                                symbol, presentation.signaturesForTopDecl(function)));
             }
             final ReadOnlyList<PbsAst.FunctionSignature> signatures =
                     switch (owner) {
@@ -280,8 +274,7 @@ final class PbsEditorialMembers {
                         default -> ReadOnlyList.empty();
                     };
             for (final var signature : signatures) {
-                if (!signature.name().equals(name) || !signature.span().contains(offset))
-                    continue;
+                if (!signature.name().equals(name) || !signature.span().contains(offset)) continue;
                 final var label =
                         presentation.signatureFromFunction(
                                 name,
@@ -340,8 +333,7 @@ final class PbsEditorialMembers {
         if (receiverType.kind() == Kind.ROM) {
             var rom = model.romModels.declared(receiverType.name());
             if (rom == null) return Optional.empty();
-            var fields =
-                    rom.fields().stream().filter(f -> f.name().equals(memberName)).toList();
+            var fields = rom.fields().stream().filter(f -> f.name().equals(memberName)).toList();
             if (fields.size() != 1) return Optional.empty();
             var field = fields.getFirst();
             return Optional.of(
@@ -358,9 +350,7 @@ final class PbsEditorialMembers {
         var symbolic = symbolicStruct(receiverType);
         if (symbolic != null) {
             var field =
-                    symbolic.fields().stream()
-                            .filter(f -> f.name().equals(memberName))
-                            .findFirst();
+                    symbolic.fields().stream().filter(f -> f.name().equals(memberName)).findFirst();
             if (field.isPresent())
                 return Optional.of(
                         new PbsEditorialResolvedSymbol(
@@ -583,7 +573,8 @@ final class PbsEditorialMembers {
                                                 == null
                                         && !PbsMixins.privateMethod(method))
                         .map(method ->
-                                presentation.signatureFromFunction(
+                                presentation
+                                        .signatureFromFunction(
                                                 method.name(),
                                                 method.parameters(),
                                                 method.returnKind(),
@@ -594,8 +585,7 @@ final class PbsEditorialMembers {
                                                         method.attributes()))
                                         .withResource(
                                                 PbsDocumentationTextBlockNormalizer
-                                                        .codeFromAttributes(
-                                                                method.attributes()),
+                                                        .codeFromAttributes(method.attributes()),
                                                 method.span()))
                         .distinct()
                         .toList();

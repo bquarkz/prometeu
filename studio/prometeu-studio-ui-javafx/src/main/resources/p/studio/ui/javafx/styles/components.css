@@ -1025,6 +1025,21 @@
     -fx-text-fill: -studio-on-accent;
 }
 .code-navigation .tree-cell:filled:selected .code-file-name { -fx-text-fill: -studio-on-accent; }
+.code-document-symbols-tree .code-document-symbol-chip {
+    -fx-background-color: -studio-surface;
+    -fx-border-color: -studio-border;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-padding: .12em .38em;
+    -fx-font-size: .82em;
+}
+.code-document-symbols-tree .code-document-symbol-kind { -fx-text-fill: -studio-code-keyword; }
+.code-document-symbols-tree .code-document-symbol-mut { -fx-text-fill: -studio-code-number; }
+.code-document-symbols-tree .code-document-symbol-declaration { -fx-text-fill: -studio-text; }
+.code-document-symbols-tree .tree-cell:filled:selected .code-document-symbol-declaration {
+    -fx-text-fill: -studio-on-accent;
+}
+
 /* Shared hierarchy and installed-dependency glyph palette. */
 .code-tree-type .code-tree-icon {
     -fx-fill: -studio-tree-source;

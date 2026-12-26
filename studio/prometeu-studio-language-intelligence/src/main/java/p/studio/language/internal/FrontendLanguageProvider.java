@@ -2,8 +2,12 @@ package p.studio.language.internal;
 
 import java.util.Optional;
 import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
+import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
+import p.studio.language.api.DocumentSymbolsLanguage;
+import p.studio.language.api.FoldingLanguage;
 import p.studio.language.api.HighlightLanguage;
 import p.studio.language.api.HighlightTheme;
 import p.studio.language.api.LanguageProvider;
@@ -158,6 +162,27 @@ public final class FrontendLanguageProvider implements LanguageProvider {
     @Override
     public Optional<p.studio.language.api.SignatureHelpLanguage> signatureHelp() {
         return signatureHelp.map(FrontendSignatureHelpLanguage::new);
+    }
+
+    private Optional<DocumentSymbolsLanguage> documentSymbols = Optional.empty();
+    private Optional<FoldingLanguage> folding = Optional.empty();
+
+    public FrontendLanguageProvider withStructure(
+            Optional<FrontendDocumentSymbolsProvider> symbols,
+            Optional<FrontendFoldingProvider> folds) {
+        this.documentSymbols = symbols.map(FrontendStructureLanguages::symbols);
+        this.folding = folds.map(FrontendStructureLanguages::folding);
+        return this;
+    }
+
+    @Override
+    public Optional<DocumentSymbolsLanguage> documentSymbols() {
+        return documentSymbols;
+    }
+
+    @Override
+    public Optional<FoldingLanguage> folding() {
+        return folding;
     }
 
     private Optional<p.studio.compiler.services.FrontendHoverProvider> hover = Optional.empty();

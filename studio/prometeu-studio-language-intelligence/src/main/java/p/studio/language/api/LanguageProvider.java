@@ -43,4 +43,12 @@ public interface LanguageProvider {
     default Optional<DeclarationLanguage> declaration() {
         return Optional.empty();
     }
+
+    default Optional<DocumentSymbolsLanguage> documentSymbols() {
+        return Optional.empty();
+    }
+
+    default Optional<FoldingLanguage> folding() {
+        return Optional.empty();
+    }
 }

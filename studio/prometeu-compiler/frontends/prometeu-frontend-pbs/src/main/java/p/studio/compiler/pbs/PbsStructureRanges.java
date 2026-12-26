@@ -39,7 +39,7 @@ public final class PbsStructureRanges {
             return List.of();
         }
         final Collected collected = collect(ast);
-        final List<SpanPair> delimiters = delimiters(tokens, textEnd(text));
+        final List<SpanPair> delimiters = delimiters(tokens, textEnd(text), () -> {});
         final ArrayList<FrontendSelectionRange> ranges = new ArrayList<>();
         for (final Integer offset : offsets) {
             if (offset == null || offset < 0) {
@@ -55,18 +55,36 @@ public final class PbsStructureRanges {
 
     private static List<FrontendFoldingRange> foldingRanges(
             final String text, final PbsAst.File ast, final ReadOnlyList<PbsToken> tokens) {
-        final Collected collected = collect(ast);
+        return foldingRanges(text, ast, tokens, false, () -> {});
+    }
+
+    public static List<FrontendFoldingRange> editorFoldingRanges(
+            String text, PbsAst.File ast, ReadOnlyList<PbsToken> tokens, Runnable check) {
+        return foldingRanges(text, ast, tokens, true, check);
+    }
+
+    private static List<FrontendFoldingRange> foldingRanges(
+            String text,
+            PbsAst.File ast,
+            ReadOnlyList<PbsToken> tokens,
+            boolean editor,
+            Runnable check) {
+        final Collected collected = collect(ast, editor, check);
         final LinkedHashSet<String> emitted = new LinkedHashSet<>();
         final ArrayList<SpanPair> ranges = new ArrayList<>();
         for (final SpanPair span : collected.folding()) {
             addRange(ranges, emitted, span);
         }
-        for (final SpanPair delimiter : delimiters(tokens, textEnd(text))) {
+        for (final SpanPair delimiter : delimiters(tokens, textEnd(text), check)) {
             if (collected.coveredKeys().contains(delimiter.key())) {
                 continue;
             }
             addRange(ranges, emitted, delimiter);
         }
+        if (editor) {
+            for (var range : opaqueRanges(text, check)) addRange(ranges, emitted, range);
+        }
+        check.run();
         ranges.sort(Comparator.comparingInt(SpanPair::start).thenComparingInt(SpanPair::end));
         return ranges.stream()
                 .map(span -> new FrontendFoldingRange(span.start(), span.end()))
@@ -100,7 +118,11 @@ public final class PbsStructureRanges {
     }
 
     private static Collected collect(final PbsAst.File ast) {
-        final Collected collected = new Collected();
+        return collect(ast, false, () -> {});
+    }
+
+    private static Collected collect(PbsAst.File ast, boolean editor, Runnable check) {
+        final Collected collected = new Collected(editor, check);
         if (ast == null || ast.topDecls() == null) {
             return collected;
         }
@@ -112,10 +134,11 @@ public final class PbsStructureRanges {
 
     private static void visitTop(
             final PbsAst.TopDecl topDecl, final boolean topLevel, final Collected collected) {
+        collected.check.run();
         if (topDecl == null) {
             return;
         }
-        if (topLevel && isListedDeclaration(topDecl)) {
+        if ((topLevel || collected.editor) && (isListedDeclaration(topDecl) || collected.editor)) {
             addSpan(collected.folding(), topDecl.span());
         }
         if (isListedDeclaration(topDecl) || topDecl instanceof PbsAst.FunctionDecl) {
@@ -143,6 +166,10 @@ public final class PbsStructureRanges {
                         visitTop(method, false, collected);
                     }
                 }
+            }
+            case PbsAst.ImplementsDecl implementation -> {
+                if (collected.editor)
+                    for (var method : implementation.methods()) visitTop(method, false, collected);
             }
             case PbsAst.ContractDecl contractDecl ->
                     visitAttributes(contractDecl.attributes(), collected);
@@ -190,10 +217,11 @@ public final class PbsStructureRanges {
 
     private static void coverBlock(
             final PbsAst.Block block, final boolean emit, final Collected collected) {
+        collected.check.run();
         if (block == null) {
             return;
         }
-        if (emit) {
+        if (emit || collected.editor) {
             addSpan(collected.folding(), block.span());
         }
         addSpan(collected.blocks(), block.span());
@@ -238,13 +266,14 @@ public final class PbsStructureRanges {
     }
 
     private static List<SpanPair> delimiters(
-            final ReadOnlyList<PbsToken> tokens, final int textEnd) {
+            final ReadOnlyList<PbsToken> tokens, final int textEnd, Runnable check) {
         final ArrayList<PbsToken> stack = new ArrayList<>();
         final ArrayList<SpanPair> pairs = new ArrayList<>();
         if (tokens == null) {
             return pairs;
         }
         for (final PbsToken token : tokens) {
+            check.run();
             if (token == null) {
                 continue;
             }
@@ -273,6 +302,55 @@ public final class PbsStructureRanges {
             addPair(pairs, open.start(), textEnd);
         }
         return pairs;
+    }
+
+    private static List<SpanPair> opaqueRanges(String text, Runnable check) {
+        var ranges = new ArrayList<SpanPair>();
+        var tokens = PbsLexer.layoutTokens(text, check).tokens();
+        int byteOffset = 0;
+        int previous = 0;
+        int commentStart = -1;
+        int commentEnd = -1;
+        for (var token : tokens) {
+            check.run();
+            int start = byteOffset + utf8Bytes(text, previous, token.start());
+            int end = start + utf8Bytes(text, token.start(), token.end());
+            if (token.kind() == PbsTokenKind.COMMENT) {
+                if (commentStart < 0 || !adjacentCommentLines(text, previous, token.start())) {
+                    addPair(ranges, commentStart, commentEnd);
+                    commentStart = start;
+                }
+                commentEnd = end;
+            } else {
+                addPair(ranges, commentStart, commentEnd);
+                commentStart = -1;
+                if (token.kind() == PbsTokenKind.DOC_TEXT_BLOCK) addPair(ranges, start, end);
+            }
+            byteOffset = end;
+            previous = token.end();
+        }
+        addPair(ranges, commentStart, commentEnd);
+        return ranges;
+    }
+
+    private static boolean adjacentCommentLines(String text, int start, int end) {
+        int lines = 0;
+        for (int i = start; i < end; i++) {
+            char c = text.charAt(i);
+            if (c == '\n') lines++;
+            else if (!Character.isWhitespace(c)) return false;
+        }
+        return lines == 1;
+    }
+
+    private static int utf8Bytes(String text, int start, int end) {
+        int length = 0;
+        for (int i = start; i < end; ) {
+            int cp = text.codePointAt(i);
+            length += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+            i += Character.charCount(cp);
+        }
+        return length;
     }
 
     private static List<SpanPair> identifierSpans(final ReadOnlyList<PbsToken> tokens) {
@@ -344,10 +422,17 @@ public final class PbsStructureRanges {
     }
 
     private static final class Collected {
+        private final boolean editor;
+        private final Runnable check;
         private final ArrayList<SpanPair> folding = new ArrayList<>();
         private final ArrayList<SpanPair> covered = new ArrayList<>();
         private final ArrayList<SpanPair> blocks = new ArrayList<>();
         private final ArrayList<SpanPair> declarations = new ArrayList<>();
+
+        private Collected(boolean editor, Runnable check) {
+            this.editor = editor;
+            this.check = check;
+        }
 
         private List<SpanPair> folding() {
             return folding;

@@ -216,9 +216,7 @@ final class PbsEditorialCallArguments {
 
         var prefix = fragment.subList(0, prefixSize);
         arguments =
-                intersectedToken
-                        ? null
-                        : parseSignatureArguments(prefix, offset, allowRecovery);
+                intersectedToken ? null : parseSignatureArguments(prefix, offset, allowRecovery);
         boolean nextArgument = arguments == null;
         boolean unknownArgument = arguments == null;
         // Keep the earlier arguments even when the argument at the caret has no valid
@@ -227,8 +225,7 @@ final class PbsEditorialCallArguments {
             check.run();
             int comma = commas.get(i);
             if (comma >= prefixSize) continue;
-            arguments =
-                    parseSignatureArguments(prefix.subList(0, comma), offset, allowRecovery);
+            arguments = parseSignatureArguments(prefix.subList(0, comma), offset, allowRecovery);
             if (arguments != null) unknownArgument = intersectedToken || comma + 1 < prefixSize;
         }
         if (arguments == null)
@@ -256,7 +253,8 @@ final class PbsEditorialCallArguments {
         return expression instanceof PbsAst.CallExpr call ? call.arguments() : null;
     }
 
-    record ArgumentSite(int openToken, int parameter, boolean nested, String suppressedGenericFunction) {}
+    record ArgumentSite(
+            int openToken, int parameter, boolean nested, String suppressedGenericFunction) {}
 
     record SignatureArguments(
             ReadOnlyList<PbsAst.Expression> expressions,

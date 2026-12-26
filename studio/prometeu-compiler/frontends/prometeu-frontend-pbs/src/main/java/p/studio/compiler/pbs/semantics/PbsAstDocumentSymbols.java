@@ -14,17 +14,25 @@ final class PbsAstDocumentSymbols {
     private PbsAstDocumentSymbols() {}
 
     static List<PbsEditorialDocumentSymbol> list(final PbsAst.File ast) {
+        return list(ast, () -> {});
+    }
+
+    static List<PbsEditorialDocumentSymbol> list(final PbsAst.File ast, Runnable check) {
+        check.run();
         if (ast == null || ast.topDecls() == null) {
             return List.of();
         }
         final ArrayList<PbsEditorialDocumentSymbol> symbols = new ArrayList<>();
         for (final PbsAst.TopDecl topDecl : ast.topDecls()) {
-            symbolFor(topDecl).ifPresent(symbols::add);
+            check.run();
+            symbolFor(topDecl, check).ifPresent(symbols::add);
         }
         return List.copyOf(symbols);
     }
 
-    private static Optional<PbsEditorialDocumentSymbol> symbolFor(final PbsAst.TopDecl topDecl) {
+    private static Optional<PbsEditorialDocumentSymbol> symbolFor(
+            final PbsAst.TopDecl topDecl, Runnable check) {
+        check.run();
         if (topDecl instanceof PbsAst.FunctionDecl functionDecl) {
             if (!functionDecl.typeParameters().isEmpty())
                 return namedSymbol(
@@ -49,7 +57,8 @@ final class PbsAstDocumentSymbols {
         }
         if (topDecl instanceof PbsAst.RomDecl romDecl) {
             var fields = new ArrayList<PbsEditorialDocumentSymbol>();
-            for (var field : romDecl.fields())
+            for (var field : romDecl.fields()) {
+                check.run();
                 namedSymbol(
                                 field.name(),
                                 PbsEditorialSymbolKind.FIELD,
@@ -57,16 +66,17 @@ final class PbsAstDocumentSymbols {
                                 field.span(),
                                 List.of())
                         .ifPresent(fields::add);
+            }
             return namedSymbol(
                     romDecl.name(), PbsEditorialSymbolKind.STRUCT, "", romDecl.span(), fields);
         }
         if (topDecl instanceof PbsAst.StructDecl structDecl) {
-            return structSymbol(structDecl);
+            return structSymbol(structDecl, check);
         }
         if (topDecl instanceof PbsAst.ServiceDecl serviceDecl) {
-            var members = new ArrayList<>(methodSymbols(serviceDecl.methods()));
+            var members = new ArrayList<>(methodSymbols(serviceDecl.methods(), check));
             for (var constant : serviceDecl.constants())
-                symbolFor(constant).ifPresent(members::add);
+                symbolFor(constant, check).ifPresent(members::add);
             return namedSymbol(
                     serviceDecl.name(),
                     PbsEditorialSymbolKind.SERVICE,
@@ -80,7 +90,7 @@ final class PbsAstDocumentSymbols {
                     PbsEditorialSymbolKind.CONTRACT,
                     "",
                     contractDecl.span(),
-                    signatureSymbols(contractDecl.signatures()));
+                    signatureSymbols(contractDecl.signatures(), check));
         }
         if (topDecl instanceof PbsAst.HostDecl hostDecl) {
             return namedSymbol(
@@ -88,16 +98,16 @@ final class PbsAstDocumentSymbols {
                     PbsEditorialSymbolKind.HOST,
                     "",
                     hostDecl.span(),
-                    signatureSymbols(hostDecl.signatures()));
+                    signatureSymbols(hostDecl.signatures(), check));
         }
         if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
-            return builtinTypeSymbol(builtinTypeDecl);
+            return builtinTypeSymbol(builtinTypeDecl, check);
         }
         if (topDecl instanceof PbsAst.EnumDecl enumDecl) {
-            return enumSymbol(enumDecl);
+            return enumSymbol(enumDecl, check);
         }
         if (topDecl instanceof PbsAst.ErrorDecl errorDecl) {
-            return errorSymbol(errorDecl);
+            return errorSymbol(errorDecl, check);
         }
 
         if (topDecl instanceof PbsAst.GlobalDecl globalDecl) {
@@ -122,24 +132,27 @@ final class PbsAstDocumentSymbols {
                     PbsEditorialSymbolKind.CONTRACT,
                     implementsDecl.ownerName() == null ? "" : implementsDecl.ownerName(),
                     implementsDecl.span(),
-                    methodSymbols(implementsDecl.methods()));
+                    methodSymbols(implementsDecl.methods(), check));
         }
         return Optional.empty();
     }
 
     private static Optional<PbsEditorialDocumentSymbol> structSymbol(
-            final PbsAst.StructDecl structDecl) {
+            final PbsAst.StructDecl structDecl, Runnable check) {
         final ArrayList<PbsEditorialDocumentSymbol> children = new ArrayList<>();
         for (final PbsAst.StructField field : structDecl.fields()) {
+            check.run();
             namedSymbol(
                             field.name(),
                             PbsEditorialSymbolKind.FIELD,
                             formatTypeRef(field.typeRef()),
                             field.span(),
-                            List.of())
+                            List.of(),
+                            field.isMutable())
                     .ifPresent(children::add);
         }
         for (final PbsAst.CtorDecl ctorDecl : structDecl.ctors()) {
+            check.run();
             namedSymbol(
                             ctorDecl.name(),
                             PbsEditorialSymbolKind.CONSTRUCTOR,
@@ -148,7 +161,7 @@ final class PbsAstDocumentSymbols {
                             List.of())
                     .ifPresent(children::add);
         }
-        children.addAll(methodSymbols(structDecl.methods()));
+        children.addAll(methodSymbols(structDecl.methods(), check));
         return namedSymbol(
                 structDecl.name(),
                 PbsEditorialSymbolKind.STRUCT,
@@ -168,9 +181,10 @@ final class PbsAstDocumentSymbols {
     }
 
     private static Optional<PbsEditorialDocumentSymbol> builtinTypeSymbol(
-            final PbsAst.BuiltinTypeDecl builtinTypeDecl) {
+            final PbsAst.BuiltinTypeDecl builtinTypeDecl, Runnable check) {
         final ArrayList<PbsEditorialDocumentSymbol> children = new ArrayList<>();
         for (final PbsAst.BuiltinFieldDecl field : builtinTypeDecl.fields()) {
+            check.run();
             namedSymbol(
                             field.name(),
                             PbsEditorialSymbolKind.FIELD,
@@ -179,7 +193,7 @@ final class PbsAstDocumentSymbols {
                             List.of())
                     .ifPresent(children::add);
         }
-        children.addAll(signatureSymbols(builtinTypeDecl.signatures()));
+        children.addAll(signatureSymbols(builtinTypeDecl.signatures(), check));
         return namedSymbol(
                 builtinTypeDecl.name(),
                 PbsEditorialSymbolKind.BUILTIN_TYPE,
@@ -188,9 +202,11 @@ final class PbsAstDocumentSymbols {
                 children);
     }
 
-    private static Optional<PbsEditorialDocumentSymbol> enumSymbol(final PbsAst.EnumDecl enumDecl) {
+    private static Optional<PbsEditorialDocumentSymbol> enumSymbol(
+            final PbsAst.EnumDecl enumDecl, Runnable check) {
         final ArrayList<PbsEditorialDocumentSymbol> children = new ArrayList<>();
         for (final PbsAst.EnumCase enumCase : enumDecl.cases()) {
+            check.run();
             final String detail =
                     enumCase.explicitValue() == null
                             ? ""
@@ -208,9 +224,10 @@ final class PbsAstDocumentSymbols {
     }
 
     private static Optional<PbsEditorialDocumentSymbol> errorSymbol(
-            final PbsAst.ErrorDecl errorDecl) {
+            final PbsAst.ErrorDecl errorDecl, Runnable check) {
         final ArrayList<PbsEditorialDocumentSymbol> children = new ArrayList<>();
         for (final String label : errorDecl.cases()) {
+            check.run();
             namedSymbol(label, PbsEditorialSymbolKind.ERROR, "", errorDecl.span(), List.of())
                     .ifPresent(children::add);
         }
@@ -219,12 +236,13 @@ final class PbsAstDocumentSymbols {
     }
 
     private static List<PbsEditorialDocumentSymbol> methodSymbols(
-            final ReadOnlyList<PbsAst.FunctionDecl> methods) {
+            final ReadOnlyList<PbsAst.FunctionDecl> methods, Runnable check) {
         if (methods == null || methods.isEmpty()) {
             return List.of();
         }
         final ArrayList<PbsEditorialDocumentSymbol> symbols = new ArrayList<>();
         for (final PbsAst.FunctionDecl method : methods) {
+            check.run();
             callableSymbol(
                             method.name(),
                             PbsEditorialSymbolKind.METHOD,
@@ -239,12 +257,13 @@ final class PbsAstDocumentSymbols {
     }
 
     private static List<PbsEditorialDocumentSymbol> signatureSymbols(
-            final ReadOnlyList<PbsAst.FunctionSignature> signatures) {
+            final ReadOnlyList<PbsAst.FunctionSignature> signatures, Runnable check) {
         if (signatures == null || signatures.isEmpty()) {
             return List.of();
         }
         final ArrayList<PbsEditorialDocumentSymbol> symbols = new ArrayList<>();
         for (final PbsAst.FunctionSignature signature : signatures) {
+            check.run();
             callableSymbol(
                             signature.name(),
                             PbsEditorialSymbolKind.METHOD,
@@ -280,10 +299,21 @@ final class PbsAstDocumentSymbols {
             final String detail,
             final Span span,
             final List<PbsEditorialDocumentSymbol> children) {
+        return namedSymbol(name, kind, detail, span, children, false);
+    }
+
+    private static Optional<PbsEditorialDocumentSymbol> namedSymbol(
+            String name,
+            PbsEditorialSymbolKind kind,
+            String detail,
+            Span span,
+            List<PbsEditorialDocumentSymbol> children,
+            boolean mutable) {
         if (name == null || name.isBlank() || span == null || span.isNone()) {
             return Optional.empty();
         }
-        return Optional.of(new PbsEditorialDocumentSymbol(name, kind, detail, span, children));
+        return Optional.of(
+                new PbsEditorialDocumentSymbol(name, kind, detail, span, children, mutable));
     }
 
     private static String callableDetail(

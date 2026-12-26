@@ -52,7 +52,8 @@ public final class PbsEditorialSupportService {
             Runnable check,
             PbsSourceBindings sourceBindings,
             boolean allowEmptyGeneralPrefix) {
-        return new PbsEditorialDocumentContext(sourceText, ast, supplemental, FESurfaceContext.empty(), check)
+        return new PbsEditorialDocumentContext(
+                        sourceText, ast, supplemental, FESurfaceContext.empty(), check)
                 .completionWithBindingsAt(offset, sourceBindings, allowEmptyGeneralPrefix);
     }
 
@@ -98,13 +99,18 @@ public final class PbsEditorialSupportService {
             Runnable check,
             PbsSourceBindings sourceBindings) {
         final var context =
-                new PbsEditorialDocumentContext(sourceText, ast, supplementalTopDecls, surface, check);
+                new PbsEditorialDocumentContext(
+                        sourceText, ast, supplementalTopDecls, surface, check);
         if (sourceBindings != null) context.applySourceBindings(sourceBindings);
         return offset -> context.hoverAt(offset, sourceBindings != null);
     }
 
     public List<PbsEditorialDocumentSymbol> documentSymbols(final PbsAst.File ast) {
         return PbsAstDocumentSymbols.list(ast);
+    }
+
+    public List<PbsEditorialDocumentSymbol> documentSymbols(PbsAst.File ast, Runnable check) {
+        return PbsAstDocumentSymbols.list(ast, check);
     }
 
     public List<PbsEditorialWorkspaceSymbol> workspaceSymbols(
@@ -138,7 +144,8 @@ public final class PbsEditorialSupportService {
             int offset,
             Runnable check,
             PbsSourceBindings sourceBindings) {
-        final var context = new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
+        final var context =
+                new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
         context.applySourceBindings(sourceBindings);
         return context.definitionAt(offset);
     }
@@ -150,7 +157,8 @@ public final class PbsEditorialSupportService {
             ReadOnlyList<PbsAst.TopDecl> supplemental,
             FESurfaceContext surface,
             Runnable check) {
-        final var context = new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
+        final var context =
+                new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
         return offset -> {
             check.run();
             return context.declarationAt(offset);
@@ -177,7 +185,8 @@ public final class PbsEditorialSupportService {
             Runnable check,
             PbsSourceBindings sourceBindings,
             boolean includeAmbiguousCandidates) {
-        final var context = new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
+        final var context =
+                new PbsEditorialDocumentContext(sourceText, ast, supplemental, surface, check);
         context.applySourceBindings(sourceBindings);
         return offset -> {
             check.run();
@@ -416,7 +425,8 @@ public final class PbsEditorialSupportService {
             boolean[] incomplete,
             int[] callRange) {
         final var context =
-                new PbsEditorialDocumentContext(sourceText, ast, supplementalTopDecls, feSurfaceContext, check);
+                new PbsEditorialDocumentContext(
+                        sourceText, ast, supplementalTopDecls, feSurfaceContext, check);
         return context.signatureHelpAt(offset, sourceBindings, incomplete, callRange);
     }
 
@@ -425,6 +435,7 @@ public final class PbsEditorialSupportService {
             final PbsAst.File ast,
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext) {
-        return new PbsEditorialDocumentContext(sourceText, ast, supplementalTopDecls, feSurfaceContext);
+        return new PbsEditorialDocumentContext(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext);
     }
 }

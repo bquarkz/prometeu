@@ -77,6 +77,10 @@ public final class CodeWorkspace extends BorderPane {
     private static final KeyCombination GO_TO_LINE =
             new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN);
 
+    private static final KeyCombination FILE_SYMBOLS =
+            new KeyCodeCombination(
+                    KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
+
     enum State {
         EMPTY("empty"),
         LOADING("loading"),
@@ -96,9 +100,11 @@ public final class CodeWorkspace extends BorderPane {
     private final CodeSplit columns = new CodeSplit("code-split", Orientation.HORIZONTAL);
     private final BorderPane editorColumn = new BorderPane();
     private final CodeDocuments canvas;
+    private final CodeDocumentSymbols documentSymbols;
 
     public void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
         canvas.setLanguageCatalog(catalog);
+        documentSymbols.catalog(catalog);
     }
 
     private final DebugInspectionView debugInspection;
@@ -252,6 +258,8 @@ public final class CodeWorkspace extends BorderPane {
                             if (key == null) documentNotice.show(State.EMPTY);
                             else documentNotice.show(State.ERROR, key);
                         });
+        documentSymbols = new CodeDocumentSymbols(appearance, canvas);
+        appearance.onClose(documentSymbols::close);
         backDocument.disableProperty().bind(canvas.navigation().canBackProperty().not());
         backDocument.setOnAction(event -> canvas.navigation().back());
         forwardDocument.disableProperty().bind(canvas.navigation().canForwardProperty().not());
@@ -387,12 +395,14 @@ public final class CodeWorkspace extends BorderPane {
                 },
                 documentation::invalidateSymbols,
                 documentation::cancelPendingContext);
+        var symbolsPanel = panel("code-right-bottom", heading("code.dock.right.bottom.title"));
+        symbolsPanel.setCenter(documentSymbols.panel());
         rightDock =
                 new CodeDockPair(
                         "code-right-sidebar",
                         Orientation.VERTICAL,
                         documentation,
-                        reservedPanel("code-right-bottom", "code.dock.right.bottom.title"),
+                        symbolsPanel,
                         () -> this.layout.rightDivider(),
                         ratio -> rememberDivider(Divider.RIGHT_DOCK, ratio));
 
@@ -1058,6 +1068,10 @@ public final class CodeWorkspace extends BorderPane {
         return bar;
     }
 
+    private void openFileSymbols() {
+        documentSymbols.open(pickerOwner, pickerAppearance);
+    }
+
     private void configureStructureMenu() {
         structure.setId("code-structure-menu");
         structure.getStyleClass().add("studio-command-menu");
@@ -1069,9 +1083,28 @@ public final class CodeWorkspace extends BorderPane {
                 CodeIcon.SOLUTION,
                 false);
         structure.disableProperty().bind(canvas.canStructureProperty().not());
-        structure.getItems().setAll(structureItem("goToLine", canvas::goToLine));
+        var foldCurrent = structureItem("foldCurrent", () -> canvas.foldCurrent(true));
+        var unfoldCurrent = structureItem("unfoldCurrent", () -> canvas.foldCurrent(false));
+        var foldAll = structureItem("foldAll", () -> canvas.foldAll(true));
+        var unfoldAll = structureItem("unfoldAll", () -> canvas.foldAll(false));
+        for (var item : List.of(foldCurrent, foldAll))
+            item.disableProperty().bind(canvas.canFoldProperty().not());
+        for (var item : List.of(unfoldCurrent, unfoldAll))
+            item.disableProperty().bind(canvas.canUnfoldProperty().not());
+        structure
+                .getItems()
+                .setAll(
+                        structureItem("goToLine", canvas::goToLine),
+                        structureItem("fileSymbols", this::openFileSymbols),
+                        new javafx.scene.control.SeparatorMenuItem(),
+                        foldCurrent,
+                        unfoldCurrent,
+                        foldAll,
+                        unfoldAll);
         appearance.onClose(() -> {
             structure.disableProperty().unbind();
+            List.of(foldCurrent, unfoldCurrent, foldAll, unfoldAll)
+                    .forEach(item -> item.disableProperty().unbind());
             structure.getItems().clear();
         });
     }
@@ -1274,6 +1307,7 @@ public final class CodeWorkspace extends BorderPane {
         Node priorFocus = focusOwner();
         leftDock.show(sourceViews.getSelectedToggle() != null, dependencies.isSelected());
         rightDock.show(rightTop.isSelected(), rightBottom.isSelected());
+        documentSymbols.showPanel(rightBottom.isSelected());
         refreshColumns();
         recoverDetachedFocus(priorFocus, trigger);
     }
@@ -1625,8 +1659,9 @@ public final class CodeWorkspace extends BorderPane {
             }
             return;
         }
-        if (QUICK_OPEN.match(event) || GO_TO_LINE.match(event)) {
+        if (QUICK_OPEN.match(event) || GO_TO_LINE.match(event) || FILE_SYMBOLS.match(event)) {
             if (QUICK_OPEN.match(event)) quickOpen();
+            else if (FILE_SYMBOLS.match(event)) openFileSymbols();
             else canvas.goToLine();
             event.consume();
             return;
@@ -1776,6 +1811,7 @@ public final class CodeWorkspace extends BorderPane {
     public void configureLanguagePresentation(Executor executor) {
         documentation.configure(executor);
         canvas.configureLanguagePresentation(executor);
+        documentSymbols.configure(executor);
         syncLanguageVisibility();
     }
 
@@ -1981,6 +2017,7 @@ public final class CodeWorkspace extends BorderPane {
 
     public void configureHighlightContext(p.studio.api.session.ProjectHighlightContext context) {
         canvas.configureHighlightContext(context);
+        documentSymbols.context(context);
     }
 
     public void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {

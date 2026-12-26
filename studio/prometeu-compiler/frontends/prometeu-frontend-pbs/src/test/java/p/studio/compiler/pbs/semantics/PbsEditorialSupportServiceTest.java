@@ -25,9 +25,11 @@ final class PbsEditorialSupportServiceTest {
         var empty = ReadOnlyList.<PbsAst.TopDecl>empty();
         var ast = new PbsAst.File(ReadOnlyList.empty(), empty, null);
 
-        assertTrue(service.completion("", ast, empty, 0).stream()
-                .anyMatch(candidate -> candidate.label().equals("fn")
-                        && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
+        assertTrue(
+                service.completion("", ast, empty, 0).stream()
+                        .anyMatch(candidate ->
+                                candidate.label().equals("fn")
+                                        && candidate.kind() == PbsEditorialSymbolKind.KEYWORD));
     }
 
     @Test

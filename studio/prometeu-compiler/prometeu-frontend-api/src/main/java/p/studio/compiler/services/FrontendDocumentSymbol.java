@@ -11,7 +11,29 @@ public record FrontendDocumentSymbol(
         int rangeEnd,
         int selectionStart,
         int selectionEnd,
-        List<FrontendDocumentSymbol> children) {
+        List<FrontendDocumentSymbol> children,
+        boolean mutable) {
+
+    public FrontendDocumentSymbol(
+            String name,
+            FrontendSymbolKind kind,
+            String detail,
+            int rangeStart,
+            int rangeEnd,
+            int selectionStart,
+            int selectionEnd,
+            List<FrontendDocumentSymbol> children) {
+        this(
+                name,
+                kind,
+                detail,
+                rangeStart,
+                rangeEnd,
+                selectionStart,
+                selectionEnd,
+                children,
+                false);
+    }
 
     public FrontendDocumentSymbol {
         name = requireText(name, "name");

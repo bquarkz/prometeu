@@ -505,7 +505,9 @@ public class StudioApplicationConfiguration {
                                         provider.usagesProvider(),
                                         provider.renameProvider(),
                                         provider.hoverProvider(),
-                                        provider.signatureHelpProvider()))
+                                        provider.signatureHelpProvider(),
+                                        provider.documentSymbolsProvider(),
+                                        provider.foldingProvider()))
                         .toList());
     }
 

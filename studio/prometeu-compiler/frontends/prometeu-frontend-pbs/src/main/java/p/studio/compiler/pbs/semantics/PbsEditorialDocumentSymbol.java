@@ -9,7 +9,17 @@ public record PbsEditorialDocumentSymbol(
         PbsEditorialSymbolKind kind,
         String detail,
         Span span,
-        List<PbsEditorialDocumentSymbol> children) {
+        List<PbsEditorialDocumentSymbol> children,
+        boolean mutable) {
+
+    public PbsEditorialDocumentSymbol(
+            String name,
+            PbsEditorialSymbolKind kind,
+            String detail,
+            Span span,
+            List<PbsEditorialDocumentSymbol> children) {
+        this(name, kind, detail, span, children, false);
+    }
 
     public PbsEditorialDocumentSymbol {
         name = Objects.requireNonNull(name, "name").trim();
