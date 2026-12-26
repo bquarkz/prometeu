@@ -6,12 +6,14 @@ import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
+import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.language.api.DocumentSymbolsLanguage;
 import p.studio.language.api.FoldingLanguage;
 import p.studio.language.api.HighlightLanguage;
 import p.studio.language.api.HighlightTheme;
 import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalLanguage;
+import p.studio.language.api.StructuralSelectionLanguage;
 
 public final class FrontendLanguageProvider implements LanguageProvider {
     private final String id;
@@ -165,6 +167,19 @@ public final class FrontendLanguageProvider implements LanguageProvider {
     }
 
     private Optional<DocumentSymbolsLanguage> documentSymbols = Optional.empty();
+    private Optional<StructuralSelectionLanguage> structuralSelection = Optional.empty();
+
+    public FrontendLanguageProvider withStructuralSelection(
+            Optional<FrontendStructuralSelectionProvider> provider) {
+        this.structuralSelection = provider.map(FrontendStructureLanguages::selection);
+        return this;
+    }
+
+    @Override
+    public Optional<StructuralSelectionLanguage> structuralSelection() {
+        return structuralSelection;
+    }
+
     private Optional<FoldingLanguage> folding = Optional.empty();
 
     public FrontendLanguageProvider withStructure(

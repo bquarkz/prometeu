@@ -11,6 +11,7 @@ import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendLanguageService;
 import p.studio.compiler.services.FrontendPhaseService;
 import p.studio.compiler.services.FrontendProvider;
+import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.compiler.services.PbsFrontendPhaseService;
 
 public final class PbsFrontendProvider implements FrontendProvider {
@@ -123,6 +124,11 @@ public final class PbsFrontendProvider implements FrontendProvider {
     @Override
     public Optional<FrontendDocumentSymbolsProvider> documentSymbolsProvider() {
         return Optional.of(PbsFrontendStructure::symbols);
+    }
+
+    @Override
+    public Optional<FrontendStructuralSelectionProvider> structuralSelectionProvider() {
+        return Optional.of(PbsFrontendStructure::structuralSelection);
     }
 
     @Override

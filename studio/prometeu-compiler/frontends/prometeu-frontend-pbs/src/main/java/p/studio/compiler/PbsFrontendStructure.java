@@ -18,6 +18,7 @@ import p.studio.compiler.pbs.semantics.PbsEditorialDocumentSymbol;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendFoldingRegion;
+import p.studio.compiler.services.FrontendStructuralSelectionRange;
 import p.studio.compiler.services.FrontendStructureDocument;
 import p.studio.compiler.services.FrontendStructureResult;
 import p.studio.compiler.services.FrontendStructureStatus;
@@ -41,6 +42,49 @@ final class PbsFrontendStructure {
                         : symbolService.documentSymbols(source.barrel(), source.tokens(), check);
         check.run();
         return new FrontendStructureResult<>(source.status(), symbols);
+    }
+
+    static FrontendStructureResult<FrontendStructuralSelectionRange> structuralSelection(
+            FrontendStructureDocument document, int anchor, int caret, BooleanSupplier cancelled) {
+        Runnable check = cancellationCheck(cancelled);
+        check.run();
+        // The lexer and the UTF-8 encoder account for unpaired surrogates differently.
+        // Wait for a well-formed buffer before mapping source spans back to the editor.
+        if (hasUnpairedSurrogate(document.text(), check))
+            return new FrontendStructureResult<>(FrontendStructureStatus.PARTIAL, List.of());
+        var bytes = document.text().getBytes(StandardCharsets.UTF_8);
+        if (!boundary(bytes, anchor) || !boundary(bytes, caret))
+            return new FrontendStructureResult<>(FrontendStructureStatus.FAILED, List.of());
+        var source = parse(document, check);
+        var ranges =
+                PbsStructureRanges.editorSelectionRanges(
+                        document.text(),
+                        bytes,
+                        source.file(),
+                        source.barrel(),
+                        source.tokens(),
+                        Math.min(anchor, caret),
+                        Math.max(anchor, caret),
+                        check);
+        return new FrontendStructureResult<>(source.status(), ranges);
+    }
+
+    private static boolean hasUnpairedSurrogate(String text, Runnable check) {
+        for (int i = 0; i < text.length(); i++) {
+            check.run();
+            char current = text.charAt(i);
+            if (!Character.isSurrogate(current)) continue;
+            if (i + 1 == text.length() || !Character.isSurrogatePair(current, text.charAt(i + 1)))
+                return true;
+            i++;
+        }
+        return false;
+    }
+
+    private static boolean boundary(byte[] bytes, int offset) {
+        return offset >= 0
+                && offset <= bytes.length
+                && (offset == bytes.length || (bytes[offset] & 0xc0) != 0x80);
     }
 
     static FrontendStructureResult<FrontendFoldingRegion> folding(

@@ -8,13 +8,42 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendFoldingRegion;
+import p.studio.compiler.services.FrontendStructuralSelectionRange;
 import p.studio.compiler.services.FrontendStructureResult;
 import p.studio.compiler.services.FrontendStructureStatus;
 import p.studio.compiler.services.FrontendSymbolKind;
+import p.studio.language.api.StructuralSelectionRange;
 import p.studio.language.api.StructureDocument;
 import p.studio.language.api.StructureStatus;
 
 class FrontendStructureLanguagesTest {
+    @Test
+    void structuralSelectionConvertsBothEndpointsAndRejectsCrossingOrSplitRanges() {
+        var document = new StructureDocument(Path.of("source"), "🌳foo rest", "PROJECT", false);
+        var provider = new FrontendLanguageProvider("test", Optional.empty());
+        assertTrue(provider.structuralSelection().isEmpty());
+        provider.withStructuralSelection(
+                Optional.of((input, anchor, caret, cancelled) -> {
+                    assertEquals(6, anchor);
+                    assertEquals(5, caret);
+                    return new FrontendStructureResult<>(
+                            FrontendStructureStatus.COMPLETE,
+                            List.of(
+                                    new FrontendStructuralSelectionRange(1, 7),
+                                    new FrontendStructuralSelectionRange(4, 7),
+                                    new FrontendStructuralSelectionRange(5, 9),
+                                    new FrontendStructuralSelectionRange(0, 12)));
+                }));
+        var selection = provider.structuralSelection().orElseThrow();
+        var result = selection.analyze(document, 4, 3, () -> false);
+        assertEquals(StructureStatus.PARTIAL, result.status());
+        assertEquals(
+                List.of(new StructuralSelectionRange(2, 5), new StructuralSelectionRange(0, 10)),
+                result.items());
+        assertEquals(
+                StructureStatus.FAILED, selection.analyze(document, 1, 1, () -> false).status());
+    }
+
     @Test
     void independentlyAdaptsOnlyAdvertisedCapabilities() {
         var document = new StructureDocument(Path.of("source"), "🌳\nfoo", "PROJECT", false);

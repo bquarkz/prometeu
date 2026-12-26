@@ -104,6 +104,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendStructuralSelectionProvider> structuralSelectionProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendFoldingProvider> foldingProvider() {
         return Optional.empty();
     }

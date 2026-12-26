@@ -12,6 +12,7 @@ import p.studio.compiler.services.FrontendHoverProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
 import p.studio.compiler.services.FrontendRenameProvider;
 import p.studio.compiler.services.FrontendSignatureHelpProvider;
+import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.compiler.services.FrontendUsagesProvider;
 import p.studio.language.api.LanguageProvider;
 import p.studio.language.internal.FrontendLanguageProvider;
@@ -212,6 +213,40 @@ public final class FrontendLanguages {
             Optional<FrontendSignatureHelpProvider> signatureHelp,
             Optional<FrontendDocumentSymbolsProvider> symbols,
             Optional<FrontendFoldingProvider> folding) {
+        return provider(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions,
+                references,
+                rename,
+                hover,
+                signatureHelp,
+                symbols,
+                folding,
+                Optional.empty());
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner,
+            Optional<FrontendDeclarationProvider> declarations,
+            Optional<FrontendCompletionProvider> completions,
+            Optional<FrontendUsagesProvider> references,
+            Optional<FrontendRenameProvider> rename,
+            Optional<FrontendHoverProvider> hover,
+            Optional<FrontendSignatureHelpProvider> signatureHelp,
+            Optional<FrontendDocumentSymbolsProvider> symbols,
+            Optional<FrontendFoldingProvider> folding,
+            Optional<FrontendStructuralSelectionProvider> selection) {
         return new FrontendLanguageProvider(
                         id,
                         scanner,
@@ -225,6 +260,7 @@ public final class FrontendLanguages {
                         rename)
                 .withHover(hover)
                 .withSignatureHelp(signatureHelp)
-                .withStructure(symbols, folding);
+                .withStructure(symbols, folding)
+                .withStructuralSelection(selection);
     }
 }

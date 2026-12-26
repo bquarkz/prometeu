@@ -5,12 +5,92 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendStructureDocument;
 import p.studio.compiler.services.FrontendStructureStatus;
 
 class PbsFrontendStructureTest {
+    @Test
+    void structuralSelectionDoesNotReturnShiftedSpansAfterAnUnpairedSurrogate() {
+        for (char unpaired : new char[] {'\uD800', '\uDC00'}) {
+            var source = "// " + unpaired + "\nfn compute() -> int { return 12 + 34; }";
+            int caret =
+                    source.substring(0, source.indexOf("12") + 1)
+                            .getBytes(StandardCharsets.UTF_8)
+                            .length;
+            var result =
+                    PbsFrontendStructure.structuralSelection(
+                            document("test.pbs", source, "PROJECT"), caret, caret, () -> false);
+            assertEquals(FrontendStructureStatus.PARTIAL, result.status());
+            assertTrue(result.items().isEmpty());
+        }
+    }
+
+    @Test
+    void structuralSelectionGrowsThroughExpressionsAndTheirOwners() {
+        var source = "// 🌳\nfn update() { let value = outer([inner(123), 4]); }";
+        int start =
+                source.substring(0, source.indexOf("123")).getBytes(StandardCharsets.UTF_8).length;
+        var provider = new PbsFrontendProvider().structuralSelectionProvider().orElseThrow();
+        var result =
+                provider.analyze(
+                        document("test.pbs", source, "PROJECT"), start + 3, start, () -> false);
+        assertEquals(FrontendStructureStatus.COMPLETE, result.status());
+        var selections =
+                result.items().stream()
+                        .map(range -> slice(source, range.startOffset(), range.endOffset()))
+                        .toList();
+        assertEquals("(123)", selections.getFirst());
+        assertTrue(selections.indexOf("inner(123)") < selections.indexOf("[inner(123), 4]"));
+        assertTrue(selections.contains("outer([inner(123), 4])"));
+        assertTrue(selections.contains("let value = outer([inner(123), 4]);"));
+        assertEquals("fn update() { let value = outer([inner(123), 4]); }", selections.getLast());
+    }
+
+    @Test
+    void structuralSelectionUsesContextAndValidatesPartialSourceAndByteBoundaries() {
+        var barrel = document("mod.barrel", "pub fn update(value: int) -> int;", "PROJECT");
+        var result = PbsFrontendStructure.structuralSelection(barrel, 17, 17, () -> false);
+        assertEquals(FrontendStructureStatus.COMPLETE, result.status());
+        var outer = result.items().getLast();
+        assertEquals(barrel.text(), slice(barrel.text(), outer.startOffset(), outer.endOffset()));
+
+        var sdk =
+                document(
+                        "test.pbs",
+                        "declare builtin type Color(pub raw: long) { fn rgb() -> Color; }",
+                        "SDK");
+        int method = sdk.text().indexOf("rgb") + 1;
+        var installed = PbsFrontendStructure.structuralSelection(sdk, method, method, () -> false);
+        assertEquals(FrontendStructureStatus.COMPLETE, installed.status());
+        assertTrue(
+                installed.items().stream()
+                        .map(range -> slice(sdk.text(), range.startOffset(), range.endOffset()))
+                        .anyMatch("fn rgb() -> Color;"::equals));
+
+        var partial = document("test.pbs", "// 🌳\nfn update() { let value = 123;", "PROJECT");
+        int caret =
+                partial.text()
+                        .substring(0, partial.text().indexOf("123") + 1)
+                        .getBytes(StandardCharsets.UTF_8)
+                        .length;
+        var broken = PbsFrontendStructure.structuralSelection(partial, caret, caret, () -> false);
+        assertEquals(FrontendStructureStatus.PARTIAL, broken.status());
+        var inner = broken.items().getFirst();
+        assertEquals("123", slice(partial.text(), inner.startOffset(), inner.endOffset()));
+        assertEquals(
+                FrontendStructureStatus.FAILED,
+                PbsFrontendStructure.structuralSelection(partial, 4, 4, () -> false).status());
+        var checks = new AtomicInteger();
+        assertThrows(
+                CancellationException.class,
+                () ->
+                        PbsFrontendStructure.structuralSelection(
+                                partial, caret, caret, () -> checks.incrementAndGet() > 5));
+    }
+
     @Test
     void symbolsIncludeBarrelNamesAndRecoveredSourceDeclarations() {
         var barrel =

@@ -165,6 +165,7 @@ final class CodeDocuments extends BorderPane {
         hover.catalog(catalog);
         signatureHelp.catalog(catalog);
         foldingAnalysis.catalog(catalog);
+        structuralSelection.catalog(catalog);
     }
 
     private final CodeCompletion completion;
@@ -214,6 +215,38 @@ final class CodeDocuments extends BorderPane {
     void foldAll(boolean collapse) {
         var editor = activeNavigationEditor();
         if (editor != null) editor.folding.all(collapse);
+    }
+
+    private final CodeStructuralSelection structuralSelection =
+            new CodeStructuralSelection(this::structuralSelectionInput);
+
+    private CodeStructuralSelection.Input structuralSelectionInput() {
+        var source = structureInput();
+        return source == null
+                ? null
+                : new CodeStructuralSelection.Input(source, ((Editor) source.editor()).area);
+    }
+
+    ReadOnlyBooleanProperty canShrinkSelectionProperty() {
+        return structuralSelection.canShrinkProperty();
+    }
+
+    void expandSelection() {
+        focusEditor();
+        structuralSelection.expand();
+    }
+
+    void shrinkSelection() {
+        focusEditor();
+        structuralSelection.shrink();
+    }
+
+    boolean structuralSelectionShortcut(KeyEvent event, boolean expand) {
+        var editor = activeNavigationEditor();
+        if (!structureReady(editor) || event.getTarget() != editor.area) return false;
+        if (expand) expandSelection();
+        else shrinkSelection();
+        return true;
     }
 
     private final CodeSignatureHelp signatureHelp;
@@ -1055,6 +1088,7 @@ final class CodeDocuments extends BorderPane {
         hover.configure(executor);
         signatureHelp.configure(executor);
         foldingAnalysis.executor(executor);
+        structuralSelection.executor(executor);
         languageExecutor = executor;
         clearStructure();
         navigation.configure(executor);
@@ -1375,10 +1409,12 @@ final class CodeDocuments extends BorderPane {
         foldingAnalysis.refresh();
         refreshFoldingCommands();
         structureGeneration++;
+        structuralSelection.invalidate();
         structureChanged.run();
     }
 
     private void refreshStructure() {
+        structuralSelection.changed();
         foldingAnalysis.refresh();
         refreshFoldingCommands();
         structureChanged.run();
@@ -1719,6 +1755,7 @@ final class CodeDocuments extends BorderPane {
         signatureHelp.context(context);
         editors.values().forEach(editor -> editor.folding.invalidate(false));
         foldingAnalysis.context(context);
+        structuralSelection.context(context);
         invalidateStructure();
     }
 
@@ -3347,6 +3384,7 @@ final class CodeDocuments extends BorderPane {
     private void dispose() {
         disposed.set(true);
         foldingAnalysis.close();
+        structuralSelection.close();
         if (lineDialog != null) lineDialog.close();
         clearStructure();
         if (workspaceEditRequest != null) workspaceEditRequest.cancelled.set(true);
@@ -3705,6 +3743,7 @@ final class CodeDocuments extends BorderPane {
             area.anchorProperty()
                     .addListener(ignored -> {
                         if (applyingWorkspaceEdit) return;
+                        if (activeNavigationEditor() == this) structuralSelection.changed();
                         refreshFormat();
                         recoveryChanged.run();
                     });
@@ -4076,6 +4115,7 @@ final class CodeDocuments extends BorderPane {
         }
 
         private void textChanged(PlainTextChange change, boolean suppressed) {
+            if (activeNavigationEditor() == this) structuralSelection.invalidate();
             foldingAnalysis.edited(folding);
             Platform.runLater(foldingAnalysis::refresh);
             hover.dismiss();

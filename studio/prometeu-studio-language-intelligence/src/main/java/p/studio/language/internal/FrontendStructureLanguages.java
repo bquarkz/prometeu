@@ -9,11 +9,14 @@ import java.util.function.BooleanSupplier;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
+import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.compiler.services.FrontendStructureDocument;
 import p.studio.language.api.DocumentSymbol;
 import p.studio.language.api.DocumentSymbolsLanguage;
 import p.studio.language.api.FoldingLanguage;
 import p.studio.language.api.FoldingRegion;
+import p.studio.language.api.StructuralSelectionLanguage;
+import p.studio.language.api.StructuralSelectionRange;
 import p.studio.language.api.StructureDocument;
 import p.studio.language.api.StructureResult;
 import p.studio.language.api.StructureStatus;
@@ -54,6 +57,56 @@ final class FrontendStructureLanguages {
             return new StructureResult<>(
                     offsets.rejected ? StructureStatus.PARTIAL : status, items);
         };
+    }
+
+    static StructuralSelectionLanguage selection(FrontendStructuralSelectionProvider provider) {
+        return (document, anchor, caret, cancelled) -> {
+            check(cancelled);
+            var text = document.text();
+            if (!boundary(text, anchor) || !boundary(text, caret))
+                return new StructureResult<>(StructureStatus.FAILED, List.of());
+            var offsets = new Offsets(text, cancelled);
+            var result =
+                    provider.analyze(
+                            input(document),
+                            offsets.byteAt(anchor, cancelled),
+                            offsets.byteAt(caret, cancelled),
+                            cancelled);
+            check(cancelled);
+            var status = StructureStatus.valueOf(result.status().name());
+            if (status != StructureStatus.COMPLETE && status != StructureStatus.PARTIAL)
+                return new StructureResult<>(status, List.of());
+            var items = new ArrayList<StructuralSelectionRange>();
+            int lower = Math.min(anchor, caret);
+            int upper = Math.max(anchor, caret);
+            for (var range : result.items()) {
+                check(cancelled);
+                int start = offsets.at(range.startOffset());
+                int end = offsets.at(range.endOffset());
+                if (start == lower && end == upper) continue;
+                if (start < 0
+                        || start > lower
+                        || end < upper
+                        || end <= start
+                        || lower == upper && end == upper) {
+                    offsets.rejected = true;
+                    continue;
+                }
+                items.add(new StructuralSelectionRange(start, end));
+                lower = start;
+                upper = end;
+            }
+            return new StructureResult<>(
+                    offsets.rejected ? StructureStatus.PARTIAL : status, items);
+        };
+    }
+
+    private static boolean boundary(String text, int offset) {
+        return offset >= 0
+                && offset <= text.length()
+                && !(offset > 0
+                        && offset < text.length()
+                        && Character.isSurrogatePair(text.charAt(offset - 1), text.charAt(offset)));
     }
 
     private static List<DocumentSymbol> symbols(
@@ -117,6 +170,14 @@ final class FrontendStructureLanguages {
                 i += Character.charCount(cp);
             }
             byByte[bytes] = source.length();
+        }
+
+        private int byteAt(int utf16, BooleanSupplier cancelled) {
+            for (int i = 0; i < byByte.length; i++) {
+                check(cancelled);
+                if (byByte[i] == utf16) return i;
+            }
+            throw new IllegalArgumentException("Invalid UTF-16 boundary");
         }
 
         private int at(int offset) {

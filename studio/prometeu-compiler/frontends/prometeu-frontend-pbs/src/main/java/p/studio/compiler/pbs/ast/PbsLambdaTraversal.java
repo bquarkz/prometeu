@@ -58,7 +58,7 @@ public final class PbsLambdaTraversal {
         for (var child : children(expression)) visit(child, visitor);
     }
 
-    private static List<PbsAst.Expression> children(PbsAst.Expression expression) {
+    public static List<PbsAst.Expression> children(PbsAst.Expression expression) {
         var children = new ArrayList<PbsAst.Expression>();
         switch (expression) {
             case PbsAst.CallExpr e -> {

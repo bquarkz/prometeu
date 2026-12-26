@@ -77,6 +77,12 @@ public final class CodeWorkspace extends BorderPane {
     private static final KeyCombination GO_TO_LINE =
             new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN);
 
+    private static final KeyCombination EXPAND_SELECTION =
+            new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN, KeyCombination.SHIFT_DOWN);
+    private static final KeyCombination SHRINK_SELECTION =
+            new KeyCodeCombination(
+                    KeyCode.DOWN, KeyCombination.ALT_DOWN, KeyCombination.SHIFT_DOWN);
+
     private static final KeyCombination FILE_SYMBOLS =
             new KeyCodeCombination(
                     KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
@@ -1083,6 +1089,11 @@ public final class CodeWorkspace extends BorderPane {
                 CodeIcon.SOLUTION,
                 false);
         structure.disableProperty().bind(canvas.canStructureProperty().not());
+        var expandSelection =
+                structureItem("expandSelection", canvas::expandSelection, EXPAND_SELECTION);
+        var shrinkSelection =
+                structureItem("shrinkSelection", canvas::shrinkSelection, SHRINK_SELECTION);
+        shrinkSelection.disableProperty().bind(canvas.canShrinkSelectionProperty().not());
         var foldCurrent = structureItem("foldCurrent", () -> canvas.foldCurrent(true));
         var unfoldCurrent = structureItem("unfoldCurrent", () -> canvas.foldCurrent(false));
         var foldAll = structureItem("foldAll", () -> canvas.foldAll(true));
@@ -1100,9 +1111,13 @@ public final class CodeWorkspace extends BorderPane {
                         foldCurrent,
                         unfoldCurrent,
                         foldAll,
-                        unfoldAll);
+                        unfoldAll,
+                        new javafx.scene.control.SeparatorMenuItem(),
+                        expandSelection,
+                        shrinkSelection);
         appearance.onClose(() -> {
             structure.disableProperty().unbind();
+            shrinkSelection.disableProperty().unbind();
             List.of(foldCurrent, unfoldCurrent, foldAll, unfoldAll)
                     .forEach(item -> item.disableProperty().unbind());
             structure.getItems().clear();
@@ -1110,10 +1125,16 @@ public final class CodeWorkspace extends BorderPane {
     }
 
     private MenuItem structureItem(String key, Runnable action) {
+        return structureItem(key, action, null);
+    }
+
+    private MenuItem structureItem(String key, Runnable action, KeyCombination shortcut) {
         var item = new MenuItem();
         item.setId("code-structure-" + key);
         appearance.observe(() -> {
-            item.setText(appearance.text("code.structure." + key));
+            String label = appearance.text("code.structure." + key);
+            // The editor handles shortcut dispatch within its workspace.
+            item.setText(shortcut == null ? label : label + "  " + shortcut.getDisplayText());
             item.setStyle(appearance.interfaceFontStyle());
         });
         item.setOnAction(event -> action.run());
@@ -1657,6 +1678,12 @@ public final class CodeWorkspace extends BorderPane {
             if (isTabSwitch(event)) {
                 event.consume();
             }
+            return;
+        }
+        boolean expand = EXPAND_SELECTION.match(event);
+        if ((expand || SHRINK_SELECTION.match(event))
+                && canvas.structuralSelectionShortcut(event, expand)) {
+            event.consume();
             return;
         }
         if (QUICK_OPEN.match(event) || GO_TO_LINE.match(event) || FILE_SYMBOLS.match(event)) {

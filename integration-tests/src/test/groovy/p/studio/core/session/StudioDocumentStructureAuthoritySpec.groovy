@@ -31,7 +31,7 @@ import spock.lang.TempDir
 class StudioDocumentStructureAuthoritySpec extends Specification {
 	@TempDir Path home
 
-	def 'document symbols and folding work while automation controls the project'() {
+	def 'document symbols, folding and structural selection work while automation controls the project'() {
 		given:
 		def oldHome = System.getProperty('user.home')
 		System.setProperty('user.home', home.toString())
@@ -84,6 +84,8 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 				activeEditor(ui.stage)?.editable && activeEditor(ui.stage).text == original
 			}
 		}
+		def secondStart = original.indexOf('second')
+		def undoBefore = fx { activeEditor(ui.stage).undoAvailable }
 
 		when:
 		automation = ui.window.projectSession().automation()
@@ -99,7 +101,7 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 		await {
 			fx {
 				def tree = symbols(ui.stage)
-				tree?.root?.children?.any { it.value.symbol().name() == 'second' } &&
+				tree?.root?.children?.any { it.value.name() == 'second' } &&
 				activeEditor(ui.stage).lookup('#code-fold-line-1') != null
 			}
 		}
@@ -109,7 +111,7 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 			assert editor.getParagraph(1).paragraphStyle.contains('collapse')
 			def tree = symbols(ui.stage)
 			tree.selectionModel.select(tree.root.children.find {
-				it.value.symbol().name() == 'second'
+				it.value.name() == 'second'
 			})
 			enter(tree)
 		}
@@ -126,6 +128,43 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 		}
 
 		when:
+		fx {
+			activeEditor(ui.stage).selectRange(secondStart + 6, secondStart + 3)
+			structureAction(ui.stage, 'expandSelection').fire()
+		}
+		await { fx { activeEditor(ui.stage).selectedText == 'second' } }
+		fx { structureAction(ui.stage, 'expandSelection').fire() }
+		await { fx { activeEditor(ui.stage).selectedText == 'fn second() {}' } }
+
+		then:
+		fx {
+			def editor = activeEditor(ui.stage)
+			assert !editor.editable
+			assert editor.anchor> editor.caretPosition
+			assert editor.text == original
+			assert editor.undoAvailable == undoBefore
+			assert editor.getParagraph(1).paragraphStyle.contains('collapse')
+			true
+		}
+
+		when:
+		fx {
+			structureAction(ui.stage, 'shrinkSelection').fire()
+			assert activeEditor(ui.stage).selectedText == 'second'
+			structureAction(ui.stage, 'shrinkSelection').fire()
+		}
+
+		then:
+		fx {
+			def editor = activeEditor(ui.stage)
+			assert editor.anchor == secondStart + 6
+			assert editor.caretPosition == secondStart + 3
+			assert editor.text == original
+			assert editor.undoAvailable == undoBefore
+			true
+		}
+
+		when:
 		assert automation.finishIntegratedActivity(task.task(), false).toCompletableFuture().get(15, TimeUnit.SECONDS).success()
 		returned = true
 		await {
@@ -136,9 +175,14 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 			}
 		}
 
+		fx { structureAction(ui.stage, 'expandSelection').fire() }
+		await { fx { activeEditor(ui.stage).selectedText == 'second' } }
+
 		then:
 		fx {
-			activeEditor(ui.stage).text == original && symbols(ui.stage).root.children.size() == 2
+			def editor = activeEditor(ui.stage)
+			editor.text == original && editor.undoAvailable == undoBefore &&
+					symbols(ui.stage).root.children.size() == 2
 		}
 
 		cleanup:
@@ -174,6 +218,12 @@ class StudioDocumentStructureAuthoritySpec extends Specification {
 
 	private static def activeEditor(Stage stage) {
 		((TabPane) stage.scene.lookup('#code-document-tabs'))?.selectionModel?.selectedItem?.content?.lookup('.code-editor')
+	}
+
+	private static def structureAction(Stage stage, String key) {
+		stage.scene.lookup('#code-structure-menu').items.find {
+			it.id == "code-structure-${key}"
+		}
 	}
 
 	private static void enter(TreeView tree) {

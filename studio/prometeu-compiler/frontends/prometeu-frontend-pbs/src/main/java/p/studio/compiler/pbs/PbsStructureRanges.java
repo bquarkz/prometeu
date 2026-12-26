@@ -13,6 +13,7 @@ import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.services.FrontendFoldingRange;
 import p.studio.compiler.services.FrontendSelectionRange;
+import p.studio.compiler.services.FrontendStructuralSelectionRange;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
@@ -51,6 +52,62 @@ public final class PbsStructureRanges {
             }
         }
         return List.copyOf(ranges);
+    }
+
+    public static List<FrontendStructuralSelectionRange> editorSelectionRanges(
+            String text,
+            byte[] bytes,
+            PbsAst.File file,
+            PbsAst.BarrelFile barrel,
+            ReadOnlyList<PbsToken> tokens,
+            int start,
+            int end,
+            Runnable check) {
+        var collected = collect(file, true, true, check);
+        var candidates = collected.selection;
+        candidates.addAll(collected.blocks());
+        candidates.addAll(delimiters(tokens, bytes.length, true, check));
+        candidates.addAll(opaqueRanges(text, check));
+        if (barrel != null) {
+            for (var item : barrel.items()) {
+                check.run();
+                addSpan(candidates, item.span());
+            }
+        }
+        for (var token : tokens) {
+            check.run();
+            switch (token.kind()) {
+                case IDENTIFIER, STRING_LITERAL, COMMENT ->
+                        addPair(candidates, token.start(), token.end());
+                default -> {}
+            }
+        }
+
+        candidates.sort(
+                Comparator.comparingInt((SpanPair span) -> span.end() - span.start())
+                        .thenComparingInt(SpanPair::start));
+        var result = new ArrayList<FrontendStructuralSelectionRange>();
+        for (var candidate : candidates) {
+            check.run();
+            if (candidate.start() <= start
+                    && candidate.end() >= end
+                    && (candidate.start() < start || candidate.end() > end)
+                    && (start != end || candidate.end() > end)
+                    && isByteBoundary(bytes, candidate.start())
+                    && isByteBoundary(bytes, candidate.end())) {
+                result.add(
+                        new FrontendStructuralSelectionRange(candidate.start(), candidate.end()));
+                start = candidate.start();
+                end = candidate.end();
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean isByteBoundary(byte[] bytes, int offset) {
+        return offset >= 0
+                && offset <= bytes.length
+                && (offset == bytes.length || (bytes[offset] & 0xc0) != 0x80);
     }
 
     private static List<FrontendFoldingRange> foldingRanges(
@@ -122,7 +179,12 @@ public final class PbsStructureRanges {
     }
 
     private static Collected collect(PbsAst.File ast, boolean editor, Runnable check) {
-        final Collected collected = new Collected(editor, check);
+        return collect(ast, editor, false, check);
+    }
+
+    private static Collected collect(
+            PbsAst.File ast, boolean editor, boolean selection, Runnable check) {
+        final Collected collected = new Collected(editor, selection, check);
         if (ast == null || ast.topDecls() == null) {
             return collected;
         }
@@ -144,10 +206,17 @@ public final class PbsStructureRanges {
         if (isListedDeclaration(topDecl) || topDecl instanceof PbsAst.FunctionDecl) {
             addSpan(collected.declarations(), topDecl.span());
         }
+        collected.select(topDecl.span());
         switch (topDecl) {
             case PbsAst.FunctionDecl functionDecl -> visitFunction(functionDecl, collected);
             case PbsAst.StructDecl structDecl -> {
                 visitAttributes(structDecl.attributes(), collected);
+                if (collected.selecting) {
+                    for (var field : structDecl.fields()) {
+                        collected.select(field.span());
+                        coverExpression(field.defaultValue(), collected);
+                    }
+                }
                 if (structDecl.methods() != null) {
                     for (final PbsAst.FunctionDecl method : structDecl.methods()) {
                         visitTop(method, false, collected);
@@ -161,6 +230,9 @@ public final class PbsStructureRanges {
             }
             case PbsAst.ServiceDecl serviceDecl -> {
                 visitAttributes(serviceDecl.attributes(), collected);
+                if (collected.selecting)
+                    for (var constant : serviceDecl.constants())
+                        visitTop(constant, false, collected);
                 if (serviceDecl.methods() != null) {
                     for (final PbsAst.FunctionDecl method : serviceDecl.methods()) {
                         visitTop(method, false, collected);
@@ -171,19 +243,47 @@ public final class PbsStructureRanges {
                 if (collected.editor)
                     for (var method : implementation.methods()) visitTop(method, false, collected);
             }
-            case PbsAst.ContractDecl contractDecl ->
-                    visitAttributes(contractDecl.attributes(), collected);
-            case PbsAst.HostDecl hostDecl -> visitAttributes(hostDecl.attributes(), collected);
+            case PbsAst.ContractDecl contractDecl -> {
+                visitAttributes(contractDecl.attributes(), collected);
+                selectSignatures(contractDecl.signatures(), collected);
+            }
+            case PbsAst.HostDecl hostDecl -> {
+                visitAttributes(hostDecl.attributes(), collected);
+                selectSignatures(hostDecl.signatures(), collected);
+            }
+            case PbsAst.BuiltinTypeDecl builtin -> {
+                if (collected.selecting) {
+                    builtin.fields().forEach(field -> collected.select(field.span()));
+                    selectSignatures(builtin.signatures(), collected);
+                }
+            }
             case PbsAst.EnumDecl enumDecl -> visitAttributes(enumDecl.attributes(), collected);
             case PbsAst.ErrorDecl errorDecl -> visitAttributes(errorDecl.attributes(), collected);
 
+            case PbsAst.ConstDecl constant -> {
+                if (collected.selecting) coverExpression(constant.initializer(), collected);
+            }
+            case PbsAst.GlobalDecl global -> {
+                if (collected.selecting) coverExpression(global.initializer(), collected);
+            }
             default -> {}
+        }
+    }
+
+    private static void selectSignatures(
+            ReadOnlyList<PbsAst.FunctionSignature> signatures, Collected collected) {
+        if (!collected.selecting) return;
+        for (var signature : signatures) {
+            collected.select(signature.span());
+            signature.parameters().forEach(parameter -> collected.select(parameter.span()));
         }
     }
 
     private static void visitFunction(
             final PbsAst.FunctionDecl functionDecl, final Collected collected) {
         visitAttributes(functionDecl.attributes(), collected);
+        if (collected.selecting)
+            functionDecl.parameters().forEach(parameter -> collected.select(parameter.span()));
         coverBlock(functionDecl.body(), true, collected);
     }
 
@@ -192,6 +292,9 @@ public final class PbsStructureRanges {
             return;
         }
         addSpan(collected.declarations(), ctor.span());
+        collected.select(ctor.span());
+        if (collected.selecting)
+            ctor.parameters().forEach(parameter -> collected.select(parameter.span()));
         coverBlock(ctor.body(), true, collected);
     }
 
@@ -226,6 +329,7 @@ public final class PbsStructureRanges {
         }
         addSpan(collected.blocks(), block.span());
         collected.cover(block.span());
+        if (collected.selecting) coverExpression(block.tailExpression(), collected);
         if (block.statements() == null) {
             return;
         }
@@ -236,10 +340,15 @@ public final class PbsStructureRanges {
 
     private static void coverStatement(
             final PbsAst.Statement statement, final Collected collected) {
-        if (statement != null)
-            for (var expression : PbsLambdaTraversal.expressions(statement))
-                PbsLambdaTraversal.visit(
-                        expression, lambda -> coverBlock(lambda.body(), true, collected));
+        if (statement != null) {
+            collected.select(statement.span());
+            for (var expression : PbsLambdaTraversal.expressions(statement)) {
+                if (collected.selecting) coverExpression(expression, collected);
+                else
+                    PbsLambdaTraversal.visit(
+                            expression, lambda -> coverBlock(lambda.body(), true, collected));
+            }
+        }
         switch (statement) {
             case null -> {}
             case PbsAst.IfStatement ifStatement -> {
@@ -255,6 +364,31 @@ public final class PbsStructureRanges {
         }
     }
 
+    private static void coverExpression(PbsAst.Expression expression, Collected collected) {
+        if (expression == null) return;
+        collected.select(expression.span());
+        switch (expression) {
+            case PbsAst.LambdaExpr lambda -> coverBlock(lambda.body(), true, collected);
+            case PbsAst.BlockExpr block -> coverBlock(block.block(), true, collected);
+            case PbsAst.IfExpr conditional -> {
+                coverExpression(conditional.condition(), collected);
+                coverBlock(conditional.thenBlock(), true, collected);
+                coverExpression(conditional.elseExpression(), collected);
+            }
+            case PbsAst.SwitchExpr selection -> {
+                coverExpression(selection.selector(), collected);
+                selection.arms().forEach(arm -> coverBlock(arm.block(), true, collected));
+            }
+            case PbsAst.HandleExpr handler -> {
+                coverExpression(handler.value(), collected);
+                handler.arms().forEach(arm -> coverBlock(arm.block(), true, collected));
+            }
+            default ->
+                    PbsLambdaTraversal.children(expression)
+                            .forEach(child -> coverExpression(child, collected));
+        }
+    }
+
     private static boolean isListedDeclaration(final PbsAst.TopDecl topDecl) {
         return topDecl instanceof PbsAst.FunctionDecl
                 || topDecl instanceof PbsAst.StructDecl
@@ -267,6 +401,11 @@ public final class PbsStructureRanges {
 
     private static List<SpanPair> delimiters(
             final ReadOnlyList<PbsToken> tokens, final int textEnd, Runnable check) {
+        return delimiters(tokens, textEnd, false, check);
+    }
+
+    private static List<SpanPair> delimiters(
+            ReadOnlyList<PbsToken> tokens, int textEnd, boolean selection, Runnable check) {
         final ArrayList<PbsToken> stack = new ArrayList<>();
         final ArrayList<SpanPair> pairs = new ArrayList<>();
         if (tokens == null) {
@@ -278,7 +417,8 @@ public final class PbsStructureRanges {
                 continue;
             }
             if (token.kind() == PbsTokenKind.LEFT_BRACE
-                    || token.kind() == PbsTokenKind.LEFT_PAREN) {
+                    || token.kind() == PbsTokenKind.LEFT_PAREN
+                    || selection && token.kind() == PbsTokenKind.LEFT_BRACKET) {
                 stack.add(token);
                 continue;
             }
@@ -287,20 +427,25 @@ public final class PbsStructureRanges {
                 continue;
             }
             if (token.kind() == PbsTokenKind.RIGHT_BRACE
-                    || token.kind() == PbsTokenKind.RIGHT_PAREN) {
+                    || token.kind() == PbsTokenKind.RIGHT_PAREN
+                    || selection && token.kind() == PbsTokenKind.RIGHT_BRACKET) {
                 final PbsTokenKind openKind =
-                        token.kind() == PbsTokenKind.RIGHT_BRACE
-                                ? PbsTokenKind.LEFT_BRACE
-                                : PbsTokenKind.LEFT_PAREN;
+                        switch (token.kind()) {
+                            case RIGHT_BRACE -> PbsTokenKind.LEFT_BRACE;
+                            case RIGHT_BRACKET -> PbsTokenKind.LEFT_BRACKET;
+                            default -> PbsTokenKind.LEFT_PAREN;
+                        };
                 if (!stack.isEmpty() && stack.getLast().kind() == openKind) {
                     final PbsToken open = stack.removeLast();
+                    if (selection) addPair(pairs, open.end(), token.start());
                     addPair(pairs, open.start(), token.end());
-                }
+                } else if (selection) stack.clear();
             }
         }
-        for (final PbsToken open : stack) {
-            addPair(pairs, open.start(), textEnd);
-        }
+        if (!selection)
+            for (final PbsToken open : stack) {
+                addPair(pairs, open.start(), textEnd);
+            }
         return pairs;
     }
 
@@ -424,14 +569,24 @@ public final class PbsStructureRanges {
     private static final class Collected {
         private final boolean editor;
         private final Runnable check;
+        private final boolean selecting;
+        private final ArrayList<SpanPair> selection = new ArrayList<>();
         private final ArrayList<SpanPair> folding = new ArrayList<>();
         private final ArrayList<SpanPair> covered = new ArrayList<>();
         private final ArrayList<SpanPair> blocks = new ArrayList<>();
         private final ArrayList<SpanPair> declarations = new ArrayList<>();
 
-        private Collected(boolean editor, Runnable check) {
+        private Collected(boolean editor, boolean selecting, Runnable check) {
             this.editor = editor;
+            this.selecting = selecting;
             this.check = check;
+        }
+
+        private void select(Span span) {
+            if (selecting) {
+                check.run();
+                addSpan(selection, span);
+            }
         }
 
         private List<SpanPair> folding() {

@@ -48,6 +48,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<StructuralSelectionLanguage> structuralSelection() {
+        return Optional.empty();
+    }
+
     default Optional<FoldingLanguage> folding() {
         return Optional.empty();
     }
