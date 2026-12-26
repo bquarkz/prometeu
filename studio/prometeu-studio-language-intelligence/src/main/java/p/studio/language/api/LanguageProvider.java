@@ -32,6 +32,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<SignatureHelpLanguage> signatureHelp() {
+        return Optional.empty();
+    }
+
     default Optional<HoverLanguage> hover() {
         return Optional.empty();
     }

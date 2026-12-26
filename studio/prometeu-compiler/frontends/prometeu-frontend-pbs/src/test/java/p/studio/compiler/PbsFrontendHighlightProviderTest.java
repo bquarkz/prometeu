@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.Test;
+import p.studio.compiler.pbs.lexer.PbsLexer;
+import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.services.*;
+import p.studio.compiler.source.diagnostics.DiagnosticSink;
+import p.studio.compiler.source.identifiers.FileId;
 
 class PbsFrontendHighlightProviderTest {
     private FrontendHighlightSnapshot snapshot(String text) {
@@ -550,6 +554,223 @@ class PbsFrontendHighlightProviderTest {
                         .anyMatch(span ->
                                 span.startUtf16() == text.indexOf("Mode")
                                         && span.kind().equals("pbs-enum")));
+    }
+
+    @Test
+    void missingExpressionSemicolonKeepsConfirmedSiblingAndLocalHighlights() {
+        var text =
+                """
+                fn attach() -> int { return position_x() + position_y() * SCALE; }
+                fn color() -> int {
+                    clamp(1, 1, 1)
+                    let speed = clamp(4, 6, 10);
+                    unknown();
+                    return speed;
+                }
+                """;
+        var document = moduleSource("ball.pbs", text, FrontendSourceRole.SOURCE);
+        var sibling =
+                moduleSource(
+                        "main.pbs",
+                        """
+                        declare const SCALE: int = 4;
+                        fn clamp(value: int, low: int, high: int) -> int { return value; }
+                        fn clamp(value: int) -> int { return value; }
+                        fn position_x() -> int { return 1; }
+                        fn position_y() -> int { return 2; }
+                        """,
+                        FrontendSourceRole.SOURCE);
+        var barrel =
+                moduleSource(
+                        "mod.barrel",
+                        """
+                        mod const SCALE;
+                        mod fn clamp(value: int, low: int, high: int) -> int;
+                        mod fn clamp(value: int) -> int;
+                        mod fn position_x() -> int;
+                        mod fn position_y() -> int;
+                        """,
+                        FrontendSourceRole.MODULE_SURFACE);
+        var snapshot =
+                new FrontendHighlightSnapshot(
+                        document, List.of(document, sibling, barrel), "project");
+        var provider = new PbsFrontendHighlightProvider();
+        var spans = provider.analyze(snapshot, () -> false).spans();
+        for (var name : List.of("position_x", "position_y", "SCALE", "clamp", "speed")) {
+            var kind =
+                    switch (name) {
+                        case "SCALE" -> "pbs-const";
+                        case "speed" -> "pbs-local";
+                        default -> "pbs-function";
+                    };
+            assertEquals(
+                    name.equals("clamp") || name.equals("speed") ? 2L : 1L,
+                    spans.stream()
+                            .filter(span ->
+                                    span.kind().equals(kind)
+                                            && text.substring(span.startUtf16(), span.endUtf16())
+                                                    .equals(name))
+                            .count(),
+                    name);
+        }
+        assertFalse(spans.stream().anyMatch(span -> span.startUtf16() == text.indexOf("unknown")));
+
+        var diagnostics = DiagnosticSink.empty();
+        var tokens = PbsLexer.lex(text, FileId.none(), diagnostics);
+        var ast = PbsParser.parse(tokens, FileId.none(), diagnostics);
+        assertEquals(1, diagnostics.errorCount());
+        var diagnostic = diagnostics.asCollection().iterator().next();
+        assertEquals("E_PARSE_EXPECTED_TOKEN", diagnostic.getCode());
+        assertEquals("E_PARSE_EXPECTED_TOKEN", diagnostic.getTemplateId());
+        assertEquals("Expected ';' after expression", diagnostic.getMessage());
+        assertEquals(text.indexOf("let speed"), diagnostic.getSpan().getStart());
+        PbsHighlightImports.resolve(
+                snapshot,
+                ast,
+                () -> {},
+                context -> {
+                    assertTrue(context.incomplete());
+                    assertTrue(context.selected().isEmpty());
+                });
+
+        var duplicate =
+                moduleSource(
+                        "duplicate.pbs",
+                        "fn clamp(value: int, low: int, high: int) -> int { return value; }",
+                        FrontendSourceRole.SOURCE);
+        var duplicateBarrelEntry =
+                moduleSource(
+                        "mod.barrel",
+                        barrel.text() + "mod fn clamp(value: int, low: int, high: int) -> int;",
+                        FrontendSourceRole.MODULE_SURFACE);
+        for (var sources :
+                List.of(
+                        List.of(document, sibling, duplicate, barrel),
+                        List.of(document, sibling, duplicateBarrelEntry))) {
+            var ambiguousSpans =
+                    provider.analyze(
+                                    new FrontendHighlightSnapshot(document, sources, "project"),
+                                    () -> false)
+                            .spans();
+            assertFalse(
+                    ambiguousSpans.stream()
+                            .anyMatch(span ->
+                                    text.substring(span.startUtf16(), span.endUtf16())
+                                            .equals("clamp")));
+            assertTrue(
+                    ambiguousSpans.stream()
+                            .anyMatch(span ->
+                                    span.startUtf16() == text.indexOf("position_x")
+                                            && span.kind().equals("pbs-function")));
+        }
+
+        var malformedText = text + "declare struct {}";
+        var malformed = moduleSource("ball.pbs", malformedText, FrontendSourceRole.SOURCE);
+        var malformedSpans =
+                new PbsFrontendHighlightProvider()
+                        .analyze(
+                                new FrontendHighlightSnapshot(
+                                        malformed, List.of(malformed, sibling, barrel), "project"),
+                                () -> false)
+                        .spans();
+        assertFalse(
+                malformedSpans.stream()
+                        .anyMatch(
+                                span -> span.startUtf16() == malformedText.indexOf("position_x")));
+    }
+
+    private static FrontendSourceDocument moduleSource(
+            String name, String text, FrontendSourceRole role) {
+        return new FrontendSourceDocument(
+                Path.of("app", name),
+                text,
+                "PROJECT",
+                name,
+                "pbs",
+                false,
+                new FrontendEditorialContext(null, null, null),
+                List.of(),
+                "",
+                "app",
+                List.of("game"),
+                role);
+    }
+
+    @Test
+    void incompleteCallArgumentsKeepConfirmedSymbolsWithoutInferringAReturnType() {
+        var sibling =
+                moduleSource(
+                        "main.pbs",
+                        """
+                        declare const SCALE: int = 4;
+                        declare struct Sample(pub value: int);
+                        fn clamp(value: int, low: int, high: int) -> Sample {
+                            return new Sample(value);
+                        }
+                        """,
+                        FrontendSourceRole.SOURCE);
+        var barrel =
+                moduleSource(
+                        "mod.barrel",
+                        """
+                        mod const SCALE;
+                        mod struct Sample;
+                        mod fn clamp(value: int, low: int, high: int) -> Sample;
+                        """,
+                        FrontendSourceRole.MODULE_SURFACE);
+        var provider = new PbsFrontendHighlightProvider();
+        for (var call :
+                List.of(
+                        "clamp(1,)",
+                        "clamp(, 6, 10)",
+                        "clamp(1,, 10)",
+                        "clamp(1, 6 + )",
+                        "clamp(1,")) {
+            var text =
+                    """
+                    fn color() -> int {
+                        let before = SCALE;
+                        let incomplete = %s;
+                        clamp(1,))))
+                        let after = clamp(1, 6, 10);
+                        return before + after.value + incomplete.value;
+                    }
+                    """
+                            .formatted(call);
+            var document = moduleSource("ball.pbs", text, FrontendSourceRole.SOURCE);
+            var spans =
+                    provider.analyze(
+                                    new FrontendHighlightSnapshot(
+                                            document,
+                                            List.of(document, sibling, barrel),
+                                            "project"),
+                                    () -> false)
+                            .spans();
+            assertEquals(
+                    3,
+                    spans.stream()
+                            .filter(span ->
+                                    span.kind().equals("pbs-function")
+                                            && text.substring(span.startUtf16(), span.endUtf16())
+                                                    .equals("clamp"))
+                            .count(),
+                    call);
+            assertTrue(
+                    spans.stream()
+                            .anyMatch(span ->
+                                    span.startUtf16() == text.indexOf("SCALE")
+                                            && span.kind().equals("pbs-const")),
+                    call);
+            assertTrue(
+                    spans.stream()
+                            .anyMatch(span ->
+                                    span.startUtf16() == text.indexOf("value")
+                                            && span.kind().equals("pbs-field")),
+                    call);
+            assertFalse(
+                    spans.stream().anyMatch(span -> span.startUtf16() == text.lastIndexOf("value")),
+                    call);
+        }
     }
 
     @Test

@@ -48,6 +48,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendSignatureHelpProvider> signatureHelpProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendHoverProvider> hoverProvider() {
         return Optional.empty();
     }

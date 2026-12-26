@@ -18,6 +18,18 @@ public interface ProjectHighlightView {
         return Optional.empty();
     }
 
+    default List<ProjectHighlightResource> installedResources() {
+        return List.of();
+    }
+
+    default List<ProjectHighlightDependencyIndex> dependencyIndices() {
+        return List.of();
+    }
+
+    default boolean dependencyIndicesAvailable() {
+        return false;
+    }
+
     /** Unknown availability is deliberately incomplete. */
     default ProjectHighlightAvailability availability() {
         return new ProjectHighlightAvailability(false, Map.of(), List.of());

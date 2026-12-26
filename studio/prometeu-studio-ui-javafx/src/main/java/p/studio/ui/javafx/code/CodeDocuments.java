@@ -166,10 +166,12 @@ final class CodeDocuments extends BorderPane {
         recognition.setLanguageCatalog(catalog);
         completion.setLanguageCatalog(catalog);
         hover.catalog(catalog);
+        signatureHelp.catalog(catalog);
     }
 
     private final CodeCompletion completion;
     private final CodeHover hover;
+    private final CodeSignatureHelp signatureHelp;
     private final CodeNavigation navigation;
     private Window navigationDialogOwner;
     private Supplier<AppearanceContext> navigationDialogs;
@@ -253,6 +255,14 @@ final class CodeDocuments extends BorderPane {
         recognition.onLayoutChanged(this::refreshFormat);
         completion = new CodeCompletion(appearance);
         hover = new CodeHover(appearance);
+        signatureHelp = new CodeSignatureHelp(appearance);
+        signatureHelp.completionBounds(completion::bounds);
+        completion.onBoundsChanged(signatureHelp::popupGeometryChanged);
+        completion.onItemAccepted(target -> {
+            var editor = activeEditor();
+            if (editor != null && editor.editorTarget == target)
+                signatureHelp.completionAccepted(editor.hoverTarget);
+        });
         navigation =
                 new CodeNavigation(
                         appearance,
@@ -884,6 +894,10 @@ final class CodeDocuments extends BorderPane {
                         ? editor.editorTarget
                         : null;
         completion.activate(target);
+        signatureHelp.activate(
+                editor == null || !languageVisible || getCenter() != tabs
+                        ? null
+                        : editor.hoverTarget);
         hover.activate(
                 editor == null || !languageVisible || getCenter() != tabs
                         ? null
@@ -948,6 +962,7 @@ final class CodeDocuments extends BorderPane {
         recognition.configure(executor);
         completion.configure(executor);
         hover.configure(executor);
+        signatureHelp.configure(executor);
         languageExecutor = executor;
         clearStructure();
         navigation.configure(executor);
@@ -1489,6 +1504,7 @@ final class CodeDocuments extends BorderPane {
 
     void projectFilesChanged() {
         hover.dismiss();
+        signatureHelp.dismiss();
         clearStructure();
         navigation.cancelStale();
         completion.activate(null);
@@ -1513,7 +1529,10 @@ final class CodeDocuments extends BorderPane {
     }
 
     void updateManualAccess(boolean allowed) {
-        if (!allowed) hover.dismiss();
+        if (!allowed) {
+            hover.dismiss();
+            signatureHelp.dismiss();
+        }
         if (!allowed && workspaceEditRequest != null) {
             // A later return of manual control must not revive an earlier analysis or preview.
             workspaceEditRequest.cancelled.set(true);
@@ -1591,6 +1610,7 @@ final class CodeDocuments extends BorderPane {
         recognition.configureHighlightContext(context);
         completion.configureHighlightContext(context);
         hover.context(context);
+        signatureHelp.context(context);
     }
 
     void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {
@@ -3243,6 +3263,7 @@ final class CodeDocuments extends BorderPane {
         editors.values().forEach(Editor::dispose);
         completion.close();
         hover.close();
+        signatureHelp.close();
         recognition.close();
         editors.clear();
         tabs.getTabs().clear();
@@ -3938,6 +3959,7 @@ final class CodeDocuments extends BorderPane {
 
         private void textChanged(PlainTextChange change, boolean suppressed) {
             hover.dismiss();
+            signatureHelp.changed(hoverTarget);
             if (executionLine >= 0) {
                 clearExecutionHighlight();
                 executionLocation = null;
@@ -4312,6 +4334,7 @@ final class CodeDocuments extends BorderPane {
             if (activeEditor() == this) refreshStructure();
             updateDirty(next.dirty());
             completion.committed(editorTarget, next, change);
+            if (changed) signatureHelp.changed(hoverTarget);
         }
 
         private void updateDirty(boolean modified) {

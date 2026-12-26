@@ -95,13 +95,15 @@ final class CodeProblems extends BorderPane {
     }
 
     static boolean provisional(State state, boolean hasRows) {
-        return hasRows && state != State.AVAILABLE && state != State.NO_DOCUMENT;
+        return hasRows && !hasCurrentDiagnostics(state) && state != State.NO_DOCUMENT;
     }
 
     static State revalidate(State state, boolean contextCurrent) {
-        return !contextCurrent && (state == State.AVAILABLE || state == State.PARTIAL)
-                ? State.PENDING
-                : state;
+        return !contextCurrent && hasCurrentDiagnostics(state) ? State.PENDING : state;
+    }
+
+    static boolean hasCurrentDiagnostics(State state) {
+        return state == State.AVAILABLE || state == State.PARTIAL;
     }
 
     boolean contains(Problem problem) {

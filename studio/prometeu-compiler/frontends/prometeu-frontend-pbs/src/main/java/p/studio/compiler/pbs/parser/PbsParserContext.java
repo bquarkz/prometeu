@@ -16,6 +16,7 @@ final class PbsParserContext {
     private final PbsParser.ParseMode parseMode;
     private final Map<Integer, PbsSemanticKind> presentation;
     private int loopDepth;
+    private int recoveredExpressionErrors;
 
     PbsParserContext(
             final PbsTokenCursor cursor,
@@ -78,5 +79,23 @@ final class PbsParserContext {
     void report(final PbsToken token, final ParseErrors parseErrors, final String message) {
         Diagnostics.error(
                 diagnostics, parseErrors.name(), message, span(token.start(), token.end()));
+    }
+
+    void reportRecoveredExpressionSemicolon(PbsToken token) {
+        reportRecoveredExpressionError(
+                token, ParseErrors.E_PARSE_EXPECTED_TOKEN, "Expected ';' after expression");
+    }
+
+    void reportRecoveredExpressionError(PbsToken token, ParseErrors error, String message) {
+        recoveredExpressionErrors++;
+        report(token, error, message);
+    }
+
+    int recoveredExpressionErrors() {
+        return recoveredExpressionErrors;
+    }
+
+    boolean declarationsAreIntact() {
+        return diagnostics.errorCount() == recoveredExpressionErrors;
     }
 }

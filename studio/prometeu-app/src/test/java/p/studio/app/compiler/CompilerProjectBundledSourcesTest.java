@@ -28,6 +28,73 @@ class CompilerProjectBundledSourcesTest {
     @TempDir Path root;
 
     @Test
+    void installedDocumentationHasOpaqueIdentityAndVersionedVfsContent() throws Exception {
+        var languageId = "resource-catalogue-fixture";
+        var text = new AtomicReference<>("first");
+        var spec =
+                FrontendSpec.builder()
+                        .languageId(languageId)
+                        .bundledSources(
+                                Optional.of((major, target, check) ->
+                                        List.of(
+                                                new FrontendBundledSources.Module(
+                                                        FrontendBundledSources.Family.CORE,
+                                                        List.of("color"),
+                                                        List.of(
+                                                                new FrontendBundledSources.Source(
+                                                                        "main.pbs",
+                                                                        FrontendBundledSources.Role
+                                                                                .SOURCE)),
+                                                        List.of(
+                                                                new FrontendBundledSources.Source(
+                                                                        "i18n/pt.properties",
+                                                                        FrontendBundledSources.Role
+                                                                                .SOURCE,
+                                                                        Optional.of(() ->
+                                                                                new ByteArrayInputStream(
+                                                                                        text.get()
+                                                                                                .getBytes(
+                                                                                                        StandardCharsets
+                                                                                                                .UTF_8)))))))))
+                        .build();
+        FrontendRegistryService.register(
+                new FrontendProvider() {
+                    public FrontendSpec specification() {
+                        return spec;
+                    }
+
+                    public FrontendPhaseService compiler() {
+                        throw new AssertionError();
+                    }
+                });
+        try {
+            var project = reference(languageId, 1, ProjectTarget.Game);
+            var module =
+                    new CompilerProjectBundledSources(project)
+                            .scan(() -> false)
+                            .roots()
+                            .getLast()
+                            .modules()
+                            .getFirst();
+            assertEquals(1, module.resources().size());
+            var id = module.resources().getFirst().id();
+            try (var vfs = new CompilerInstalledSourceVfs(project)) {
+                vfs.register(id);
+                vfs.refresh();
+                var before = vfs.read(id).orElseThrow();
+                assertEquals("first", new String(before.bytes(), StandardCharsets.UTF_8));
+                text.set("second");
+                vfs.refresh();
+                var after = vfs.read(id).orElseThrow();
+                assertEquals("second", new String(after.bytes(), StandardCharsets.UTF_8));
+                assertNotEquals(before.entry().revision(), after.entry().revision());
+            }
+        } finally {
+            FrontendRegistryService.unregister(languageId);
+        }
+    }
+
+    @Test
     void batchResolvesMembersWithOneCatalogueLoadAndObservesReplacement() throws Exception {
         var languageId = "batch-catalogue-fixture";
         var loads = new AtomicInteger();

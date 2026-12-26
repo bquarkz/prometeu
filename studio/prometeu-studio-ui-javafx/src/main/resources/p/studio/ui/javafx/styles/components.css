@@ -702,6 +702,10 @@
     -fx-border-color: -studio-border;
     -fx-padding: .45em .65em;
 }
+.code-signature-scroll, .code-signature-scroll > .viewport { -fx-background-color: transparent; -fx-padding: 0; }
+.code-language-tooltip .code-signature-item { -fx-text-fill: -studio-text; }
+.code-language-tooltip .code-signature-compatible { -fx-font-weight: bold; }
+.code-language-tooltip .code-signature-incompatible { -fx-text-fill: -studio-muted; }
 .markdown-view .markdown-text { -fx-fill: -studio-text; }
 .markdown-view .conversation-heading-1,
 .markdown-view .conversation-heading-2,
@@ -709,20 +713,27 @@
 .markdown-view .conversation-inline-code,
 .markdown-view .conversation-link { -fx-fill: -studio-accent; }
 .markdown-view .markdown-code-block { -fx-background-color: -studio-background; -fx-padding: 5; }
-.code-completion.studio-root {
+.code-completion-popup.studio-root {
     -fx-background-color: -studio-border, -studio-surface;
     -fx-background-insets: 0, 1;
     -fx-background-radius: 4, 3;
     -fx-padding: 2;
 }
-.code-completion.studio-root .list-cell {
+.code-completion-popup .code-completion {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+.code-completion-popup .list-cell {
     -fx-background-color: -studio-surface;
     -fx-padding: 0 .45em;
 }
-.code-completion.studio-root .list-cell:filled:selected { -fx-background-color: -studio-accent; }
+.code-completion-popup .list-cell:filled:selected { -fx-background-color: -studio-accent; }
 .code-completion-row { -fx-spacing: .65em; }
-.code-completion-label { -fx-text-fill: -studio-text; }
-.code-completion .code-completion-detail { -fx-text-fill: -studio-muted; -fx-font-size: .88em; }
+.code-completion-popup .code-completion-label { -fx-text-fill: -studio-text; }
+.code-completion-popup .code-completion-detail,
+.code-completion-popup .code-completion-status { -fx-text-fill: -studio-muted; -fx-font-size: .88em; }
+.code-completion-popup .code-completion-status { -fx-padding: .45em .65em; }
+.code-completion-popup .list-cell:filled:selected .label { -fx-text-fill: -studio-on-accent; }
 .code-problems-location { -fx-text-fill: -studio-muted; }
 .code-problems .list-cell:filled:selected .label { -fx-text-fill: -studio-on-accent; }
 .code-problems-count { -fx-font-size: .82em; }

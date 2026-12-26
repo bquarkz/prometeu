@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.pbs.PbsContractTypes;
 import p.studio.compiler.pbs.PbsDocumentationTextBlockNormalizer;
@@ -27,6 +28,7 @@ import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.lexer.PbsToken;
 import p.studio.compiler.pbs.lexer.PbsTokenKind;
 import p.studio.compiler.pbs.parser.PbsParser;
+import p.studio.compiler.services.FrontendSignatureCompatibility;
 import p.studio.compiler.services.PbsTypeDependencies;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
@@ -122,7 +124,8 @@ public final class PbsEditorialSupportService {
                                 0,
                                 offset - start,
                                 StandardCharsets.UTF_8);
-        return new Completion(start, end, prefix, completionCandidates(context, offset, start));
+        return new Completion(
+                start, end, prefix, completionCandidates(context, offset, start, end));
     }
 
     /** Completion for a captured project, restricted to compiler-resolved source bindings. */
@@ -132,7 +135,8 @@ public final class PbsEditorialSupportService {
             ReadOnlyList<PbsAst.TopDecl> supplemental,
             int offset,
             Runnable check,
-            PbsSourceBindings sourceBindings) {
+            PbsSourceBindings sourceBindings,
+            boolean allowEmptyGeneralPrefix) {
         var context =
                 new DocumentContext(sourceText, ast, supplemental, FESurfaceContext.empty(), check);
         var bindings =
@@ -157,33 +161,59 @@ public final class PbsEditorialSupportService {
                                 0,
                                 offset - start,
                                 StandardCharsets.UTF_8);
-        var candidates = completionCandidates(context, offset, start, bindings.keySet());
+        var candidates =
+                completionCandidates(
+                        context,
+                        offset,
+                        start,
+                        end,
+                        bindings.keySet(),
+                        allowEmptyGeneralPrefix || !prefix.isEmpty());
         check.run();
         return new Completion(start, end, prefix, candidates);
     }
 
     private List<PbsEditorialCompletionCandidate> completionCandidates(
-            DocumentContext context, int offset, int replacementStart) {
-        return completionCandidates(context, offset, replacementStart, null);
+            DocumentContext context, int offset, int replacementStart, int replacementEnd) {
+        return completionCandidates(context, offset, replacementStart, replacementEnd, null, true);
     }
 
     private List<PbsEditorialCompletionCandidate> completionCandidates(
-            DocumentContext context, int offset, int replacementStart, Set<String> visible) {
-        final var scopeState = context.scopeStateAt(offset);
+            DocumentContext context,
+            int offset,
+            int replacementStart,
+            int replacementEnd,
+            Set<String> visible,
+            boolean allowGeneralCompletions) {
         final Integer previousTokenIndex =
                 context.previousSignificantTokenIndexAt(replacementStart);
         if (previousTokenIndex != null
                 && context.token(previousTokenIndex).kind() == PbsTokenKind.DOT) {
+            final var scopeState = context.scopeStateAt(offset);
             if (visible != null && !visibleReceiver(context, previousTokenIndex)) return List.of();
             if (context.isBaseReceiver(previousTokenIndex, scopeState)) {
                 return context.baseCompletions(scopeState);
             }
             final TypeView receiverType =
                     context.resolveReceiverTypeBeforeDot(previousTokenIndex, scopeState);
-            return context.memberCompletions(
-                    receiverType,
-                    context.receiverExpressionBefore(previousTokenIndex)
-                            instanceof PbsAst.ThisExpr);
+            var receiver = context.receiverExpressionBefore(previousTokenIndex);
+            var members =
+                    context.memberCompletions(receiverType, receiver instanceof PbsAst.ThisExpr);
+            var argument = context.argumentSiteAt(replacementStart);
+            if (argument == null || receiver == null || receiverType == null) return members;
+            int receiverStart = (int) receiver.span().getStart();
+            var beforeReceiver = context.previousSignificantTokenIndexAt(receiverStart);
+            if (beforeReceiver == null) return members;
+            var invocation = context.completedInvocation(replacementEnd);
+            var expected =
+                    context.argumentTypes(
+                            argument,
+                            scopeState,
+                            context.token(beforeReceiver),
+                            receiverStart,
+                            invocation == null ? replacementEnd : invocation.close().end());
+            return context.argumentMemberCompletions(
+                    members, receiverType, expected, invocation, scopeState);
         }
         if (previousTokenIndex != null
                 && Set.of("with", "extends").contains(context.token(previousTokenIndex).lexeme())) {
@@ -219,7 +249,19 @@ public final class PbsEditorialSupportService {
             }
             return List.copyOf(mixins.values());
         }
-        return context.generalCompletions(scopeState, visible);
+        if (!allowGeneralCompletions) return List.of();
+        var scope = context.scopeStateAt(offset);
+        var candidates = context.generalCompletions(scope, visible);
+        var argument = context.argumentSiteAt(replacementStart);
+        if (argument == null || previousTokenIndex == null) return candidates;
+        var previous = context.token(previousTokenIndex);
+        if (previous.kind() == PbsTokenKind.NEW || previous.kind() == PbsTokenKind.AS)
+            return candidates;
+        var expected =
+                context.argumentTypes(argument, scope, previous, replacementStart, replacementEnd);
+        return expected.hasSlot()
+                ? context.argumentCompletions(candidates, scope, expected.types())
+                : List.of();
     }
 
     private boolean visibleReceiver(DocumentContext context, int dot) {
@@ -743,36 +785,101 @@ public final class PbsEditorialSupportService {
             final ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
             final FESurfaceContext feSurfaceContext,
             final int offset) {
-        final var context = buildContext(sourceText, ast, supplementalTopDecls, feSurfaceContext);
-        final var callSite = context.callSiteAt(offset);
+        return signatureHelp(
+                sourceText, ast, supplementalTopDecls, feSurfaceContext, offset, () -> {}, null);
+    }
+
+    public Optional<PbsEditorialSignatureHelp> signatureHelp(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext feSurfaceContext,
+            int offset,
+            Runnable check,
+            PbsSourceBindings sourceBindings) {
+        return signatureHelp(
+                sourceText,
+                ast,
+                supplementalTopDecls,
+                feSurfaceContext,
+                offset,
+                check,
+                sourceBindings,
+                new boolean[1],
+                new int[] {-1, -1});
+    }
+
+    public Optional<PbsEditorialSignatureHelp> signatureHelp(
+            String sourceText,
+            PbsAst.File ast,
+            ReadOnlyList<PbsAst.TopDecl> supplementalTopDecls,
+            FESurfaceContext feSurfaceContext,
+            int offset,
+            Runnable check,
+            PbsSourceBindings sourceBindings,
+            boolean[] incomplete,
+            int[] callRange) {
+        final var context =
+                new DocumentContext(sourceText, ast, supplementalTopDecls, feSurfaceContext, check);
+        if (sourceBindings != null) {
+            var bindings =
+                    new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>(
+                            sourceBindings.declarations());
+            var locals = new java.util.LinkedHashMap<String, java.util.List<PbsAst.TopDecl>>();
+            for (var declaration : ast.topDecls()) {
+                check.run();
+                PbsSourceBindings.add(locals, context.topDeclName(declaration), declaration);
+            }
+            bindings.putAll(locals);
+            context.model.applySourceBindings(new PbsSourceBindings(bindings), ast);
+        }
+        check.run();
+        final var argument =
+                context.inSignatureLiteralOrComment(offset)
+                        ? null
+                        : context.argumentSiteAt(
+                                offset,
+                                sourceBindings == null
+                                        ? Set.of()
+                                        : sourceBindings.suppressedFunctionImports());
+        final var callSite = argument == null ? null : context.callSite(argument);
         if (callSite == null) {
             return Optional.empty();
         }
+        callRange[0] = context.callOpen;
+        callRange[1] = context.callEnd();
         final var scopeState = context.scopeStateAt(offset);
-        final List<PbsEditorialSignature> signatures =
-                switch (callSite.kind()) {
-                    case FUNCTION -> context.resolveCallableSignatures(callSite.name(), scopeState);
-                    case MEMBER -> {
-                        if (context.isBaseReceiver(callSite.memberDotTokenIndex(), scopeState)) {
-                            yield context.baseMemberHover(callSite.name(), scopeState)
-                                    .map(PbsEditorialResolvedSymbol::signatures)
-                                    .orElse(List.of());
-                        }
-                        final TypeView receiverType =
-                                context.resolveReceiverTypeBeforeDot(
-                                        callSite.memberDotTokenIndex(), scopeState);
-                        yield context.resolveMemberSignatures(receiverType, callSite.name());
-                    }
-                    case CONSTRUCTOR -> context.resolveConstructorSignatures(callSite.name());
-                    case NAMED_CONSTRUCTOR ->
-                            context.resolveNamedConstructorSignatures(
-                                    callSite.name(), callSite.constructorName());
-                };
+        final var signatures =
+                context.callSignatures(callSite, argument, scopeState, incomplete, sourceBindings);
         if (signatures.isEmpty()) {
             return Optional.empty();
         }
+        var arguments = context.signatureArguments(offset, callRange[1], -1, true);
+        boolean constructor =
+                callSite.kind() == CallSiteKind.CONSTRUCTOR
+                        || callSite.kind() == CallSiteKind.NAMED_CONSTRUCTOR;
+        boolean indexedCollection =
+                callSite.kind() == CallSiteKind.MEMBER
+                        && Set.of("insert", "clearAt", "removeAt", "resize", "reserve")
+                                .contains(callSite.name())
+                        && context.model.isSdkIndexedCollection(
+                                context.resolveReceiverTypeBeforeDot(
+                                        callSite.memberDotTokenIndex(), scopeState));
+        var candidates = signatures;
+        if (!incomplete[0] && !indexedCollection) {
+            var entered = arguments.enteredArguments();
+            var values =
+                    context.signatureArgumentTypes(entered, scopeState, signatures, constructor);
+            candidates =
+                    signatures.stream()
+                            .map(signature ->
+                                    signature.withCompatibility(
+                                            context.compatibility(
+                                                    signature, entered, values, constructor)))
+                            .toList();
+        }
         return Optional.of(
-                new PbsEditorialSignatureHelp(signatures, 0, callSite.activeParameter()));
+                new PbsEditorialSignatureHelp(candidates, 0, arguments.activeParameter(callSite)));
     }
 
     private PbsEditorialRename planRename(
@@ -898,6 +1005,7 @@ public final class PbsEditorialSupportService {
     }
 
     private static final class DocumentContext {
+        private int callOpen = -1;
         private final String sourceText;
         private final Runnable check;
         private final PbsAst.File ast;
@@ -1509,24 +1617,19 @@ public final class PbsEditorialSupportService {
                     check.run();
                     if (entry.getValue().isEmpty()) continue;
                     var first = entry.getValue().getFirst();
+                    var symbol = new TopDeclSymbol(entry.getKey(), first, "source");
                     var candidate =
-                            completionFromTopDecl(
-                                    new TopDeclSymbol(entry.getKey(), first, "source"));
-                    if (first instanceof PbsAst.FunctionDecl) {
-                        boolean requiresArguments =
-                                entry.getValue().stream()
-                                        .filter(PbsAst.FunctionDecl.class::isInstance)
-                                        .map(PbsAst.FunctionDecl.class::cast)
-                                        .anyMatch(function -> !function.parameters().isEmpty());
-                        candidate =
-                                new PbsEditorialCompletionCandidate(
-                                        candidate.label(),
-                                        candidate.kind(),
-                                        candidate.detail(),
-                                        candidate.origin(),
-                                        candidate.documentation(),
-                                        requiresArguments);
-                    }
+                            first instanceof PbsAst.FunctionDecl && entry.getValue().size() > 1
+                                    ? callableCompletion(
+                                            symbol.localName(),
+                                            PbsEditorialSymbolKind.FUNCTION,
+                                            symbol.origin(),
+                                            entry.getValue().stream()
+                                                    .filter(PbsAst.FunctionDecl.class::isInstance)
+                                                    .flatMap(function ->
+                                                            signaturesForTopDecl(function).stream())
+                                                    .toList())
+                                    : completionFromTopDecl(symbol);
                     completions.putIfAbsent(entry.getKey(), candidate);
                 }
             } else {
@@ -1543,6 +1646,230 @@ public final class PbsEditorialSupportService {
             return List.copyOf(completions.values());
         }
 
+        private List<PbsEditorialCompletionCandidate> argumentCompletions(
+                List<PbsEditorialCompletionCandidate> candidates,
+                ScopeState scope,
+                List<TypeView> expected) {
+            var result = new ArrayList<PbsEditorialCompletionCandidate>();
+            var keywords = new ArrayList<PbsEditorialCompletionCandidate>();
+            for (var candidate : candidates) {
+                check.run();
+                var name = candidate.label();
+                if (candidate.kind() == PbsEditorialSymbolKind.FUNCTION) {
+                    addArgumentFunctions(result, candidate, expected);
+                    continue;
+                }
+                if (candidate.kind() == PbsEditorialSymbolKind.LOCAL
+                        || candidate.kind() == PbsEditorialSymbolKind.PARAMETER) {
+                    var type = scope.scope().resolve(name);
+                    if (acceptsArgumentType(expected, type)) result.add(candidate);
+                    if (type != null
+                            && type.kind() == Kind.FN
+                            && acceptsArgumentType(expected, type.functionOutput())) {
+                        result.add(
+                                callableCompletion(
+                                        name,
+                                        PbsEditorialSymbolKind.FUNCTION,
+                                        candidate.origin(),
+                                        List.of(signatureFromFnValue(name, type))));
+                    }
+                    continue;
+                }
+                boolean usable =
+                        switch (candidate.kind()) {
+                            case KEYWORD ->
+                                    switch (name) {
+                                        case "if", "switch", "handle" -> true;
+                                        case "true", "false" ->
+                                                acceptsArgumentKind(expected, Kind.BOOL);
+                                        case "some", "none" ->
+                                                acceptsArgumentKind(expected, Kind.OPTIONAL);
+                                        case "ok", "err" ->
+                                                acceptsArgumentKind(expected, Kind.RESULT);
+                                        case "fn" -> acceptsArgumentKind(expected, Kind.FN);
+                                        case "new" ->
+                                                acceptsArgumentKind(
+                                                        expected,
+                                                        Kind.STRUCT,
+                                                        Kind.CONTRACT,
+                                                        Kind.ARRAY);
+                                        default -> false;
+                                    };
+                            case CONST -> acceptsArgumentType(expected, model.constTypes.get(name));
+                            case GLOBAL ->
+                                    acceptsArgumentType(expected, model.globalTypes.get(name));
+                            case SERVICE, HOST ->
+                                    acceptsArgumentType(
+                                            expected, model.serviceSingletons.get(name));
+                            default -> false;
+                        };
+                if (usable) {
+                    if (candidate.kind() == PbsEditorialSymbolKind.KEYWORD) keywords.add(candidate);
+                    else result.add(candidate);
+                }
+            }
+            if (scope.receiverType() != null
+                    && acceptsArgumentType(expected, scope.receiverType())) {
+                result.add(
+                        new PbsEditorialCompletionCandidate(
+                                "this",
+                                PbsEditorialSymbolKind.KEYWORD,
+                                formatType(scope.receiverType()),
+                                ""));
+            }
+            result.addAll(keywords);
+            return List.copyOf(result);
+        }
+
+        private List<PbsEditorialCompletionCandidate> argumentMemberCompletions(
+                List<PbsEditorialCompletionCandidate> members,
+                TypeView receiver,
+                ArgumentExpectation expected,
+                CompletedInvocation invocation,
+                ScopeState scope) {
+            if (!expected.hasSlot()) return List.of();
+            if (expected.types().isEmpty()) return members;
+            var struct = receiver.kind() == Kind.STRUCT ? model.structInfo(receiver) : null;
+            var arguments = invocation == null ? null : completedInvocationArguments(invocation);
+            var result = new ArrayList<PbsEditorialCompletionCandidate>();
+            for (var member : members) {
+                check.run();
+                if (member.kind() == PbsEditorialSymbolKind.METHOD
+                        && !member.signatures().isEmpty()) {
+                    var values =
+                            arguments == null
+                                    ? List.<TypeView>of()
+                                    : signatureArgumentTypes(
+                                            arguments, scope, member.signatures(), false);
+                    var matching =
+                            member.signatures().stream()
+                                    .filter(signature ->
+                                            acceptsArgumentType(
+                                                            expected.types(),
+                                                            signature.returnType())
+                                                    && (arguments == null
+                                                            || compatibility(
+                                                                            signature, arguments,
+                                                                            values, false)
+                                                                    != FrontendSignatureCompatibility
+                                                                            .INCOMPATIBLE))
+                                    .toList();
+                    if (!matching.isEmpty())
+                        result.add(
+                                callableCompletion(
+                                        member.label(), member.kind(), member.origin(), matching));
+                    continue;
+                }
+                if (invocation != null) {
+                    result.add(member);
+                    continue;
+                }
+                TypeView type = null;
+                if (member.kind() == PbsEditorialSymbolKind.FIELD && struct != null) {
+                    var field = struct.fields().get(member.label());
+                    if (field != null) type = field.type();
+                } else if (member.kind() == PbsEditorialSymbolKind.CONST) {
+                    type = model.constTypes.get(receiver.name() + "." + member.label());
+                }
+                if (acceptsArgumentType(expected.types(), type)) result.add(member);
+            }
+            return List.copyOf(result);
+        }
+
+        private record CompletedInvocation(PbsToken open, PbsToken close) {}
+
+        private CompletedInvocation completedInvocation(int nameEnd) {
+            PbsToken open = null;
+            int parentheses = 0;
+            for (var token : tokens) {
+                check.run();
+                if (token.start() < nameEnd || token.kind() == PbsTokenKind.COMMENT) continue;
+                if (token.kind() == PbsTokenKind.LEFT_PAREN) {
+                    if (open == null) open = token;
+                    parentheses++;
+                } else if (parentheses == 0) {
+                    return null;
+                } else if (token.kind() == PbsTokenKind.RIGHT_PAREN && --parentheses == 0) {
+                    return new CompletedInvocation(open, token);
+                }
+            }
+            return null;
+        }
+
+        private SignatureArguments completedInvocationArguments(CompletedInvocation invocation) {
+            int previousOpen = callOpen;
+            callOpen = invocation.open().start();
+            try {
+                var close = invocation.close().start();
+                var arguments = signatureArguments(close, close, -1);
+                return arguments.closed() ? arguments : null;
+            } finally {
+                callOpen = previousOpen;
+            }
+        }
+
+        private void addArgumentFunctions(
+                List<PbsEditorialCompletionCandidate> result,
+                PbsEditorialCompletionCandidate candidate,
+                List<TypeView> expected) {
+            if (expected.isEmpty()) {
+                result.add(candidate);
+                return;
+            }
+            var name = candidate.label();
+            var declarations =
+                    model.sourceBindings == null
+                            ? List.of(resolveTopDeclSymbol(name).decl())
+                            : model.sourceBindings.declarations().getOrDefault(name, List.of());
+            var invocations = new ArrayList<PbsEditorialSignature>();
+            var references = new ArrayList<PbsEditorialSignature>();
+            for (var declaration : declarations) {
+                check.run();
+                if (!(declaration instanceof PbsAst.FunctionDecl function)) continue;
+                var signature = signaturesForTopDecl(function).getFirst();
+                var type =
+                        typeOps.callableReturnType(
+                                function.returnKind(),
+                                function.returnType(),
+                                function.resultErrorType(),
+                                model);
+                if (acceptsArgumentType(expected, type)) invocations.add(signature);
+                var reference = TypeView.function("Fn", signature.parameterTypes(), type);
+                if (expected.stream()
+                        .anyMatch(expectedType ->
+                                expectedType.kind() == Kind.FN
+                                        && typeOps.compatible(reference, expectedType)))
+                    references.add(signature);
+            }
+            if (!invocations.isEmpty()) {
+                result.add(
+                        callableCompletion(
+                                name,
+                                PbsEditorialSymbolKind.FUNCTION,
+                                candidate.origin(),
+                                invocations));
+            }
+            if (references.size() == 1) {
+                result.add(
+                        callableCompletion(
+                                name,
+                                PbsEditorialSymbolKind.CALLBACK,
+                                candidate.origin(),
+                                references));
+            }
+        }
+
+        private boolean acceptsArgumentType(List<TypeView> expected, TypeView actual) {
+            return expected.isEmpty()
+                    || actual == null
+                    || expected.stream().anyMatch(type -> typeOps.compatible(actual, type));
+        }
+
+        private boolean acceptsArgumentKind(List<TypeView> expected, Kind... kinds) {
+            return expected.isEmpty()
+                    || expected.stream().anyMatch(type -> List.of(kinds).contains(type.kind()));
+        }
+
         private boolean isBaseReceiver(final int dotTokenIndex, final ScopeState scopeState) {
             final Integer receiverIndex = previousSignificantTokenIndex(dotTokenIndex);
             return scopeState.implementation() != null
@@ -1555,7 +1882,7 @@ public final class PbsEditorialSupportService {
                     && id.name().equals("base");
         }
 
-        private PbsEditorialSignature baseSignature(final PbsAst.FunctionDecl method) {
+        private PbsEditorialSignature declaredMethodSignature(final PbsAst.FunctionDecl method) {
             return signatureFromFunction(
                     method.name(),
                     method.parameters(),
@@ -1567,18 +1894,30 @@ public final class PbsEditorialSupportService {
         private List<PbsEditorialCompletionCandidate> baseCompletions(final ScopeState scopeState) {
             final var previous = scopeState.implementation().previousImplementation();
             if (previous == null) return List.of();
-            final Map<String, PbsEditorialCompletionCandidate> completions = new LinkedHashMap<>();
-            for (var method : previous.methods()) {
-                completions.putIfAbsent(
-                        method.name(),
-                        new PbsEditorialCompletionCandidate(
-                                method.name(),
-                                PbsEditorialSymbolKind.METHOD,
-                                baseSignature(method).label(),
-                                previous.ownerName(),
-                                documentationFromAttributes(method.attributes())));
+            return declaredMethodCompletions(previous.methods(), previous.ownerName());
+        }
+
+        private List<PbsEditorialCompletionCandidate> declaredMethodCompletions(
+                Iterable<PbsAst.FunctionDecl> methods, String origin) {
+            var signaturesByName = new LinkedHashMap<String, List<PbsEditorialSignature>>();
+            for (var method : methods) {
+                check.run();
+                var signature =
+                        declaredMethodSignature(method)
+                                .withDocumentation(
+                                        documentationFromAttributes(method.attributes()));
+                signaturesByName
+                        .computeIfAbsent(method.name(), ignored -> new ArrayList<>())
+                        .add(signature);
             }
-            return List.copyOf(completions.values());
+            return signaturesByName.entrySet().stream()
+                    .map(entry ->
+                            callableCompletion(
+                                    entry.getKey(),
+                                    PbsEditorialSymbolKind.METHOD,
+                                    origin,
+                                    entry.getValue()))
+                    .toList();
         }
 
         private Optional<PbsEditorialResolvedSymbol> baseMemberHover(
@@ -1590,7 +1929,7 @@ public final class PbsEditorialSupportService {
                             .filter(method -> method.name().equals(name))
                             .toList();
             if (methods.isEmpty()) return Optional.empty();
-            final var signatures = methods.stream().map(this::baseSignature).toList();
+            final var signatures = methods.stream().map(this::declaredMethodSignature).toList();
             return Optional.of(
                     new PbsEditorialResolvedSymbol(
                             name,
@@ -1659,54 +1998,31 @@ public final class PbsEditorialSupportService {
                                         PbsEditorialSymbolKind.FIELD,
                                         field.typeRef().surface(),
                                         symbolic.name()));
-                for (var method : symbolic.methods())
-                    if (PbsSdkCollections.attribute(method.attributes(), "SdkPrivate") == null
-                            && (ownFields || !PbsMixins.privateMethod(method)))
-                        completions.put(
-                                method.name(),
-                                new PbsEditorialCompletionCandidate(
-                                        method.name(),
-                                        PbsEditorialSymbolKind.METHOD,
-                                        signatureFromFunction(
-                                                        method.name(),
-                                                        method.parameters(),
-                                                        method.returnKind(),
-                                                        method.returnType(),
-                                                        method.resultErrorType())
-                                                .label(),
-                                        symbolic.name(),
-                                        "",
-                                        !method.parameters().isEmpty()));
+                var visibleMethods =
+                        symbolic.methods().stream()
+                                .filter(method ->
+                                        PbsSdkCollections.attribute(
+                                                                method.attributes(), "SdkPrivate")
+                                                        == null
+                                                && (ownFields || !PbsMixins.privateMethod(method)))
+                                .toList();
+                for (var method : declaredMethodCompletions(visibleMethods, symbolic.name()))
+                    completions.put(method.label(), method);
                 return List.copyOf(completions.values());
             }
             if (receiverType.kind() == Kind.ARRAY) {
                 return List.of(
                         new PbsEditorialCompletionCandidate(
                                 "length", PbsEditorialSymbolKind.FIELD, "long", "array"),
-                        new PbsEditorialCompletionCandidate(
-                                "clear",
-                                PbsEditorialSymbolKind.METHOD,
-                                "clear(index: int | long) -> unit",
-                                "array",
-                                "",
-                                true));
+                        intrinsicMethodCompletion(
+                                "clear", "array", List.of("index: int | long"), TypeView.unit()));
             }
             if (receiverType.kind() == Kind.OPTIONAL) {
                 return List.of(
-                        new PbsEditorialCompletionCandidate(
-                                "hasSome",
-                                PbsEditorialSymbolKind.METHOD,
-                                "hasSome() -> bool",
-                                "optional",
-                                "",
-                                false),
-                        new PbsEditorialCompletionCandidate(
-                                "hasNone",
-                                PbsEditorialSymbolKind.METHOD,
-                                "hasNone() -> bool",
-                                "optional",
-                                "",
-                                false));
+                        intrinsicMethodCompletion(
+                                "hasSome", "optional", List.of(), TypeView.bool()),
+                        intrinsicMethodCompletion(
+                                "hasNone", "optional", List.of(), TypeView.bool()));
             }
             if (receiverType.kind() == Kind.STRUCT) {
                 final StructInfo structInfo = model.structInfo(receiverType);
@@ -1728,15 +2044,11 @@ public final class PbsEditorialSupportService {
                             continue;
                         completions.put(
                                 method.getKey(),
-                                new PbsEditorialCompletionCandidate(
+                                callableCompletion(
                                         method.getKey(),
                                         PbsEditorialSymbolKind.METHOD,
-                                        formatCallableDetails(method.getValue()),
                                         receiverType.name(),
-                                        documentationFromCallables(method.getValue()),
-                                        method.getValue().stream()
-                                                .anyMatch(callable ->
-                                                        !callable.parameters().isEmpty())));
+                                        signaturesFromCallables(method.getValue())));
                     }
                 }
             } else if (receiverType.kind() == Kind.SERVICE
@@ -1766,15 +2078,11 @@ public final class PbsEditorialSupportService {
                     if (model.isSdkPrivateMember(receiverType, method.getKey())) continue;
                     completions.put(
                             method.getKey(),
-                            new PbsEditorialCompletionCandidate(
+                            callableCompletion(
                                     method.getKey(),
                                     PbsEditorialSymbolKind.METHOD,
-                                    formatCallableDetails(method.getValue()),
                                     receiverType.name(),
-                                    documentationFromCallables(method.getValue()),
-                                    method.getValue().stream()
-                                            .anyMatch(
-                                                    callable -> !callable.parameters().isEmpty())));
+                                    signaturesFromCallables(method.getValue())));
                 }
             }
             return List.copyOf(completions.values());
@@ -1790,6 +2098,19 @@ public final class PbsEditorialSupportService {
                     .map(d -> (PbsAst.StructDecl) d)
                     .findFirst()
                     .orElse(null);
+        }
+
+        private PbsEditorialCompletionCandidate intrinsicMethodCompletion(
+                String name, String origin, List<String> parameters, TypeView returnType) {
+            var output = formatType(returnType);
+            var label = name + "(" + String.join(", ", parameters) + ") -> " + output;
+            return callableCompletion(
+                    name,
+                    PbsEditorialSymbolKind.METHOD,
+                    origin,
+                    List.of(
+                            new PbsEditorialSignature(name, label, parameters, output)
+                                    .withReturnType(returnType)));
         }
 
         private Optional<PbsEditorialResolvedSymbol> resolveSymbolHover(
@@ -2821,71 +3142,253 @@ public final class PbsEditorialSupportService {
                     && !span.getFileId().isNone();
         }
 
+        private List<PbsEditorialSignature> callSignatures(
+                CallSite callSite,
+                ArgumentSite argument,
+                ScopeState scopeState,
+                boolean[] incomplete,
+                PbsSourceBindings capturedBindings) {
+            return switch (callSite.kind()) {
+                case FUNCTION -> {
+                    if (capturedBindings != null
+                            && capturedBindings
+                                    .suppressedFunctionImports()
+                                    .contains(callSite.name())) {
+                        if (scopeState.scope().resolve(callSite.name()) == null) {
+                            incomplete[0] = true;
+                            yield List.of();
+                        }
+                        if (argument.suppressedGenericFunction() != null) yield List.of();
+                    }
+                    yield resolveCallableSignatures(callSite.name(), scopeState);
+                }
+                case VALUE -> {
+                    var type = resolveReceiverTypeBeforeDot(argument.openToken(), scopeState);
+                    yield type.kind() == Kind.FN
+                            ? List.of(signatureFromFnValue("Fn", type))
+                            : List.of();
+                }
+                case MEMBER -> {
+                    if (isBaseReceiver(callSite.memberDotTokenIndex(), scopeState)) {
+                        yield baseMemberHover(callSite.name(), scopeState)
+                                .map(PbsEditorialResolvedSymbol::signatures)
+                                .orElse(List.of());
+                    }
+                    final TypeView receiverType =
+                            resolveReceiverTypeBeforeDot(
+                                    callSite.memberDotTokenIndex(), scopeState);
+                    yield resolveMemberSignatures(receiverType, callSite.name(), incomplete);
+                }
+                case CONSTRUCTOR, NAMED_CONSTRUCTOR, UNRESOLVED_GENERIC_CONSTRUCTOR ->
+                        resolveConstructorCallSignatures(
+                                callSite, argument, incomplete, capturedBindings);
+            };
+        }
+
         private List<PbsEditorialSignature> resolveCallableSignatures(
                 final String callableName, final ScopeState scopeState) {
             var applied = concreteSymbols.get(callableName);
-            if (applied != null) return signaturesForTopDecl(applied);
-            final TopDeclSymbol importedSymbol = importedSymbols.get(callableName);
-            if (importedSymbol != null) {
-                return signaturesForTopDecl(importedSymbol.decl());
+            if (applied instanceof PbsAst.FunctionDecl) return signaturesForTopDecl(applied);
+
+            var callee =
+                    new PbsAst.IdentifierExpr(
+                            callableName, new Span(ast.span().getFileId(), callOpen, callOpen));
+            var target =
+                    expressionAnalyzer.analyzeExpression(
+                            callee,
+                            scopeState.scope(),
+                            null,
+                            scopeState.returnType(),
+                            scopeState.resultErrorName(),
+                            scopeState.receiverType(),
+                            model,
+                            DiagnosticSink.empty(),
+                            ExprUse.CALL_TARGET,
+                            true,
+                            this::analyzeNestedBlock);
+            if (target.type().kind() == Kind.FN) {
+                return List.of(signatureFromFnValue(callableName, target.type()));
             }
-            final TopDeclSymbol topLevelSymbol = topLevelSymbols.get(callableName);
-            if (topLevelSymbol != null) {
-                return signaturesForTopDecl(topLevelSymbol.decl());
-            }
-            final TopDeclSymbol supplementalSymbol = supplementalSymbols.get(callableName);
-            if (supplementalSymbol != null) {
-                return signaturesForTopDecl(supplementalSymbol.decl());
-            }
-            return signaturesFromCallables(
-                    model.topLevelCallables.getOrDefault(callableName, List.of()));
+            if (target.callables().isEmpty()) return List.of();
+
+            // Keep the authored presentation for the declarations selected by the
+            // semantic model, even when a type in that declaration is still unknown.
+            var declarations =
+                    model.sourceBindings == null
+                            ? Stream.concat(
+                                            ast.topDecls().stream(),
+                                            editorialSupplementalTopDecls.stream())
+                                    .toList()
+                            : model.sourceBindings
+                                    .declarations()
+                                    .getOrDefault(callableName, List.of());
+            return target.callables().stream()
+                    .map(callable ->
+                            declarations.stream()
+                                    .filter(decl ->
+                                            decl instanceof PbsAst.FunctionDecl
+                                                    && decl.span().equals(callable.span()))
+                                    .findFirst()
+                                    .map(decl ->
+                                            signaturesForTopDecl(decl)
+                                                    .getFirst()
+                                                    .withParameterTypes(callable.inputTypes()))
+                                    .orElseGet(() ->
+                                            signaturesFromCallables(List.of(callable)).getFirst()))
+                    .map(signature -> signature.withCallableAlias(callableName))
+                    .toList();
+        }
+
+        private PbsEditorialSignature signatureFromFnValue(String name, TypeView type) {
+            var parameters = type.functionInputs().stream().map(this::formatType).toList();
+            var output = formatType(type.functionOutput());
+            var label = name + "(" + String.join(", ", parameters) + ") -> " + output;
+            return new PbsEditorialSignature(name, label, parameters, output)
+                    .withParameterTypes(type.functionInputs());
         }
 
         private List<PbsEditorialSignature> resolveMemberSignatures(
-                final TypeView receiverType, final String memberName) {
+                final TypeView receiverType, String memberName, boolean[] incomplete) {
+            if (receiverType == null || receiverType.kind() == Kind.UNKNOWN) return List.of();
+            if (receiverType.name() != null && model.sourceBindings != null) {
+                var declarations =
+                        model
+                                .sourceBindings
+                                .declarations()
+                                .getOrDefault(receiverType.name(), List.of())
+                                .stream()
+                                .filter(decl -> decl instanceof PbsAst.StructDecl)
+                                .map(decl -> (PbsAst.StructDecl) decl)
+                                .toList();
+                if (declarations.size() > 1) {
+                    incomplete[0] = true;
+                    return declarations.stream()
+                            .flatMap(decl -> decl.methods().stream())
+                            .filter(method -> method.name().equals(memberName))
+                            .filter(method ->
+                                    PbsSdkCollections.attribute(method.attributes(), "SdkPrivate")
+                                                    == null
+                                            && !PbsMixins.privateMethod(method))
+                            .map(method ->
+                                    signatureFromFunction(
+                                                    method.name(),
+                                                    method.parameters(),
+                                                    method.returnKind(),
+                                                    method.returnType(),
+                                                    method.resultErrorType())
+                                            .withDocumentation(
+                                                    documentationFromAttributes(
+                                                            method.attributes()))
+                                            .withResource(
+                                                    PbsDocumentationTextBlockNormalizer
+                                                            .codeFromAttributes(
+                                                                    method.attributes()),
+                                                    method.span()))
+                            .distinct()
+                            .toList();
+                }
+            }
             if (!visibleMember(receiverType, memberName, false)) return List.of();
+            if (receiverType.kind() == Kind.ARRAY || receiverType.kind() == Kind.OPTIONAL)
+                return memberCompletions(receiverType, false).stream()
+                        .filter(member -> member.label().equals(memberName))
+                        .flatMap(member -> member.signatures().stream())
+                        .toList();
             return resolveMemberHover(receiverType, memberName)
                     .map(PbsEditorialResolvedSymbol::signatures)
                     .orElse(List.of());
         }
 
         private List<PbsEditorialSignature> resolveConstructorSignatures(final String typeName) {
-            var declaration = constructorDeclaration(typeName);
-            return declaration == null ? List.of() : constructorSignaturesForTopDecl(declaration);
+            var owners = constructorDeclarations(typeName);
+            return owners.size() == 1
+                    ? constructorSignaturesForTopDecl(owners.getFirst())
+                    : List.of();
         }
 
-        private List<PbsEditorialSignature> resolveNamedConstructorSignatures(
-                final String typeName, final String ctorName) {
-            var declaration = constructorDeclaration(typeName);
-            if (!(declaration instanceof PbsAst.StructDecl struct)
-                    || !PbsStdlibConstruction.allowed(
-                            declaration, ast, editorialSupplementalTopDecls)) return List.of();
+        private List<PbsEditorialSignature> resolveConstructorCallSignatures(
+                CallSite site,
+                ArgumentSite argument,
+                boolean[] incomplete,
+                PbsSourceBindings capturedBindings) {
+            var writtenType = writtenConstructorType(site, argument);
+            if (capturedBindings != null
+                    && capturedBindings.suppressedTypeImports().contains(writtenType)) {
+                incomplete[0] = true;
+                return List.of();
+            }
+            var writtenOwners = constructorDeclarations(writtenType);
+            if (capturedBindings != null) {
+                // Local bindings in the editorial model replace captured bindings by name.
+                // A competing captured type still makes the constructor owner ambiguous.
+                var capturedOwners =
+                        capturedBindings
+                                .declarations()
+                                .getOrDefault(writtenType, List.of())
+                                .stream()
+                                .filter(DocumentContext::isConstructorOwnerType);
+                writtenOwners =
+                        Stream.concat(writtenOwners.stream(), capturedOwners).distinct().toList();
+            }
+            if (writtenOwners.size() > 1) {
+                incomplete[0] = true;
+                return List.of();
+            }
+            if (site.kind() == CallSiteKind.UNRESOLVED_GENERIC_CONSTRUCTOR) return List.of();
+            var owners =
+                    writtenType.equals(site.name())
+                            ? writtenOwners
+                            : constructorDeclarations(site.name());
+            if (owners.size() != 1) return List.of();
+            var owner = owners.getFirst();
+            if (site.kind() == CallSiteKind.CONSTRUCTOR)
+                return constructorSignaturesForTopDecl(owner);
+            if (!(owner instanceof PbsAst.StructDecl struct)
+                    || PbsMixins.isMixin(struct)
+                    || !PbsStdlibConstruction.allowed(struct, ast, editorialSupplementalTopDecls))
+                return List.of();
+
             var display =
                     struct.applicationOrigin() == null
                             ? struct.name()
                             : struct.applicationOrigin().display();
             return struct.ctors().stream()
-                    .filter(ctor -> ctor.name().equals(ctorName))
-                    .map(ctor -> signatureFromCtor(display + "." + ctorName, ctor))
+                    .filter(ctor -> ctor.name().equals(site.constructorName()))
+                    .map(ctor ->
+                            withConstructorDocumentation(
+                                    signatureFromCtor(display + "." + site.constructorName(), ctor),
+                                    struct))
+                    .distinct()
                     .toList();
         }
 
-        private PbsAst.TopDecl constructorDeclaration(final String typeName) {
+        private List<PbsAst.TopDecl> constructorDeclarations(final String typeName) {
             var applied = concreteSymbols.get(typeName);
-            if (applied != null) return applied;
+            if (applied != null) return List.of(applied);
+            if (model.sourceBindings != null)
+                return model
+                        .sourceBindings
+                        .declarations()
+                        .getOrDefault(typeName, List.of())
+                        .stream()
+                        .filter(DocumentContext::isConstructorOwnerType)
+                        .toList();
             final TopDeclSymbol importedSymbol = importedSymbols.get(typeName);
-            if (importedSymbol != null) {
-                return importedSymbol.decl();
-            }
+            if (importedSymbol != null && isConstructorOwnerType(importedSymbol.decl()))
+                return List.of(importedSymbol.decl());
             final TopDeclSymbol topLevelSymbol = topLevelSymbols.get(typeName);
-            if (topLevelSymbol != null) {
-                return topLevelSymbol.decl();
-            }
+            if (topLevelSymbol != null)
+                return ast.topDecls().stream()
+                        .filter(decl ->
+                                isConstructorOwnerType(decl) && typeName.equals(topDeclName(decl)))
+                        .toList();
             final TopDeclSymbol supplementalSymbol = supplementalSymbols.get(typeName);
-            if (supplementalSymbol != null) {
-                return supplementalSymbol.decl();
-            }
-            return null;
+            return supplementalSymbol == null ? List.of() : List.of(supplementalSymbol.decl());
+        }
+
+        private static boolean isConstructorOwnerType(PbsAst.TopDecl declaration) {
+            return PbsTypeDependencies.isTypeDecl(declaration)
+                    && !(declaration instanceof PbsAst.HostDecl);
         }
 
         private PbsEditorialResolvedSymbol symbolFromTopDecl(
@@ -2975,6 +3478,29 @@ public final class PbsEditorialSupportService {
             return PbsDocumentationTextBlockNormalizer.fromAttributes(attributes);
         }
 
+        private PbsEditorialCompletionCandidate callableCompletion(
+                String label,
+                PbsEditorialSymbolKind kind,
+                String origin,
+                List<PbsEditorialSignature> signatures) {
+            var first = signatures.getFirst();
+            return new PbsEditorialCompletionCandidate(
+                    label,
+                    kind,
+                    first.label(),
+                    origin,
+                    kind == PbsEditorialSymbolKind.METHOD
+                            ? signatures.stream()
+                                    .map(PbsEditorialSignature::documentation)
+                                    .filter(documentation -> !documentation.isBlank())
+                                    .findFirst()
+                                    .orElse("")
+                            : first.documentation(),
+                    signatures.stream()
+                            .anyMatch(signature -> !signature.parameterLabels().isEmpty()),
+                    signatures);
+        }
+
         private PbsEditorialCompletionCandidate completionFromTopDecl(
                 final TopDeclSymbol topDeclSymbol) {
             final List<PbsEditorialSignature> signatures =
@@ -2995,7 +3521,8 @@ public final class PbsEditorialSupportService {
                     signatures.isEmpty()
                             ? null
                             : signatures.stream()
-                                    .anyMatch(signature -> !signature.parameterLabels().isEmpty()));
+                                    .anyMatch(signature -> !signature.parameterLabels().isEmpty()),
+                    topDeclSymbol.decl() instanceof PbsAst.FunctionDecl ? signatures : List.of());
         }
 
         private List<PbsEditorialSignature> signaturesForTopDecl(final PbsAst.TopDecl topDecl) {
@@ -3006,11 +3533,17 @@ public final class PbsEditorialSupportService {
                                 : functionDecl.applicationOrigin().display();
                 return List.of(
                         signatureFromFunction(
-                                name,
-                                functionDecl.parameters(),
-                                functionDecl.returnKind(),
-                                functionDecl.returnType(),
-                                functionDecl.resultErrorType()));
+                                        name,
+                                        functionDecl.parameters(),
+                                        functionDecl.returnKind(),
+                                        functionDecl.returnType(),
+                                        functionDecl.resultErrorType())
+                                .withDocumentation(
+                                        documentationFromAttributes(functionDecl.attributes()))
+                                .withResource(
+                                        PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                                functionDecl.attributes()),
+                                        functionDecl.span()));
             }
             if (topDecl instanceof PbsAst.StructDecl structDecl)
                 return structDecl.methods().stream()
@@ -3019,55 +3552,85 @@ public final class PbsEditorialSupportService {
                                         == null)
                         .map(method ->
                                 signatureFromFunction(
-                                        method.name(),
-                                        method.parameters(),
-                                        method.returnKind(),
-                                        method.returnType(),
-                                        method.resultErrorType()))
+                                                method.name(),
+                                                method.parameters(),
+                                                method.returnKind(),
+                                                method.returnType(),
+                                                method.resultErrorType())
+                                        .withDocumentation(
+                                                documentationFromAttributes(method.attributes()))
+                                        .withResource(
+                                                PbsDocumentationTextBlockNormalizer
+                                                        .codeFromAttributes(method.attributes()),
+                                                method.span()))
                         .toList();
 
             if (topDecl instanceof PbsAst.ServiceDecl serviceDecl) {
                 return serviceDecl.methods().stream()
                         .map(method ->
                                 signatureFromFunction(
-                                        method.name(),
-                                        method.parameters(),
-                                        method.returnKind(),
-                                        method.returnType(),
-                                        method.resultErrorType()))
+                                                method.name(),
+                                                method.parameters(),
+                                                method.returnKind(),
+                                                method.returnType(),
+                                                method.resultErrorType())
+                                        .withDocumentation(
+                                                documentationFromAttributes(method.attributes()))
+                                        .withResource(
+                                                PbsDocumentationTextBlockNormalizer
+                                                        .codeFromAttributes(method.attributes()),
+                                                method.span()))
                         .toList();
             }
             if (topDecl instanceof PbsAst.HostDecl hostDecl) {
                 return hostDecl.signatures().stream()
                         .map(signature ->
                                 signatureFromFunction(
-                                        signature.name(),
-                                        signature.parameters(),
-                                        signature.returnKind(),
-                                        signature.returnType(),
-                                        signature.resultErrorType()))
+                                                signature.name(),
+                                                signature.parameters(),
+                                                signature.returnKind(),
+                                                signature.returnType(),
+                                                signature.resultErrorType())
+                                        .withDocumentation(
+                                                documentationFromAttributes(signature.attributes()))
+                                        .withResource(
+                                                PbsDocumentationTextBlockNormalizer
+                                                        .codeFromAttributes(signature.attributes()),
+                                                signature.span()))
                         .toList();
             }
             if (topDecl instanceof PbsAst.ContractDecl contractDecl) {
                 return contractDecl.signatures().stream()
                         .map(signature ->
                                 signatureFromFunction(
-                                        signature.name(),
-                                        signature.parameters(),
-                                        signature.returnKind(),
-                                        signature.returnType(),
-                                        signature.resultErrorType()))
+                                                signature.name(),
+                                                signature.parameters(),
+                                                signature.returnKind(),
+                                                signature.returnType(),
+                                                signature.resultErrorType())
+                                        .withDocumentation(
+                                                documentationFromAttributes(signature.attributes()))
+                                        .withResource(
+                                                PbsDocumentationTextBlockNormalizer
+                                                        .codeFromAttributes(signature.attributes()),
+                                                signature.span()))
                         .toList();
             }
             if (topDecl instanceof PbsAst.BuiltinTypeDecl builtinTypeDecl) {
                 return builtinTypeDecl.signatures().stream()
                         .map(signature ->
                                 signatureFromFunction(
-                                        signature.name(),
-                                        signature.parameters(),
-                                        signature.returnKind(),
-                                        signature.returnType(),
-                                        signature.resultErrorType()))
+                                                signature.name(),
+                                                signature.parameters(),
+                                                signature.returnKind(),
+                                                signature.returnType(),
+                                                signature.resultErrorType())
+                                        .withDocumentation(
+                                                documentationFromAttributes(signature.attributes()))
+                                        .withResource(
+                                                PbsDocumentationTextBlockNormalizer
+                                                        .codeFromAttributes(signature.attributes()),
+                                                signature.span()))
                         .toList();
             }
             return List.of();
@@ -3087,7 +3650,9 @@ public final class PbsEditorialSupportService {
                         && structDecl.attributes().stream()
                                 .anyMatch(PbsAst.Attribute::trustedSdkOrigin)) {
                     return structDecl.ctors().stream()
-                            .map(ctor -> signatureFromCtor(display, ctor))
+                            .map(ctor ->
+                                    withConstructorDocumentation(
+                                            signatureFromCtor(display, ctor), structDecl))
                             .toList();
                 }
                 var fields =
@@ -3102,17 +3667,38 @@ public final class PbsEditorialSupportService {
                 if (!fields.isEmpty()
                         && PbsFieldDefaults.canConstructWithoutArguments(structDecl)) {
                     signatures.add(
-                            new PbsEditorialSignature(display, display + "()", List.of(), "unit"));
+                            withConstructorDocumentation(
+                                    new PbsEditorialSignature(
+                                            display, display + "()", List.of(), "unit"),
+                                    structDecl));
                 }
                 signatures.add(
-                        new PbsEditorialSignature(
-                                display,
-                                display + "(" + String.join(", ", fields) + ")",
-                                fields,
-                                "unit"));
+                        withConstructorDocumentation(
+                                new PbsEditorialSignature(
+                                                display,
+                                                display + "(" + String.join(", ", fields) + ")",
+                                                fields,
+                                                "unit")
+                                        .withParameterTypes(
+                                                structDecl.fields().stream()
+                                                        .map(field ->
+                                                                signatureParameterType(
+                                                                        field.typeRef()))
+                                                        .toList()),
+                                structDecl));
                 return List.copyOf(signatures);
             }
             return List.of();
+        }
+
+        private PbsEditorialSignature withConstructorDocumentation(
+                PbsEditorialSignature signature, PbsAst.StructDecl owner) {
+            return signature
+                    .withDocumentation(documentationFromAttributes(owner.attributes()))
+                    .withResource(
+                            PbsDocumentationTextBlockNormalizer.codeFromAttributes(
+                                    owner.attributes()),
+                            owner.span());
         }
 
         private List<PbsEditorialSignature> signaturesFromCallables(
@@ -3139,10 +3725,14 @@ public final class PbsEditorialSupportService {
                                 + formatType(callable.outputType());
                 signatures.add(
                         new PbsEditorialSignature(
-                                callable.name(),
-                                label,
-                                parameterLabels,
-                                formatType(callable.outputType())));
+                                        callable.name(),
+                                        label,
+                                        parameterLabels,
+                                        formatType(callable.outputType()),
+                                        callable.documentation())
+                                .withParameterTypes(callable.inputTypes())
+                                .withReturnType(callable.outputType())
+                                .withResource(callable.documentationCode(), callable.span()));
             }
             return List.copyOf(signatures);
         }
@@ -3166,10 +3756,28 @@ public final class PbsEditorialSupportService {
                             aliasExpandedTypeRef(returnType),
                             aliasExpandedTypeRef(resultErrorType));
             return new PbsEditorialSignature(
-                    callableName,
-                    callableName + "(" + String.join(", ", parameterLabels) + ") -> " + returnLabel,
-                    parameterLabels,
-                    returnLabel);
+                            callableName,
+                            callableName
+                                    + "("
+                                    + String.join(", ", parameterLabels)
+                                    + ") -> "
+                                    + returnLabel,
+                            parameterLabels,
+                            returnLabel)
+                    .withParameterTypes(
+                            parameters.stream()
+                                    .map(parameter -> signatureParameterType(parameter.typeRef()))
+                                    .toList())
+                    .withReturnType(
+                            typeOps.callableReturnType(
+                                    returnKind,
+                                    aliasExpandedTypeRef(returnType),
+                                    aliasExpandedTypeRef(resultErrorType),
+                                    model));
+        }
+
+        private TypeView signatureParameterType(PbsAst.TypeRef type) {
+            return typeOps.typeFromTypeRef(aliasExpandedTypeRef(type), model, null);
         }
 
         private PbsEditorialSignature signatureFromCtor(
@@ -3182,10 +3790,14 @@ public final class PbsEditorialSupportService {
                                 + formatTypeRef(aliasExpandedTypeRef(parameter.typeRef())));
             }
             return new PbsEditorialSignature(
-                    ownerTypeName,
-                    ownerTypeName + "(" + String.join(", ", parameterLabels) + ")",
-                    parameterLabels,
-                    "unit");
+                            ownerTypeName,
+                            ownerTypeName + "(" + String.join(", ", parameterLabels) + ")",
+                            parameterLabels,
+                            "unit")
+                    .withParameterTypes(
+                            ctorDecl.parameters().stream()
+                                    .map(parameter -> signatureParameterType(parameter.typeRef()))
+                                    .toList());
         }
 
         private String formatCallableDetails(final List<CallableSymbol> callables) {
@@ -3234,18 +3846,24 @@ public final class PbsEditorialSupportService {
             return current;
         }
 
-        private PbsAst.Expression receiverExpressionBefore(final int dotTokenIndex) {
+        private PbsAst.Expression receiverExpressionBefore(final int separatorIndex) {
             var receivers = new ArrayList<PbsAst.Expression>();
-            var before = previousSignificantTokenIndex(dotTokenIndex);
+            var before = previousSignificantTokenIndex(separatorIndex);
             if (before != null) {
                 var endingAt = token(before).end();
+                boolean call = token(separatorIndex).kind() == PbsTokenKind.LEFT_PAREN;
                 var visitor =
                         new PbsAstRewriter() {
                             @Override
                             public PbsAst.Expression expression(
                                     PbsAst.Expression e, PbsAst.TypeRef expected) {
                                 check.run();
-                                if (e instanceof PbsAst.MemberExpr m
+                                if (call
+                                        && e instanceof PbsAst.CallExpr application
+                                        && application.callee().span().getEnd() == endingAt)
+                                    receivers.add(application.callee());
+                                if (!call
+                                        && e instanceof PbsAst.MemberExpr m
                                         && m.receiver().span().getEnd() == endingAt)
                                     receivers.add(m.receiver());
                                 return super.expression(e, expected);
@@ -3256,9 +3874,9 @@ public final class PbsEditorialSupportService {
             }
             // Locate only the fragment boundary here; grammar and overload selection
             // remain in the existing PBS parser and flow expression analyzer.
-            int start = dotTokenIndex;
+            int start = separatorIndex;
             int depth = 0;
-            for (int index = dotTokenIndex - 1; index >= 0; index--) {
+            for (int index = separatorIndex - 1; index >= 0; index--) {
                 final var kind = token(index).kind();
                 if (kind == PbsTokenKind.COMMENT) {
                     start = index;
@@ -3278,10 +3896,10 @@ public final class PbsEditorialSupportService {
                 }
                 start = index;
             }
-            if (start == dotTokenIndex || depth != 0) return null;
+            if (start == separatorIndex || depth != 0) return null;
             final var fragment = new ArrayList<PbsToken>();
-            for (int index = start; index < dotTokenIndex; index++) fragment.add(token(index));
-            final int end = token(dotTokenIndex).start();
+            for (int index = start; index < separatorIndex; index++) fragment.add(token(index));
+            final int end = token(separatorIndex).start();
             fragment.add(new PbsToken(PbsTokenKind.EOF, "", end, end));
             return PbsParser.parseExpression(
                     ReadOnlyList.wrap(fragment), ast.span().getFileId(), DiagnosticSink.empty());
@@ -3364,107 +3982,633 @@ public final class PbsEditorialSupportService {
             return TypeView.unknown();
         }
 
-        private CallSite callSiteAt(final int offset) {
-            int depth = 0;
-            int activeParameter = 0;
-            for (int index = significantTokenCount() - 1; index >= 0; index -= 1) {
-                final PbsToken token = significantToken(index);
-                if (token.start() >= offset) {
-                    continue;
-                }
-                if (token.kind() == PbsTokenKind.RIGHT_PAREN) {
-                    depth += 1;
-                    continue;
-                }
-                if (token.kind() == PbsTokenKind.LEFT_PAREN) {
-                    if (depth == 0) {
-                        final Integer calleeIndex =
-                                previousSignificantTokenIndex(tokenIndex(token));
-                        if (calleeIndex == null) {
-                            return null;
-                        }
-                        final PbsToken calleeToken = token(calleeIndex);
-                        if (calleeToken.kind() == PbsTokenKind.GREATER
-                                || calleeToken.kind() == PbsTokenKind.GREATER_EQUAL) {
-                            for (var resolution : genericResolutions.entrySet())
-                                if (resolution.getKey().getEnd() == calleeToken.end()) {
-                                    var declaration = concreteSymbols.get(resolution.getValue());
-                                    if (declaration != null)
-                                        return new CallSite(
-                                                declaration instanceof PbsAst.StructDecl
-                                                        ? CallSiteKind.CONSTRUCTOR
-                                                        : CallSiteKind.FUNCTION,
-                                                resolution.getValue(),
-                                                activeParameter,
-                                                -1);
-                                }
-                        }
-                        if (calleeToken.kind() != PbsTokenKind.IDENTIFIER) {
-                            return null;
-                        }
-                        final Integer maybeDotIndex = previousSignificantTokenIndex(calleeIndex);
-                        if (maybeDotIndex != null
-                                && token(maybeDotIndex).kind() == PbsTokenKind.DOT) {
-                            var ownerIndex = previousSignificantTokenIndex(maybeDotIndex);
-                            if (ownerIndex != null)
-                                for (var resolution : genericResolutions.entrySet())
-                                    if (resolution.getKey().getEnd() == token(ownerIndex).end()
-                                            && concreteSymbols.get(resolution.getValue())
-                                                    instanceof PbsAst.StructDecl)
-                                        return new CallSite(
-                                                CallSiteKind.NAMED_CONSTRUCTOR,
-                                                resolution.getValue(),
-                                                activeParameter,
-                                                maybeDotIndex,
-                                                calleeToken.lexeme());
-                            if (ownerIndex != null) {
-                                var beforeOwner = previousSignificantTokenIndex(ownerIndex);
-                                if (beforeOwner != null
-                                        && token(beforeOwner).kind() == PbsTokenKind.NEW)
-                                    return new CallSite(
-                                            CallSiteKind.NAMED_CONSTRUCTOR,
-                                            token(ownerIndex).lexeme(),
-                                            activeParameter,
-                                            maybeDotIndex,
-                                            calleeToken.lexeme());
+        private ArgumentSite argumentSiteAt(int offset) {
+            return argumentSiteAt(offset, Set.of());
+        }
+
+        private ArgumentSite argumentSiteAt(int offset, Set<String> suppressedFunctions) {
+            var closing = new ArrayDeque<PbsTokenKind>();
+            boolean nested = false;
+            int parameter = 0;
+            for (int i = tokens.size() - 1; i >= 0; i--) {
+                check.run();
+                var token = token(i);
+                if (token.start() >= offset) continue;
+                switch (token.kind()) {
+                    case RIGHT_PAREN, RIGHT_BRACKET, RIGHT_BRACE -> closing.push(token.kind());
+                    case LEFT_PAREN, LEFT_BRACKET, LEFT_BRACE -> {
+                        if (!closing.isEmpty()) {
+                            var expectedClose = matchingClose(token.kind());
+                            if (closing.pop() != expectedClose) return null;
+                        } else {
+                            if (token.kind() == PbsTokenKind.LEFT_BRACE) return null;
+                            if (isLambdaHeader(i)) return null;
+                            if (token.kind() == PbsTokenKind.LEFT_PAREN) {
+                                var suppressed =
+                                        suppressedGenericFunctionAt(i, suppressedFunctions);
+                                if (suppressed != null || opensArgumentList(i))
+                                    return new ArgumentSite(i, parameter, nested, suppressed);
                             }
-                            return new CallSite(
-                                    CallSiteKind.MEMBER,
-                                    calleeToken.lexeme(),
-                                    activeParameter,
-                                    maybeDotIndex);
+                            nested = true;
                         }
-                        if (maybeDotIndex != null
-                                && token(maybeDotIndex).kind() == PbsTokenKind.NEW) {
-                            // Contextual construction records the application on the whole
-                            // NewExpr span rather than on an explicit angular type suffix.
-                            for (var resolution : genericResolutions.entrySet())
-                                if (resolution.getKey().getStart() == token(maybeDotIndex).start()
-                                        && resolution.getKey().getEnd() >= calleeToken.end()
-                                        && concreteSymbols.get(resolution.getValue())
-                                                instanceof PbsAst.StructDecl)
-                                    return new CallSite(
-                                            CallSiteKind.CONSTRUCTOR,
-                                            resolution.getValue(),
-                                            activeParameter,
-                                            -1);
-                            return new CallSite(
-                                    CallSiteKind.CONSTRUCTOR,
-                                    calleeToken.lexeme(),
-                                    activeParameter,
-                                    -1);
-                        }
-                        return new CallSite(
-                                CallSiteKind.FUNCTION, calleeToken.lexeme(), activeParameter, -1);
                     }
-                    depth -= 1;
-                    continue;
-                }
-                if (depth == 0 && token.kind() == PbsTokenKind.COMMA) {
-                    activeParameter += 1;
+                    case COMMA -> {
+                        if (closing.isEmpty() && !nested) parameter++;
+                    }
+                    case SEMICOLON, LET, RETURN, BREAK, CONTINUE -> {
+                        if (closing.isEmpty()) return null;
+                    }
+                    default -> {}
                 }
             }
             return null;
+        }
+
+        private String suppressedGenericFunctionAt(int open, Set<String> suppressedFunctions) {
+            if (suppressedFunctions.isEmpty()) return null;
+            var before = previousSignificantTokenIndex(open);
+            if (before == null || token(before).kind() != PbsTokenKind.GREATER) return null;
+            return receiverExpressionBefore(open) instanceof PbsAst.IdentifierExpr id
+                            && suppressedFunctions.contains(id.authoredName())
+                    ? id.authoredName()
+                    : null;
+        }
+
+        private boolean isLambdaHeader(int open) {
+            var before = previousSignificantTokenIndex(open);
+            if (before == null) return false;
+            if (token(open).kind() == PbsTokenKind.LEFT_BRACKET)
+                return token(before).kind() == PbsTokenKind.FN;
+            if (token(before).kind() != PbsTokenKind.RIGHT_BRACKET) return false;
+            for (var index = previousSignificantTokenIndex(before);
+                    index != null;
+                    index = previousSignificantTokenIndex(index)) {
+                var kind = token(index).kind();
+                if (kind == PbsTokenKind.LEFT_BRACKET) {
+                    var introducer = previousSignificantTokenIndex(index);
+                    return introducer != null && token(introducer).kind() == PbsTokenKind.FN;
+                }
+                if (kind != PbsTokenKind.IDENTIFIER && kind != PbsTokenKind.COMMA) return false;
+            }
+            return false;
+        }
+
+        private boolean opensArgumentList(int open) {
+            var callee = previousSignificantTokenIndex(open);
+            if (callee == null) return false;
+            return switch (token(callee).kind()) {
+                case RIGHT_PAREN, RIGHT_BRACKET, SOME, OK, ERR -> true;
+                case BANG -> {
+                    var operand = previousSignificantTokenIndex(callee);
+                    yield operand != null
+                            && switch (token(operand).kind()) {
+                                case IDENTIFIER, RIGHT_PAREN, RIGHT_BRACKET, BANG -> true;
+                                default -> false;
+                            };
+                }
+                case IDENTIFIER -> {
+                    var preceding = previousSignificantTokenIndex(callee);
+                    yield preceding == null
+                            || switch (token(preceding).kind()) {
+                                case FN, CTOR, STRUCT, BUILTIN, CONTRACT, CALLBACK, ENUM, ERROR ->
+                                        false;
+                                default -> true;
+                            };
+                }
+                case GREATER, GREATER_EQUAL ->
+                        explicitGenericAt(token(callee)) != null
+                                || writtenGenericConstructorType(callee) != null;
+                default -> false;
+            };
+        }
+
+        private ArgumentExpectation argumentTypes(
+                ArgumentSite argument, ScopeState scope, PbsToken previous, int start, int end) {
+            var open = token(argument.openToken());
+            // The outer parameter type constrains the whole argument, not an operand
+            // inside an operator expression or the receiver of a member access.
+            if (argument.nested() || previous != open && previous.kind() != PbsTokenKind.COMMA)
+                return ArgumentExpectation.UNKNOWN;
+            var next =
+                    tokens.stream()
+                            .filter(token ->
+                                    token.start() >= end && token.kind() != PbsTokenKind.COMMENT)
+                            .findFirst()
+                            .orElseThrow();
+            if (switch (next.kind()) {
+                case RIGHT_PAREN, COMMA, SEMICOLON, RIGHT_BRACE, EOF -> false;
+                default -> true;
+            }) return ArgumentExpectation.UNKNOWN;
+            var incomplete = new boolean[1];
+            var call = callSite(argument);
+            if (call == null) return ArgumentExpectation.UNKNOWN;
+            var signatures = callSignatures(call, argument, scope, incomplete, null);
+            if (incomplete[0] || signatures.isEmpty()) return ArgumentExpectation.UNKNOWN;
+
+            callOpen = open.start();
+            var arguments = signatureArguments(start, callEnd(), end);
+            int index =
+                    arguments.parameterIndex() < 0
+                            ? argument.parameter()
+                            : arguments.parameterIndex();
+            boolean constructor =
+                    call.kind() == CallSiteKind.CONSTRUCTOR
+                            || call.kind() == CallSiteKind.NAMED_CONSTRUCTOR;
+            var preceding =
+                    new SignatureArguments(
+                            ReadOnlyList.wrap(
+                                    arguments.expressions().stream().limit(index).toList()),
+                            false,
+                            true,
+                            false,
+                            index);
+            var values = signatureArgumentTypes(preceding, scope, signatures, constructor);
+            var prefixCandidates =
+                    signatures.stream()
+                            .filter(signature ->
+                                    compatibility(signature, preceding, values, constructor)
+                                            != FrontendSignatureCompatibility.INCOMPATIBLE)
+                            .toList();
+            var candidates =
+                    narrowByFollowingArguments(
+                            arguments, index, scope, prefixCandidates, constructor);
+            var types = new LinkedHashSet<TypeView>();
+            for (var signature : candidates) {
+                check.run();
+                var inputs = signature.parameterTypes();
+                if (inputs.size() != signature.parameterLabels().size())
+                    return ArgumentExpectation.UNKNOWN;
+                if (!constructor && inputs.size() == 1 && inputs.getFirst().kind() == Kind.TUPLE) {
+                    if (index == 0 && arguments.expressions().size() <= 1)
+                        types.add(inputs.getFirst());
+                    inputs =
+                            inputs.getFirst().tupleFields().stream().map(TupleField::type).toList();
+                } else if (!constructor
+                        && inputs.size() > 1
+                        && index == 0
+                        && arguments.expressions().size() <= 1) {
+                    types.add(
+                            TypeView.tuple(
+                                    inputs.stream()
+                                            .map(type -> new TupleField(null, type))
+                                            .toList()));
+                }
+                if (index < inputs.size()) types.add(inputs.get(index));
+            }
+            return types.stream().allMatch(this::isKnownSignatureType)
+                    ? new ArgumentExpectation(List.copyOf(types), !types.isEmpty())
+                    : ArgumentExpectation.UNKNOWN;
+        }
+
+        private List<PbsEditorialSignature> narrowByFollowingArguments(
+                SignatureArguments arguments,
+                int activeIndex,
+                ScopeState scope,
+                List<PbsEditorialSignature> candidates,
+                boolean constructor) {
+            if (!arguments.closed()
+                    || arguments.expressions().size() <= activeIndex + 1
+                    || candidates.size() < 2) return candidates;
+            var values =
+                    signatureArgumentTypes(arguments, scope, candidates, constructor, activeIndex);
+            int evidenceEnd = values.size();
+            // A draft after the cursor only constrains a call through known argument types.
+            while (evidenceEnd > activeIndex + 1
+                    && !isKnownSignatureType(values.get(evidenceEnd - 1))) evidenceEnd--;
+            if (evidenceEnd == activeIndex + 1) return candidates;
+            var knownRange = values.subList(0, evidenceEnd);
+            var draft =
+                    new SignatureArguments(
+                            arguments.expressions(), false, false, true, activeIndex);
+            var compatible =
+                    candidates.stream()
+                            .filter(signature ->
+                                    compatibility(signature, draft, knownRange, constructor)
+                                            != FrontendSignatureCompatibility.INCOMPATIBLE)
+                            .toList();
+            return compatible.isEmpty() ? candidates : compatible;
+        }
+
+        private boolean inSignatureLiteralOrComment(int offset) {
+            for (var token : tokens) {
+                check.run();
+                if (token.start() >= offset) break;
+                if ((token.kind() == PbsTokenKind.STRING_LITERAL
+                                || token.kind() == PbsTokenKind.DOC_TEXT_BLOCK
+                                || token.kind() == PbsTokenKind.COMMENT)
+                        && offset < token.end()) return true;
+            }
+            return unterminatedLiterals.stream()
+                    .anyMatch(span -> span.getStart() < offset && offset <= span.getEnd());
+        }
+
+        private String explicitGenericAt(PbsToken token) {
+            for (var resolution : genericResolutions.entrySet()) {
+                check.run();
+                if (resolution.getKey().getEnd() == token.end()
+                        && concreteSymbols.containsKey(resolution.getValue()))
+                    return resolution.getValue();
+            }
+            return null;
+        }
+
+        private String writtenGenericConstructorType(int close) {
+            if (token(close).kind() != PbsTokenKind.GREATER) return null;
+            int depth = 1;
+            for (var index = previousSignificantTokenIndex(close);
+                    index != null;
+                    index = previousSignificantTokenIndex(index)) {
+                check.run();
+                switch (token(index).kind()) {
+                    case GREATER -> depth++;
+                    case LESS -> {
+                        if (--depth != 0) continue;
+                        var owner = previousSignificantTokenIndex(index);
+                        if (owner == null || token(owner).kind() != PbsTokenKind.IDENTIFIER)
+                            return null;
+                        var introducer = previousSignificantTokenIndex(owner);
+                        return introducer != null && token(introducer).kind() == PbsTokenKind.NEW
+                                ? token(owner).lexeme()
+                                : null;
+                    }
+                    case SEMICOLON, LEFT_BRACE, RIGHT_BRACE, NEW -> {
+                        return null;
+                    }
+                    default -> {}
+                }
+            }
+            return null;
+        }
+
+        private String writtenConstructorType(CallSite site, ArgumentSite argument) {
+            int afterType =
+                    site.memberDotTokenIndex() >= 0
+                            ? site.memberDotTokenIndex()
+                            : argument.openToken();
+            var typeEnd = previousSignificantTokenIndex(afterType);
+            if (typeEnd != null) {
+                if (token(typeEnd).kind() == PbsTokenKind.IDENTIFIER)
+                    return token(typeEnd).lexeme();
+                var name = writtenGenericConstructorType(typeEnd);
+                if (name != null) return name;
+            }
+            return site.name();
+        }
+
+        private CallSite callSite(ArgumentSite argument) {
+            callOpen = token(argument.openToken()).start();
+            var activeParameter = argument.parameter();
+            if (argument.suppressedGenericFunction() != null)
+                return new CallSite(
+                        CallSiteKind.FUNCTION,
+                        argument.suppressedGenericFunction(),
+                        activeParameter,
+                        -1);
+            var calleeIndex = previousSignificantTokenIndex(argument.openToken());
+            if (calleeIndex == null) return null;
+            var calleeToken = token(calleeIndex);
+            if (calleeToken.kind() == PbsTokenKind.GREATER
+                    || calleeToken.kind() == PbsTokenKind.GREATER_EQUAL) {
+                var name = explicitGenericAt(calleeToken);
+                if (name != null)
+                    return new CallSite(
+                            concreteSymbols.get(name) instanceof PbsAst.StructDecl
+                                    ? CallSiteKind.CONSTRUCTOR
+                                    : CallSiteKind.FUNCTION,
+                            name,
+                            activeParameter,
+                            -1);
+                var writtenOwner = writtenGenericConstructorType(calleeIndex);
+                if (writtenOwner != null)
+                    return new CallSite(
+                            CallSiteKind.UNRESOLVED_GENERIC_CONSTRUCTOR,
+                            writtenOwner,
+                            activeParameter,
+                            -1);
+            }
+            if (calleeToken.kind() != PbsTokenKind.IDENTIFIER) {
+                return switch (calleeToken.kind()) {
+                    case RIGHT_PAREN, RIGHT_BRACKET, BANG ->
+                            new CallSite(CallSiteKind.VALUE, "Fn", activeParameter, -1);
+                    default -> null;
+                };
+            }
+            final Integer maybeDotIndex = previousSignificantTokenIndex(calleeIndex);
+            if (maybeDotIndex != null && token(maybeDotIndex).kind() == PbsTokenKind.DOT) {
+                var ownerIndex = previousSignificantTokenIndex(maybeDotIndex);
+                if (ownerIndex != null)
+                    for (var resolution : genericResolutions.entrySet())
+                        if (resolution.getKey().getEnd() == token(ownerIndex).end()
+                                && concreteSymbols.get(resolution.getValue())
+                                        instanceof PbsAst.StructDecl)
+                            return new CallSite(
+                                    CallSiteKind.NAMED_CONSTRUCTOR,
+                                    resolution.getValue(),
+                                    activeParameter,
+                                    maybeDotIndex,
+                                    calleeToken.lexeme());
+                if (ownerIndex != null) {
+                    var writtenOwner = writtenGenericConstructorType(ownerIndex);
+                    if (writtenOwner != null)
+                        return new CallSite(
+                                CallSiteKind.UNRESOLVED_GENERIC_CONSTRUCTOR,
+                                writtenOwner,
+                                activeParameter,
+                                maybeDotIndex);
+                    var beforeOwner = previousSignificantTokenIndex(ownerIndex);
+                    if (beforeOwner != null && token(beforeOwner).kind() == PbsTokenKind.NEW)
+                        return new CallSite(
+                                CallSiteKind.NAMED_CONSTRUCTOR,
+                                token(ownerIndex).lexeme(),
+                                activeParameter,
+                                maybeDotIndex,
+                                calleeToken.lexeme());
+                }
+                return new CallSite(
+                        CallSiteKind.MEMBER, calleeToken.lexeme(), activeParameter, maybeDotIndex);
+            }
+            if (maybeDotIndex != null && token(maybeDotIndex).kind() == PbsTokenKind.NEW) {
+                // Contextual construction records the application on the whole
+                // NewExpr span rather than on an explicit angular type suffix.
+                for (var resolution : genericResolutions.entrySet())
+                    if (resolution.getKey().getStart() == token(maybeDotIndex).start()
+                            && resolution.getKey().getEnd() >= calleeToken.end()
+                            && concreteSymbols.get(resolution.getValue())
+                                    instanceof PbsAst.StructDecl)
+                        return new CallSite(
+                                CallSiteKind.CONSTRUCTOR,
+                                resolution.getValue(),
+                                activeParameter,
+                                -1);
+                return new CallSite(
+                        CallSiteKind.CONSTRUCTOR, calleeToken.lexeme(), activeParameter, -1);
+            }
+            return new CallSite(CallSiteKind.FUNCTION, calleeToken.lexeme(), activeParameter, -1);
+        }
+
+        private SignatureArguments signatureArguments(int offset, int end, int ignoredEnd) {
+            return signatureArguments(offset, end, ignoredEnd, ignoredEnd >= offset);
+        }
+
+        private SignatureArguments signatureArguments(
+                int offset, int end, int ignoredEnd, boolean allowRecovery) {
+            var fragment = new ArrayList<PbsToken>();
+            fragment.add(new PbsToken(PbsTokenKind.IDENTIFIER, "signature", callOpen, callOpen));
+            var commas = new ArrayList<Integer>();
+            boolean pendingArgument = ignoredEnd >= offset;
+            int prefixSize = 1;
+            boolean closed = false;
+            boolean canClose = end < tokens.get(tokens.size() - 1).start();
+            boolean intersectedToken = false;
+            for (var token : tokens) {
+                check.run();
+                if (token.start() < callOpen || token.kind() == PbsTokenKind.COMMENT) continue;
+                if (pendingArgument && token.start() >= offset) {
+                    fragment.add(new PbsToken(PbsTokenKind.IDENTIFIER, "", offset, ignoredEnd));
+                    pendingArgument = false;
+                }
+                if (token.start() >= offset && token.start() < ignoredEnd) continue;
+                if (token.start() >= end) {
+                    closed = token.start() == end && token.kind() == PbsTokenKind.RIGHT_PAREN;
+                    break;
+                }
+                if (token.kind() == PbsTokenKind.EOF || !canClose && token.start() >= offset) break;
+                if (token.start() < offset && token.end() > offset) intersectedToken = true;
+                if (token.kind() == PbsTokenKind.COMMA) commas.add(fragment.size());
+                fragment.add(token);
+                if (token.end() <= offset) prefixSize++;
+            }
+            var arguments = closed ? parseSignatureArguments(fragment, end, allowRecovery) : null;
+            if (arguments != null) {
+                int activeParameter = 0;
+                for (int i = 1; i < arguments.size(); i++) {
+                    var previousEnd = arguments.get(i - 1).span().getEnd();
+                    var nextStart = arguments.get(i).span().getStart();
+                    boolean passedComma =
+                            commas.stream()
+                                    .map(fragment::get)
+                                    .anyMatch(comma ->
+                                            comma.start() >= previousEnd
+                                                    && comma.end() <= nextStart
+                                                    && comma.end() <= offset);
+                    if (passedComma) activeParameter = i;
+                }
+                return new SignatureArguments(arguments, true, false, false, activeParameter);
+            }
+
+            var prefix = fragment.subList(0, prefixSize);
+            arguments =
+                    intersectedToken
+                            ? null
+                            : parseSignatureArguments(prefix, offset, allowRecovery);
+            boolean nextArgument = arguments == null;
+            boolean unknownArgument = arguments == null;
+            // Keep the earlier arguments even when the argument at the caret has no valid
+            // expression yet. The parser decides which commas actually delimit arguments.
+            for (int i = commas.size() - 1; arguments == null && i >= 0; i--) {
+                check.run();
+                int comma = commas.get(i);
+                if (comma >= prefixSize) continue;
+                arguments =
+                        parseSignatureArguments(prefix.subList(0, comma), offset, allowRecovery);
+                if (arguments != null) unknownArgument = intersectedToken || comma + 1 < prefixSize;
+            }
+            if (arguments == null)
+                return new SignatureArguments(ReadOnlyList.empty(), false, false, true, -1);
+            return new SignatureArguments(
+                    arguments,
+                    false,
+                    nextArgument,
+                    unknownArgument,
+                    Math.max(0, arguments.size() - (nextArgument ? 0 : 1)));
+        }
+
+        private List<TypeView> signatureArgumentTypes(
+                SignatureArguments arguments,
+                ScopeState scope,
+                List<PbsEditorialSignature> candidates,
+                boolean constructor) {
+            return signatureArgumentTypes(arguments, scope, candidates, constructor, -1);
+        }
+
+        private List<TypeView> signatureArgumentTypes(
+                SignatureArguments arguments,
+                ScopeState scope,
+                List<PbsEditorialSignature> candidates,
+                boolean constructor,
+                int ignoredIndex) {
+            // Overloaded calls infer their inputs before selecting an overload. A sole
+            // callable supplies its positional expected types, including to nested expressions.
+            var contextualCandidates =
+                    constructor
+                            ? candidates.stream()
+                                    .filter(signature ->
+                                            arguments.closed()
+                                                    ? signature.parameterLabels().size()
+                                                            == arguments.expressions().size()
+                                                    : signature.parameterLabels().size()
+                                                            >= arguments.expressions().size())
+                                    .toList()
+                            : candidates;
+            var expectedInputs =
+                    contextualCandidates.size() == 1
+                            ? contextualCandidates.getFirst().parameterTypes()
+                            : List.<TypeView>of();
+            int argumentCount = arguments.expressions().size() + (arguments.nextArgument() ? 1 : 0);
+            var types = new ArrayList<TypeView>(arguments.expressions().size());
+            for (int i = 0; i < arguments.expressions().size(); i++) {
+                check.run();
+                if (i == ignoredIndex) {
+                    types.add(TypeView.unknown());
+                    continue;
+                }
+                var expected =
+                        constructor
+                                ? i < expectedInputs.size() ? expectedInputs.get(i) : null
+                                : typeOps.expectedCallArgumentType(
+                                        expectedInputs, argumentCount, i);
+                var diagnostics = DiagnosticSink.empty();
+                var type =
+                        expressionAnalyzer
+                                .analyzeExpression(
+                                        arguments.expressions().get(i),
+                                        scope.scope().copy(),
+                                        expected,
+                                        scope.returnType(),
+                                        scope.resultErrorName(),
+                                        scope.receiverType(),
+                                        model,
+                                        diagnostics,
+                                        ExprUse.VALUE,
+                                        true,
+                                        this::analyzeNestedBlock)
+                                .type();
+                types.add(diagnostics.hasErrors() ? TypeView.unknown() : type);
+            }
+            return types;
+        }
+
+        private ReadOnlyList<PbsAst.Expression> parseSignatureArguments(
+                List<PbsToken> prefix, int offset, boolean allowRecovery) {
+            if (prefix.size() < 2) return null;
+            var fragment = new ArrayList<>(prefix);
+            fragment.add(new PbsToken(PbsTokenKind.RIGHT_PAREN, ")", offset, offset));
+            fragment.add(new PbsToken(PbsTokenKind.EOF, "", offset, offset));
+            var tokens = ReadOnlyList.wrap(fragment);
+            var diagnostics = DiagnosticSink.empty();
+            var fileId = ast.span().getFileId();
+            var expression =
+                    allowRecovery
+                            ? PbsParser.parseExpressionForPresentation(tokens, fileId, diagnostics)
+                            : PbsParser.parseExpression(tokens, fileId, diagnostics);
+            return expression instanceof PbsAst.CallExpr call ? call.arguments() : null;
+        }
+
+        private FrontendSignatureCompatibility compatibility(
+                PbsEditorialSignature signature,
+                SignatureArguments arguments,
+                List<TypeView> values,
+                boolean constructor) {
+            var parameters = signature.parameterTypes();
+            if (values.isEmpty() || parameters.size() != signature.parameterLabels().size())
+                return FrontendSignatureCompatibility.UNKNOWN;
+
+            // Calls canonically receive a unit, scalar or tuple. A single tuple value
+            // may supply several parameters, and several values may form one tuple.
+            if (!constructor && arguments.closed()) {
+                var input =
+                        values.size() == 1
+                                ? values.getFirst()
+                                : TypeView.tuple(
+                                        values.stream()
+                                                .map(type -> new TupleField(null, type))
+                                                .toList());
+                if (isKnownSignatureType(input)
+                        && parameters.stream().allMatch(this::isKnownSignatureType))
+                    return typeOps.inputCompatible(parameters, input)
+                            ? FrontendSignatureCompatibility.COMPATIBLE
+                            : FrontendSignatureCompatibility.INCOMPATIBLE;
+            }
+
+            boolean unknown = arguments.unknownArgument();
+            if (!constructor
+                    && parameters.size() == 1
+                    && parameters.getFirst().kind() == Kind.TUPLE) {
+                if (values.size() == 1
+                        && values.getFirst().kind() == Kind.TUPLE
+                        && !arguments.nextArgument())
+                    return compareSignatureType(values.getFirst(), parameters.getFirst());
+                parameters =
+                        parameters.getFirst().tupleFields().stream().map(TupleField::type).toList();
+            } else if (!constructor
+                    && parameters.size() > 1
+                    && values.size() == 1
+                    && values.getFirst().kind() == Kind.TUPLE
+                    && !arguments.nextArgument()) {
+                values = values.getFirst().tupleFields().stream().map(TupleField::type).toList();
+            }
+            if (values.size() + (arguments.nextArgument() ? 1 : 0) > parameters.size())
+                return FrontendSignatureCompatibility.INCOMPATIBLE;
+            if (constructor && arguments.closed() && values.size() != parameters.size())
+                return FrontendSignatureCompatibility.INCOMPATIBLE;
+            for (int i = 0; i < values.size(); i++) {
+                var status = compareSignatureType(values.get(i), parameters.get(i));
+                if (status == FrontendSignatureCompatibility.INCOMPATIBLE) return status;
+                unknown |= status == FrontendSignatureCompatibility.UNKNOWN;
+            }
+            return unknown
+                    ? FrontendSignatureCompatibility.UNKNOWN
+                    : FrontendSignatureCompatibility.COMPATIBLE;
+        }
+
+        private FrontendSignatureCompatibility compareSignatureType(
+                TypeView actual, TypeView expected) {
+            if (!isKnownSignatureType(actual) || !isKnownSignatureType(expected))
+                return FrontendSignatureCompatibility.UNKNOWN;
+            return typeOps.compatible(actual, expected)
+                    ? FrontendSignatureCompatibility.COMPATIBLE
+                    : FrontendSignatureCompatibility.INCOMPATIBLE;
+        }
+
+        private boolean isKnownSignatureType(TypeView type) {
+            return type.kind() != Kind.UNKNOWN
+                    && (type.inner() == null || isKnownSignatureType(type.inner()))
+                    && (type.errorType() == null || isKnownSignatureType(type.errorType()))
+                    && (type.functionOutput() == null
+                            || isKnownSignatureType(type.functionOutput()))
+                    && type.functionInputs().stream().allMatch(this::isKnownSignatureType)
+                    && type.tupleFields().stream()
+                            .allMatch(field -> isKnownSignatureType(field.type()));
+        }
+
+        private int callEnd() {
+            var closing = new ArrayDeque<PbsTokenKind>();
+            for (var token : tokens) {
+                check.run();
+                if (token.start() < callOpen) continue;
+                switch (token.kind()) {
+                    case LEFT_PAREN, LEFT_BRACKET, LEFT_BRACE ->
+                            closing.push(matchingClose(token.kind()));
+                    case RIGHT_PAREN, RIGHT_BRACKET, RIGHT_BRACE -> {
+                        if (closing.isEmpty() || closing.pop() != token.kind() || closing.isEmpty())
+                            return token.start();
+                    }
+                    case SEMICOLON, LET, RETURN, BREAK, CONTINUE -> {
+                        if (!closing.contains(PbsTokenKind.RIGHT_BRACE)) return token.start();
+                    }
+                    default -> {}
+                }
+            }
+            return tokens.getLast().start();
+        }
+
+        private PbsTokenKind matchingClose(PbsTokenKind open) {
+            return switch (open) {
+                case LEFT_PAREN -> PbsTokenKind.RIGHT_PAREN;
+                case LEFT_BRACKET -> PbsTokenKind.RIGHT_BRACKET;
+                case LEFT_BRACE -> PbsTokenKind.RIGHT_BRACE;
+                default -> throw new IllegalArgumentException("Expected an opening delimiter");
+            };
         }
 
         private Integer identifierTokenIndexAt(final int offset) {
@@ -3572,31 +4716,6 @@ public final class PbsEditorialSupportService {
                 }
             }
             return -1;
-        }
-
-        private int significantTokenCount() {
-            int count = 0;
-            for (final var token : tokens) {
-                if (token.kind() != PbsTokenKind.COMMENT && token.kind() != PbsTokenKind.EOF) {
-                    count += 1;
-                }
-            }
-            return count;
-        }
-
-        private PbsToken significantToken(final int significantIndex) {
-            int cursor = 0;
-            for (final var token : tokens) {
-                if (token.kind() == PbsTokenKind.COMMENT || token.kind() == PbsTokenKind.EOF) {
-                    continue;
-                }
-                if (cursor == significantIndex) {
-                    return token;
-                }
-                cursor += 1;
-            }
-            throw new IndexOutOfBoundsException(
-                    "No significant token at index " + significantIndex);
         }
 
         private List<PbsEditorialLocation> renameIdentityAt(int tokenIndex) {
@@ -4296,11 +5415,47 @@ public final class PbsEditorialSupportService {
             Set<String> parameterNames,
             PbsAst.ImplementsDecl implementation) {}
 
+    private record ArgumentSite(
+            int openToken, int parameter, boolean nested, String suppressedGenericFunction) {}
+
+    private record ArgumentExpectation(List<TypeView> types, boolean hasSlot) {
+        private static final ArgumentExpectation UNKNOWN = new ArgumentExpectation(List.of(), true);
+    }
+
+    private record SignatureArguments(
+            ReadOnlyList<PbsAst.Expression> expressions,
+            boolean closed,
+            boolean nextArgument,
+            boolean unknownArgument,
+            int parameterIndex) {
+        private SignatureArguments enteredArguments() {
+            if (expressions.isEmpty()
+                    || !(expressions.get(expressions.size() - 1)
+                            instanceof PbsAst.IdentifierExpr id)
+                    || !id.name().isEmpty()) return this;
+
+            // The parser preserves an empty trailing slot for positioning the caret.
+            // Only completed arguments contribute type evidence to signature compatibility.
+            return new SignatureArguments(
+                    ReadOnlyList.wrap(expressions.asList().subList(0, expressions.size() - 1)),
+                    false,
+                    true,
+                    unknownArgument,
+                    parameterIndex);
+        }
+
+        private int activeParameter(CallSite callSite) {
+            return parameterIndex < 0 ? callSite.activeParameter() : parameterIndex;
+        }
+    }
+
     private enum CallSiteKind {
         FUNCTION,
+        VALUE,
         MEMBER,
         CONSTRUCTOR,
-        NAMED_CONSTRUCTOR
+        NAMED_CONSTRUCTOR,
+        UNRESOLVED_GENERIC_CONSTRUCTOR
     }
 
     private record CallSite(

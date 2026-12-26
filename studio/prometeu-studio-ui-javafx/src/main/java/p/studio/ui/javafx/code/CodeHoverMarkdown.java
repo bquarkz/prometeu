@@ -7,8 +7,7 @@ import p.studio.language.api.HoverResult;
 final class CodeHoverMarkdown {
     private CodeHoverMarkdown() {}
 
-    static String render(
-            HoverResult response, String aliasLabel, String partialLabel, String moduleLabel) {
+    static String render(HoverResult response, String aliasLabel, String moduleLabel) {
         var output = new StringBuilder();
         for (var candidate : response.candidates()) {
             if (!output.isEmpty()) output.append("\n\n---\n\n");
@@ -46,7 +45,6 @@ final class CodeHoverMarkdown {
             if (!candidate.documentation().isBlank())
                 output.append("\n\n").append(candidate.documentation());
         }
-        if (!response.complete()) output.append("\n\n").append(partialLabel);
         return output.toString();
     }
 }

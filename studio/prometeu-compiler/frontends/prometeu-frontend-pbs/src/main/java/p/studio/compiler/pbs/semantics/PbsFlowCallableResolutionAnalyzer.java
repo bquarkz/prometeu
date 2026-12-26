@@ -118,7 +118,7 @@ final class PbsFlowCallableResolutionAnalyzer {
                     analyzeValueExpression(
                                     callExpr.arguments().getFirst(),
                                     context,
-                                    expectedInputs.size() == 1 ? expectedInputs.getFirst() : null)
+                                    typeOps.expectedCallArgumentType(expectedInputs, 1, 0))
                             .type();
             argumentType =
                     listIndexArgument && actual.kind() == Kind.INT ? TypeView.longType() : actual;
@@ -127,9 +127,8 @@ final class PbsFlowCallableResolutionAnalyzer {
             int argumentIndex = 0;
             for (final var argument : callExpr.arguments()) {
                 final var expected =
-                        argumentIndex < expectedInputs.size()
-                                ? expectedInputs.get(argumentIndex)
-                                : null;
+                        typeOps.expectedCallArgumentType(
+                                expectedInputs, callExpr.arguments().size(), argumentIndex);
                 argumentIndex++;
                 final var itemType = analyzeValueExpression(argument, context, expected).type();
                 fields.add(

@@ -25,13 +25,16 @@ final class CodeHighlightContext implements AutoCloseable {
             Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<String, Long> versions = Collections.synchronizedMap(new WeakHashMap<>());
     private final AtomicLong generation = new AtomicLong();
+    private final Object generationLock = new Object();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     CodeHighlightContext(ProjectHighlightContext context, Runnable changed) {
         this.context = context;
         observation =
                 context.observe(() -> {
-                    generation.incrementAndGet();
+                    synchronized (generationLock) {
+                        generation.incrementAndGet();
+                    }
                     if (!closed.get()) changed.run();
                 });
     }
@@ -121,6 +124,14 @@ final class CodeHighlightContext implements AutoCloseable {
         return !closed.get() && generation.get() == value;
     }
 
+    boolean runIfGenerationCurrent(long value, Runnable action) {
+        synchronized (generationLock) {
+            if (closed.get() || generation.get() != value) return false;
+            action.run();
+            return true;
+        }
+    }
+
     boolean isComplete(HighlightSnapshot snapshot) {
         var capture = current.get(snapshot.contextIdentity());
         return capture != null && isCurrent(snapshot) && capture.availability().complete();
@@ -148,6 +159,14 @@ final class CodeHighlightContext implements AutoCloseable {
     Optional<p.studio.api.project.SourceRevision> backingVersion(
             p.studio.api.project.ProjectSourceReader.Request request) {
         return closed.get() ? Optional.empty() : context.backingVersion(request);
+    }
+
+    java.util.List<p.studio.api.session.ProjectHighlightResource> installedResources(
+            HighlightSnapshot snapshot) {
+        var view = current.get(snapshot.contextIdentity());
+        return view == null || !isCurrent(snapshot)
+                ? java.util.List.of()
+                : view.installedResources();
     }
 
     Optional<DiagnosticProjectInputs> projectInputs(HighlightSnapshot snapshot) {
@@ -201,8 +220,10 @@ final class CodeHighlightContext implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        closed.set(true);
-        generation.incrementAndGet();
+        synchronized (generationLock) {
+            closed.set(true);
+            generation.incrementAndGet();
+        }
         current.clear();
         versions.clear();
         observation.close();

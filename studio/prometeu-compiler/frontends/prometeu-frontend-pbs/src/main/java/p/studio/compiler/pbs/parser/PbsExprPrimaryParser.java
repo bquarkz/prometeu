@@ -25,6 +25,7 @@ final class PbsExprPrimaryParser {
     private final ExpressionParserDelegate expressionParserDelegate;
     private final ErrorPathParserDelegate errorPathParserDelegate;
     private final PbsExprLiteralSupport literalSupport;
+    private int callArgumentDepth;
 
     PbsExprPrimaryParser(
             final PbsExprParserContext context,
@@ -51,20 +52,7 @@ final class PbsExprPrimaryParser {
                 }
             }
             if (cursor.match(PbsTokenKind.LEFT_PAREN)) {
-                final var arguments = new ArrayList<PbsAst.Expression>();
-                if (!cursor.check(PbsTokenKind.RIGHT_PAREN)) {
-                    do {
-                        arguments.add(expressionParserDelegate.parse());
-                    } while (cursor.match(PbsTokenKind.COMMA));
-                }
-                final var close =
-                        context.consume(
-                                PbsTokenKind.RIGHT_PAREN, "Expected ')' after call arguments");
-                expression =
-                        new PbsAst.CallExpr(
-                                expression,
-                                ReadOnlyList.wrap(arguments),
-                                context.span(expression.span().getStart(), close.end()));
+                expression = parseCall(expression);
                 continue;
             }
 
@@ -109,6 +97,48 @@ final class PbsExprPrimaryParser {
 
             return expression;
         }
+    }
+
+    private PbsAst.CallExpr parseCall(PbsAst.Expression callee) {
+        final var recoveriesBefore = context.recoveredExpressionErrors();
+        final var arguments = parseCallArguments("Expected ')' after call arguments");
+        return new PbsAst.CallExpr(
+                callee,
+                arguments.values(),
+                context.span(callee.span().getStart(), arguments.end()),
+                context.recoveredExpressionErrors() != recoveriesBefore);
+    }
+
+    private CallArguments parseCallArguments(String expectedClose) {
+        final var arguments = new ArrayList<PbsAst.Expression>();
+        if (!cursor.check(PbsTokenKind.RIGHT_PAREN) && !atCallStatementBoundary()) {
+            callArgumentDepth++;
+            do {
+                arguments.add(expressionParserDelegate.parse());
+            } while (cursor.match(PbsTokenKind.COMMA));
+            callArgumentDepth--;
+        }
+        final long end;
+        if (atCallStatementBoundary()) {
+            final var token = cursor.peek();
+            context.reportRecoveredExpressionError(
+                    token,
+                    ParseErrors.E_PARSE_EXPECTED_TOKEN,
+                    expectedClose + ", found " + token.kind());
+            end = cursor.previous().end();
+        } else {
+            end = context.consume(PbsTokenKind.RIGHT_PAREN, expectedClose).end();
+        }
+        return new CallArguments(ReadOnlyList.wrap(arguments), end);
+    }
+
+    private record CallArguments(ReadOnlyList<PbsAst.Expression> values, long end) {}
+
+    private boolean atCallStatementBoundary() {
+        return switch (cursor.peek().kind()) {
+            case SEMICOLON, RIGHT_BRACE, LET, RETURN, BREAK, CONTINUE, EOF -> true;
+            default -> false;
+        };
     }
 
     PbsAst.Expression parsePrimary() {
@@ -176,6 +206,17 @@ final class PbsExprPrimaryParser {
         }
 
         final var token = cursor.peek();
+        if (callArgumentDepth > 0
+                && (token.kind() == PbsTokenKind.COMMA
+                        || token.kind() == PbsTokenKind.RIGHT_PAREN
+                        || atCallStatementBoundary())) {
+            context.reportRecoveredExpressionError(
+                    token,
+                    ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
+                    "Unexpected token in expression: " + token.kind());
+            final var end = cursor.previous().end();
+            return new PbsAst.IdentifierExpr("", context.span(end, end));
+        }
         context.report(
                 token,
                 ParseErrors.E_PARSE_UNEXPECTED_TOKEN,
@@ -334,22 +375,15 @@ final class PbsExprPrimaryParser {
         }
 
         context.consume(PbsTokenKind.LEFT_PAREN, "Expected '(' after new target");
-        final var arguments = new ArrayList<PbsAst.Expression>();
-        if (!cursor.check(PbsTokenKind.RIGHT_PAREN)) {
-            do {
-                arguments.add(expressionParserDelegate.parse());
-            } while (cursor.match(PbsTokenKind.COMMA));
-        }
-        final var close =
-                context.consume(PbsTokenKind.RIGHT_PAREN, "Expected ')' after new arguments");
+        final var arguments = parseCallArguments("Expected ')' after new arguments");
         return new PbsAst.NewExpr(
                 typeName.lexeme(),
                 ctorName,
-                ReadOnlyList.wrap(arguments),
+                arguments.values(),
                 explicitType,
                 diamond,
                 context.span(typeName.start(), typeName.end()),
-                context.span(newToken.start(), close.end()));
+                context.span(newToken.start(), arguments.end()));
     }
 
     /**

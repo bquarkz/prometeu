@@ -61,4 +61,12 @@ final class PbsExprParserContext {
     void report(final PbsToken token, final ParseErrors parseErrors, final String message) {
         parserContext.report(token, parseErrors, message);
     }
+
+    void reportRecoveredExpressionError(PbsToken token, ParseErrors error, String message) {
+        parserContext.reportRecoveredExpressionError(token, error, message);
+    }
+
+    int recoveredExpressionErrors() {
+        return parserContext.recoveredExpressionErrors();
+    }
 }

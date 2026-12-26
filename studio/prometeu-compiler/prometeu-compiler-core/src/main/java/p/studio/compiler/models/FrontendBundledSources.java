@@ -24,10 +24,19 @@ public interface FrontendBundledSources {
         MODULE_SURFACE
     }
 
-    record Module(Family family, List<String> pathSegments, List<Source> sources) {
+    record Module(
+            Family family,
+            List<String> pathSegments,
+            List<Source> sources,
+            List<Source> resources) {
+        public Module(Family family, List<String> pathSegments, List<Source> sources) {
+            this(family, pathSegments, sources, List.of());
+        }
+
         public Module {
             pathSegments = List.copyOf(pathSegments);
             sources = List.copyOf(sources);
+            resources = List.copyOf(resources);
         }
     }
 

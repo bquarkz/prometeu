@@ -39,12 +39,20 @@ public interface ProjectBundledSources {
         }
     }
 
-    record Module(String id, List<String> pathSegments, List<Source> sources) {
+    record Module(
+            String id, List<String> pathSegments, List<Source> sources, List<Resource> resources) {
+        public Module(String id, List<String> pathSegments, List<Source> sources) {
+            this(id, pathSegments, sources, List.of());
+        }
+
         public Module {
             pathSegments = List.copyOf(pathSegments);
             sources = List.copyOf(sources);
+            resources = List.copyOf(resources);
         }
     }
+
+    record Resource(String id, String name) {}
 
     /** IDs are opaque and carry no authority to open paths or mutate content. */
     record Source(String id, String name, Role role) {}

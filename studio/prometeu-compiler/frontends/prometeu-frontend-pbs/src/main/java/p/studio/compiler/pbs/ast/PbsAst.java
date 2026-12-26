@@ -871,8 +871,13 @@ public final class PbsAst {
         }
     }
 
-    public record CallExpr(Expression callee, ReadOnlyList<Expression> arguments, Span span)
-            implements Expression {}
+    public record CallExpr(
+            Expression callee, ReadOnlyList<Expression> arguments, Span span, boolean incomplete)
+            implements Expression {
+        public CallExpr(Expression callee, ReadOnlyList<Expression> arguments, Span span) {
+            this(callee, arguments, span, false);
+        }
+    }
 
     public record IndexExpr(Expression receiver, Expression index, Span span)
             implements Expression {}

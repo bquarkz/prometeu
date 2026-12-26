@@ -109,6 +109,7 @@ final class PbsFlowExpressionAnalyzer {
             return callableResolutionAnalyzer.analyzeMemberExpression(memberExpr, context);
         }
         if (expression instanceof PbsAst.CallExpr callExpr) {
+            if (callExpr.incomplete()) return ExprResult.type(TypeView.unknown());
             return callableResolutionAnalyzer.analyzeCallExpression(callExpr, context);
         }
         if (expression instanceof PbsAst.ApplyExpr applyExpr) {

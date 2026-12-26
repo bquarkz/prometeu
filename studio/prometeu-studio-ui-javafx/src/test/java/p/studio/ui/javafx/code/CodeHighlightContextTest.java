@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
@@ -42,6 +45,46 @@ class CodeHighlightContextTest {
         bridge.close();
         assertTrue(service.unsubscribed);
         assertFalse(bridge.isCurrent(third));
+    }
+
+    @Test
+    void generationGuardPublishesBeforeAConcurrentInvalidationOrRejectsIt() throws Exception {
+        var service = new FakeContext();
+        var bridge = new CodeHighlightContext(service, () -> {});
+        var workers = Executors.newFixedThreadPool(2);
+        var entered = new CountDownLatch(1);
+        var invalidationStarted = new CountDownLatch(1);
+        try {
+            long generation = bridge.generation();
+            var publication =
+                    workers.submit(() ->
+                            bridge.runIfGenerationCurrent(
+                                    generation,
+                                    () -> {
+                                        entered.countDown();
+                                        try {
+                                            if (!invalidationStarted.await(5, TimeUnit.SECONDS))
+                                                throw new AssertionError(
+                                                        "invalidation did not start");
+                                        } catch (InterruptedException interrupted) {
+                                            Thread.currentThread().interrupt();
+                                            throw new AssertionError(interrupted);
+                                        }
+                                        assertTrue(bridge.isGenerationCurrent(generation));
+                                    }));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            var invalidation =
+                    workers.submit(() -> {
+                        invalidationStarted.countDown();
+                        service.changed.run();
+                    });
+            assertTrue(publication.get(5, TimeUnit.SECONDS));
+            invalidation.get(5, TimeUnit.SECONDS);
+            assertFalse(bridge.runIfGenerationCurrent(generation, () -> fail("stale publication")));
+        } finally {
+            workers.shutdownNow();
+            bridge.close();
+        }
     }
 
     private static final class FakeContext implements ProjectHighlightContext {

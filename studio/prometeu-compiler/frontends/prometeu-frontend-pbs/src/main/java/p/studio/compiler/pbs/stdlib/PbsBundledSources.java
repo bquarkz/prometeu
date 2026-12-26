@@ -46,7 +46,15 @@ public final class PbsBundledSources implements FrontendBundledSources {
                                 location.barrelName(),
                                 Role.MODULE_SURFACE,
                                 Optional.of(location::openBarrel)));
-                modules.add(new Module(family, location.pathSegments(), sources));
+                final var resources = new ArrayList<Source>();
+                for (final var name : location.documentationNames(checkCancelled)) {
+                    resources.add(
+                            new Source(
+                                    name,
+                                    Role.SOURCE,
+                                    Optional.of(() -> location.openDocumentation(name))));
+                }
+                modules.add(new Module(family, location.pathSegments(), sources, resources));
             }
         }
         checkCancelled.run();

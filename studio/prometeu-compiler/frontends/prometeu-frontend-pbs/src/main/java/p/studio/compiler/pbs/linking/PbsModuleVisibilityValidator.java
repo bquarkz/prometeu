@@ -40,6 +40,33 @@ public final class PbsModuleVisibilityValidator {
         return Set.copyOf(admitted);
     }
 
+    /** Admits a name for presentation when each of its matching signatures is unique. */
+    public SiblingPresentation confirmedSiblingDeclarations(
+            ModuleUnit module, NameTable names, Runnable checkCancelled) {
+        var interning = new SignatureInterning(new TypeSurfaceTable(), new CallableShapeTable());
+        var declarations = collectDeclarations(module, names, interning, checkCancelled);
+        var candidates = new HashMap<String, Set<Span>>();
+        var ambiguous = new HashSet<String>();
+        for (var barrel : module.barrelFiles()) {
+            for (var item : barrel.ast().items()) {
+                checkCancelled.run();
+                var matching = matchingDeclarations(item, declarations, names, interning);
+                if (matching.size() > 1) {
+                    ambiguous.add(item.name());
+                } else if (matching.size() == 1) {
+                    var spans = candidates.computeIfAbsent(item.name(), ignored -> new HashSet<>());
+                    if (!spans.add(matching.getFirst())) ambiguous.add(item.name());
+                }
+            }
+        }
+        ambiguous.forEach(candidates::remove);
+        var admitted = new HashSet<Span>();
+        candidates.values().forEach(admitted::addAll);
+        return new SiblingPresentation(Set.copyOf(admitted), Set.copyOf(ambiguous));
+    }
+
+    public record SiblingPresentation(Set<Span> admitted, Set<String> ambiguous) {}
+
     /** Barrel names and the unique authored declarations they export. */
     public Map<PbsAst.BarrelItem, Span> boundBarrelDeclarations(
             ReadOnlyList<ModuleUnit> modules, NameTable names) {

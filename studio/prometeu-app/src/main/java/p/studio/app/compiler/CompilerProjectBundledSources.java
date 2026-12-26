@@ -59,9 +59,17 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
             var family = Family.valueOf(module.family().name());
             var base = moduleId(family, module.pathSegments());
             var prefix = String.join("/", module.pathSegments());
-            for (var source : module.sources()) {
+            var membersForModule = new ArrayList<FrontendBundledSources.Source>(module.sources());
+            membersForModule.addAll(module.resources());
+            for (var source : membersForModule) {
                 checkCancelled.run();
-                var id = appendId(base + ":source", source.name());
+                var id =
+                        appendId(
+                                base
+                                        + (module.resources().contains(source)
+                                                ? ":resource"
+                                                : ":source"),
+                                source.name());
                 if (!sourceIds.contains(id)) continue;
                 var path = prefix.isEmpty() ? source.name() : prefix + "/" + source.name();
                 members.put(
@@ -196,10 +204,37 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
                                                     source.name())));
                 }
             }
+            final var resources = new ArrayList<Resource>();
+            for (final var resource : module.resources()) {
+                checkCancelled.run();
+                if (resource.name() == null
+                        || resource.name().isBlank()
+                        || !names.add(resource.name()))
+                    throw new IllegalArgumentException("Invalid installed resource name");
+                var resourceId = appendId(id + ":resource", resource.name());
+                resources.add(new Resource(resourceId, resource.name()));
+                if (requestedId.filter(resourceId::equals).isPresent()) {
+                    var modulePath = String.join("/", module.pathSegments());
+                    var displayPath =
+                            modulePath.isEmpty()
+                                    ? resource.name()
+                                    : modulePath + "/" + resource.name();
+                    member =
+                            Optional.of(
+                                    new InstalledMember(
+                                            family,
+                                            displayPath,
+                                            resource.opener(),
+                                            new InstalledSelection(
+                                                    module.family(),
+                                                    module.pathSegments(),
+                                                    resource.name())));
+                }
+            }
             if (!sources.isEmpty()) {
                 sources.sort(Comparator.comparing(Source::role).thenComparing(Source::name));
                 modules.computeIfAbsent(family, ignored -> new ArrayList<>())
-                        .add(new Module(id, module.pathSegments(), sources));
+                        .add(new Module(id, module.pathSegments(), sources, resources));
             }
         }
         final var roots = new ArrayList<Root>();

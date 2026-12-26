@@ -54,7 +54,7 @@ final class PbsFrontendCursorService {
     }
 
     public List<String> completionTriggerCharacters() {
-        return List.of(".", "@", "/", ":", "-");
+        return PbsFrontendCompletionProvider.COMPLETION_TRIGGERS;
     }
 
     public List<FrontendCompletionCandidate> completion(

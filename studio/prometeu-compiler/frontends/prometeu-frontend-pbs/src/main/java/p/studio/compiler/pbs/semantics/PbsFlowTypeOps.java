@@ -93,6 +93,11 @@ final class PbsFlowTypeOps {
         };
     }
 
+    TypeView expectedCallArgumentType(List<TypeView> inputs, int argumentCount, int index) {
+        if (argumentCount == 1 && inputs.size() != 1) return null;
+        return index < inputs.size() ? inputs.get(index) : null;
+    }
+
     boolean inputCompatible(final List<TypeView> inputTypes, final TypeView argumentType) {
         if (inputTypes.isEmpty()) {
             return isUnit(argumentType) || argumentType.kind() == Kind.UNKNOWN;

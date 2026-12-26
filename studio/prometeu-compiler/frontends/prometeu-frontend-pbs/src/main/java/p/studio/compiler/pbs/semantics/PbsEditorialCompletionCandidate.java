@@ -1,5 +1,6 @@
 package p.studio.compiler.pbs.semantics;
 
+import java.util.List;
 import java.util.Objects;
 
 public record PbsEditorialCompletionCandidate(
@@ -8,7 +9,18 @@ public record PbsEditorialCompletionCandidate(
         String detail,
         String origin,
         String documentation,
-        Boolean requiresArguments) {
+        Boolean requiresArguments,
+        List<PbsEditorialSignature> signatures) {
+    public PbsEditorialCompletionCandidate(
+            String label,
+            PbsEditorialSymbolKind kind,
+            String detail,
+            String origin,
+            String documentation,
+            Boolean requiresArguments) {
+        this(label, kind, detail, origin, documentation, requiresArguments, List.of());
+    }
+
     public PbsEditorialCompletionCandidate(
             String label,
             PbsEditorialSymbolKind kind,
@@ -32,6 +44,7 @@ public record PbsEditorialCompletionCandidate(
         detail = normalize(detail);
         origin = normalize(origin);
         documentation = normalize(documentation);
+        signatures = List.copyOf(signatures);
     }
 
     private static String requireText(final String value, final String field) {

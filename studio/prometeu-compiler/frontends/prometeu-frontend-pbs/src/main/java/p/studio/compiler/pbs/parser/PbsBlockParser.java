@@ -40,11 +40,12 @@ final class PbsBlockParser {
                 continue;
             }
 
+            final var expressionStart = cursor.peek().start();
             final var expression = exprParser.parseExpression();
             if (cursor.check(PbsTokenKind.EQUAL)) {
                 cursor.advance();
                 final var value = exprParser.parseExpression();
-                final var end = consume(PbsTokenKind.SEMICOLON, "Expected ';' after assignment");
+                final var end = consumeExpressionTerminator("Expected ';' after assignment");
                 if (!(expression instanceof PbsAst.IndexExpr)) {
                     context.report(
                             cursor.previous(),
@@ -60,6 +61,7 @@ final class PbsBlockParser {
                                 context.span(expression.span().getStart(), end.end())));
                 continue;
             }
+            recoverExtraClosingParens("Expected ';' after expression");
             if (cursor.match(PbsTokenKind.SEMICOLON)) {
                 statements.add(
                         new PbsAst.ExpressionStatement(
@@ -74,10 +76,20 @@ final class PbsBlockParser {
                 break;
             }
 
+            if (cursor.peek().start() > expressionStart && startsStatement()) {
+                context.reportRecoveredExpressionSemicolon(cursor.peek());
+                statements.add(new PbsAst.ExpressionStatement(expression, expression.span()));
+                continue;
+            }
+
             context.report(
                     cursor.peek(),
                     ParseErrors.E_PARSE_EXPECTED_TOKEN,
                     "Expected ';' after expression");
+            if (cursor.isAtEnd() && cursor.peek().start() > expressionStart) {
+                // Keep the parsed expression when the document ends inside the block.
+                statements.add(new PbsAst.ExpressionStatement(expression, expression.span()));
+            }
             if (!cursor.isAtEnd() && !cursor.check(PbsTokenKind.RIGHT_BRACE)) {
                 cursor.advance();
             }
@@ -89,15 +101,19 @@ final class PbsBlockParser {
                 context.span(leftBrace.start(), rightBrace.end()));
     }
 
+    private boolean startsStatement() {
+        return startsStructuredStatement() || isAssignmentStatementStart();
+    }
+
     private boolean startsStructuredStatement() {
-        return cursor.check(PbsTokenKind.LET)
-                || cursor.check(PbsTokenKind.IF)
-                || cursor.check(PbsTokenKind.FOR)
-                || cursor.check(PbsTokenKind.ITERATE)
-                || cursor.check(PbsTokenKind.WHILE)
-                || cursor.check(PbsTokenKind.BREAK)
-                || cursor.check(PbsTokenKind.CONTINUE)
-                || cursor.check(PbsTokenKind.RETURN);
+        return startsStructuredStatement(cursor.peek().kind());
+    }
+
+    private boolean startsStructuredStatement(PbsTokenKind kind) {
+        return switch (kind) {
+            case LET, IF, FOR, ITERATE, WHILE, BREAK, CONTINUE, RETURN -> true;
+            default -> false;
+        };
     }
 
     private PbsAst.Statement parseStatement() {
@@ -185,7 +201,7 @@ final class PbsBlockParser {
         final var equal = consume(PbsTokenKind.EQUAL, "Expected '=' in let statement");
         if (equal.kind() == PbsTokenKind.EQUAL) context.presentName(name, PbsSemanticKind.LOCAL);
         final var initializer = exprParser.parseExpression();
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after let statement");
+        final var semicolon = consumeExpressionTerminator("Expected ';' after let statement");
 
         return new PbsAst.LetStatement(
                 isConst,
@@ -200,7 +216,7 @@ final class PbsBlockParser {
         final var lValue = parseLValue();
         final var operator = parseAssignOperator(consumeAssignOperator());
         final var value = exprParser.parseExpression();
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after assignment");
+        final var semicolon = consumeExpressionTerminator("Expected ';' after assignment");
         return new PbsAst.AssignStatement(
                 lValue, operator, value, context.span(lValue.span().getStart(), semicolon.end()));
     }
@@ -382,24 +398,29 @@ final class PbsBlockParser {
         if (!cursor.check(PbsTokenKind.SEMICOLON)) {
             value = exprParser.parseExpression();
         }
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after return");
+        final var semicolon = consumeExpressionTerminator("Expected ';' after return");
         return new PbsAst.ReturnStatement(
                 value, context.span(returnToken.start(), semicolon.end()));
     }
 
     private PbsAst.Statement parseExpressionStatement() {
         final var expression = exprParser.parseExpression();
-        final var semicolon = consume(PbsTokenKind.SEMICOLON, "Expected ';' after expression");
+        final var semicolon = consumeExpressionTerminator("Expected ';' after expression");
         return new PbsAst.ExpressionStatement(
                 expression, context.span(expression.span().getStart(), semicolon.end()));
     }
 
     private boolean isAssignmentStatementStart() {
-        if (!cursor.check(PbsTokenKind.IDENTIFIER) && !cursor.check(PbsTokenKind.THIS)) {
+        return isAssignmentStatementStart(0);
+    }
+
+    private boolean isAssignmentStatementStart(int start) {
+        var root = cursor.peek(start).kind();
+        if (root != PbsTokenKind.IDENTIFIER && root != PbsTokenKind.THIS) {
             return false;
         }
 
-        int offset = 1;
+        int offset = start + 1;
         while (cursor.peek(offset).kind() == PbsTokenKind.DOT) {
             if (cursor.peek(offset + 1).kind() != PbsTokenKind.IDENTIFIER) {
                 return false;
@@ -414,6 +435,34 @@ final class PbsBlockParser {
             case EQUAL, PLUS_EQUAL, MINUS_EQUAL, STAR_EQUAL, SLASH_EQUAL, PERCENT_EQUAL -> true;
             default -> false;
         };
+    }
+
+    private PbsToken consumeExpressionTerminator(final String message) {
+        recoverExtraClosingParens(message + ", found " + PbsTokenKind.RIGHT_PAREN);
+        if (startsStatement() || cursor.check(PbsTokenKind.RIGHT_BRACE)) {
+            final var token = cursor.peek();
+            context.reportRecoveredExpressionError(
+                    token, ParseErrors.E_PARSE_EXPECTED_TOKEN, message + ", found " + token.kind());
+            return cursor.previous();
+        }
+        return consume(PbsTokenKind.SEMICOLON, message);
+    }
+
+    private void recoverExtraClosingParens(String message) {
+        if (!cursor.check(PbsTokenKind.RIGHT_PAREN)) return;
+        int offset = 1;
+        while (cursor.peek(offset).kind() == PbsTokenKind.RIGHT_PAREN) offset++;
+        var boundary = cursor.peek(offset).kind();
+        if (boundary != PbsTokenKind.SEMICOLON
+                && boundary != PbsTokenKind.RIGHT_BRACE
+                && !startsStructuredStatement(boundary)
+                && !isAssignmentStatementStart(offset)) return;
+
+        context.reportRecoveredExpressionError(
+                cursor.peek(), ParseErrors.E_PARSE_EXPECTED_TOKEN, message);
+        while (cursor.match(PbsTokenKind.RIGHT_PAREN)) {
+            // Resume at the confirmed boundary without losing the next statement.
+        }
     }
 
     private PbsToken consume(final PbsTokenKind kind, final String message) {

@@ -1,6 +1,7 @@
 package p.studio.language.internal;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import p.studio.compiler.services.*;
 import p.studio.language.api.*;
@@ -10,6 +11,11 @@ final class FrontendCompletionLanguage implements CompletionLanguage {
 
     FrontendCompletionLanguage(FrontendCompletionProvider provider) {
         this.provider = Objects.requireNonNull(provider);
+    }
+
+    @Override
+    public Set<String> triggerCharacters() {
+        return Set.copyOf(provider.triggerCharacters());
     }
 
     @Override

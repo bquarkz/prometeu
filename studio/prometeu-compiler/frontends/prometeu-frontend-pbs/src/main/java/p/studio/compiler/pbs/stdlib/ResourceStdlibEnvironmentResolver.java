@@ -45,6 +45,115 @@ public final class ResourceStdlibEnvironmentResolver implements StdlibEnvironmen
             sourceNames = List.copyOf(sourceNames);
         }
 
+        List<String> documentationNames(Runnable check) throws IOException {
+            var prefix = new ArrayList<String>();
+            prefix.add(project);
+            prefix.addAll(pathSegments);
+            prefix.add("i18n");
+            var result = new ArrayList<String>();
+            if (resourceRoot.getProtocol().equals("jar")) {
+                var connection = (JarURLConnection) resourceRoot.openConnection();
+                connection.setUseCaches(false);
+                var base = connection.getEntryName() + "/" + String.join("/", prefix) + "/";
+                try (var jar = connection.getJarFile()) {
+                    var entries = jar.entries();
+                    while (entries.hasMoreElements()) {
+                        check.run();
+                        var entry = entries.nextElement();
+                        if (entry.isDirectory() || !entry.getName().startsWith(base)) continue;
+                        var name = entry.getName().substring(base.length());
+                        if (validDocumentationName(name)) result.add("i18n/" + name);
+                    }
+                }
+            } else if (resourceRoot.getProtocol().equals("file")) {
+                var base = resourcePath(resourceRoot);
+                for (var segment : prefix) {
+                    base = base.resolve(segment);
+                    if (Files.isSymbolicLink(base))
+                        throw new IOException("Symbolic link in installed resource path");
+                }
+                if (!Files.isDirectory(base, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    return List.of();
+                try (var files = Files.walk(base)) {
+                    var iterator = files.iterator();
+                    while (iterator.hasNext()) {
+                        check.run();
+                        var file = iterator.next();
+                        if (Files.isSymbolicLink(file))
+                            throw new IOException("Symbolic link in installed resources");
+                        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                            continue;
+                        var name =
+                                base.relativize(file)
+                                        .toString()
+                                        .replace(java.io.File.separatorChar, '/');
+                        if (validDocumentationName(name)) result.add("i18n/" + name);
+                    }
+                }
+            } else throw new IOException("Unsupported installed resource format");
+            result.sort(String::compareTo);
+            return List.copyOf(result);
+        }
+
+        private static boolean validDocumentationName(String name) {
+            if (!(name.endsWith(".md") || name.endsWith(".properties"))
+                    || name.startsWith("/")
+                    || name.contains("\\")) return false;
+            return java.util.Arrays.stream(name.split("/", -1))
+                    .noneMatch(s -> s.isBlank() || s.equals(".") || s.equals(".."));
+        }
+
+        InputStream openDocumentation(String name) throws IOException {
+            if (!name.startsWith("i18n/") || !validDocumentationName(name.substring(5)))
+                throw new IOException("Invalid installed resource");
+            if (!resourceRoot.getProtocol().equals("file")) return openMember(name);
+            var root = Files.newDirectoryStream(resourcePath(resourceRoot));
+            if (!(root instanceof java.nio.file.SecureDirectoryStream<Path> secure)) {
+                root.close();
+                throw new IOException("Secure installed resource access unavailable");
+            }
+            var opened = new ArrayList<java.nio.file.DirectoryStream<Path>>();
+            opened.add(root);
+            try {
+                var segments = new ArrayList<String>();
+                segments.add(project);
+                segments.addAll(pathSegments);
+                segments.addAll(List.of(name.split("/")));
+                var current = secure;
+                for (int i = 0; i < segments.size() - 1; i++) {
+                    current =
+                            current.newDirectoryStream(
+                                    Path.of(segments.get(i)),
+                                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    opened.add(current);
+                }
+                var channel =
+                        current.newByteChannel(
+                                Path.of(segments.getLast()),
+                                java.util.Set.of(
+                                        java.nio.file.StandardOpenOption.READ,
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS));
+                return new FilterInputStream(java.nio.channels.Channels.newInputStream(channel)) {
+                    @Override
+                    public void close() throws IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            for (int i = opened.size() - 1; i >= 0; i--) opened.get(i).close();
+                        }
+                    }
+                };
+            } catch (IOException | RuntimeException failure) {
+                for (int i = opened.size() - 1; i >= 0; i--)
+                    try {
+                        opened.get(i).close();
+                    } catch (IOException suppressed) {
+                        failure.addSuppressed(suppressed);
+                    }
+                throw failure;
+            }
+        }
+
         InputStream openSource(String name) throws IOException {
             return openMember(name);
         }

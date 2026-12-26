@@ -24,6 +24,58 @@ import p.studio.utilities.structures.ReadOnlyList;
 
 class PbsBundledSourcesTest {
     @Test
+    void publishesBundledDocumentationAsSeparateResources() throws IOException {
+        var modules = new PbsBundledSources().modules(1, AppMode.Game, () -> {});
+        var color =
+                modules.stream()
+                        .filter(m ->
+                                m.family() == FrontendBundledSources.Family.CORE
+                                        && m.pathSegments().equals(List.of("color")))
+                        .findFirst()
+                        .orElseThrow();
+        var properties =
+                color.resources().stream()
+                        .filter(r -> r.name().equals("i18n/pt.properties"))
+                        .findFirst()
+                        .orElseThrow();
+        try (var stream = properties.opener().orElseThrow().open()) {
+            assertTrue(stream.readAllBytes().length > 0);
+        }
+        assertTrue(
+                color.resources().stream()
+                        .anyMatch(r -> r.name().equals("i18n/original/colors.md")));
+        assertTrue(color.sources().stream().noneMatch(r -> r.name().startsWith("i18n/")));
+    }
+
+    @Test
+    void installedDocumentationRejectsSymlinkReplacement(@TempDir Path temp) throws Exception {
+        var root = temp.resolve("game/stdlib/1/core/color");
+        Files.createDirectories(root.resolve("i18n"));
+        Files.writeString(root.resolve("main.pbs"), "fn foo() {}");
+        Files.writeString(root.resolve("mod.barrel"), "pub fn foo();");
+        var document = root.resolve("i18n/doc.md");
+        Files.writeString(document, "safe");
+        var outside = temp.resolve("outside.md");
+        Files.writeString(outside, "outside");
+        try (var loader = new URLClassLoader(new URL[] {temp.toUri().toURL()}, null)) {
+            var modules =
+                    new PbsBundledSources(new ResourceStdlibEnvironmentResolver(loader))
+                            .modules(1, AppMode.Game, () -> {});
+            var item =
+                    modules.getFirst().resources().stream()
+                            .filter(r -> r.name().equals("i18n/doc.md"))
+                            .findFirst()
+                            .orElseThrow();
+            try (var stream = item.opener().orElseThrow().open()) {
+                assertEquals("safe", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            }
+            Files.delete(document);
+            Files.createSymbolicLink(document, outside);
+            assertThrows(IOException.class, () -> item.opener().orElseThrow().open());
+        }
+    }
+
+    @Test
     void publishesMetadataForTheSameInstalledPairsUsedByTheCompiler() throws IOException {
         final var resolver = new ResourceStdlibEnvironmentResolver();
         final var environment = resolver.resolve(1, AppMode.Game);

@@ -39,6 +39,134 @@ import p.vfs.impl.LocalVfs;
 
 final class DefaultProjectHighlightContextTest {
     @Test
+    void installedResourceMutationInvalidatesCapturedView(@TempDir Path temporary)
+            throws Exception {
+        var root = Files.createDirectory(temporary.resolve("project")).toRealPath();
+        var dependency = Files.createDirectory(temporary.resolve("dep"));
+        var index =
+                Files.writeString(dependency.resolve("authoring-resources-v1.json"), "original");
+        var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
+        var revision = new AtomicInteger(1);
+        var listener = new AtomicReference<Runnable>();
+        var observed = new CountDownLatch(1);
+        var identity = UUID.randomUUID();
+        ProjectSourceReader reader =
+                new ProjectSourceReader() {
+                    public AutoCloseable observeInstalled(
+                            InstalledSource source, Runnable changed) {
+                        if (source.sourceId().equals("resource")) {
+                            listener.set(changed);
+                            observed.countDown();
+                        }
+                        return () -> {};
+                    }
+
+                    public boolean isCurrentInstalled(
+                            InstalledSource source, SourceRevision version) {
+                        return version.equals(new SourceRevision(identity, revision.get()));
+                    }
+
+                    public Result read(Request request, BooleanSupplier cancelled) {
+                        var id = ((InstalledSource) request).sourceId();
+                        String text =
+                                id.equals("resource") ? "doc " + revision.get() : "fn foo() {}";
+                        return new Snapshot(
+                                id,
+                                id,
+                                Origin.CORE,
+                                "pbs",
+                                text,
+                                new Format(false, LineEndings.NONE, false, "", text.length()),
+                                Optional.of(new SourceRevision(identity, revision.get())));
+                    }
+                };
+        ProjectBundledSources bundle =
+                cancelled ->
+                        new ProjectBundledSources.Snapshot(
+                                new ProjectBundledSources.Selection("pbs", 1, ProjectTarget.Game),
+                                List.of(
+                                        new ProjectBundledSources.Root(
+                                                ProjectBundledSources.Family.CORE,
+                                                ProjectBundledSources.State.AVAILABLE,
+                                                List.of(
+                                                        new ProjectBundledSources.Module(
+                                                                "module",
+                                                                List.of("color"),
+                                                                List.of(
+                                                                        new ProjectBundledSources
+                                                                                .Source(
+                                                                                "source",
+                                                                                "main.pbs",
+                                                                                ProjectBundledSources
+                                                                                        .Role
+                                                                                        .SOURCE)),
+                                                                List.of(
+                                                                        new ProjectBundledSources
+                                                                                .Resource(
+                                                                                "resource",
+                                                                                "i18n/pt.properties")))),
+                                                Optional.empty())));
+        ProjectSolution solution =
+                cancelled ->
+                        new ProjectSolution.Snapshot(
+                                Optional.empty(),
+                                "game",
+                                ProjectSolution.State.COMPLETE,
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                Optional.empty());
+        try (var vfs = LocalVfs.open(root);
+                var docs =
+                        new DefaultDocumentSession(
+                                Map.of(
+                                        "project",
+                                        new DocumentOrigin(
+                                                vfs,
+                                                false,
+                                                (DocumentPublisher)
+                                                        Proxy.newProxyInstance(
+                                                                getClass().getClassLoader(),
+                                                                new Class<?>[] {
+                                                                    DocumentPublisher.class
+                                                                },
+                                                                (proxy, method, args) -> {
+                                                                    throw new UnsupportedOperationException();
+                                                                }),
+                                                path -> {})),
+                                new FileDraftStore(temporary.resolve("drafts")));
+                var context =
+                        new DefaultProjectHighlightContext(
+                                project,
+                                new ProjectDocumentAdapter(docs, () -> () -> {}, null),
+                                solution,
+                                bundle,
+                                reader,
+                                () -> List.of(dependency))) {
+            assertTrue(observed.await(5, TimeUnit.SECONDS));
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            Optional<ProjectHighlightView> captured;
+            do {
+                captured =
+                        context.captureInstalled(
+                                new ProjectSourceReader.InstalledSource("source"), () -> false);
+                if (captured.isEmpty()) Thread.sleep(10);
+            } while (captured.isEmpty() && System.nanoTime() < deadline);
+            var view = captured.orElseThrow();
+            assertEquals("doc 1", view.installedResources().getFirst().text());
+            assertTrue(context.isCurrentOnDisk(view, () -> false));
+            assertEquals("original", view.dependencyIndices().getFirst().text());
+            Files.writeString(index, "changed");
+            assertFalse(context.isCurrentOnDisk(view, () -> false));
+            revision.set(2);
+            assertFalse(context.isCurrentOnDisk(view, () -> false));
+            listener.get().run();
+            assertFalse(context.isCurrent(view));
+        }
+    }
+
+    @Test
     void comparesDisplayedTextAfterBomAndLineEndingNormalization() {
         assertTrue(
                 DefaultProjectHighlightContext.sameDisplayText("\ufeffone\r\ntwo\r", "one\ntwo\n"));

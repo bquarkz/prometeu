@@ -14,6 +14,8 @@ import p.studio.utilities.structures.ReadOnlyList;
 public final class PbsParser {
     public record PresentedSource(PbsAst.File file, Map<Integer, PbsSemanticKind> names) {}
 
+    public record HighlightSource(PbsAst.File file, boolean declarationsAreIntact) {}
+
     public enum ParseMode {
         ORDINARY,
         INTERFACE_MODULE
@@ -99,6 +101,18 @@ public final class PbsParser {
         return parseForPresentation(tokens, parseMode, () -> {});
     }
 
+    public static HighlightSource parseForHighlightDependencies(
+            ReadOnlyList<PbsToken> tokens,
+            FileId fileId,
+            DiagnosticSink diagnostics,
+            ParseMode parseMode,
+            Runnable checkCancelled) {
+        final var parser =
+                new PbsParser(tokens, fileId, diagnostics, parseMode, null, checkCancelled);
+        final var file = parser.parseFile();
+        return new HighlightSource(file, parser.context.declarationsAreIntact());
+    }
+
     public static PresentedSource parseForPresentation(
             ReadOnlyList<PbsToken> tokens, ParseMode parseMode, Runnable checkCancelled) {
         return parseForPresentation(tokens, FileId.none(), parseMode, checkCancelled);
@@ -131,9 +145,27 @@ public final class PbsParser {
             final ReadOnlyList<PbsToken> tokens,
             final FileId fileId,
             final DiagnosticSink diagnostics) {
+        return parseExpression(tokens, fileId, diagnostics, false);
+    }
+
+    /** Keeps expression fragments with confirmed parser recoveries for editor presentation. */
+    public static PbsAst.Expression parseExpressionForPresentation(
+            final ReadOnlyList<PbsToken> tokens,
+            final FileId fileId,
+            final DiagnosticSink diagnostics) {
+        return parseExpression(tokens, fileId, diagnostics, true);
+    }
+
+    private static PbsAst.Expression parseExpression(
+            final ReadOnlyList<PbsToken> tokens,
+            final FileId fileId,
+            final DiagnosticSink diagnostics,
+            boolean allowRecovery) {
         final var parser = new PbsParser(tokens, fileId, diagnostics, ParseMode.ORDINARY, null);
         final var expression = parser.expressionParser.parseExpression();
-        return parser.cursor.isAtEnd() && !diagnostics.hasErrors() ? expression : null;
+        var usable =
+                allowRecovery ? parser.context.declarationsAreIntact() : !diagnostics.hasErrors();
+        return parser.cursor.isAtEnd() && usable ? expression : null;
     }
 
     private PbsAst.Block parseExpressionSurfaceBlock(final String message) {

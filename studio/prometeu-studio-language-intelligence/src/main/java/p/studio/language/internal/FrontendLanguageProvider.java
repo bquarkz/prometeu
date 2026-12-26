@@ -146,6 +146,20 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this.rename = java.util.Objects.requireNonNull(rename);
     }
 
+    private Optional<p.studio.compiler.services.FrontendSignatureHelpProvider> signatureHelp =
+            Optional.empty();
+
+    public FrontendLanguageProvider withSignatureHelp(
+            Optional<p.studio.compiler.services.FrontendSignatureHelpProvider> provider) {
+        this.signatureHelp = java.util.Objects.requireNonNull(provider);
+        return this;
+    }
+
+    @Override
+    public Optional<p.studio.language.api.SignatureHelpLanguage> signatureHelp() {
+        return signatureHelp.map(FrontendSignatureHelpLanguage::new);
+    }
+
     private Optional<p.studio.compiler.services.FrontendHoverProvider> hover = Optional.empty();
 
     public FrontendLanguageProvider withHover(

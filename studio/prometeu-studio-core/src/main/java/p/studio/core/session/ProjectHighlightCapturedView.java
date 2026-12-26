@@ -16,6 +16,9 @@ record ProjectHighlightCapturedView(
         ProjectDocuments.Document target,
         ProjectHighlightSource targetSource,
         List<ProjectHighlightSource> sources,
+        List<p.studio.api.session.ProjectHighlightResource> installedResources,
+        List<p.studio.api.session.ProjectHighlightDependencyIndex> dependencyIndices,
+        DependencyIndexInventory.Snapshot dependencySnapshot,
         java.util.Optional<ProjectAnalysisInputs> projectInputs,
         ProjectHighlightAvailability availability,
         List<ProjectDocuments.Document> documents,
@@ -23,8 +26,15 @@ record ProjectHighlightCapturedView(
         long lifecycle,
         Map<p.studio.document.api.TextDocument, Long> documentStamps)
         implements ProjectHighlightView {
+    @Override
+    public boolean dependencyIndicesAvailable() {
+        return dependencySnapshot.available();
+    }
+
     ProjectHighlightCapturedView {
         sources = List.copyOf(sources);
+        installedResources = List.copyOf(installedResources);
+        dependencyIndices = List.copyOf(dependencyIndices);
         documents = List.copyOf(documents);
         versions = Map.copyOf(versions);
         documentStamps = Map.copyOf(documentStamps);

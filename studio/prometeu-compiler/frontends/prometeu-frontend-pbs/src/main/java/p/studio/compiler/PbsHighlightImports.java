@@ -29,9 +29,16 @@ import p.studio.utilities.structures.ReadOnlyList;
 
 /** Resolves named imports only when a unique public barrel item binds to a declaration. */
 final class PbsHighlightImports {
+    private enum Purpose {
+        STRICT,
+        HIGHLIGHT,
+        COMPLETION,
+        SIGNATURE_HELP
+    }
+
     static Map<Integer, PbsSemanticKind> resolve(
             FrontendHighlightSnapshot snapshot, PbsAst.File current, Runnable check) {
-        return resolve(snapshot, current, check, ignored -> {});
+        return resolve(snapshot, current, check, ignored -> {}, Purpose.HIGHLIGHT);
     }
 
     static Map<Integer, PbsSemanticKind> resolve(
@@ -39,7 +46,7 @@ final class PbsHighlightImports {
             PbsAst.File current,
             Runnable check,
             Consumer<PbsDeclarationContext> capture) {
-        return resolve(snapshot, current, check, capture, false);
+        return resolve(snapshot, current, check, capture, Purpose.STRICT);
     }
 
     static Map<Integer, PbsSemanticKind> resolve(
@@ -48,6 +55,31 @@ final class PbsHighlightImports {
             Runnable check,
             Consumer<PbsDeclarationContext> capture,
             boolean completion) {
+        return resolve(
+                snapshot,
+                current,
+                check,
+                capture,
+                completion ? Purpose.COMPLETION : Purpose.STRICT);
+    }
+
+    static void captureSignatureHelp(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File current,
+            Runnable check,
+            Consumer<PbsDeclarationContext> capture) {
+        resolve(snapshot, current, check, capture, Purpose.SIGNATURE_HELP);
+    }
+
+    private static Map<Integer, PbsSemanticKind> resolve(
+            FrontendHighlightSnapshot snapshot,
+            PbsAst.File current,
+            Runnable check,
+            Consumer<PbsDeclarationContext> capture,
+            Purpose purpose) {
+        boolean completion = purpose == Purpose.COMPLETION;
+        boolean highlight = purpose == Purpose.HIGHLIGHT;
+        boolean signatureHelp = purpose == Purpose.SIGNATURE_HELP;
         var sources =
                 new HashMap<List<String>, ArrayList<PbsModuleVisibilityValidator.SourceFile>>();
         var barrels =
@@ -69,6 +101,7 @@ final class PbsHighlightImports {
             paths.put(id, source.path());
             var diagnostics = DiagnosticSink.empty();
             var tokens = PbsLexer.lex(source.text(), id, diagnostics, Integer.MAX_VALUE, check);
+            var declarationsAreIntact = false;
             if (source.sourceRole() == FrontendSourceRole.MODULE_SURFACE) {
                 var ast = PbsBarrelParser.parse(tokens, id, diagnostics, check);
                 barrels.computeIfAbsent(key, ignored -> new ArrayList<>())
@@ -78,10 +111,19 @@ final class PbsHighlightImports {
                         source.origin().equals("SDK") || source.origin().equals("CORE")
                                 ? PbsParser.ParseMode.INTERFACE_MODULE
                                 : PbsParser.ParseMode.ORDINARY;
-                var ast = PbsParser.parse(tokens, id, diagnostics, mode, check);
+                PbsAst.File ast;
+                if (highlight && source.path().equals(snapshot.document().path())) {
+                    var parsed =
+                            PbsParser.parseForHighlightDependencies(
+                                    tokens, id, diagnostics, mode, check);
+                    ast = parsed.file();
+                    declarationsAreIntact = parsed.declarationsAreIntact();
+                } else {
+                    ast = PbsParser.parse(tokens, id, diagnostics, mode, check);
+                }
                 // The live document is already parsed separately for local scope. An
                 // incomplete edit must not discard otherwise valid sibling sources.
-                if (completion
+                if ((completion || signatureHelp)
                         && source.path().equals(snapshot.document().path())
                         && diagnostics.hasErrors()) {
                     invalid.add(key);
@@ -113,7 +155,11 @@ final class PbsHighlightImports {
             }
             if (diagnostics.hasErrors()) {
                 invalid.add(key);
-                unavailable.add(key);
+                // Recovery at confirmed expression boundaries preserves declaration
+                // and import evidence for this document's module.
+                if (!declarationsAreIntact) {
+                    unavailable.add(key);
+                }
             }
         }
         var units = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>();
@@ -182,6 +228,8 @@ final class PbsHighlightImports {
         var selected = new HashMap<String, List<Span>>();
         var selectedKinds = new HashMap<String, PbsSemanticKind>();
         var importCounts = new HashMap<String, Integer>();
+        var suppressedTypeImports = new HashSet<String>();
+        var suppressedFunctionImports = new HashSet<String>();
         for (var imp : current.imports())
             for (var item : imp.items())
                 importCounts.merge(
@@ -265,6 +313,13 @@ final class PbsHighlightImports {
                     if (importCounts.getOrDefault(localName, 0) == 1) {
                         selected.put(localName, List.copyOf(declarations));
                         selectedKinds.put(localName, found);
+                    } else if (signatureHelp) {
+                        switch (found) {
+                            case STRUCT, CONTRACT, BUILTIN_TYPE, SERVICE, ERROR, ENUM ->
+                                    suppressedTypeImports.add(localName);
+                            case FUNCTION -> suppressedFunctionImports.add(localName);
+                            default -> {}
+                        }
                     }
                 }
             }
@@ -282,9 +337,21 @@ final class PbsHighlightImports {
                             .pathSegments()
                             .asList()
                             .equals(snapshot.document().modulePath())) continue;
-            var admitted =
-                    new PbsModuleVisibilityValidator()
-                            .siblingDeclarations(unit, new NameTable(), check);
+            var validator = new PbsModuleVisibilityValidator();
+            Set<Span> admitted;
+            if (highlight || signatureHelp) {
+                var presentation =
+                        validator.confirmedSiblingDeclarations(unit, new NameTable(), check);
+                admitted = presentation.admitted();
+                presentation
+                        .ambiguous()
+                        .forEach(name -> {
+                            selected.remove(name);
+                            selectedKinds.remove(name);
+                        });
+            } else {
+                admitted = validator.siblingDeclarations(unit, new NameTable(), check);
+            }
             check.run();
             for (var file : unit.sourceFiles()) {
                 if (snapshot.document().path().equals(paths.get(file.fileId()))) continue;
@@ -361,7 +428,8 @@ final class PbsHighlightImports {
             capture.accept(
                     new PbsDeclarationContext(
                             List.of(),
-                            new PbsSourceBindings(Map.of()),
+                            new PbsSourceBindings(
+                                    Map.of(), suppressedTypeImports, suppressedFunctionImports),
                             Map.copyOf(paths),
                             Map.of(),
                             Map.copyOf(exports),
@@ -448,7 +516,8 @@ final class PbsHighlightImports {
             capture.accept(
                     new PbsDeclarationContext(
                             List.of(),
-                            new PbsSourceBindings(Map.of()),
+                            new PbsSourceBindings(
+                                    Map.of(), suppressedTypeImports, suppressedFunctionImports),
                             Map.copyOf(paths),
                             Map.copyOf(selected),
                             Map.copyOf(exports),
@@ -474,12 +543,13 @@ final class PbsHighlightImports {
         capture.accept(
                 new PbsDeclarationContext(
                         List.copyOf(supplemental),
-                        new PbsSourceBindings(sourceBindings),
+                        new PbsSourceBindings(
+                                sourceBindings, suppressedTypeImports, suppressedFunctionImports),
                         Map.copyOf(paths),
                         Map.copyOf(selected),
                         Map.copyOf(exports),
                         !invalid.isEmpty()));
-        if (completion) return result;
+        if (completion || signatureHelp) return result;
         var members = new HashMap<Span, PbsSemanticKind>();
         var memberNames = new HashSet<String>();
         for (var declaration : supplemental) {

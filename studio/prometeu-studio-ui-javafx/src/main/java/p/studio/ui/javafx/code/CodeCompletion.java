@@ -3,16 +3,20 @@ package p.studio.ui.javafx.code;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -27,7 +31,10 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
 import javafx.stage.Popup;
+import javafx.stage.Screen;
 import javafx.util.Duration;
 import org.fxmisc.richtext.model.PlainTextChange;
 import p.studio.api.session.ProjectDocuments.Document;
@@ -70,8 +77,10 @@ final class CodeCompletion {
     private final PauseTransition unavailableDelay = new PauseTransition(Duration.seconds(3));
     private final PauseTransition typingDelay = new PauseTransition(Duration.millis(220));
     private final Popup popup = new Popup();
+    private final VBox content = new VBox();
+    private final AppearanceContext appearance;
     private final ListView<Choice> choices = new ListView<>();
-    private final Label partial = new Label();
+    private final Label statusLabel = new Label();
     private Executor executor;
     private LanguageCatalog catalog = new LanguageCatalog(List.of());
     private CodeHighlightContext context;
@@ -80,32 +89,68 @@ final class CodeCompletion {
     private CodeEditorTarget active;
     private Request request;
     private Typing typing;
-    private String partialText;
     private String unavailableText;
     private String failedText;
+    private Consumer<CodeEditorTarget> itemAccepted = ignored -> {};
+
+    Rectangle2D bounds() {
+        return popup.isShowing() && popup.getWidth() > 0 && popup.getHeight() > 0
+                ? new Rectangle2D(popup.getX(), popup.getY(), popup.getWidth(), popup.getHeight())
+                : null;
+    }
+
+    void onBoundsChanged(Runnable callback) {
+        InvalidationListener listener = ignored -> callback.run();
+        popup.showingProperty().addListener(listener);
+        popup.xProperty().addListener(listener);
+        popup.yProperty().addListener(listener);
+        popup.widthProperty().addListener(listener);
+        popup.heightProperty().addListener(listener);
+    }
+
+    void onItemAccepted(Consumer<CodeEditorTarget> callback) {
+        itemAccepted = callback;
+    }
 
     CodeCompletion(AppearanceContext appearance) {
+        this.appearance = appearance;
         choices.setId("code-completion");
         choices.getStyleClass().add("code-completion");
         choices.setFocusTraversable(false);
         choices.setCellFactory(view -> new SuggestionCell());
-        partial.getStyleClass().add("code-completion-detail");
-        partial.setManaged(false);
-        partial.setVisible(false);
-        popup.getContent().add(new VBox(partial, choices));
+        // Measure with the current CSS insets when the popup lays out its cells.
+        choices.prefHeightProperty()
+                .bind(
+                        Bindings.createDoubleBinding(
+                                () -> {
+                                    var insets = choices.getInsets();
+                                    return Math.ceil(insets.getTop())
+                                            + Math.ceil(insets.getBottom())
+                                            + Math.min(VISIBLE_ROWS, choices.getItems().size())
+                                                    * choices.getFixedCellSize();
+                                },
+                                choices.getItems(),
+                                choices.insetsProperty(),
+                                choices.fixedCellSizeProperty()));
+        choices.managedProperty().bind(Bindings.isNotEmpty(choices.getItems()));
+        choices.visibleProperty().bind(choices.managedProperty());
+        statusLabel.getStyleClass().add("code-completion-status");
+        statusLabel.setManaged(false);
+        statusLabel.setVisible(false);
+        content.getChildren().setAll(statusLabel, choices);
+        content.getStyleClass().add("code-completion-popup");
+        popup.getContent().add(content);
         popup.setAutoHide(true);
         popup.setHideOnEscape(false);
         popup.setConsumeAutoHidingEvents(false);
         popup.setOnAutoHide(event -> dismiss());
-        appearance.attach(choices);
+        appearance.attach(content);
         appearance.observe(() -> {
             choices.setAccessibleText(appearance.text("code.documents.completion"));
-            partialText = appearance.text("code.documents.completion.partial");
             unavailableText = appearance.text("code.documents.completion.unavailable");
             failedText = appearance.text("code.documents.completion.failed");
-            partial.setText(partialText);
             choices.setFixedCellSize(Math.ceil(28 * appearance.settings().scale()));
-            choices.setPrefWidth(414 * appearance.settings().scale());
+            content.setPrefWidth(414 * appearance.settings().scale());
             dismiss();
         });
     }
@@ -260,16 +305,14 @@ final class CodeCompletion {
 
     private void typed(CodeEditorTarget target, KeyEvent event) {
         String inserted = event.getCharacter();
-        if (target != active
-                || !target.eligible()
-                || inserted == null
-                || inserted.codePointCount(0, inserted.length()) != 1
-                || event.isControlDown()
-                || event.isMetaDown()) {
+        if (target != active || !target.eligible() || event.isControlDown() || event.isMetaDown()) {
             return;
         }
-        int point = inserted.codePointAt(0);
-        if (Character.isISOControl(point) || Character.isWhitespace(point)) return;
+        var language =
+                catalog.find(target.document().get().languageId())
+                        .flatMap(LanguageProvider::completion)
+                        .orElse(null);
+        if (language == null || !isAutomaticTrigger(inserted, language.triggerCharacters())) return;
         var selection = target.area().getSelection();
         CompletionTrigger trigger = CompletionTrigger.AUTOMATIC;
         expectEdit(
@@ -280,6 +323,16 @@ final class CodeCompletion {
                                 change.getPosition() == selection.getStart()
                                         && change.getRemoved().length() == selection.getLength()
                                         && change.getInserted().equals(inserted)));
+    }
+
+    static boolean isAutomaticTrigger(String inserted, Set<String> triggers) {
+        if (inserted == null || inserted.codePointCount(0, inserted.length()) != 1) return false;
+        int point = inserted.codePointAt(0);
+        if (Character.isWhitespace(point) || Character.isIdentifierIgnorable(point)) return false;
+        return point == '_'
+                || Character.isAlphabetic(point)
+                || Character.isDigit(point)
+                || triggers.contains(inserted);
     }
 
     private void expectEdit(Typing expected) {
@@ -512,10 +565,10 @@ final class CodeCompletion {
         state.invalidate();
         provisional = null;
         choices.getItems().clear();
-        choices.setPrefHeight(0);
-        partial.setText(message);
-        partial.setVisible(true);
-        partial.setManaged(true);
+        content.setPrefWidth(414 * appearance.settings().scale());
+        statusLabel.setText(message);
+        statusLabel.setVisible(true);
+        statusLabel.setManaged(true);
         var bounds = area.getCaretBounds().orElseThrow();
         popup.show(area, bounds.getMinX(), bounds.getMaxY() + 2);
     }
@@ -603,7 +656,7 @@ final class CodeCompletion {
             else reset();
             return;
         }
-        if (result.isEmpty() && response.status() != CompletionStatus.PARTIAL) {
+        if (result.isEmpty()) {
             reset();
             return;
         }
@@ -613,19 +666,35 @@ final class CodeCompletion {
             return;
         }
         provisional = response;
-        partial.setText(partialText);
-        partial.setVisible(response.status() == CompletionStatus.PARTIAL);
-        partial.setManaged(partial.isVisible());
+        statusLabel.setVisible(false);
+        statusLabel.setManaged(false);
         var bounds = area.getCaretBounds().orElseThrow();
         choices.getItems().setAll(result);
         choices.getSelectionModel().selectFirst();
-        choices.applyCss();
-        var insets = choices.getInsets();
-        choices.setPrefHeight(
-                Math.ceil(insets.getTop())
-                        + Math.ceil(insets.getBottom())
-                        + Math.min(VISIBLE_ROWS, result.size()) * choices.getFixedCellSize());
-        popup.show(area, bounds.getMinX(), bounds.getMaxY() + 2);
+        var screens =
+                Screen.getScreensForRectangle(
+                        bounds.getMinX(), bounds.getMinY(), bounds.getWidth(), bounds.getHeight());
+        var screen =
+                (screens.isEmpty() ? Screen.getPrimary() : screens.getFirst()).getVisualBounds();
+        var text = new Text();
+        text.setFont(
+                Font.font(
+                        appearance.family(appearance.settings().typeface()),
+                        16.5 * appearance.settings().scale()));
+        double width = 414 * appearance.settings().scale();
+        for (var choice : result) {
+            text.setText(
+                    suggestionDescription(
+                            choice.suggestion().label(), choice.suggestion().detail()));
+            width =
+                    Math.max(
+                            width,
+                            text.getLayoutBounds().getWidth() + 64 * appearance.settings().scale());
+        }
+        width = Math.min(width, Math.max(1, screen.getWidth() - 16));
+        content.setPrefWidth(width);
+        double x = Math.max(screen.getMinX(), Math.min(bounds.getMinX(), screen.getMaxX() - width));
+        popup.show(area, x, bounds.getMaxY() + 2);
     }
 
     private boolean accept(Choice choice, boolean tab) {
@@ -637,7 +706,8 @@ final class CodeCompletion {
             dismiss();
             return false;
         }
-        var area = active.area();
+        var target = active;
+        var area = target.area();
         var edit = tab ? choice.suggestion().tab() : choice.suggestion().enter();
         dismiss();
         var undo = area.getUndoManager();
@@ -645,7 +715,17 @@ final class CodeCompletion {
         area.replaceText(edit.startUtf16(), edit.endUtf16(), edit.text());
         area.moveTo(edit.caretAfterUtf16());
         undo.preventMerge();
+        itemAccepted.accept(target);
         return true;
+    }
+
+    static String suggestionDetail(String label, String detail) {
+        return detail.startsWith(label + "(") ? detail.substring(label.length()) : detail;
+    }
+
+    static String suggestionDescription(String label, String detail) {
+        if (detail.isBlank()) return label;
+        return detail.startsWith(label + "(") ? detail : label + ", " + detail;
     }
 
     private final class SuggestionCell extends ListCell<Choice> {
@@ -681,7 +761,7 @@ final class CodeCompletion {
             detail.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(detail, Priority.ALWAYS);
             fullText.setWrapText(true);
-            fullText.maxWidthProperty().bind(choices.prefWidthProperty());
+            fullText.maxWidthProperty().bind(choices.widthProperty());
             addEventFilter(
                     MouseEvent.MOUSE_PRESSED,
                     event -> {
@@ -703,12 +783,11 @@ final class CodeCompletion {
             }
             var item = choice.suggestion();
             label.setText(item.label());
-            detail.setText(item.detail());
+            detail.setText(suggestionDetail(item.label(), item.detail()));
             detail.setManaged(!item.detail().isBlank());
             detail.setVisible(detail.isManaged());
             setGraphic(row);
-            var description =
-                    item.detail().isBlank() ? item.label() : item.label() + ", " + item.detail();
+            var description = suggestionDescription(item.label(), item.detail());
             fullText.setText(description);
             setTooltip(fullText);
             setAccessibleText(description);

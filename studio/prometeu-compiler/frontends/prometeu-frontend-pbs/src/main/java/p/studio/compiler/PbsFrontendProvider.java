@@ -113,6 +113,12 @@ public final class PbsFrontendProvider implements FrontendProvider {
     }
 
     @Override
+    public Optional<p.studio.compiler.services.FrontendSignatureHelpProvider>
+            signatureHelpProvider() {
+        return Optional.of(new PbsFrontendSignatureHelpProvider());
+    }
+
+    @Override
     public Optional<p.studio.compiler.services.FrontendHoverProvider> hoverProvider() {
         return Optional.of(new PbsFrontendHoverProvider());
     }

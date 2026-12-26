@@ -260,7 +260,10 @@ public class PbsAstRewriter {
                             expression(a.callee()), expression(a.argument()), a.span());
             case PbsAst.CallExpr c ->
                     new PbsAst.CallExpr(
-                            expression(c.callee()), map(c.arguments(), this::expression), c.span());
+                            expression(c.callee()),
+                            map(c.arguments(), this::expression),
+                            c.span(),
+                            c.incomplete());
             case PbsAst.MemberExpr m ->
                     new PbsAst.MemberExpr(expression(m.receiver()), m.memberName(), m.span());
             case PbsAst.IndexExpr i ->

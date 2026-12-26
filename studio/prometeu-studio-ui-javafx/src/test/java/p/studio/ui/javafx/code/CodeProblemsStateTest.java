@@ -23,6 +23,14 @@ class CodeProblemsStateTest {
         assertEquals(
                 CodeProblems.State.AVAILABLE,
                 CodeProblems.revalidate(CodeProblems.State.AVAILABLE, true));
+        assertEquals(
+                CodeProblems.State.PARTIAL,
+                CodeProblems.revalidate(CodeProblems.State.PARTIAL, true));
+        assertTrue(CodeProblems.hasCurrentDiagnostics(CodeProblems.State.AVAILABLE));
+        assertTrue(CodeProblems.hasCurrentDiagnostics(CodeProblems.State.PARTIAL));
+        assertFalse(
+                CodeProblems.hasCurrentDiagnostics(
+                        CodeProblems.revalidate(CodeProblems.State.PARTIAL, false)));
         for (var state :
                 new CodeProblems.State[] {
                     CodeProblems.State.PENDING,
@@ -34,6 +42,7 @@ class CodeProblemsStateTest {
             assertFalse(CodeProblems.provisional(state, false));
         }
         assertFalse(CodeProblems.provisional(CodeProblems.State.AVAILABLE, true));
+        assertFalse(CodeProblems.provisional(CodeProblems.State.PARTIAL, true));
     }
 
     @Test

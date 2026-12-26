@@ -4,11 +4,47 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import p.studio.language.api.HighlightSnapshot;
 import p.studio.language.api.HighlightSource;
 
 class CodeCompletionTest {
+    @Test
+    void punctuationRequiresADeclaredLanguageTrigger() {
+        assertTrue(CodeCompletion.isAutomaticTrigger(".", Set.of(".")));
+        assertFalse(CodeCompletion.isAutomaticTrigger(".", Set.of(":")));
+        assertTrue(CodeCompletion.isAutomaticTrigger(":", Set.of(":")));
+        assertFalse(CodeCompletion.isAutomaticTrigger("(", Set.of(".")));
+        assertFalse(CodeCompletion.isAutomaticTrigger(";", Set.of()));
+        assertFalse(CodeCompletion.isAutomaticTrigger("‿", Set.of()));
+    }
+
+    @Test
+    void wordCharactersRefreshCompletionWithoutADedicatedTrigger() {
+        for (String wordCharacter : List.of("a", "9", "_", "é", "𐐀"))
+            assertTrue(CodeCompletion.isAutomaticTrigger(wordCharacter, Set.of()), wordCharacter);
+        for (String input : List.of("", "ab", " ", "\n", "\u0000"))
+            assertFalse(CodeCompletion.isAutomaticTrigger(input, Set.of(input)), input);
+    }
+
+    @Test
+    void suggestionsShowCallableNamesOnceAndKeepOverloadDetails() {
+        var integerSignature = "clamp(value: int) -> int";
+        var fixedSignature = "clamp(value: fixed) -> fixed";
+        assertEquals(
+                "(value: int) -> int", CodeCompletion.suggestionDetail("clamp", integerSignature));
+        assertEquals(
+                "(value: fixed) -> fixed",
+                CodeCompletion.suggestionDetail("clamp", fixedSignature));
+        assertEquals(
+                integerSignature, CodeCompletion.suggestionDescription("clamp", integerSignature));
+        assertEquals(fixedSignature, CodeCompletion.suggestionDescription("clamp", fixedSignature));
+        assertEquals("clampTo(limit)", CodeCompletion.suggestionDetail("clamp", "clampTo(limit)"));
+        assertEquals("clamp, built-in", CodeCompletion.suggestionDescription("clamp", "built-in"));
+        assertEquals("clamp", CodeCompletion.suggestionDescription("clamp", ""));
+    }
+
     @Test
     void provisionalPrefixRequiresUnchangedSurroundingText() {
         assertEquals("fo", CodeCompletion.provisionalPrefix("x f z", 2, 3, "x fo z", 4));

@@ -571,8 +571,8 @@ final class CodeLanguagePresentation {
         target.modernState =
                 CodeProblems.revalidate(
                         previous,
-                        target.modernSnapshot == null
-                                || highlightCurrent.test(target.modernSnapshot));
+                        target.modernSnapshot != null
+                                && highlightCurrent.test(target.modernSnapshot));
         return previous != target.modernState;
     }
 
@@ -599,7 +599,7 @@ final class CodeLanguagePresentation {
             target.diagnosticPaint = spans;
         }
         target.area.pseudoClassStateChanged(
-                DIAGNOSTICS_CURRENT, target.modernState == CodeProblems.State.AVAILABLE);
+                DIAGNOSTICS_CURRENT, CodeProblems.hasCurrentDiagnostics(target.modernState));
     }
 
     private void openHighlights() {

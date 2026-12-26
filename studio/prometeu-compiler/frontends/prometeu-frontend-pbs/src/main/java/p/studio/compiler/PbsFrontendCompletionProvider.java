@@ -2,11 +2,15 @@ package p.studio.compiler;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import p.studio.compiler.pbs.lexer.PbsLexer;
 import p.studio.compiler.pbs.parser.PbsParser;
+import p.studio.compiler.pbs.semantics.PbsEditorialCompletionCandidate;
+import p.studio.compiler.pbs.semantics.PbsEditorialSignature;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
 import p.studio.compiler.pbs.semantics.PbsEditorialSymbolKind;
 import p.studio.compiler.services.*;
@@ -15,6 +19,14 @@ import p.studio.compiler.source.identifiers.FileId;
 import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsFrontendCompletionProvider implements FrontendCompletionProvider {
+    static final List<String> COMPLETION_TRIGGERS = List.of(".", "@", "/", ":", "-");
+    private static final Set<String> TRIGGER_CHARACTERS = Set.copyOf(COMPLETION_TRIGGERS);
+
+    @Override
+    public Set<String> triggerCharacters() {
+        return TRIGGER_CHARACTERS;
+    }
+
     @Override
     public FrontendCompletionResult complete(
             FrontendCompletionRequest request, BooleanSupplier cancelled) {
@@ -62,7 +74,8 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
                                     ReadOnlyList.wrap(context.supplemental()),
                                     byteOffset,
                                     check,
-                                    context.bindings());
+                                    context.bindings(),
+                                    request.trigger() == FrontendCompletionTrigger.EXPLICIT);
             int start = utf16(text, completion.start());
             int end = utf16(text, completion.end());
             if (start < 0 || end < caret || start > caret)
@@ -71,7 +84,16 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
             for (var candidate : completion.candidates()) {
                 check.run();
                 if (!candidate.label().startsWith(completion.prefix())) continue;
-                items.add(item(candidate, text, start, end, caret));
+                if (candidate.signatures().size() <= 1) {
+                    items.add(item(candidate, text, start, end, caret));
+                    continue;
+                }
+                var labels = new HashSet<String>();
+                for (var signature : candidate.signatures()) {
+                    check.run();
+                    if (labels.add(signature.label()))
+                        items.add(item(candidate, text, start, end, caret, signature));
+                }
             }
             return new FrontendCompletionResult(
                     request.contextComplete() && !context.incomplete()
@@ -87,11 +109,18 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
 
     // Unknown arity leaves the caret inside the confirmed callable invocation.
     static FrontendCompletionItem item(
-            p.studio.compiler.pbs.semantics.PbsEditorialCompletionCandidate candidate,
+            PbsEditorialCompletionCandidate candidate, String text, int start, int end, int caret) {
+        var signature = candidate.signatures().isEmpty() ? null : candidate.signatures().getFirst();
+        return item(candidate, text, start, end, caret, signature);
+    }
+
+    private static FrontendCompletionItem item(
+            PbsEditorialCompletionCandidate candidate,
             String text,
             int start,
             int end,
-            int caret) {
+            int caret,
+            PbsEditorialSignature signature) {
         boolean callable =
                 candidate.kind() == PbsEditorialSymbolKind.FUNCTION
                         || candidate.kind() == PbsEditorialSymbolKind.METHOD;
@@ -99,7 +128,10 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
         while (next < text.length() && Character.isWhitespace(text.charAt(next))) next++;
         boolean hasParen = next < text.length() && text.charAt(next) == '(';
         String insert = candidate.label() + (callable && !hasParen ? "()" : "");
-        boolean args = !Boolean.FALSE.equals(candidate.requiresArguments());
+        boolean args =
+                signature == null
+                        ? !Boolean.FALSE.equals(candidate.requiresArguments())
+                        : !signature.parameterLabels().isEmpty();
         int enterCaret = start + insert.length() - (callable && !hasParen && args ? 1 : 0);
         int tabCaret = enterCaret;
         if (callable && hasParen) {
@@ -110,10 +142,11 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
         }
         var enter = new FrontendCompletionEdit(start, caret, insert, enterCaret);
         var tab = new FrontendCompletionEdit(start, end, insert, tabCaret);
+        String id = candidate.kind() + ":" + candidate.label();
         return new FrontendCompletionItem(
-                candidate.kind() + ":" + candidate.label(),
+                signature == null ? id : id + ":" + signature.label(),
                 candidate.label(),
-                candidate.detail(),
+                signature == null ? candidate.detail() : signature.label(),
                 enter,
                 tab);
     }

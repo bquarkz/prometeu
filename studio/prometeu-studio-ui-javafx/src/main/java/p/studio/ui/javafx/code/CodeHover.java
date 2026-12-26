@@ -154,15 +154,11 @@ final class CodeHover implements AutoCloseable {
                                 unavailable(explicit);
                                 return;
                             }
-                            if (response.candidates().isEmpty()) {
-                                if (!response.complete()) message(explicit, "code.hover.partial");
-                                return;
-                            }
+                            if (response.candidates().isEmpty()) return;
                             var output =
                                     CodeHoverMarkdown.render(
                                             response,
                                             appearance.text("code.hover.alias"),
-                                            appearance.text("code.hover.partial"),
                                             appearance.text("code.hover.module"));
                             if (explicit) documentation.accept(output.toString());
                             else popup.show(output.toString());

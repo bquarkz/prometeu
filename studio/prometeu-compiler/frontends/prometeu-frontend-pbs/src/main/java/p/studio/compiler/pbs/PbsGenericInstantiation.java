@@ -1328,7 +1328,8 @@ public final class PbsGenericInstantiation {
                                     candidates.size() == 1
                                             ? candidates.getFirst().parameters().get(i).typeRef()
                                             : null));
-                return new PbsAst.CallExpr(callee, ReadOnlyList.wrap(arguments), c.span());
+                return new PbsAst.CallExpr(
+                        callee, ReadOnlyList.wrap(arguments), c.span(), c.incomplete());
             }
             if (e instanceof PbsAst.ApplyExpr a) {
                 var callee = expression(a.callee());

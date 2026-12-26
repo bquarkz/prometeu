@@ -2,10 +2,34 @@ package p.studio.compiler.services;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-public record FrontendSignature(String label, List<String> parameterLabels, String documentation) {
+public record FrontendSignature(
+        String label,
+        List<String> parameterLabels,
+        String documentation,
+        Optional<FrontendDocumentationResource> resource,
+        FrontendSignatureCompatibility compatibility) {
+    public FrontendSignature(
+            String label,
+            List<String> parameterLabels,
+            String documentation,
+            Optional<FrontendDocumentationResource> resource) {
+        this(
+                label,
+                parameterLabels,
+                documentation,
+                resource,
+                FrontendSignatureCompatibility.UNKNOWN);
+    }
+
+    public FrontendSignature(String label, List<String> parameterLabels, String documentation) {
+        this(label, parameterLabels, documentation, Optional.empty());
+    }
 
     public FrontendSignature {
+        Objects.requireNonNull(resource);
+        Objects.requireNonNull(compatibility);
         label = requireText(label, "label");
         parameterLabels =
                 parameterLabels == null

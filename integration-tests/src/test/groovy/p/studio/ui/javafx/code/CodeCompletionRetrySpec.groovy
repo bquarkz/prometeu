@@ -64,7 +64,8 @@ class CodeCompletionRetrySpec extends Specification {
 					Optional.of({ request, cancelled ->
 						calls.incrementAndGet()
 						def edit = new CompletionEdit(0, 1, 'foo', 3)
-						new CompletionResult(CompletionStatus.COMPLETE, 0, 1, [
+						def status = timing == 'after capture' ? CompletionStatus.PARTIAL : CompletionStatus.COMPLETE
+						new CompletionResult(status, 0, 1, [
 							new CompletionItem('foo', 'foo', '', edit, edit)
 						])
 					} as CompletionLanguage)
@@ -108,7 +109,7 @@ class CodeCompletionRetrySpec extends Specification {
 				await {
 					fx {
 						Window.windows.any {
-							it.showing && it.scene?.root?.lookupAll('.code-completion-detail')?.any {
+							it.showing && it.scene?.root?.lookupAll('.code-completion-status')?.any {
 								it.text == 'Suggestions are temporarily unavailable'
 							}
 						}
@@ -121,7 +122,10 @@ class CodeCompletionRetrySpec extends Specification {
 					calls.get() == 1 && fx {
 						Window.windows.any { window ->
 							def list = window.showing ? window.scene?.lookup('#code-completion') : null
-							list != null && list.items.size() == 1 && list.items[0].toString().contains('label=foo')
+							list != null && list.items.size() == 1 && list.items[0].toString().contains('label=foo') &&
+									!window.scene.root.lookupAll('.code-completion-status').any {
+										it.visible
+									}
 						}
 					}
 				}

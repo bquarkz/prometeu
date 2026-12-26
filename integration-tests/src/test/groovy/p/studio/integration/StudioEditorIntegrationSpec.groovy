@@ -133,6 +133,8 @@ class StudioEditorIntegrationSpec extends Specification {
 					provider.diagnostics().map { diagnosticGate.wrap(it) }
 				}, completion: {
 					provider.completion()
+				}, signatureHelp: {
+					provider.signatureHelp()
 				}, hover: {
 					provider.hover()
 				}, declaration: {
@@ -187,6 +189,102 @@ class StudioEditorIntegrationSpec extends Specification {
 		}
 		def tab = fx { activeTab(stage) }
 		def editor = fx { tab.content.lookup('.code-editor') }
+		// Signature help follows an outer call after an unresolved nested call.
+		def signatureDraft = 'fn outer(value: int) {} fn test() { outer(); }'
+		def insertionOffset = signatureDraft.lastIndexOf('outer(') + 'outer('.length()
+		def nestedCall = 'missing()'
+		def nestedDraft = signatureDraft.substring(0, insertionOffset) + nestedCall + signatureDraft.substring(insertionOffset)
+		def nestedCaret = insertionOffset + 'missing('.length()
+		def outerCallEnd = insertionOffset + nestedCall.length()
+		fx {
+			editor.replaceText(signatureDraft)
+			stage.toFront()
+			stage.requestFocus()
+			editor.requestFocus()
+			editor.moveTo(insertionOffset)
+		}
+		await { fx { editor.focused && stage.focused } }
+		fx {
+			def consume = { KeyEvent event ->
+				event.consume()
+			} as javafx.event.EventHandler
+			editor.addEventFilter(KeyEvent.KEY_TYPED, consume)
+			try {
+				editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, '(', '(', KeyCode.UNDEFINED, false, false, false, false))
+			} finally {
+				editor.removeEventFilter(KeyEvent.KEY_TYPED, consume)
+			}
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#editor-signature-help')?.lookup('.label')?.text?.contains('outer(')
+				}
+			}
+		}
+		fx {
+			editor.insertText(insertionOffset, nestedCall)
+			editor.moveTo(nestedCaret)
+		}
+		await {
+			fx {
+				// The edit hides the popup immediately. The empty-result callback arms the return.
+				def signatureHelp = stage.scene.lookup('#code-canvas').@signatureHelp
+				editor.text == nestedDraft && editor.caretPosition == nestedCaret &&
+						!signatureHelp.@tracking && signatureHelp.@state.@pendingReturn
+			}
+		}
+		fx {
+			assert !Window.windows.any {
+				it.showing && it.scene?.lookup('#editor-signature-help') != null
+			}
+			editor.moveTo(outerCallEnd)
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#editor-signature-help')?.lookup('.label')?.text?.contains('outer(')
+				}
+			}
+		}
+		// Completion and parameter help remain visible together without covering each other.
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.SPACE, false, true, false, false))
+		}
+		await {
+			fx {
+				def completionWindow = Window.windows.find {
+					it.showing && it.scene?.lookup('#code-completion') != null
+				}
+				def signatureWindow = Window.windows.find {
+					it.showing && it.scene?.lookup('#editor-signature-help') != null
+				}
+				completionWindow != null && signatureWindow != null &&
+						(completionWindow.x + completionWindow.width <= signatureWindow.x ||
+						signatureWindow.x + signatureWindow.width <= completionWindow.x ||
+						completionWindow.y + completionWindow.height <= signatureWindow.y ||
+						signatureWindow.y + signatureWindow.height <= completionWindow.y)
+			}
+		}
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ESCAPE, false, false, false, false))
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.ESCAPE, false, false, false, false))
+		}
+		// PBS declares the dot trigger for member completion.
+		def memberDraft = 'import { Pad } from @sdk:input;\nfn main() { Pad; }\n'
+		fx {
+			editor.replaceText(memberDraft)
+			editor.moveTo(memberDraft.lastIndexOf('Pad') + 'Pad'.length())
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, '.', '.', KeyCode.UNDEFINED, false, false, false, false))
+		}
+		await {
+			fx {
+				editor.text == memberDraft.replace('Pad;', 'Pad.;') && Window.windows.any { popup ->
+					def list = popup.showing ? popup.scene?.lookup('#code-completion') : null
+					list?.items?.any { it.toString().contains('label=down') }
+				}
+			}
+		}
 		// The document differs from disk, and the caret is inside the incomplete member.
 		def completionDraft = 'import { Pad, Button } from @sdk:input;\nfn main() -> bool { return Pad.draft(Button.Right); }\n'
 		fx {
@@ -265,6 +363,35 @@ class StudioEditorIntegrationSpec extends Specification {
 			assert editor.text == completionDraft.replace('draft', 'downraft')
 			editor.undo()
 			assert editor.text == completionDraft.replace('draft', 'doraft')
+			editor.moveTo(editor.text.indexOf('doraft') + 2)
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.SPACE, false, true, false, false))
+		}
+		await {
+			fx {
+				Window.windows.any {
+					it.showing && it.scene?.lookup('#code-completion')?.items?.size() == 1
+				}
+			}
+		}
+		def beforeDeletion = fx {
+			Window.windows.find {
+				it.showing && it.scene?.lookup('#code-completion') != null
+			}.scene.lookup('#code-completion').items[0]
+		}
+		fx {
+			editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, '', '', KeyCode.BACK_SPACE, false, false, false, false))
+		}
+		await {
+			fx {
+				editor.text == completionDraft && Window.windows.any { popup ->
+					def list = popup.showing ? popup.scene?.lookup('#code-completion') : null
+					list?.items?.any {
+						!it.is(beforeDeletion) && it.toString().contains('label=down')
+					}
+				}
+			}
+		}
+		fx {
 			editor.replaceText(original)
 		}
 		assert Files.readString(source) == original
@@ -674,15 +801,15 @@ class StudioEditorIntegrationSpec extends Specification {
 			def bounds = sdkEditor.getCharacterBoundsOnScreen(offset, offset + 1).orElseThrow()
 			double sx = (bounds.minX + bounds.maxX) / 2
 			double sy = (bounds.minY + bounds.maxY) / 2
-			def local = sdkEditor.screenToLocal(sx, sy)
-			sdkEditor.fireEvent(new MouseEvent(MouseEvent.MOUSE_MOVED, local.x, local.y, sx, sy,
+			def scenePoint = sdkEditor.localToScene(sdkEditor.screenToLocal(sx, sy))
+			sdkEditor.fireEvent(new MouseEvent(MouseEvent.MOUSE_MOVED, scenePoint.x, scenePoint.y, sx, sy,
 					MouseButton.NONE, 0, false, false, false, false, false, false, false,
-					false, false, true, new PickResult(sdkEditor, local.x, local.y)))
+					false, false, true, new PickResult(sdkEditor, scenePoint.x, scenePoint.y)))
 		}
 		await {
 			fx {
 				Window.windows.any {
-					it.showing && it.scene?.lookup('#editor-hover')?.accessibleHelp?.contains('Gfx')
+					it.showing && it.scene?.lookup('#editor-hover')?.accessibleHelp?.contains('clear(color: Color)')
 				}
 			}
 		}
@@ -699,8 +826,8 @@ class StudioEditorIntegrationSpec extends Specification {
 		await {
 			fx {
 				stage.scene.lookup('#code-show-right-top')?.selected &&
-						stage.scene.lookup('#code-right-top')?.lookupAll('.label')?.any {
-							it.text?.contains('Gfx')
+						stage.scene.lookup('#code-right-top')?.lookupAll('.markdown-text')?.any {
+							it.text?.contains('clear(color: Color)')
 						}
 			}
 		}
@@ -775,16 +902,21 @@ fn project(x: float, y: float) -> Vec2 {
 			}
 		}
 		fx { editor.replaceText(original) }
-		// The real diagnostics provider reports incomplete syntax and clears it after repair.
+		// The real diagnostics provider underlines the unexpected token during partial analysis.
+		def syntaxError = 'fn broken() { clamp(1,1,1)); }'
+		def unexpectedParen = syntaxError.indexOf('));') + 1
 		fx {
 			((ToggleButton) stage.scene.lookup('#code-show-problems')).fire()
-			editor.replaceText('fn broken(')
+			editor.replaceText(syntaxError)
 		}
 		try {
 			await {
 				fx {
 					def list = (ListView) stage.scene.lookup('#code-problems-list')
-					list != null && !list.items.empty && partialState(((Label) stage.scene.lookup('#code-problems-context')).text)
+					list != null && !list.items.empty &&
+							partialState(((Label) stage.scene.lookup('#code-problems-context')).text) &&
+							editor.pseudoClassStates*.pseudoClassName.contains('diagnostics-current') &&
+							editor.getStyleOfChar(unexpectedParen).contains('code-diagnostic-error')
 				}
 			}
 		} catch (AssertionError failure) {
