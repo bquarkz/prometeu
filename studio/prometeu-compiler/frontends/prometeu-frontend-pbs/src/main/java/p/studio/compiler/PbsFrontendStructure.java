@@ -69,7 +69,7 @@ final class PbsFrontendStructure {
         return new FrontendStructureResult<>(source.status(), ranges);
     }
 
-    private static boolean hasUnpairedSurrogate(String text, Runnable check) {
+    static boolean hasUnpairedSurrogate(String text, Runnable check) {
         for (int i = 0; i < text.length(); i++) {
             check.run();
             char current = text.charAt(i);

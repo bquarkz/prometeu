@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +41,44 @@ class CompilerProjectSourceReaderTest {
     private static final int VIEWER_LIMIT = 4 * 1024 * 1024;
 
     @TempDir Path root;
+
+    @Test
+    void enumeratesDependencySymbolsWithTheSameReadOnlyIdentityUsedForOpening() throws IOException {
+        var manifest =
+                MANIFEST.replace("\"version\":\"1\"", "\"version\":\"1.0.0\",\"stdlib\":\"1\"");
+        write(
+                "prometeu.json",
+                manifest.replace(
+                        "\"manifest_version\":2",
+                        "\"manifest_version\":2,\"dependencies\":[{\"path\":\"src/lib\"}]"));
+        write(".workspace/repos/registry.json", "{}");
+        write("src/main.pbs", "fn main() {}\n");
+        write("src/lib/prometeu.json", manifest.replace("Fixture", "Library"));
+        var member = write("src/lib/src/api.pbs", "pub fn api() {}\n");
+        var helper = write("src/lib/support/helper.pbs", "fn helper() {}\n");
+        var helperRequest = new SolutionSource(DocumentRef.forPath(helper.toRealPath()).value());
+        var request = new SolutionSource(DocumentRef.forPath(member.toRealPath()).value());
+        var service = new CompilerProjectSourceReader(reference("pbs"));
+        assertTrue(
+                new CompilerProjectSolution(reference("pbs"))
+                        .scan(() -> false).occurrences().stream()
+                                .anyMatch(occurrence ->
+                                        occurrence.source().id().equals(request.sourceId())));
+        assertEquals(
+                Optional.of(Set.of(request)),
+                service.dependencyMembership(Set.of(request, helperRequest), () -> false));
+        assertEquals(Origin.PROJECT, snapshot(service, helperRequest).origin());
+        var first = service.readDependencies(() -> false);
+        assertEquals(Set.of(request), first.sources().keySet());
+        var admitted = first.sources().get(request);
+        assertEquals(Origin.STUDIO_MANAGED, admitted.snapshot().origin());
+        assertEquals(admitted.snapshot(), snapshot(service, request));
+        assertEquals("Library", admitted.coordinates().orElseThrow().owner());
+        assertTrue(admitted.snapshot().revision().isPresent());
+        write("src/lib/src/api.pbs", "pub fn updated() {}\n");
+        assertNotEquals(first, service.readDependencies(() -> false));
+        assertNotEquals(admitted.snapshot().revision(), snapshot(service, request).revision());
+    }
 
     @Test
     void opensTheSameLocalIdentityFromFilesAndCurrentSolutionAdmission() throws IOException {

@@ -150,11 +150,11 @@ final class FrontendStructureLanguages {
         if (cancelled.getAsBoolean()) throw new CancellationException();
     }
 
-    private static final class Offsets {
+    static final class Offsets {
         private final int[] byByte;
         private boolean rejected;
 
-        private Offsets(String source, BooleanSupplier cancelled) {
+        Offsets(String source, BooleanSupplier cancelled) {
             byByte = new int[source.getBytes(StandardCharsets.UTF_8).length + 1];
             Arrays.fill(byByte, -1);
             int bytes = 0;
@@ -180,7 +180,7 @@ final class FrontendStructureLanguages {
             throw new IllegalArgumentException("Invalid UTF-16 boundary");
         }
 
-        private int at(int offset) {
+        int at(int offset) {
             int value = offset >= 0 && offset < byByte.length ? byByte[offset] : -1;
             if (value < 0) rejected = true;
             return value;

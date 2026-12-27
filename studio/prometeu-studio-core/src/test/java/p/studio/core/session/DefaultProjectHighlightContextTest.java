@@ -31,6 +31,7 @@ import p.studio.api.project.ProjectGroupCoordinates;
 import p.studio.api.project.SourceRevision;
 import p.studio.api.session.ProjectDocuments.Document;
 import p.studio.api.session.ProjectHighlightFileVersion;
+import p.studio.api.session.ProjectHighlightScope;
 import p.studio.api.session.ProjectHighlightSourceRole;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.document.api.DocumentKey;
@@ -46,15 +47,41 @@ final class DefaultProjectHighlightContextTest {
             throws Exception {
         var root = Files.createDirectory(temporary.resolve("project")).toRealPath();
         var dependency = Files.createDirectory(temporary.resolve("dep"));
+        var transitive = Files.createDirectory(root.resolve("new-owner"));
+        var admittedRoots = new AtomicReference<>(List.of(dependency));
         var index =
                 Files.writeString(dependency.resolve("authoring-resources-v1.json"), "original");
         var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
         var revision = new AtomicInteger(1);
+        var dependencyReadCount = new AtomicInteger();
+        var dependencyText = new AtomicReference<>("fn before() {}");
         var listener = new AtomicReference<Runnable>();
         var observed = new CountDownLatch(1);
         var identity = UUID.randomUUID();
         ProjectSourceReader reader =
                 new ProjectSourceReader() {
+                    @Override
+                    public DependencySources readDependencies(BooleanSupplier cancelled) {
+                        dependencyReadCount.incrementAndGet();
+                        var request = new SolutionSource("library");
+                        var text = dependencyText.get();
+                        var source =
+                                new Snapshot(
+                                        "library",
+                                        "library.pbs",
+                                        Origin.STUDIO_MANAGED,
+                                        "pbs",
+                                        text,
+                                        new Format(
+                                                false, LineEndings.NONE, false, "", text.length()));
+                        return new DependencySources(
+                                true,
+                                Map.of(
+                                        request,
+                                        new DependencySource(
+                                                source, Optional.empty(), Optional.empty())));
+                    }
+
                     public AutoCloseable observeInstalled(
                             InstalledSource source, Runnable changed) {
                         if (source.sourceId().equals("resource")) {
@@ -146,7 +173,7 @@ final class DefaultProjectHighlightContextTest {
                                 solution,
                                 bundle,
                                 reader,
-                                () -> List.of(dependency))) {
+                                admittedRoots::get)) {
             assertTrue(observed.await(5, TimeUnit.SECONDS));
             var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             Optional<ProjectHighlightView> captured;
@@ -157,11 +184,40 @@ final class DefaultProjectHighlightContextTest {
                 if (captured.isEmpty()) Thread.sleep(10);
             } while (captured.isEmpty() && System.nanoTime() < deadline);
             var view = captured.orElseThrow();
+            var projectView = context.captureProject(() -> false).orElseThrow();
+            assertNull(projectView.target());
+            assertNull(projectView.targetSource());
+            assertTrue(projectView.scopeComplete(ProjectHighlightScope.PROJECT));
+            assertFalse(projectView.scopeComplete(ProjectHighlightScope.SDK));
+            assertEquals(
+                    ProjectHighlightScope.SDK,
+                    projectView.sourceScope(
+                            projectView.sources().stream()
+                                    .filter(source -> source.origin().equals("CORE"))
+                                    .findFirst()
+                                    .orElseThrow()));
+            assertTrue(context.isCurrentOnDisk(projectView, () -> false));
             assertEquals("doc 1", view.installedResources().getFirst().text());
             assertTrue(context.isCurrentOnDisk(view, () -> false));
             assertEquals("original", view.dependencyIndices().getFirst().text());
             Files.writeString(index, "changed");
             assertFalse(context.isCurrentOnDisk(view, () -> false));
+            var reads = dependencyReadCount.get();
+            var local =
+                    context.captureProject(Set.of(ProjectHighlightScope.PROJECT), () -> false)
+                            .orElseThrow();
+            assertTrue(local.sources().isEmpty());
+            assertTrue(local.scopeComplete(ProjectHighlightScope.PROJECT));
+            assertFalse(local.scopeComplete(ProjectHighlightScope.DEPENDENCIES));
+            dependencyText.set("fn after() {}");
+            assertTrue(context.isCurrentOnDisk(local, () -> false));
+            assertEquals(reads, dependencyReadCount.get());
+            assertFalse(context.isCurrentOnDisk(projectView, () -> false));
+            assertEquals(reads + 1, dependencyReadCount.get());
+            assertTrue(context.isCurrentOnDisk(local, () -> false));
+            admittedRoots.set(List.of(dependency, transitive));
+            assertFalse(context.isCurrentOnDisk(local, () -> false));
+            assertEquals(reads + 1, dependencyReadCount.get());
             revision.set(2);
             assertFalse(context.isCurrentOnDisk(view, () -> false));
             listener.get().run();
@@ -247,7 +303,9 @@ final class DefaultProjectHighlightContextTest {
                                     id,
                                     installed
                                             ? ProjectSourceReader.Origin.CORE
-                                            : ProjectSourceReader.Origin.PROJECT,
+                                            : id.equals("project-unique")
+                                                    ? ProjectSourceReader.Origin.STUDIO_MANAGED
+                                                    : ProjectSourceReader.Origin.PROJECT,
                                     "pbs",
                                     "",
                                     new ProjectSourceReader.Format(
@@ -302,6 +360,19 @@ final class DefaultProjectHighlightContextTest {
                                             source -> source.sourceId().orElseThrow(),
                                             source -> source));
             assertEquals(omitSource ? 4 : 6, moduleSources.size());
+            var projectOnly =
+                    context.captureProject(Set.of(ProjectHighlightScope.PROJECT), () -> false)
+                            .orElseThrow();
+            var managedProjectSource =
+                    projectOnly.sources().stream()
+                            .filter(item ->
+                                    item.sourceId().equals(Optional.of("local:project-unique")))
+                            .findFirst()
+                            .orElseThrow();
+            assertTrue(managedProjectSource.readOnly());
+            assertEquals(
+                    ProjectHighlightScope.PROJECT, projectOnly.sourceScope(managedProjectSource));
+            assertTrue(managedProjectSource.fileVersion().isPresent());
             assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("local:project-duplicate")));
             assertFalse(view.moduleSurfaceConfirmed(moduleSources.get("installed-duplicate")));
             assertTrue(view.moduleSurfaceConfirmed(moduleSources.get("local:project-unique")));
@@ -578,6 +649,16 @@ final class DefaultProjectHighlightContextTest {
                 assertFalse(first.availability().projectComplete());
                 assertTrue(first.availability().missingSources().contains("other.pbs"));
                 assertTrue(first.availability().missingSources().contains("main.pbs"));
+                var global = context.captureProject(() -> false).orElseThrow();
+                assertNull(global.target());
+                assertNull(global.targetSource());
+                assertEquals(
+                        Optional.of(editor.snapshot()),
+                        global.sources().stream()
+                                .filter(item -> item.sourceId().equals(Optional.of("main.pbs")))
+                                .findFirst()
+                                .orElseThrow()
+                                .openDocument());
                 assertEquals("main", first.targetSource().text());
                 assertEquals("game", first.targetSource().moduleProject());
                 assertEquals(ProjectHighlightSourceRole.SOURCE, first.targetSource().role());

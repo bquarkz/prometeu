@@ -38,6 +38,37 @@ public interface ProjectSourceReader extends AutoCloseable {
         return java.util.Map.copyOf(result);
     }
 
+    /** Reads locally admitted solution members without resolving dependency precedence. */
+    default java.util.Map<SolutionSource, Result> readProjectMembers(
+            java.util.Collection<SolutionSource> members, BooleanSupplier cancelled) {
+        var result = new java.util.LinkedHashMap<SolutionSource, Result>();
+        for (var member : members) result.put(member, read(member, cancelled));
+        return java.util.Map.copyOf(result);
+    }
+
+    /** Resolves dependency ownership for local members whose roots overlap. */
+    default Optional<java.util.Set<SolutionSource>> dependencyMembership(
+            java.util.Set<SolutionSource> candidates, BooleanSupplier cancelled) {
+        return Optional.empty();
+    }
+
+    /** Reads the admitted compiler dependencies together on a worker. */
+    default DependencySources readDependencies(BooleanSupplier cancelled) {
+        return new DependencySources(false, java.util.Map.of());
+    }
+
+    record DependencySource(
+            Snapshot snapshot,
+            Optional<ProjectGroupCoordinates> coordinates,
+            Optional<ProjectSolution.SourceRole> role) {}
+
+    record DependencySources(
+            boolean complete, java.util.Map<SolutionSource, DependencySource> sources) {
+        public DependencySources {
+            sources = java.util.Map.copyOf(sources);
+        }
+    }
+
     /** Opens text with optional presentation prepared on the same worker. */
     default Prepared readPrepared(Request request, BooleanSupplier cancelled) {
         return new Prepared(read(request, cancelled), Optional.empty());

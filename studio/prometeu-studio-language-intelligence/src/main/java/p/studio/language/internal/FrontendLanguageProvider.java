@@ -168,6 +168,20 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         return signatureHelp.map(FrontendSignatureHelpLanguage::new);
     }
 
+    private Optional<p.studio.language.api.ProjectSymbolsLanguage> projectSymbols =
+            Optional.empty();
+
+    public FrontendLanguageProvider withProjectSymbols(
+            Optional<p.studio.compiler.services.FrontendProjectSymbolsProvider> provider) {
+        projectSymbols = provider.map(FrontendProjectSymbolsLanguage::new);
+        return this;
+    }
+
+    @Override
+    public Optional<p.studio.language.api.ProjectSymbolsLanguage> projectSymbols() {
+        return projectSymbols;
+    }
+
     private Optional<p.studio.language.api.CallHierarchyLanguage> callHierarchy = Optional.empty();
 
     public FrontendLanguageProvider withCallHierarchy(

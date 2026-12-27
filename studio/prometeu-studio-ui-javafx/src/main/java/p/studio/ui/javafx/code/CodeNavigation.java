@@ -35,6 +35,7 @@ import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.project.SourceRevision;
 import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
+import p.studio.api.session.ProjectHighlightContext;
 import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.language.api.DeclarationTarget;
@@ -520,6 +521,7 @@ final class CodeNavigation {
         boolean choosing;
         boolean verifyConsultation;
         boolean capturedVisit;
+        boolean projectVisit;
         boolean fromInspector;
         boolean rebased;
         ReferenceRequest referenceOwner;
@@ -1019,14 +1021,72 @@ final class CodeNavigation {
         return new DefinitionResult(DefinitionStatus.FOUND, List.of(target));
     }
 
+    void visitProjectSymbol(
+            DefinitionTarget target,
+            ProjectHighlightSource source,
+            ProjectHighlightContext context,
+            ProjectHighlightView view,
+            BooleanSupplier contextCurrent) {
+        visitCaptured(
+                target,
+                new DefinitionQuery() {
+                    @Override
+                    public boolean current() {
+                        return contextCurrent.getAsBoolean() && context.isCurrent(view);
+                    }
+
+                    @Override
+                    public boolean currentAfterOpening(
+                            String sourceId, ProjectDocuments.Document opened) {
+                        return contextCurrent.getAsBoolean()
+                                && target.id().equals(sourceId)
+                                && context.isCurrentAfterOpening(view, source, opened);
+                    }
+
+                    @Override
+                    public boolean accepts(String sourceId, ProjectSourceReader.Snapshot opened) {
+                        return target.id().equals(sourceId)
+                                && acceptsProjectSymbolSource(source, opened);
+                    }
+
+                    @Override
+                    public CompletionStage<DefinitionResult> resolve(
+                            Position position, BooleanSupplier cancelled) {
+                        return CompletableFuture.completedFuture(
+                                !cancelled.getAsBoolean()
+                                                && context.isCurrentOnDisk(view, cancelled)
+                                                && !cancelled.getAsBoolean()
+                                        ? new DefinitionResult(
+                                                DefinitionStatus.FOUND, List.of(target))
+                                        : new DefinitionResult(DefinitionStatus.STALE));
+                    }
+                },
+                true);
+    }
+
+    static boolean acceptsProjectSymbolSource(
+            ProjectHighlightSource source, ProjectSourceReader.Snapshot opened) {
+        return source.sourceId().filter(opened.id()::equals).isPresent()
+                && source.origin().equals(opened.origin().name())
+                && (source.revision().isPresent()
+                        ? source.revision().equals(opened.revision())
+                        : source.fileVersion().isPresent());
+    }
+
     private void visitCaptured(DefinitionTarget target, DefinitionQuery query) {
+        visitCaptured(target, query, false);
+    }
+
+    private void visitCaptured(
+            DefinitionTarget target, DefinitionQuery query, boolean projectVisit) {
         cancel();
         if (!visible
                 || executor == null
-                || !readOnlyHistoryAllowed.getAsBoolean()
+                || (!projectVisit && !readOnlyHistoryAllowed.getAsBoolean())
                 || !query.current()) return;
         var next = new Pending(active.get(), null, null);
         next.capturedVisit = true;
+        next.projectVisit = projectVisit;
         next.verifyConsultation = true;
         next.operation = query;
         resolve(next, cancelled -> query.resolve(target.start(), cancelled));
@@ -1350,10 +1410,15 @@ final class CodeNavigation {
                 && !request.cancelled
                 && visible
                 && (allowed.getAsBoolean()
+                        || request.projectVisit
                         || request.capturedVisit && readOnlyHistoryAllowed.getAsBoolean())
                 && validOperation
                 && validHistory
-                && active.get() == request.origin
+                && (active.get() == request.origin
+                        || request.projectVisit
+                                && request.origin == null
+                                && opened != null
+                                && active.get() == opened)
                 && (request.origin == null
                         || Objects.equals(request.revision, request.origin.navigationRevision())
                                 && request.context == request.origin.navigationContext());

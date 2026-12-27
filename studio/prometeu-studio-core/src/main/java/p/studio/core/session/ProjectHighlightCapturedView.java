@@ -2,9 +2,13 @@ package p.studio.core.session;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import p.studio.api.project.ProjectSourceReader;
 import p.studio.api.session.ProjectAnalysisInputs;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightAvailability;
+import p.studio.api.session.ProjectHighlightScope;
 import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
 import p.vfs.api.VfsSnapshot;
@@ -22,6 +26,12 @@ record ProjectHighlightCapturedView(
         java.util.Optional<ProjectAnalysisInputs> projectInputs,
         ProjectHighlightAvailability availability,
         ProjectHighlightModuleInventory moduleInventory,
+        boolean sdkSourcesComplete,
+        Set<ProjectHighlightScope> scopes,
+        Optional<ProjectSourceReader.DependencySources> dependencySources,
+        Set<ProjectHighlightSource> dependencyMembers,
+        Set<ProjectSourceReader.SolutionSource> ownershipCandidates,
+        Optional<Set<ProjectSourceReader.SolutionSource>> ownedByDependencies,
         List<ProjectDocuments.Document> documents,
         Map<String, VfsSnapshot> versions,
         long lifecycle,
@@ -33,12 +43,40 @@ record ProjectHighlightCapturedView(
     }
 
     @Override
+    public ProjectHighlightScope sourceScope(ProjectHighlightSource source) {
+        return dependencyMembers.contains(source)
+                ? ProjectHighlightScope.DEPENDENCIES
+                : ProjectHighlightView.scopeOf(source);
+    }
+
+    @Override
+    public boolean scopeComplete(ProjectHighlightScope scope) {
+        if (target == null && !scopes.contains(scope)) return false;
+        return switch (scope) {
+            case PROJECT ->
+                    availability.projectComplete()
+                            && moduleInventory.solutionEnumerated()
+                            && dependencySnapshot.admittedRoots().isPresent()
+                            && ownedByDependencies.isPresent();
+            case DEPENDENCIES ->
+                    dependencySources
+                            .filter(ProjectSourceReader.DependencySources::complete)
+                            .isPresent();
+            case SDK -> sdkSourcesComplete;
+        };
+    }
+
+    @Override
     public boolean dependencyIndicesAvailable() {
         return dependencySnapshot.available();
     }
 
     ProjectHighlightCapturedView {
         sources = List.copyOf(sources);
+        scopes = Set.copyOf(scopes);
+        dependencyMembers = Set.copyOf(dependencyMembers);
+        ownershipCandidates = Set.copyOf(ownershipCandidates);
+        ownedByDependencies = ownedByDependencies.map(Set::copyOf);
         installedResources = List.copyOf(installedResources);
         dependencyIndices = List.copyOf(dependencyIndices);
         documents = List.copyOf(documents);

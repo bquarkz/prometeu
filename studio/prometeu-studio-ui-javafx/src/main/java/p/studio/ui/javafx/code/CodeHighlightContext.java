@@ -205,7 +205,7 @@ final class CodeHighlightContext implements AutoCloseable {
                         });
     }
 
-    private static HighlightSource source(ProjectHighlightSource source) {
+    static HighlightSource source(ProjectHighlightSource source) {
         return new HighlightSource(
                 source.path(),
                 source.text(),

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import p.studio.api.project.SourceRevision;
@@ -27,12 +28,14 @@ final class DependencyIndexInventory implements AutoCloseable {
     private final Supplier<List<Path>> admittedRoots;
     private final CatalogVfs vfs = new CatalogVfs(this::load);
     private Map<Path, Path> roots = Map.of();
-    private List<Path> admitted = List.of();
+    private Optional<List<Path>> admitted = Optional.empty();
 
     record Snapshot(
-            boolean available, List<Path> roots, List<ProjectHighlightDependencyIndex> indices) {
-        static Snapshot unavailable() {
-            return new Snapshot(false, List.of(), List.of());
+            boolean available,
+            Optional<List<Path>> admittedRoots,
+            List<ProjectHighlightDependencyIndex> indices) {
+        List<Path> roots() {
+            return admittedRoots.orElse(List.of());
         }
     }
 
@@ -43,10 +46,9 @@ final class DependencyIndexInventory implements AutoCloseable {
     private Map<Path, CatalogVfsSource> load() throws IOException {
         var members = new LinkedHashMap<Path, CatalogVfsSource>();
         var next = new LinkedHashMap<Path, Path>();
-        var unique = new java.util.HashSet<Path>();
-        for (var candidate : admittedRoots.get()) {
-            var root = candidate.toAbsolutePath().normalize();
-            if (!unique.add(root)) continue;
+        admitted = currentRoots();
+        if (admitted.isEmpty()) throw new IOException("Dependency roots unavailable");
+        for (var root : admitted.orElseThrow()) {
             try (var ignored = open(root)) {
             } catch (NoSuchFileException absent) {
                 continue;
@@ -71,7 +73,6 @@ final class DependencyIndexInventory implements AutoCloseable {
                     });
         }
         roots = Map.copyOf(next);
-        admitted = unique.stream().sorted().toList();
         return members;
     }
 
@@ -91,6 +92,24 @@ final class DependencyIndexInventory implements AutoCloseable {
                             new SourceRevision(read.entry().id(), read.entry().revision())));
         }
         return new Snapshot(true, admitted, List.copyOf(result));
+    }
+
+    synchronized Snapshot unavailableSnapshot() {
+        return new Snapshot(false, admitted, List.of());
+    }
+
+    /** Reads the admission graph without inspecting any dependency source or resource files. */
+    Optional<List<Path>> currentRoots() {
+        try {
+            return Optional.of(
+                    admittedRoots.get().stream()
+                            .map(path -> path.toAbsolutePath().normalize())
+                            .distinct()
+                            .sorted()
+                            .toList());
+        } catch (RuntimeException unavailable) {
+            return Optional.empty();
+        }
     }
 
     synchronized boolean isCurrent(Snapshot captured) {

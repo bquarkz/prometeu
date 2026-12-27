@@ -2,14 +2,20 @@ package p.studio.app.compiler;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import p.studio.api.project.ProjectDependencyRoots;
 import p.studio.api.project.ProjectReference;
+import p.studio.api.project.ProjectSolution;
 import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.project.SourceRevision;
 import p.studio.compiler.models.ProjectOrganization.DocumentRef;
 import p.studio.compiler.models.ProjectOrganization.SourceLocation;
 import p.studio.compiler.workspaces.ProjectSourceQuery;
@@ -154,31 +160,104 @@ public final class CompilerProjectSourceReader
         } catch (RuntimeException unavailable) {
             return new Problem(Issue.UNAVAILABLE);
         }
-        if (admission.state() == ProjectSourceQuery.State.UNAVAILABLE) {
-            return new Problem(Issue.UNAVAILABLE);
-        }
+        var dependency = readDependency(source, cancelled, checkCancelled);
+        if (dependency.isPresent()) return dependency.orElseThrow();
         if (member.isEmpty()) {
-            return readDependency(source, cancelled, checkCancelled);
+            return new Problem(
+                    admission.state() == ProjectSourceQuery.State.UNAVAILABLE
+                            ? Issue.UNAVAILABLE
+                            : Issue.NOT_ADMITTED);
         }
-        final var path = member.orElseThrow();
-        final var staticLanguage = staticLanguage(path.toString());
-        final var languageId =
+        return readLocalMember(admission, member.orElseThrow(), cancelled);
+    }
+
+    @Override
+    public java.util.Map<SolutionSource, Result> readProjectMembers(
+            java.util.Collection<SolutionSource> members, BooleanSupplier cancelled) {
+        var check = CompilerProjectBundledSources.cancellationCheck(cancelled);
+        var result = new LinkedHashMap<SolutionSource, Result>();
+        try {
+            var admission = ProjectSourceQuery.inspectAll(project.rootPath(), check);
+            var locations = admittedLocations(admission, check);
+            for (var request : members) {
+                check.run();
+                var path = locations.get(request);
+                result.put(
+                        request,
+                        path == null || admission.observation().isEmpty()
+                                ? new Problem(Issue.NOT_ADMITTED)
+                                : readLocalMember(admission, path, cancelled));
+            }
+        } catch (CancellationException cancellation) {
+            throw cancellation;
+        } catch (RuntimeException unavailable) {
+            for (var request : members) result.put(request, new Problem(Issue.UNAVAILABLE));
+        }
+        return java.util.Map.copyOf(result);
+    }
+
+    private Result readLocalMember(
+            ProjectSourceQuery.Result admission, Path path, BooleanSupplier cancelled) {
+        var staticLanguage = staticLanguage(path.toString());
+        var languageId =
                 staticLanguage == null
                         ? admission.observation().orElseThrow().languageId()
                         : staticLanguage;
         return files.readAdmitted(path, languageId, cancelled);
     }
 
-    private Result readDependency(
+    private static java.util.Map<SolutionSource, Path> admittedLocations(
+            ProjectSourceQuery.Result admission, Runnable check) {
+        var locations = new java.util.HashMap<SolutionSource, Path>();
+        for (var target : admission.targets()) {
+            for (var file : target.files()) {
+                check.run();
+                var path = file.location().canonicalPath();
+                locations.put(new SolutionSource(DocumentRef.forPath(path).value()), path);
+            }
+        }
+        return locations;
+    }
+
+    @Override
+    public Optional<java.util.Set<SolutionSource>> dependencyMembership(
+            java.util.Set<SolutionSource> candidates, BooleanSupplier cancelled) {
+        if (candidates.isEmpty()) return Optional.of(java.util.Set.of());
+        var check = CompilerProjectBundledSources.cancellationCheck(cancelled);
+        var result = new HashSet<SolutionSource>();
+        try {
+            var layout = ProjectDependencyRoots.layoutForProject(project.rootPath());
+            for (var dependency : layout.dependencies()) {
+                check.run();
+                if (candidates.stream()
+                        .noneMatch(
+                                candidate -> Path.of(candidate.sourceId()).startsWith(dependency)))
+                    continue;
+                var admission = ProjectSourceQuery.inspectAll(dependency, check);
+                if (admission.state() != ProjectSourceQuery.State.COMPLETE) return Optional.empty();
+                for (var member : admittedLocations(admission, check).keySet())
+                    if (candidates.contains(member)) result.add(member);
+            }
+            return Optional.of(java.util.Set.copyOf(result));
+        } catch (CancellationException cancellation) {
+            throw cancellation;
+        } catch (RuntimeException unavailable) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<Result> readDependency(
             SolutionSource source, BooleanSupplier cancelled, Runnable checkCancelled) {
         try {
-            final var layout =
-                    p.studio.api.project.ProjectDependencyRoots.layoutForProject(
-                            project.rootPath());
-            for (final var dependency : layout.dependencies()) {
+            var candidate = Path.of(source.sourceId());
+            if (!candidate.isAbsolute() || !candidate.equals(candidate.normalize()))
+                return Optional.empty();
+            var layout = ProjectDependencyRoots.layoutForProject(project.rootPath());
+            for (var dependency : layout.dependencies()) {
                 checkCancelled.run();
-                final var admission = ProjectSourceQuery.inspectAll(dependency, checkCancelled);
-                final var match =
+                if (!candidate.startsWith(dependency)) continue;
+                var admission = ProjectSourceQuery.inspectAll(dependency, checkCancelled);
+                var match =
                         findAdmitted(
                                 admission,
                                 location ->
@@ -186,34 +265,105 @@ public final class CompilerProjectSourceReader
                                                 .value()
                                                 .equals(source.sourceId()),
                                 checkCancelled);
-                if (match.isEmpty() || admission.observation().isEmpty()) continue;
-                final var path = match.orElseThrow();
-                if (!path.startsWith(project.rootPath()) || path.equals(project.rootPath()))
-                    continue;
-                final var result =
-                        new ProjectSourceFileReader(dependency)
-                                .readAdmitted(
-                                        path,
-                                        admission.observation().orElseThrow().languageId(),
-                                        cancelled);
-                if (result instanceof Snapshot snapshot) {
-                    final var relative = displayPath(project.rootPath().relativize(path));
-                    return new Snapshot(
-                            snapshot.id(),
-                            relative,
-                            Origin.STUDIO_MANAGED,
-                            snapshot.languageId(),
-                            snapshot.text(),
-                            snapshot.format());
+                if (match.isPresent() && admission.observation().isPresent()) {
+                    return Optional.of(
+                            readDependencyMember(
+                                    new ProjectSourceFileReader(dependency),
+                                    match.orElseThrow(),
+                                    admission.observation().orElseThrow().languageId(),
+                                    cancelled));
                 }
-                return result;
             }
-            return new Problem(Issue.NOT_ADMITTED);
+            return Optional.empty();
         } catch (CancellationException cancellation) {
             throw cancellation;
         } catch (RuntimeException unavailable) {
-            return new Problem(Issue.UNAVAILABLE);
+            return Optional.empty();
         }
+    }
+
+    @Override
+    public DependencySources readDependencies(BooleanSupplier cancelled) {
+        var check = CompilerProjectBundledSources.cancellationCheck(cancelled);
+        var sources = new LinkedHashMap<SolutionSource, DependencySource>();
+        var conflicts = new HashSet<SolutionSource>();
+        boolean complete = true;
+        try {
+            check.run();
+            var layout = ProjectDependencyRoots.layoutForProject(project.rootPath());
+            for (var dependency : layout.dependencies()) {
+                check.run();
+                var admission = ProjectSourceQuery.inspectAll(dependency, check);
+                var scan =
+                        new CompilerProjectSolution(dependency, dependency.toString())
+                                .project(admission, check);
+                complete &=
+                        scan.state() == ProjectSolution.State.COMPLETE
+                                && scan.organizationFailure().isEmpty();
+                var reader = new ProjectSourceFileReader(dependency);
+                var groups = new java.util.HashMap<String, ProjectSolution.Group>();
+                for (var group : scan.groups()) groups.put(group.id(), group);
+                if (scan.occurrences().isEmpty()) continue;
+                var language = admission.observation().orElseThrow().languageId();
+                for (var occurrence : scan.occurrences()) {
+                    check.run();
+                    var source = occurrence.source();
+                    var request = new SolutionSource(source.id());
+                    var path = Path.of(source.id());
+                    var read = readDependencyMember(reader, path, language, cancelled);
+                    if (!(read instanceof Snapshot snapshot)) {
+                        complete = false;
+                        continue;
+                    }
+                    var roles =
+                            occurrence.participations().stream()
+                                    .flatMap(participation -> participation.role().stream())
+                                    .distinct()
+                                    .toList();
+                    var item =
+                            new DependencySource(
+                                    snapshot,
+                                    occurrence
+                                            .groupId()
+                                            .map(groups::get)
+                                            .flatMap(ProjectSolution.Group::coordinates),
+                                    roles.size() == 1
+                                            ? Optional.of(roles.getFirst())
+                                            : Optional.empty());
+                    var previous = sources.putIfAbsent(request, item);
+                    if (previous != null && !previous.equals(item)) conflicts.add(request);
+                }
+            }
+        } catch (CancellationException cancelledScan) {
+            throw cancelledScan;
+        } catch (RuntimeException unavailable) {
+            complete = false;
+        }
+        conflicts.forEach(sources::remove);
+        return new DependencySources(complete && conflicts.isEmpty(), sources);
+    }
+
+    private Result readDependencyMember(
+            ProjectSourceFileReader reader, Path path, String language, BooleanSupplier cancelled) {
+        var staticLanguage = staticLanguage(path.toString());
+        var result =
+                reader.readAdmitted(
+                        path, staticLanguage == null ? language : staticLanguage, cancelled);
+        if (!(result instanceof Snapshot snapshot)) return result;
+        var display =
+                path.startsWith(project.rootPath()) ? project.rootPath().relativize(path) : path;
+        var revision =
+                UUID.nameUUIDFromBytes(
+                        (snapshot.id() + "\0" + snapshot.format().sha256())
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return new Snapshot(
+                snapshot.id(),
+                displayPath(display),
+                Origin.STUDIO_MANAGED,
+                snapshot.languageId(),
+                snapshot.text(),
+                snapshot.format(),
+                Optional.of(new SourceRevision(revision, 0)));
     }
 
     private Result readInstalled(

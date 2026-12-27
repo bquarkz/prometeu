@@ -1,6 +1,7 @@
 package p.studio.api.session;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /** Session-scoped source context for background highlighting. */
@@ -8,6 +9,17 @@ public interface ProjectHighlightContext extends AutoCloseable {
     /** Captures a coherent view on a worker, or empty when unavailable or cancelled. */
     Optional<ProjectHighlightView> capture(
             ProjectDocuments.Document target, BooleanSupplier cancelled);
+
+    /** Captures the current project inventory and overlays without an editor target. */
+    default Optional<ProjectHighlightView> captureProject(BooleanSupplier cancelled) {
+        return Optional.empty();
+    }
+
+    /** Captures the selected source origins without an editor target. */
+    default Optional<ProjectHighlightView> captureProject(
+            Set<ProjectHighlightScope> scopes, BooleanSupplier cancelled) {
+        return captureProject(cancelled);
+    }
 
     /** Captures an installed read-only source identified by its real reader request. */
     default Optional<ProjectHighlightView> captureInstalled(

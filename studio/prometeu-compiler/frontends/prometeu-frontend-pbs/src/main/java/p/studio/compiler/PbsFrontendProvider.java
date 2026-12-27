@@ -129,6 +129,12 @@ public final class PbsFrontendProvider implements FrontendProvider {
     }
 
     @Override
+    public Optional<p.studio.compiler.services.FrontendProjectSymbolsProvider>
+            projectSymbolsProvider() {
+        return Optional.of(new PbsFrontendProjectSymbolsProvider());
+    }
+
+    @Override
     public Optional<FrontendCallHierarchyProvider> callHierarchyProvider() {
         return Optional.of(new PbsFrontendCallHierarchyProvider());
     }

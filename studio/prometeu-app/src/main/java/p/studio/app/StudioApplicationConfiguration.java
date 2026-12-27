@@ -510,7 +510,8 @@ public class StudioApplicationConfiguration {
                                         provider.foldingProvider(),
                                         provider.structuralSelectionProvider(),
                                         provider.documentLinksProvider(),
-                                        provider.callHierarchyProvider()))
+                                        provider.callHierarchyProvider(),
+                                        provider.projectSymbolsProvider()))
                         .toList());
     }
 

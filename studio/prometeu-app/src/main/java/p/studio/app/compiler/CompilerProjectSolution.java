@@ -1,5 +1,6 @@
 package p.studio.app.compiler;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -23,10 +24,16 @@ import p.studio.compiler.workspaces.ProjectSourceQuery;
 
 /** Projects compiler admission and frontend organization into Studio navigation metadata. */
 public final class CompilerProjectSolution implements ProjectSolution {
-    private final ProjectReference project;
+    private final Path projectRoot;
+    private final String fallbackName;
 
     public CompilerProjectSolution(ProjectReference project) {
-        this.project = Objects.requireNonNull(project);
+        this(project.rootPath(), project.name());
+    }
+
+    CompilerProjectSolution(Path projectRoot, String fallbackName) {
+        this.projectRoot = Objects.requireNonNull(projectRoot);
+        this.fallbackName = Objects.requireNonNull(fallbackName);
     }
 
     @Override
@@ -37,7 +44,10 @@ public final class CompilerProjectSolution implements ProjectSolution {
                         throw new CancellationException();
                     }
                 };
-        final var query = ProjectSourceQuery.inspectAll(project.rootPath(), checkCancelled);
+        return project(ProjectSourceQuery.inspectAll(projectRoot, checkCancelled), checkCancelled);
+    }
+
+    Snapshot project(ProjectSourceQuery.Result query, Runnable checkCancelled) {
         final var observation = query.observation();
         final var targets = new ArrayList<Target>();
         final var inventories = new ArrayList<ProjectOrganization.Inventory>();
@@ -142,7 +152,7 @@ public final class CompilerProjectSolution implements ProjectSolution {
         checkCancelled.run();
         return new Snapshot(
                 observation.map(ProjectSourceQuery.Observation::id),
-                observation.map(ProjectSourceQuery.Observation::projectName).orElse(project.name()),
+                observation.map(ProjectSourceQuery.Observation::projectName).orElse(fallbackName),
                 state(query.state()),
                 targets,
                 projection.groups(),

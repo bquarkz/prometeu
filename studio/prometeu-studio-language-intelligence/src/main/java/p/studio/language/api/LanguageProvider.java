@@ -44,6 +44,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<ProjectSymbolsLanguage> projectSymbols() {
+        return Optional.empty();
+    }
+
     default Optional<CallHierarchyLanguage> callHierarchy() {
         return Optional.empty();
     }

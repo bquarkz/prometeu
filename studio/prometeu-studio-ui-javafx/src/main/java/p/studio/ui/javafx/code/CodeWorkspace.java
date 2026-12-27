@@ -98,6 +98,9 @@ public final class CodeWorkspace extends BorderPane {
             new KeyCodeCombination(
                     KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
 
+    private static final KeyCombination PROJECT_SYMBOLS =
+            new KeyCodeCombination(KeyCode.T, KeyCombination.SHORTCUT_DOWN);
+
     enum State {
         EMPTY("empty"),
         LOADING("loading"),
@@ -118,10 +121,12 @@ public final class CodeWorkspace extends BorderPane {
     private final BorderPane editorColumn = new BorderPane();
     private final CodeDocuments canvas;
     private final CodeDocumentSymbols documentSymbols;
+    private final CodeProjectSymbols projectSymbols;
 
     public void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
         canvas.setLanguageCatalog(catalog);
         documentSymbols.catalog(catalog);
+        projectSymbols.catalog(catalog);
     }
 
     private final DebugInspectionView debugInspection;
@@ -280,6 +285,8 @@ public final class CodeWorkspace extends BorderPane {
                         });
         documentSymbols = new CodeDocumentSymbols(appearance, canvas);
         appearance.onClose(documentSymbols::close);
+        projectSymbols = new CodeProjectSymbols(canvas.navigation());
+        appearance.onClose(projectSymbols::close);
         backDocument.disableProperty().bind(canvas.navigation().canBackProperty().not());
         backDocument.setOnAction(event -> canvas.navigation().back());
         forwardDocument.disableProperty().bind(canvas.navigation().canForwardProperty().not());
@@ -1092,6 +1099,10 @@ public final class CodeWorkspace extends BorderPane {
         documentSymbols.open(pickerOwner, pickerAppearance);
     }
 
+    private void openProjectSymbols() {
+        projectSymbols.open(pickerOwner, pickerAppearance);
+    }
+
     private void configureStructureMenu() {
         structure.setId("code-structure-menu");
         structure.getStyleClass().add("studio-command-menu");
@@ -1102,12 +1113,22 @@ public final class CodeWorkspace extends BorderPane {
                 null,
                 CodeIcon.SOLUTION,
                 false);
-        structure.disableProperty().bind(canvas.canStructureProperty().not());
+        structure
+                .disableProperty()
+                .bind(canvas.canStructureProperty().or(projectSymbols.availableProperty()).not());
+        var goToLine = structureItem("goToLine", canvas::goToLine);
+        var fileSymbols = structureItem("fileSymbols", this::openFileSymbols);
+        var links = structureItem("documentLinks", canvas::showDocumentLinks, DOCUMENT_LINKS);
+        var hierarchy = structureItem("callHierarchy", canvas::showCallHierarchy);
+        var project = structureItem("projectSymbols", this::openProjectSymbols, PROJECT_SYMBOLS);
+        project.disableProperty().bind(projectSymbols.availableProperty().not());
         var expandSelection =
                 structureItem("expandSelection", canvas::expandSelection, EXPAND_SELECTION);
         var shrinkSelection =
                 structureItem("shrinkSelection", canvas::shrinkSelection, SHRINK_SELECTION);
         shrinkSelection.disableProperty().bind(canvas.canShrinkSelectionProperty().not());
+        var fileItems = List.of(goToLine, fileSymbols, links, hierarchy, expandSelection);
+        fileItems.forEach(item -> item.disableProperty().bind(canvas.canStructureProperty().not()));
         var foldCurrent = structureItem("foldCurrent", () -> canvas.foldCurrent(true));
         var unfoldCurrent = structureItem("unfoldCurrent", () -> canvas.foldCurrent(false));
         var foldAll = structureItem("foldAll", () -> canvas.foldAll(true));
@@ -1119,10 +1140,11 @@ public final class CodeWorkspace extends BorderPane {
         structure
                 .getItems()
                 .setAll(
-                        structureItem("goToLine", canvas::goToLine),
-                        structureItem("fileSymbols", this::openFileSymbols),
-                        structureItem("documentLinks", canvas::showDocumentLinks, DOCUMENT_LINKS),
-                        structureItem("callHierarchy", canvas::showCallHierarchy),
+                        goToLine,
+                        fileSymbols,
+                        project,
+                        links,
+                        hierarchy,
                         new javafx.scene.control.SeparatorMenuItem(),
                         foldCurrent,
                         unfoldCurrent,
@@ -1134,6 +1156,8 @@ public final class CodeWorkspace extends BorderPane {
         appearance.onClose(() -> {
             structure.disableProperty().unbind();
             shrinkSelection.disableProperty().unbind();
+            project.disableProperty().unbind();
+            fileItems.forEach(item -> item.disableProperty().unbind());
             List.of(foldCurrent, unfoldCurrent, foldAll, unfoldAll)
                     .forEach(item -> item.disableProperty().unbind());
             structure.getItems().clear();
@@ -1702,6 +1726,11 @@ public final class CodeWorkspace extends BorderPane {
             event.consume();
             return;
         }
+        if (PROJECT_SYMBOLS.match(event) && projectSymbols.availableProperty().get()) {
+            openProjectSymbols();
+            event.consume();
+            return;
+        }
         if (DOCUMENT_LINKS.match(event) && canvas.canStructureProperty().get()) {
             canvas.showDocumentLinks();
             event.consume();
@@ -1860,6 +1889,7 @@ public final class CodeWorkspace extends BorderPane {
         documentation.configure(executor);
         canvas.configureLanguagePresentation(executor);
         documentSymbols.configure(executor);
+        projectSymbols.configure(executor);
         syncLanguageVisibility();
     }
 
@@ -1868,7 +1898,9 @@ public final class CodeWorkspace extends BorderPane {
     }
 
     public void syncLanguageVisibility() {
-        canvas.setLanguageVisible(codeSelected.getAsBoolean() && !isDisabled());
+        boolean visible = codeSelected.getAsBoolean() && !isDisabled();
+        canvas.setLanguageVisible(visible);
+        projectSymbols.visible(visible);
     }
 
     public void configureEditorZoom(CodeEditorState initial, Consumer<CodeEditorState> changed) {
@@ -2178,6 +2210,7 @@ public final class CodeWorkspace extends BorderPane {
     public void configureHighlightContext(p.studio.api.session.ProjectHighlightContext context) {
         canvas.configureHighlightContext(context);
         documentSymbols.context(context);
+        projectSymbols.context(context);
     }
 
     public void configureWorkspaceEdits(ProjectDocuments documents, Consumer<Boolean> fence) {

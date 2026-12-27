@@ -34,6 +34,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private Map<String, p.vfs.api.VfsSnapshot> inventoryVersions;
     private ProjectBundledSources.Snapshot inventoryCatalogue;
     private boolean inventoryIncomplete;
+    private boolean inventorySdkSourcesComplete;
     private ProjectHighlightAvailability inventoryAvailability;
     private ProjectHighlightModuleInventory inventoryModules;
     private Map<String, ProjectHighlightSource> missingProjectSources;
@@ -111,16 +112,31 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         });
     }
 
+    private void publishDependencyInputs(DependencyIndexInventory.Snapshot next) {
+        boolean notify;
+        synchronized (this) {
+            var previous = dependencySnapshot;
+            if (closed || Objects.equals(previous, next)) return;
+            dependencySnapshot = next;
+            notify = previous != null;
+            if (notify) dependencyGeneration++;
+        }
+        if (notify)
+            listeners.forEach(listener -> {
+                try {
+                    listener.run();
+                } catch (RuntimeException ignored) {
+                }
+            });
+    }
+
     private void refresh() {
         try {
             var next = dependencyIndices.capture();
-            var previous = dependencySnapshot;
-            if (previous != null && !previous.equals(next)) sourcesChanged();
-            dependencySnapshot = next;
+            publishDependencyInputs(next);
         } catch (java.io.IOException | RuntimeException unavailable) {
-            var next = DependencyIndexInventory.Snapshot.unavailable();
-            if (dependencySnapshot != null && !dependencySnapshot.equals(next)) sourcesChanged();
-            dependencySnapshot = next;
+            var next = dependencyIndices.unavailableSnapshot();
+            publishDependencyInputs(next);
         }
         long before;
         synchronized (this) {
@@ -174,6 +190,15 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 families.put(family.name(), false);
             var groups = new HashMap<String, ProjectSolution.Group>();
             for (var group : scan.groups()) groups.put(group.id(), group);
+            var projectReads =
+                    reader.readProjectMembers(
+                            scan.occurrences().stream()
+                                    .map(occurrence ->
+                                            new ProjectSourceReader.SolutionSource(
+                                                    occurrence.source().id()))
+                                    .distinct()
+                                    .toList(),
+                            () -> closed);
             for (var occurrence : scan.occurrences()) {
                 var source = occurrence.source();
                 var request = new ProjectSourceReader.SolutionSource(source.id());
@@ -202,7 +227,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     }
                 }
                 try {
-                    var read = reader.read(request, () -> closed);
+                    var read = projectReads.get(request);
                     if (!(read instanceof ProjectSourceReader.Snapshot snapshot))
                         throw new IllegalStateException();
                     if (snapshot.origin() == ProjectSourceReader.Origin.PROJECT) {
@@ -307,6 +332,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 }
             }
             boolean incomplete = false;
+            var completeSourceFamilies = EnumSet.noneOf(ProjectBundledSources.Family.class);
             boolean installedSourcesComplete = true;
             boolean installedDegraded =
                     versions.containsKey("installed") && versions.get("installed").degraded();
@@ -370,6 +396,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                         }
                     }
                 installedSourcesComplete &= !familyIncomplete;
+                if (!familyIncomplete) completeSourceFamilies.add(root.family());
                 for (var module : root.modules()) {
                     for (var resource : module.resources()) {
                         var read = installedReads.get(resource.id());
@@ -405,6 +432,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     new ProjectHighlightModuleInventory(
                             solutionEnumerated, enumeratedFamilies, expectedSurfaces);
             incomplete |= !availability.complete() || !solutionEnumerated;
+            boolean sdkSourcesComplete =
+                    completeSourceFamilies.size() == ProjectBundledSources.Family.values().length;
             boolean different;
             if (!versions.equals(documents.highlightSourceSnapshots())) return;
             synchronized (this) {
@@ -413,6 +442,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                         !sources.equals(inventory)
                                 || !installedResources.equals(inventoryResources)
                                 || !catalogue.equals(inventoryCatalogue)
+                                || sdkSourcesComplete != inventorySdkSourcesComplete
                                 || !availability.equals(inventoryAvailability)
                                 || !moduleInventory.equals(inventoryModules)
                                 || !missingMetadata.equals(missingProjectSources);
@@ -423,6 +453,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                         new ProjectHighlightBackingInventory(inventory, Map.copyOf(versions));
                 inventoryCatalogue = catalogue;
                 inventoryIncomplete = incomplete;
+                inventorySdkSourcesComplete = sdkSourcesComplete;
                 inventoryAvailability = availability;
                 inventoryModules = moduleInventory;
                 missingProjectSources = Map.copyOf(missingMetadata);
@@ -523,7 +554,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     @Override
     public Optional<ProjectHighlightView> capture(
             ProjectDocuments.Document target, BooleanSupplier cancelled) {
-        return captureSource(target, null, cancelled);
+        return captureSource(Objects.requireNonNull(target), null, null, cancelled);
     }
 
     @Override
@@ -531,13 +562,26 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             ProjectSourceReader.Request request, BooleanSupplier cancelled) {
         Objects.requireNonNull(request);
         if (!(request instanceof ProjectSourceReader.InstalledSource)) return Optional.empty();
-        return captureSource(null, request, cancelled);
+        return captureSource(null, request, null, cancelled);
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> captureProject(BooleanSupplier cancelled) {
+        return captureProject(EnumSet.allOf(ProjectHighlightScope.class), cancelled);
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> captureProject(
+            Set<ProjectHighlightScope> scopes, BooleanSupplier cancelled) {
+        return captureSource(null, null, Set.copyOf(scopes), cancelled);
     }
 
     private Optional<ProjectHighlightView> captureSource(
             ProjectDocuments.Document target,
             ProjectSourceReader.Request installed,
+            Set<ProjectHighlightScope> scopes,
             BooleanSupplier cancelled) {
+        boolean projectWide = scopes != null;
         long version;
         Map<String, ProjectHighlightSource> base;
         Map<String, p.vfs.api.VfsSnapshot> versions;
@@ -564,11 +608,16 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         var stamps = documents.highlightDocumentStamps();
         var open = documents.highlightDocuments();
         if (target != null && !open.contains(target)) return Optional.empty();
-        var sources = new LinkedHashMap<>(base);
+        var sources = new LinkedHashMap<String, ProjectHighlightSource>();
+        base.forEach((key, source) -> {
+            if (!projectWide || scopes.contains(ProjectHighlightView.scopeOf(source))) {
+                sources.put(key, source);
+            }
+        });
         var projectVersion = versions.get("project");
         if (projectVersion != null) {
             sources.replaceAll((key, source) -> {
-                if (!source.origin().equals("PROJECT")
+                if (ProjectHighlightView.scopeOf(source) != ProjectHighlightScope.PROJECT
                         || !source.path().startsWith(project.rootPath())) return source;
                 var entry =
                         projectVersion.entries().get(project.rootPath().relativize(source.path()));
@@ -597,6 +646,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             var key = key(origin.get(), document.sourceId());
             var old = sources.get(key);
             if (old == null) old = missingMetadata.get(key);
+            if (old != null && projectWide && !scopes.contains(ProjectHighlightView.scopeOf(old)))
+                continue;
             if (old != null)
                 sources.put(
                         key,
@@ -616,14 +667,62 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 old.fileVersion(),
                                 Optional.of(document)));
         }
-        ProjectHighlightSource targetSource;
+        var ownershipCandidates = new HashSet<ProjectSourceReader.SolutionSource>();
+        if (projectWide && scopes.contains(ProjectHighlightScope.PROJECT)) {
+            for (var source : sources.values()) {
+                if (source.request().orElse(null)
+                                instanceof ProjectSourceReader.SolutionSource request
+                        && dependencyView.roots().stream().anyMatch(source.path()::startsWith)) {
+                    ownershipCandidates.add(request);
+                }
+            }
+        }
+        var ownedByDependencies =
+                ownershipCandidates.isEmpty()
+                        ? Optional.of(Set.<ProjectSourceReader.SolutionSource>of())
+                        : reader.dependencyMembership(ownershipCandidates, cancelled);
+        var excluded = ownedByDependencies.orElse(ownershipCandidates);
+        sources.values()
+                .removeIf(source ->
+                        source.request().orElse(null)
+                                        instanceof ProjectSourceReader.SolutionSource request
+                                && excluded.contains(request));
+        ProjectSourceReader.DependencySources dependencySources = null;
+        var dependencyMembers = new HashSet<ProjectHighlightSource>();
+        if (projectWide && scopes.contains(ProjectHighlightScope.DEPENDENCIES)) {
+            dependencySources = reader.readDependencies(cancelled);
+            for (var entry : dependencySources.sources().entrySet()) {
+                if (cancelled.getAsBoolean()) return Optional.empty();
+                var dependency = entry.getValue();
+                var source =
+                        convert(
+                                dependency.snapshot(),
+                                dependency
+                                        .coordinates()
+                                        .map(ProjectGroupCoordinates::owner)
+                                        .orElse(null),
+                                dependency
+                                        .coordinates()
+                                        .map(ProjectGroupCoordinates::segments)
+                                        .orElse(List.of()),
+                                dependency
+                                        .role()
+                                        .map(role ->
+                                                ProjectHighlightSourceRole.valueOf(role.name()))
+                                        .orElse(ProjectHighlightSourceRole.UNKNOWN),
+                                entry.getKey());
+                dependencyMembers.add(source);
+                sources.put("dependency\0" + entry.getKey().sourceId(), source);
+            }
+        }
+        ProjectHighlightSource targetSource = null;
         if (target != null) {
             var origin = documents.highlightOrigin(target);
             targetSource =
                     origin.isEmpty() || target.sourceId() == null
                             ? null
                             : sources.get(key(origin.get(), target.sourceId()));
-        } else {
+        } else if (installed != null) {
             var matches =
                     sources.values().stream()
                             .filter(source ->
@@ -654,8 +753,9 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             if (closed
                     || cancelled.getAsBoolean()
                     || generation != version
-                    || targetSource == null
-                    || !Objects.equals(dependencyView, dependencySnapshot)) return Optional.empty();
+                    || (!projectWide && targetSource == null)
+                    || !dependencyInputsCurrent(projectWide, scopes, dependencyView))
+                return Optional.empty();
             var captured =
                     new ProjectHighlightCapturedView(
                             this,
@@ -664,18 +764,36 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                             target,
                             targetSource,
                             List.copyOf(sources.values()),
-                            inventoryResources,
+                            projectWide ? List.of() : inventoryResources,
                             dependencyView.indices(),
                             dependencyView,
-                            projectInputs(versions),
+                            projectWide ? Optional.empty() : projectInputs(versions),
                             availability,
                             moduleInventory,
+                            inventorySdkSourcesComplete,
+                            projectWide ? scopes : Set.of(),
+                            Optional.ofNullable(dependencySources),
+                            dependencyMembers,
+                            ownershipCandidates,
+                            ownedByDependencies,
                             open,
                             versions,
                             lifecycle,
                             stamps);
             return Optional.of(captured);
         }
+    }
+
+    private boolean dependencyInputsCurrent(
+            boolean projectWide,
+            Set<ProjectHighlightScope> scopes,
+            DependencyIndexInventory.Snapshot captured) {
+        var current = dependencySnapshot;
+        return projectWide
+                ? !scopes.contains(ProjectHighlightScope.PROJECT)
+                        || current != null
+                                && current.admittedRoots().equals(captured.admittedRoots())
+                : Objects.equals(captured, current);
     }
 
     private synchronized Optional<ProjectAnalysisInputs> projectInputs(
@@ -754,7 +872,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         if (!(view instanceof ProjectHighlightCapturedView v) || v.owner() != this) return false;
         if (closed
                 || v.generation() != generation
-                || !Objects.equals(v.dependencySnapshot(), dependencySnapshot)) return false;
+                || !dependencyInputsCurrent(v.target() == null, v.scopes(), v.dependencySnapshot()))
+            return false;
         if (v.lifecycle() != documents.highlightLifecycle()
                 || !v.documentStamps().equals(documents.highlightDocumentStamps())
                 || !v.versions().equals(documents.highlightSourceSnapshots())
@@ -776,16 +895,44 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             return false;
         }
         if (!(view instanceof ProjectHighlightCapturedView captured)
-                || !dependencyIndices.isCurrent(captured.dependencySnapshot())) return false;
-        var ids =
-                captured.installedResources().stream()
-                        .map(ProjectHighlightResource::sourceId)
-                        .toList();
-        var refreshed = reader.readInstalledBatch(ids, cancelled);
+                || captured.owner() != this
+                || (captured.target() != null
+                        && !dependencyIndices.isCurrent(captured.dependencySnapshot())))
+            return false;
+        if (captured.scopes().contains(ProjectHighlightScope.PROJECT)
+                && !dependencyIndices
+                        .currentRoots()
+                        .equals(captured.dependencySnapshot().admittedRoots())) return false;
+        if (!captured.ownershipCandidates().isEmpty()
+                && !captured.ownedByDependencies()
+                        .equals(
+                                reader.dependencyMembership(
+                                        captured.ownershipCandidates(), cancelled))) return false;
+        if (captured.dependencySources().isPresent()
+                && !captured.dependencySources()
+                        .orElseThrow()
+                        .equals(reader.readDependencies(cancelled))) return false;
+        var installedVersions = new LinkedHashMap<String, SourceRevision>();
         for (var resource : captured.installedResources()) {
-            var value = refreshed.get(resource.sourceId());
-            if (!(value instanceof ProjectSourceReader.Snapshot snapshot)
-                    || !snapshot.revision().equals(Optional.of(resource.revision()))) return false;
+            installedVersions.put(resource.sourceId(), resource.revision());
+        }
+        if (captured.target() == null && captured.scopes().contains(ProjectHighlightScope.SDK)) {
+            for (var source : captured.sources()) {
+                if (source.request().orElse(null)
+                                instanceof ProjectSourceReader.InstalledSource installed
+                        && source.revision().isPresent()) {
+                    installedVersions.put(installed.sourceId(), source.revision().orElseThrow());
+                }
+            }
+        }
+        if (!installedVersions.isEmpty()) {
+            var refreshed = reader.readInstalledBatch(installedVersions.keySet(), cancelled);
+            for (var expected : installedVersions.entrySet()) {
+                var value = refreshed.get(expected.getKey());
+                if (!(value instanceof ProjectSourceReader.Snapshot snapshot)
+                        || !snapshot.revision().equals(Optional.of(expected.getValue())))
+                    return false;
+            }
         }
         return !cancelled.getAsBoolean() && isCurrent(view);
     }
@@ -800,7 +947,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         if (!(view instanceof ProjectHighlightCapturedView v)
                 || v.owner() != this
                 || closed
-                || dependencyGeneration != v.dependencyGeneration()) return false;
+                || dependencyGeneration != v.dependencyGeneration()
+                || v.target() == null) return false;
         long lifecycle = documents.highlightLifecycle();
         if (lifecycle != v.lifecycle()
                 || (lifecycle & 1) != 0
@@ -904,7 +1052,9 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 || !opened.bound()
                 || !opened.available()
                 || !sameDisplayText(source.text(), opened.text())
-                || v.sources().stream().noneMatch(source::equals)) return false;
+                || v.sources().stream().noneMatch(source::equals)
+                || !dependencyInputsCurrent(v.target() == null, v.scopes(), v.dependencySnapshot()))
+            return false;
         long lifecycle = documents.highlightLifecycle();
         if (lifecycle != v.lifecycle() + 2
                 || generation != v.generation() + 1

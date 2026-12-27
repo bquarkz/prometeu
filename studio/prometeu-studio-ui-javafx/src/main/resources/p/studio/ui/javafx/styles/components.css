@@ -1026,7 +1026,8 @@
     -fx-text-fill: -studio-on-accent;
 }
 .code-navigation .tree-cell:filled:selected .code-file-name { -fx-text-fill: -studio-on-accent; }
-.code-document-symbols-tree .code-document-symbol-chip {
+.code-document-symbols-tree .code-document-symbol-chip,
+.code-project-symbols-list .code-document-symbol-chip {
     -fx-background-color: -studio-surface;
     -fx-border-color: -studio-border;
     -fx-background-radius: 3;
@@ -1034,10 +1035,15 @@
     -fx-padding: .12em .38em;
     -fx-font-size: .82em;
 }
-.code-document-symbols-tree .code-document-symbol-kind { -fx-text-fill: -studio-code-keyword; }
+.code-document-symbols-tree .code-document-symbol-kind,
+.code-project-symbols-list .code-document-symbol-kind { -fx-text-fill: -studio-code-keyword; }
 .code-document-symbols-tree .code-document-symbol-mut { -fx-text-fill: -studio-code-number; }
-.code-document-symbols-tree .code-document-symbol-declaration { -fx-text-fill: -studio-text; }
-.code-document-symbols-tree .tree-cell:filled:selected .code-document-symbol-declaration {
+.code-document-symbols-tree .code-document-symbol-declaration,
+.code-project-symbols-list .code-document-symbol-declaration { -fx-text-fill: -studio-text; }
+.code-project-symbols-list .code-project-symbol-source { -fx-text-fill: -studio-muted; }
+.code-document-symbols-tree .tree-cell:filled:selected .code-document-symbol-declaration,
+.code-project-symbols-list .list-cell:filled:selected .code-document-symbol-declaration,
+.code-project-symbols-list .list-cell:filled:selected .code-project-symbol-source {
     -fx-text-fill: -studio-on-accent;
 }
 

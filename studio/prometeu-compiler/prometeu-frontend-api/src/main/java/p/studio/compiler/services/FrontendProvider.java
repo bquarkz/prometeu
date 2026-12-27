@@ -108,6 +108,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendProjectSymbolsProvider> projectSymbolsProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendCallHierarchyProvider> callHierarchyProvider() {
         return Optional.empty();
     }

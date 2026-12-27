@@ -8,11 +8,29 @@ import java.util.Optional;
  * A session-owned immutable analysis view. Implementations retain its validation token privately.
  */
 public interface ProjectHighlightView {
+    /** Null for a project-wide capture. */
     ProjectDocuments.Document target();
 
+    /** Null for a project-wide capture. */
     ProjectHighlightSource targetSource();
 
     List<ProjectHighlightSource> sources();
+
+    default ProjectHighlightScope sourceScope(ProjectHighlightSource source) {
+        return scopeOf(source);
+    }
+
+    static ProjectHighlightScope scopeOf(ProjectHighlightSource source) {
+        return switch (source.origin()) {
+            case "SDK", "CORE" -> ProjectHighlightScope.SDK;
+            default -> ProjectHighlightScope.PROJECT;
+        };
+    }
+
+    /** Whether all admitted sources for this scope were enumerated and read. */
+    default boolean scopeComplete(ProjectHighlightScope scope) {
+        return false;
+    }
 
     /** Whether the source is the only enumerated module surface at its coordinates. */
     default boolean moduleSurfaceConfirmed(ProjectHighlightSource source) {
