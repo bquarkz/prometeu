@@ -1,8 +1,9 @@
 import { Animator, AnimationError, PlaybackState } from @core:animation;
-import { Sprite } from @core:sprite;
 import { math } from @sdk:math;
-import { GameObject } from @core:scene/arena;
-import { Behaviour, BehaviourRef } from @core:scene/arena; import { Updatable } from @core:scene;
+import { GameObject, SpriteRenderer } from @core:scene/arena;
+import { Vec2 } from @core:math;
+import { Log } from @sdk:log;
+import { Behaviour, BehaviourRef } from @core:scene/arena; import { Updatable, Preparable, Cleanable } from @core:scene;
 
 [Behaviour(name="Motor2D")]
 rom Motor2DDef {}
@@ -19,20 +20,57 @@ rom PulseToolDef {
 [Behaviour(name="RobotActor")]
 rom RobotActorDef {
     [Field(initial=4, min=0, label_en="Input buffer (ticks)", label_pt_BR="Janela de entrada (ticks)")]
-    inputBufferTicks: int
+    inputBufferTicks: int;
+    [BehaviourRef(target="SpriteRenderer")] renderer: int;
+    [BehaviourRef(target="EquipmentRackActor")] rack: int;
 }
 [Behaviour(name="DroneActor")]
-rom DroneActorDef {}
+rom DroneActorDef {
+    [BehaviourRef(target="SpriteRenderer")] renderer: int;
+    [BehaviourRef(target="EquipmentRackActor")] rack: int;
+    [Field(initial=0, min=0)] route: int;
+}
 [Behaviour(name="BeaconActor")]
-rom BeaconActorDef {}
+rom BeaconActorDef { [BehaviourRef(target="SpriteRenderer")] renderer: int; }
 [Behaviour(name="ExitActor")]
-rom ExitActorDef {}
+rom ExitActorDef { [BehaviourRef(target="SpriteRenderer")] renderer: int; }
 
 declare struct RobotActor with Behaviour(pub owner: GameObject, pub settings: RobotActorDef, pub mut value: optional Robot,
-    pub player: PlayerController, pub mut active: bool, pub mut pressed: bool) {
+    pub player: PlayerController, pub mut renderer: optional SpriteRenderer, pub mut rack: optional EquipmentRackActor, pub mut prepared: bool, pub mut active: bool, pub mut pressed: bool) {
     ctor attach(owner: GameObject, settings: RobotActorDef) {
         this.owner = owner; this.settings = settings; this.value = none; this.player = new PlayerController();
-        this.active = true; this.pressed = false;
+        this.renderer = none; this.rack = none; this.prepared = false; this.active = true; this.pressed = false;
+    }
+    fn present() { if let robot = this.value { if let renderer = this.renderer {
+        align_visual(renderer, this.owner, 0, 0);
+        let image = robot.visual.animator.sprite(); write_visual(renderer, image.glyph_id, image.bank_id);
+        robot.tool.present();
+    } } }
+}
+fn prepare_robot(actor: RobotActor) -> result<AnimationError> bool {
+    if let rack = actor.rack {
+        actor.value = some(make_robot(actor.owner, actor.settings, new RackBounds(position_x(rack.owner), position_y(rack.owner)))!);
+        return ok(true);
+    }
+    return ok(false);
+}
+fn prepare_robot_safely(actor: RobotActor) -> result<AnimationError> {
+    let prepared = handle prepare_robot(actor) { _ -> { ok(false) } };
+    actor.prepared = prepared;
+    return ok(());
+}
+implements Preparable for RobotActor using actor {
+    fn prepare() -> int {
+        prepare_robot_safely(actor);
+        return if actor.prepared { 0 } else { 2 };
+    }
+}
+implements Cleanable for RobotActor using actor {
+    fn cleanup(reached: int) -> int {
+        let status = 0;
+        if let robot = actor.value { status = robot.tool.renderer.release(); }
+        actor.value = none; actor.prepared = false; actor.active = true; actor.pressed = false;
+        return status;
     }
 }
 implements Updatable for RobotActor using actor {
@@ -41,21 +79,68 @@ implements Updatable for RobotActor using actor {
         if actor.active { if let robot = actor.value { actor.pressed = robot.move(actor.player); } }
     }
 }
-declare struct DroneActor with Behaviour(pub owner: GameObject, pub mut value: optional Drone, pub mut active: bool) {
-    ctor attach(owner: GameObject, settings: DroneActorDef) { this.owner = owner; this.value = none; this.active = true; }
+declare struct DroneActor with Behaviour(pub owner: GameObject, pub settings: DroneActorDef, pub mut value: optional Drone, pub mut renderer: optional SpriteRenderer, pub mut rack: optional EquipmentRackActor, pub mut prepared: bool, pub mut active: bool) {
+    ctor attach(owner: GameObject, settings: DroneActorDef) { this.owner = owner; this.settings = settings; this.value = none; this.renderer = none; this.rack = none; this.prepared = false; this.active = true; }
+    fn present() { if let drone = this.value { if let renderer = this.renderer {
+        align_visual(renderer, this.owner, 0, 0);
+        let image = drone.animator.sprite(); write_visual(renderer, image.glyph_id, image.bank_id);
+    } } }
+}
+fn prepare_drone(actor: DroneActor) -> result<AnimationError> bool {
+    if let rack = actor.rack {
+        let second = actor.settings.route == 1;
+        let node = if second { 4 } else { 0 };
+        let heading = if second { -1 } else { 1 };
+        let drone = make_drone(drone_seed(second), node, heading, new RackBounds(position_x(rack.owner), position_y(rack.owner)), actor.owner)!;
+        drone.origin_x = position_x(actor.owner); drone.origin_y = position_y(actor.owner);
+        if second { drone.animator.advance(5)!; }
+        actor.value = some(drone);
+        return ok(true);
+    }
+    return ok(false);
+}
+fn prepare_drone_safely(actor: DroneActor) -> result<AnimationError> {
+    let prepared = handle prepare_drone(actor) { _ -> { ok(false) } };
+    actor.prepared = prepared;
+    return ok(());
+}
+implements Preparable for DroneActor using actor {
+    fn prepare() -> int {
+        prepare_drone_safely(actor);
+        return if actor.prepared { 0 } else { 2 };
+    }
+}
+implements Cleanable for DroneActor using actor {
+    fn cleanup(reached: int) -> int { actor.value = none; return 0; }
 }
 implements Updatable for DroneActor using actor {
     fn update() { if actor.active { if let drone = actor.value { drone.move(drone.controller); } } }
 }
-declare struct BeaconActor with Behaviour(pub owner: GameObject, pub mut value: optional Beacon) {
-    ctor attach(owner: GameObject, settings: BeaconActorDef) { this.owner = owner; this.value = none; }
+declare struct BeaconActor with Behaviour(pub owner: GameObject, pub mut value: optional Beacon, pub mut renderer: optional SpriteRenderer) {
+    ctor attach(owner: GameObject, settings: BeaconActorDef) { this.owner = owner; this.value = none; this.renderer = none; }
+    fn present() { if let renderer = this.renderer {
+        let lit = this.is_lit();
+        write_visual(renderer, if lit { glyph_beacon_on() } else { glyph_beacon_off() }, 0);
+    } }
     fn is_lit() -> bool {
         if let beacon = this.value { return beacon.lit; }
         return false;
     }
 }
-declare struct ExitActor with Behaviour(pub owner: GameObject) {
-    ctor attach(owner: GameObject, settings: ExitActorDef) { this.owner = owner; }
+implements Preparable for BeaconActor using actor {
+    fn prepare() -> int {
+        actor.value = some(new Beacon(actor.owner, position_x(actor.owner), position_y(actor.owner), false));
+        return 0;
+    }
+}
+implements Cleanable for BeaconActor using actor {
+    fn cleanup(reached: int) -> int { actor.value = none; return 0; }
+}
+declare struct ExitActor with Behaviour(pub owner: GameObject, pub mut renderer: optional SpriteRenderer) {
+    ctor attach(owner: GameObject, settings: ExitActorDef) { this.owner = owner; this.renderer = none; }
+    fn present(open: bool) { if let renderer = this.renderer {
+        write_visual(renderer, if open { glyph_exit_open() } else { glyph_exit_closed() }, 0);
+    } }
 }
 
 [Doc(markdown = """
@@ -65,8 +150,8 @@ declare struct LocomotionVisual(
 
 
     pub animator: Animator) {
-    fn advance(spatial: Spatial2D, moving: bool) -> result<AnimationError> {
-        let clip = body_clip(spatial.facing_x, spatial.facing_y, moving);
+    fn advance(motor: Motor2D, moving: bool) -> result<AnimationError> {
+        let clip = body_clip(motor.facing_x, motor.facing_y, moving);
         if clip != this.animator.active_clip() { this.animator.play(clip)!; }
         this.animator.advance(1)!;
         return ok(());
@@ -78,12 +163,13 @@ Dispara um pulso na direção do robô e aceita o próximo comando perto do fim 
 """)]
 declare struct PulseTool(pub owner: GameObject, pub animator: Animator, duration: int, input_buffer_ticks: int,
     pub mut active: bool, pub mut remaining: int, pub mut pending: bool,
-    pub mut direction_x: int, pub mut direction_y: int, pub mut starts: int) {
+    pub mut direction_x: int, pub mut direction_y: int, pub mut starts: int, pub renderer: SpriteRenderer) {
     fn cancel() -> void {
+        this.renderer.active_write(false);
         this.active = false; this.remaining = 0; this.pending = false;
         this.animator.stop();
     }
-    fn request(pressed: bool, spatial: Spatial2D) -> result<AnimationError> bool {
+    fn request(pressed: bool, motor: Motor2D) -> result<AnimationError> bool {
         // Animator is authoritative for completion. remaining is only the input
         // window, derived from the authored clip duration and decremented with advance.
         if this.active && this.animator.state() == PlaybackState.Finished { this.active = false; }
@@ -92,12 +178,20 @@ declare struct PulseTool(pub owner: GameObject, pub animator: Animator, duration
             return ok(false);
         }
         if !pressed && !this.pending { return ok(false); }
-        this.pending = false; this.direction_x = spatial.facing_x; this.direction_y = spatial.facing_y;
+        this.pending = false; this.direction_x = motor.facing_x; this.direction_y = motor.facing_y;
         this.animator.play("pulse")!;
         this.active = true; this.remaining = this.duration;
         // Bounded diagnostic count: it never controls gameplay or grows without limit.
         this.starts = (this.starts + 1) % 1000000;
         return ok(true);
+    }
+    fn present() -> void {
+        this.renderer.active_write(this.active);
+        if this.active {
+            align_visual(this.renderer, this.owner, this.direction_x * 20, this.direction_y * 20);
+            let image = this.animator.sprite();
+            write_visual(this.renderer, image.glyph_id, image.bank_id);
+        }
     }
     fn advance() -> result<AnimationError> {
         if this.active {
@@ -108,37 +202,52 @@ declare struct PulseTool(pub owner: GameObject, pub animator: Animator, duration
     }
 }
 
-declare struct Robot(pub object: GameObject, pub spatial: Spatial2D, pub motor: Motor2D,
+declare struct Robot(pub object: GameObject, pub motor: Motor2D,
     pub visual: LocomotionVisual, pub tool: PulseTool) {
     fn move(source: Controller) -> bool {
-        let command = source.intent(this.spatial.pixel_x(), this.spatial.pixel_y());
+        let command = source.intent(pixel_x(this.object), pixel_y(this.object));
         this.motor.move(command.move_x, command.move_y);
         return command.pulse;
     }
     fn reset() -> result<AnimationError> {
-        this.spatial.reset(HOME_X, HOME_Y); this.motor.moving = false;
+        this.motor.moving = false; this.motor.facing_x = 0; this.motor.facing_y = 1;
         this.tool.cancel(); this.tool.starts = 0;
         this.visual.animator.play("idle_s")!;
         return ok(());
     }
 }
 
-declare struct Drone(pub spatial: Spatial2D, pub motor: Motor2D,
+declare struct Drone(pub object: GameObject, pub motor: Motor2D,
     pub animator: Animator, pub controller: PatrolController, pub mut origin_x: int, pub mut origin_y: int) {
     fn move(source: Controller) -> void {
-        let command = source.intent(this.spatial.pixel_x(), this.spatial.pixel_y());
+        let command = source.intent(pixel_x(this.object), pixel_y(this.object));
         this.motor.move(command.move_x, command.move_y);
     }
 }
 
-declare struct Beacon(pub spatial: Spatial2D, pub off: Sprite, pub on: Sprite,
+declare struct Beacon(pub object: GameObject,
     pub mut origin_x: int, pub mut origin_y: int, pub mut lit: bool) {
     fn receive(robot: Robot) -> void {
         if this.lit { return; }
-        let dx = this.spatial.pixel_x() - robot.spatial.pixel_x();
-        let dy = this.spatial.pixel_y() - robot.spatial.pixel_y();
+        let dx = pixel_x(this.object) - pixel_x(robot.object);
+        let dy = pixel_y(this.object) - pixel_y(robot.object);
         let forward = dx * robot.tool.direction_x + dy * robot.tool.direction_y;
         let across = math.abs(dx * robot.tool.direction_y - dy * robot.tool.direction_x);
         if forward > 0 && dx * dx + dy * dy <= 56 * 56 && across <= 24 { this.lit = true; }
     }
+}
+
+// Presentation is owned by each actor; the game coordinator calls these after
+// interactions so reset, contacts and animation are visible in the same frame.
+fn write_visual(renderer: SpriteRenderer, glyph: int, bank: int) -> void {
+    if renderer.set_image(glyph, 0, bank) != 0 {
+        let _logged = Log.event(4, "beacon.sprite.failed", "beacon", "Sprite image update failed");
+    }
+}
+
+// The game displays the integer pixel containing its fractional world position.
+fn align_visual(renderer: SpriteRenderer, owner: GameObject, dx: int, dy: int) -> void {
+    let position = owner.transform.world_position();
+    renderer.offset_write(new Vec2(((pixel_x(owner) + dx) as float) - position.x,
+        ((pixel_y(owner) + dy) as float) - position.y));
 }

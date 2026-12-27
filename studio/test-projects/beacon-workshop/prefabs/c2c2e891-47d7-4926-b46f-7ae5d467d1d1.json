@@ -1,8 +1,30 @@
 {
-  "name" : "Terminal",
-  "gameObjects" : [ {
-    "id" : "terminal",
-    "name" : "Terminal",
-    "behaviours" : [ "BeaconActor" ]
-  } ]
+  "name": "Terminal",
+  "gameObjects": [
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "behaviours": [
+        "BeaconActor",
+        "SpriteRenderer"
+      ],
+      "behaviourProperties": {
+        "BeaconActor": {
+          "renderer": "terminal"
+        },
+        "SpriteRenderer": {
+          "layer": 1,
+          "priority": 1,
+          "tile": {
+            "bank": "baec0001-2026-4000-8000-000000000001",
+            "member": "beacon_off"
+          },
+          "palette": {
+            "bank": "baec0001-2026-4000-8000-000000000001",
+            "member": "original:workshop"
+          }
+        }
+      }
+    }
+  ]
 }

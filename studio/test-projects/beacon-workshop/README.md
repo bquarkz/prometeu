@@ -29,18 +29,21 @@ own Scene instance; it does not use a global room singleton.
 state. The robot's input buffer is configured on its `RobotActor` component.
 The beacon components retain separate activation state. `MapActor` binds the
 room tilemap, and `CameraActor` configures the camera; their GameObjects are
-visible in the Scene hierarchy. The director resolves contacts, pulses, victory
-and restart after actor movement. Its draw step emits the actors and overlay.
+visible in the Scene hierarchy. The director coordinates contacts, pulses, victory and restart after actor movement.
+A presentation behaviour asks the actors to update their renderers after those interactions,
+and a separate HUD behaviour draws the overlay.
 Each beacon is an instance of the Terminal prefab. Its
 `BeaconIndicatorUI` reads the linked `BeaconActor` and updates its linked
 `GlyphUI` during the UI update.
 
-Scene transforms set the initial position of the robot, drones, beacons and
-exit. Restart selects a new seeded arrangement for the beacons and resets the
+Scene transforms set the positions of the robot, drones, beacons and exit and are
+the authoritative positions during Play. Their authored SpriteRenderers also make
+them visible in the Scene View. Animation changes their renderer images at runtime;
+the temporary pulse uses a runtime-owned renderer. Restart selects a new seeded arrangement for the beacons and resets the
 patrol routes. The equipment rack is a single 64×256 sprite drawn by a
 `SpriteRenderer` on the rack GameObject. Its transform sets the world position
-and shared collision bounds. The director updates the renderer's offset from the
-camera without moving that transform. Positions, collision rules and the patrol graph are game-local;
+and shared collision bounds. The compositor applies the camera to all world sprites.
+Positions, collision rules and the patrol graph are game-local;
 they are not general-purpose physics. The source is under `src/game`.
 
 ## Assets

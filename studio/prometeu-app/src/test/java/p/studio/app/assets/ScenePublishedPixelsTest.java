@@ -40,19 +40,28 @@ class ScenePublishedPixelsTest {
         try (var packer = Packer.bootstrap(new ObjectMapper(), ignored -> {})) {
             var layouts = new PackerGlyphBankLayouts(packer.workspaceService(), new ObjectMapper());
             var layout = layouts.resolve(project, uuid);
-            var projected = ProjectGlyphBanks.layoutPixels(layout, "equipment_rack", 0);
-            var original =
-                    ImageIO.read(project.resolve("assets/workshop/equipment_rack.png").toFile());
-            assertEquals(original.getWidth(), projected.width());
-            assertEquals(original.getHeight(), projected.height());
-            var pixels = projected.argb();
-            for (int y = 0; y < projected.height(); y++)
-                for (int x = 0; x < projected.width(); x++) {
-                    int expected = original.getRGB(x, y);
-                    int actual = pixels[y * projected.width() + x];
-                    if ((expected >>> 24) == 0) assertEquals(0, actual >>> 24);
-                    else assertEquals(expected, actual, "pixel " + x + "," + y);
-                }
+            for (var member :
+                    List.of(
+                            "robot_s_idle",
+                            "drone_0",
+                            "beacon_off",
+                            "exit_closed",
+                            "equipment_rack")) {
+                var projected = ProjectGlyphBanks.layoutPixels(layout, member, 0);
+                var original =
+                        ImageIO.read(
+                                project.resolve("assets/workshop/" + member + ".png").toFile());
+                assertEquals(original.getWidth(), projected.width(), member);
+                assertEquals(original.getHeight(), projected.height(), member);
+                var pixels = projected.argb();
+                for (int y = 0; y < projected.height(); y++)
+                    for (int x = 0; x < projected.width(); x++) {
+                        int expected = original.getRGB(x, y);
+                        int actual = pixels[y * projected.width() + x];
+                        if ((expected >>> 24) == 0) assertEquals(0, actual >>> 24, member);
+                        else assertEquals(expected, actual, member + " pixel " + x + "," + y);
+                    }
+            }
         }
     }
 

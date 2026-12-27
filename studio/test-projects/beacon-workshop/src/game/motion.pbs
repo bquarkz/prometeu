@@ -1,4 +1,7 @@
 import { math } from @sdk:math;
+import { mathf } from @sdk:mathf;
+import { Vec2 } from @core:math;
+import { GameObject } from @core:scene/arena;
 
 declare const SCALE: int = 256;
 declare const SPEED: int = 512;
@@ -10,20 +13,24 @@ declare const HOME_Y: int = 672;
 declare const EXIT_X: int = 1216;
 declare const EXIT_Y: int = 672;
 
-declare struct Spatial2D(pub mut x: int, pub mut y: int,
-    pub mut facing_x: int, pub mut facing_y: int) {
-    fn reset(x: int, y: int) -> void {
-        this.x = x * SCALE; this.y = y * SCALE;
-        this.facing_x = 0; this.facing_y = 1;
-    }
-    fn pixel_x() -> int { return this.x / SCALE; }
-    fn pixel_y() -> int { return this.y / SCALE; }
+// The Transform is authoritative; integer fixed-point values here are temporary
+// observations used for collision calculations, never stored as a second position.
+fn fixed_x(object: GameObject) -> int { return mathf.to_i32(mathf.round(object.transform.world_position().x * (SCALE as float))); }
+fn fixed_y(object: GameObject) -> int { return mathf.to_i32(mathf.round(object.transform.world_position().y * (SCALE as float))); }
+fn pixel_x(object: GameObject) -> int { return fixed_x(object) / SCALE; }
+fn pixel_y(object: GameObject) -> int { return fixed_y(object) / SCALE; }
+fn set_world_fixed(object: GameObject, x: int, y: int) -> void {
+    let local = object.transform.position_read();
+    let world = object.transform.world_position();
+    object.transform.position_write(new Vec2(local.x + ((x as float) / (SCALE as float) - world.x),
+        local.y + ((y as float) / (SCALE as float) - world.y)));
 }
+fn reset_position(object: GameObject, x: int, y: int) -> void { set_world_fixed(object, x * SCALE, y * SCALE); }
 
 // The camera GameObject's transform offsets the follow framing in pixels.
-declare struct WorkshopCamera(target: Spatial2D, viewport_width: int, viewport_height: int, offset_x: int, offset_y: int) {
-    fn x() -> int { return math.clamp(this.target.pixel_x() + 16 - this.viewport_width / 2 + this.offset_x, 0, ROOM_WIDTH - this.viewport_width); }
-    fn y() -> int { return math.clamp(this.target.pixel_y() + 16 - this.viewport_height / 2 + this.offset_y, 0, ROOM_HEIGHT - this.viewport_height); }
+declare struct WorkshopCamera(target: GameObject, viewport_width: int, viewport_height: int, offset_x: int, offset_y: int) {
+    fn x() -> int { return math.clamp(pixel_x(this.target) + 16 - this.viewport_width / 2 + this.offset_x, 0, ROOM_WIDTH - this.viewport_width); }
+    fn y() -> int { return math.clamp(pixel_y(this.target) + 16 - this.viewport_height / 2 + this.offset_y, 0, ROOM_HEIGHT - this.viewport_height); }
 }
 
 // Room-specific collision is deliberately local to this game. The visible body
@@ -45,24 +52,27 @@ declare struct RackBounds(x: int, y: int) {
 [Doc(markdown = """
 Move o ator pela sala e atualiza sua direção e seu estado de movimento.
 """)]
-declare struct Motor2D(spatial: Spatial2D, rack: RackBounds, pub mut moving: bool) {
+declare struct Motor2D(object: GameObject, rack: RackBounds, pub mut moving: bool, pub mut facing_x: int, pub mut facing_y: int) {
     fn move(dx: int, dy: int) -> void {
         let ix = math.clamp(dx, -1, 1); let iy = math.clamp(dy, -1, 1);
         if ix != 0 || iy != 0 {
-            this.spatial.facing_x = ix; this.spatial.facing_y = iy;
+            this.facing_x = ix; this.facing_y = iy;
         }
         let stride = if ix != 0 && iy != 0 { DIAGONAL_SPEED } else { SPEED };
-        let old_x = this.spatial.x; let old_y = this.spatial.y;
+        let old_x = fixed_x(this.object); let old_y = fixed_y(this.object);
         let x = old_x + ix * stride;
-        if clear_position(x, old_y) && this.rack.clear(x, old_y) { this.spatial.x = x; }
+        let next_x = old_x;
+        if clear_position(x, old_y) && this.rack.clear(x, old_y) { next_x = x; }
         let y = old_y + iy * stride;
-        if clear_position(this.spatial.x, y) && this.rack.clear(this.spatial.x, y) { this.spatial.y = y; }
-        this.moving = old_x != this.spatial.x || old_y != this.spatial.y;
+        let next_y = old_y;
+        if clear_position(next_x, y) && this.rack.clear(next_x, y) { next_y = y; }
+        set_world_fixed(this.object, next_x, next_y);
+        this.moving = old_x != next_x || old_y != next_y;
     }
 }
 
-fn touches(a: Spatial2D, b: Spatial2D) -> bool {
-    return math.abs(a.x - b.x) < 20 * SCALE && math.abs(a.y - b.y) < 20 * SCALE;
+fn touches(a: GameObject, b: GameObject) -> bool {
+    return math.abs(fixed_x(a) - fixed_x(b)) < 20 * SCALE && math.abs(fixed_y(a) - fixed_y(b)) < 20 * SCALE;
 }
 
 fn body_clip(dx: int, dy: int, moving: bool) -> str {

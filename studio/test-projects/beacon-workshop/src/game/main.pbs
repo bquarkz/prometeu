@@ -10,7 +10,7 @@ import { Log } from @sdk:log;
 [Behaviour(name="MapActor")]
 rom MapActorDef {}
 [Behaviour(name="CameraActor")]
-rom CameraActorDef {}
+rom CameraActorDef { [BehaviourRef(target="RobotActor")] target: int; }
 [BehaviourUI(name="BeaconIndicatorUI")]
 rom BeaconIndicatorUIDef {
     [BehaviourRef(target="BeaconActor")] terminal: int;
@@ -18,6 +18,10 @@ rom BeaconIndicatorUIDef {
 }
 [Behaviour(name="EquipmentRackActor")]
 rom EquipmentRackActorDef { [BehaviourRef(target="SpriteRenderer")] renderer: int; }
+[Behaviour(name="WorkshopPresentation")]
+rom WorkshopPresentationDef { [BehaviourRef(target="WorkshopDirector")] game: int; }
+[Behaviour(name="WorkshopHud")]
+rom WorkshopHudDef { [BehaviourRef(target="WorkshopDirector")] game: int; }
 [Behaviour(name="WorkshopDirector")]
 rom WorkshopDirectorDef {
     [BehaviourRef(target="RobotActor")] robot: int;
@@ -27,26 +31,26 @@ rom WorkshopDirectorDef {
     [BehaviourRef(target="BeaconActor")] beacon2: int;
     [BehaviourRef(target="BeaconActor")] beacon3: int;
     [BehaviourRef(target="ExitActor")] exit: int;
-    [BehaviourRef(target="MapActor")] map: int;
-    [BehaviourRef(target="CameraActor")] camera: int;
-    [BehaviourRef(target="EquipmentRackActor")] rack: int;
 }
 
-declare struct MapActor with Behaviour(pub mut value: optional Workshop) {
-    ctor attach(owner: GameObject, settings: MapActorDef) { this.value = none; }
+declare struct MapActor with Behaviour() {
+    ctor attach(owner: GameObject, settings: MapActorDef) {}
 }
 implements Blitable for MapActor using actor {
-    fn blit() { if let value = actor.value { if !render_map(value) { let _logged = Log.event(4, "beacon.map.failed", "beacon", "Tilemap binding failed"); } } }
+    fn blit() { if Composer.bind_tilemap_bank(0) != 0 { let _logged = Log.event(4, "beacon.map.failed", "beacon", "Tilemap binding failed"); } }
 }
 
-declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut value: optional Workshop) {
-    ctor attach(owner: GameObject, settings: CameraActorDef) { this.owner = owner; this.value = none; }
+declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut target: optional RobotActor) {
+    ctor attach(owner: GameObject, settings: CameraActorDef) { this.owner = owner; this.target = none; }
 }
 implements Blitable for CameraActor using actor {
-    fn blit() { if let value = actor.value { render_camera(value); } }
+    fn blit() { if let target = actor.target {
+        let camera = new WorkshopCamera(target.owner, 640, 360, position_x(actor.owner), position_y(actor.owner));
+        Composer.set_camera(camera.x(), camera.y());
+    } }
 }
-declare struct EquipmentRackActor with Behaviour(pub owner: GameObject, pub mut value: optional Workshop, pub mut renderer: optional SpriteRenderer) {
-    ctor attach(owner: GameObject, settings: EquipmentRackActorDef) { this.owner = owner; this.value = none; this.renderer = none; }
+declare struct EquipmentRackActor with Behaviour(pub owner: GameObject, pub mut renderer: optional SpriteRenderer) {
+    ctor attach(owner: GameObject, settings: EquipmentRackActorDef) { this.owner = owner; this.renderer = none; }
 }
 declare struct WorkshopDirector with Behaviour pub mut (
     robot: optional RobotActor = none,
@@ -56,9 +60,6 @@ declare struct WorkshopDirector with Behaviour pub mut (
     beacon2: optional BeaconActor = none,
     beacon3: optional BeaconActor = none,
     exit: optional ExitActor = none,
-    map: optional MapActor = none,
-    camera: optional CameraActor = none,
-    rack: optional EquipmentRackActor = none,
     value: optional Workshop = none,
     prepared: bool = false) {
     ctor attach(
@@ -92,37 +93,25 @@ implements Updatable for BeaconIndicatorUI using indicator {
 fn position_x(owner: GameObject) -> int { return mathf.to_i32(mathf.round(owner.transform.world_position().x)); }
 fn position_y(owner: GameObject) -> int { return mathf.to_i32(mathf.round(owner.transform.world_position().y)); }
 
-fn construct_workshop(d: WorkshopDirector) -> result<AnimationError> bool {
+fn construct_workshop(d: WorkshopDirector) -> bool {
     if let robot = d.robot { if let first = d.drone1 { if let second = d.drone2 {
-                if let b1 = d.beacon1 { if let b2 = d.beacon2 { if let b3 = d.beacon3 {
-                            if let exit = d.exit { if let map = d.map { if let camera = d.camera { if let rack = d.rack {
-                                        let value = make_workshop_seed(DEFAULT_SEED, robot.owner, robot.settings,
-                                            position_x(robot.owner), position_y(robot.owner), position_x(exit.owner), position_y(exit.owner),
-                                            0, position_x(camera.owner), position_y(camera.owner), new RackBounds(position_x(rack.owner), position_y(rack.owner)))!;
-                                        rack.value = some(value);
-                                        value.first.spatial.reset(position_x(first.owner), position_y(first.owner));
-                                        value.second.spatial.reset(position_x(second.owner), position_y(second.owner));
-                                        value.first.origin_x = position_x(first.owner); value.first.origin_y = position_y(first.owner);
-                                        value.second.origin_x = position_x(second.owner); value.second.origin_y = position_y(second.owner);
-                                        value.first_beacon.spatial.reset(position_x(b1.owner), position_y(b1.owner));
-                                        value.second_beacon.spatial.reset(position_x(b2.owner), position_y(b2.owner));
-                                        value.third_beacon.spatial.reset(position_x(b3.owner), position_y(b3.owner));
-                                        value.first_beacon.origin_x = position_x(b1.owner); value.first_beacon.origin_y = position_y(b1.owner);
-                                        value.second_beacon.origin_x = position_x(b2.owner); value.second_beacon.origin_y = position_y(b2.owner);
-                                        value.third_beacon.origin_x = position_x(b3.owner); value.third_beacon.origin_y = position_y(b3.owner);
-                                        robot.value = some(value.robot); first.value = some(value.first); second.value = some(value.second);
-                                        b1.value = some(value.first_beacon); b2.value = some(value.second_beacon); b3.value = some(value.third_beacon);
-                                        map.value = some(value); camera.value = some(value); d.value = some(value);
-                                        return ok(true);
-                            } } } }
+        if let b1 = d.beacon1 { if let b2 = d.beacon2 { if let b3 = d.beacon3 {
+            if let exit = d.exit {
+                if let robot_value = robot.value { if let first_value = first.value { if let second_value = second.value {
+                    if let first_beacon = b1.value { if let second_beacon = b2.value { if let third_beacon = b3.value {
+                        d.value = some(make_workshop_seed(DEFAULT_SEED, robot_value, first_value, second_value,
+                            first_beacon, second_beacon, third_beacon, position_x(exit.owner), position_y(exit.owner)));
+                        return true;
+                    } } }
                 } } }
+            }
+        } } }
     } } }
-    return ok(false);
+    return false;
 }
 
 fn prepare_director(d: WorkshopDirector) -> result<AnimationError> {
-    let prepared = handle construct_workshop(d) { _ -> { ok(false) } };
-    d.prepared = prepared;
+    d.prepared = construct_workshop(d);
     return ok(());
 }
 fn advance_director(d: WorkshopDirector, value: Workshop, pressed: bool) -> result<AnimationError> {
@@ -152,21 +141,34 @@ implements Updatable for WorkshopDirector using d {
         }
     }
 }
-implements Blitable for WorkshopDirector using d {
-    fn blit() { if let value = d.value { if !render_actors(value) { let _logged = Log.event(4, "beacon.draw.failed", "beacon", "Sprite rendering failed"); } } }
+// This behaviour follows the game update in the authored Scene order. It only
+// requests each actor's final visual state before resident sprites are painted.
+declare struct WorkshopPresentation with Behaviour(pub mut game: optional WorkshopDirector) {
+    ctor attach(owner: GameObject, settings: WorkshopPresentationDef) { this.game = none; }
+}
+implements Updatable for WorkshopPresentation using presentation {
+    fn update() { if let game = presentation.game { if let value = game.value {
+        if let actor = game.robot { actor.present(); }
+        if let actor = game.drone1 { actor.present(); }
+        if let actor = game.drone2 { actor.present(); }
+        if let actor = game.beacon1 { actor.present(); }
+        if let actor = game.beacon2 { actor.present(); }
+        if let actor = game.beacon3 { actor.present(); }
+        let all_lit = value.all_lit();
+        if let actor = game.exit { actor.present(all_lit); }
+    } } }
+}
+declare struct WorkshopHud with Behaviour(pub mut game: optional WorkshopDirector) {
+    ctor attach(owner: GameObject, settings: WorkshopHudDef) { this.game = none; }
+}
+implements Blitable for WorkshopHud using hud {
+    fn blit() { if let game = hud.game { if let value = game.value {
+        if !render_hud(value) { let _logged = Log.event(4, "beacon.hud.failed", "beacon", "HUD rendering failed"); }
+    } } }
 }
 implements Cleanable for WorkshopDirector using d {
     fn cleanup(reached: int) -> int {
-        if let actor = d.robot { actor.value = none; }
-        if let actor = d.drone1 { actor.value = none; }
-        if let actor = d.drone2 { actor.value = none; }
-        if let actor = d.beacon1 { actor.value = none; }
-        if let actor = d.beacon2 { actor.value = none; }
-        if let actor = d.beacon3 { actor.value = none; }
-        if let actor = d.map { actor.value = none; }
-        if let actor = d.camera { actor.value = none; }
-        if let actor = d.rack { actor.value = none; }
-        d.value = none;
+        d.value = none; d.prepared = false;
         return 0;
     }
 }
