@@ -16,6 +16,7 @@ import p.studio.document.impl.DefaultDocumentSession;
 import p.studio.document.impl.TransactionalDraftStore;
 import p.studio.document.impl.TransactionalRecoveryStore;
 import p.vfs.impl.LocalVfs;
+import p.vfs.impl.LocalVfsOptions;
 
 /**
  * Transitional composition. Remove when session construction owns the document lifecycle; keep
@@ -45,7 +46,7 @@ final class ProjectDocumentSessionFactory {
         var storage = requestedStorage.toRealPath();
         if (storage.startsWith(root))
             throw new IOException("Draft storage must be outside the project");
-        var filesystem = LocalVfs.open(root);
+        var filesystem = openDocumentVfs(root);
         try {
             var reader = new ProjectSourceFileReader(root);
             var publisher = new ProjectDocumentPublisher(filesystem, reader, language);
@@ -75,6 +76,13 @@ final class ProjectDocumentSessionFactory {
             filesystem.close();
             throw failure;
         }
+    }
+
+    static LocalVfs openDocumentVfs(Path root) throws IOException {
+        return LocalVfs.open(
+                root,
+                LocalVfsOptions.defaults()
+                        .excluding(path -> ".studio".equalsIgnoreCase(path.getName(0).toString())));
     }
 
     private static String projectIdentity(Path root) {

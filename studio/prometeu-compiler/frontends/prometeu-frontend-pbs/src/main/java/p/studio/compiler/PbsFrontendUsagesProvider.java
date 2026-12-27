@@ -23,8 +23,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                 };
         try {
             check.run();
-            var snapshot = request.sources();
-            var source = snapshot.document();
+            var requested = request.sources();
+            var source = requested.document();
             int offset = request.offsetUtf16();
             if (offset < 0
                     || offset > source.text().length()
@@ -34,19 +34,32 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                                     source.text().charAt(offset - 1),
                                     source.text().charAt(offset))))
                 return result(FrontendUsagesStatus.UNAVAILABLE);
+            var sameLanguage = new ArrayList<FrontendSourceDocument>();
+            for (var candidate : requested.sources()) {
+                check.run();
+                if (source.languageId().equals(candidate.languageId())) sameLanguage.add(candidate);
+            }
+            var snapshot =
+                    new FrontendHighlightSnapshot(
+                            source, sameLanguage, requested.contextIdentity());
+            var capturedRequest =
+                    new FrontendDeclarationSnapshot(snapshot, offset, request.contextComplete());
             if (source.sourceRole() == FrontendSourceRole.MODULE_SURFACE) {
-                var declaration = PbsBarrelDeclarationResolver.resolve(request, check);
+                var resolution =
+                        PbsBarrelDeclarationResolver.resolveWithOrigin(capturedRequest, check);
+                var declaration = resolution.declaration();
                 if ((declaration.status() != FrontendDeclarationStatus.FOUND
                                 && declaration.status() != FrontendDeclarationStatus.PARTIAL)
                         || declaration.targets().size() != 1)
-                    return result(FrontendUsagesStatus.PARTIAL);
+                    return result(FrontendUsagesStatus.PARTIAL, resolution.origin());
                 var target = declaration.targets().getFirst();
                 var targetSource =
                         snapshot.sources().stream()
                                 .filter(d -> d.path().equals(target.sourceKey()))
                                 .findFirst()
                                 .orElse(null);
-                if (targetSource == null) return result(FrontendUsagesStatus.PARTIAL);
+                if (targetSource == null)
+                    return result(FrontendUsagesStatus.PARTIAL, resolution.origin());
                 var captured =
                         new ArrayList<>(
                                 snapshot.sources().stream()
@@ -62,11 +75,13 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                                         redirected, target.startUtf16(), request.contextComplete()),
                                 selected,
                                 cancelled);
-                if (declaration.status() == FrontendDeclarationStatus.PARTIAL
-                        && result.status() == FrontendUsagesStatus.COMPLETE)
-                    return new FrontendUsagesResult(
-                            FrontendUsagesStatus.PARTIAL, result.declarations(), result.usages());
-                return result;
+                var status =
+                        declaration.status() == FrontendDeclarationStatus.PARTIAL
+                                        && result.status() == FrontendUsagesStatus.COMPLETE
+                                ? FrontendUsagesStatus.PARTIAL
+                                : result.status();
+                return new FrontendUsagesResult(
+                        status, result.declarations(), result.usages(), resolution.origin());
             }
             var initial = PbsReferenceDocument.create(snapshot, source, check);
             int byteOffset =
@@ -82,6 +97,14 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                             .orElse(null);
             if (token == null || isImportPath(initial, token.start()))
                 return result(FrontendUsagesStatus.NO_SYMBOL);
+            int originStart = utf16(source.text(), token.start());
+            int originEnd = utf16(source.text(), token.end());
+            var origin =
+                    originStart >= 0 && originEnd > originStart
+                            ? Optional.of(
+                                    new FrontendUsageLocation(
+                                            source.path(), originStart, originEnd))
+                            : Optional.<FrontendUsageLocation>empty();
             var identities = new LinkedHashSet<PbsReferenceIdentity>();
             boolean unresolvedIdentity = false;
             for (var location : initial.definitions().apply(token.start())) {
@@ -112,20 +135,22 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                     if (identity == null) unresolvedIdentity = true;
                     else identities.add(identity);
                 }
-                if (identities.size() == 1) return result(FrontendUsagesStatus.PARTIAL);
+                if (identities.size() == 1) return result(FrontendUsagesStatus.PARTIAL, origin);
             }
-            var resolved = new PbsFrontendDeclarationProvider().resolve(request, cancelled);
-            if (unresolvedIdentity) return result(FrontendUsagesStatus.PARTIAL);
+            var resolved = new PbsFrontendDeclarationProvider().resolve(capturedRequest, cancelled);
+            if (unresolvedIdentity) return result(FrontendUsagesStatus.PARTIAL, origin);
             if (identities.isEmpty()) {
                 if (resolved.status() == FrontendDeclarationStatus.PRIMITIVE)
-                    return result(FrontendUsagesStatus.PRIMITIVE);
-                if (isCall(initial, token.start())) return result(FrontendUsagesStatus.PARTIAL);
+                    return result(FrontendUsagesStatus.PRIMITIVE, origin);
+                if (isCall(initial, token.start()))
+                    return result(FrontendUsagesStatus.PARTIAL, origin);
                 return result(
                         request.contextComplete()
                                         && !initial.context().incomplete()
                                         && !initial.syntaxIncomplete()
                                 ? FrontendUsagesStatus.NO_SYMBOL
-                                : FrontendUsagesStatus.PARTIAL);
+                                : FrontendUsagesStatus.PARTIAL,
+                        origin);
             }
             var sources = new LinkedHashMap<java.nio.file.Path, FrontendSourceDocument>();
             for (var doc : snapshot.sources()) sources.put(doc.path(), doc);
@@ -165,10 +190,10 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
             }
             if (declarations.isEmpty() || declarations.size() != identities.size())
                 return new FrontendUsagesResult(
-                        FrontendUsagesStatus.PARTIAL, declarations, List.of());
+                        FrontendUsagesStatus.PARTIAL, declarations, List.of(), origin);
             if (selected.isEmpty() && declarations.size() > 1)
                 return new FrontendUsagesResult(
-                        FrontendUsagesStatus.CHOICE_REQUIRED, declarations, List.of());
+                        FrontendUsagesStatus.CHOICE_REQUIRED, declarations, List.of(), origin);
             var target = selected.orElse(declarations.getFirst());
             var identity = byTarget.get(target);
             if (identity == null) return result(FrontendUsagesStatus.UNAVAILABLE);
@@ -227,7 +252,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                     for (var moduleDoc : sources.values()) {
                         if (moduleDoc.sourceRole() != FrontendSourceRole.SOURCE
                                 || !java.util.Objects.equals(
-                                        moduleDoc.moduleProject(), doc.moduleProject())
+                                        PbsHighlightImports.moduleOwner(moduleDoc),
+                                        PbsHighlightImports.moduleOwner(doc))
                                 || !moduleDoc.modulePath().equals(doc.modulePath())) continue;
                         var moduleParsed = PbsReferenceDocument.create(snapshot, moduleDoc, check);
                         for (var imp : moduleParsed.ast().imports())
@@ -343,7 +369,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
             return new FrontendUsagesResult(
                     partial ? FrontendUsagesStatus.PARTIAL : FrontendUsagesStatus.COMPLETE,
                     List.of(target),
-                    List.copyOf(usages));
+                    List.copyOf(usages),
+                    origin);
         } catch (CancellationException ex) {
             return result(FrontendUsagesStatus.CANCELLED);
         } catch (RuntimeException ex) {
@@ -405,6 +432,11 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
             i += Character.charCount(cp);
         }
         return count == bytes ? text.length() : -1;
+    }
+
+    private static FrontendUsagesResult result(
+            FrontendUsagesStatus status, Optional<FrontendUsageLocation> origin) {
+        return new FrontendUsagesResult(status, List.of(), List.of(), origin);
     }
 
     private static FrontendUsagesResult result(FrontendUsagesStatus status) {

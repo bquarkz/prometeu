@@ -220,7 +220,8 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
                                 kind,
                                 source.sha256(),
                                 source.text(),
-                                executionSourceRef(catalogue, source, kind, logical)));
+                                executionSourceRef(catalogue, source, kind, logical),
+                                context.resolvedWorkspace.frontendSpec().getLanguageId()));
             }
             var symbols =
                     new java.util.ArrayList<

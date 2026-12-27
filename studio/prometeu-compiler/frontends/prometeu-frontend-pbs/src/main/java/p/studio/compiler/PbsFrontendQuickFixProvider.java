@@ -66,17 +66,20 @@ final class PbsFrontendQuickFixProvider implements FrontendQuickFixProvider {
                     if (matches.isEmpty()) continue;
                     String replacement;
                     String title;
+                    String titleKey;
                     Integer insertion;
                     if (diagnostic.getMessage().startsWith("Expected ';' after ")) {
                         int previousEnd = previousTokenEnd(tokens, span.getStart(), check);
                         insertion = offsets.get((long) previousEnd);
-                        title = "code.quickFix.insertSemicolon";
+                        title = "Insert missing semicolon";
+                        titleKey = "quickFix.insertSemicolon";
                         replacement = ";";
                     } else if (start == text.length()
                             && end == start
                             && diagnostic.getMessage().startsWith("Expected '}' to end block")) {
                         insertion = start;
-                        title = "code.quickFix.closeBlock";
+                        title = "Close block";
+                        titleKey = "quickFix.closeBlock";
                         replacement = text.endsWith("\n") || text.endsWith("\r") ? "}" : "\n}";
                     } else continue;
                     if (insertion == null) continue;
@@ -88,7 +91,13 @@ final class PbsFrontendQuickFixProvider implements FrontendQuickFixProvider {
                     if (!validation.hasErrors()) {
                         for (var problem : matches)
                             repairs.add(
-                                    new Repair(problem, title, insertion, insertion, replacement));
+                                    new Repair(
+                                            problem,
+                                            title,
+                                            insertion,
+                                            insertion,
+                                            replacement,
+                                            titleKey));
                     }
                 }
             }
@@ -105,10 +114,10 @@ final class PbsFrontendQuickFixProvider implements FrontendQuickFixProvider {
                         removingDuplicate
                                 ? repair.diagnosticCode()
                                 : "pbs.semantic.E_SEM_MALFORMED_RESERVED_ATTRIBUTE.21";
-                String title =
+                String titleKey =
                         removingDuplicate
-                                ? "code.quickFix.removeDuplicateAttribute"
-                                : "code.quickFix.removeInitAllowedArguments";
+                                ? "quickFix.removeDuplicateAttribute"
+                                : "quickFix.removeInitAllowedArguments";
                 for (var problem :
                         matching(
                                 problems,
@@ -119,7 +128,14 @@ final class PbsFrontendQuickFixProvider implements FrontendQuickFixProvider {
                                 start,
                                 end,
                                 check))
-                    repairs.add(new Repair(problem, title, start, end, repair.newText()));
+                    repairs.add(
+                            new Repair(
+                                    problem,
+                                    repair.title(),
+                                    start,
+                                    end,
+                                    repair.newText(),
+                                    titleKey));
             }
         }
         check.run();

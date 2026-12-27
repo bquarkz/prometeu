@@ -1,9 +1,15 @@
 package p.studio.language.api;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 public interface LanguageProvider {
+    /** Looks up a raw editor message template for the given locale. */
+    default Optional<String> editorialMessage(Locale locale, String key) {
+        return Optional.empty();
+    }
+
     String id();
 
     Optional<LexicalLanguage> lexical();
@@ -65,6 +71,10 @@ public interface LanguageProvider {
     }
 
     default Optional<StructuralSelectionLanguage> structuralSelection() {
+        return Optional.empty();
+    }
+
+    default Optional<IndentationLanguage> indentation() {
         return Optional.empty();
     }
 

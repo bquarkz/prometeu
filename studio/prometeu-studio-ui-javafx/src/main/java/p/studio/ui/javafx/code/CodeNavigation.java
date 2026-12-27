@@ -40,6 +40,7 @@ import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.language.api.DeclarationTarget;
 import p.studio.language.api.HighlightSnapshot;
+import p.studio.language.api.ReferenceLocation;
 import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
@@ -141,7 +142,16 @@ final class CodeNavigation {
             ReferenceStatus status,
             List<DeclarationTarget> choices,
             List<DefinitionTarget> declarations,
-            List<DefinitionTarget> usages) {
+            List<DefinitionTarget> usages,
+            Optional<ReferenceLocation> origin) {
+        ReferenceResponse(
+                ReferenceStatus status,
+                List<DeclarationTarget> choices,
+                List<DefinitionTarget> declarations,
+                List<DefinitionTarget> usages) {
+            this(status, choices, declarations, usages, Optional.empty());
+        }
+
         static ReferenceResponse unavailable() {
             return new ReferenceResponse(
                     ReferenceStatus.UNAVAILABLE, List.of(), List.of(), List.of());
@@ -156,6 +166,7 @@ final class CodeNavigation {
         final int originOffset;
         final CodeReferenceLifecycle lifecycle = new CodeReferenceLifecycle();
         ReferenceResponse result;
+        Optional<ReferenceLocation> originRange = Optional.empty();
 
         ReferenceRequest(Document origin, ReferenceQuery query, Position position) {
             this.origin = origin;
@@ -256,9 +267,12 @@ final class CodeNavigation {
                                                     List.of(),
                                                     List.of(),
                                                     List.of()));
-                                else if (result.status() == ReferenceStatus.CHOICE_REQUIRED)
-                                    chooseReference(request, result);
-                                else resultReferences(request, result);
+                                else {
+                                    request.originRange = result.origin();
+                                    if (result.status() == ReferenceStatus.CHOICE_REQUIRED)
+                                        chooseReference(request, result);
+                                    else resultReferences(request, result);
+                                }
                             }));
         } catch (RuntimeException failure) {
             resultReferences(
@@ -400,14 +414,16 @@ final class CodeNavigation {
 
     private void repeatReferences() {
         var request = referencesRequest;
-        int offset =
+        var text = request == null ? "" : request.origin.area().getText();
+        var relocatedReference =
                 request == null || lookup.apply(request.origin.id()) != request.origin
-                        ? -1
+                        ? null
                         : relocateReference(
                                 request.originText,
-                                request.origin.area().getText(),
-                                request.originOffset);
-        if (offset < 0) {
+                                text,
+                                request.originOffset,
+                                request.originRange);
+        if (relocatedReference == null) {
             referencesPanel()
                     .show(
                             appearance.text("code.references.refreshUnavailable"),
@@ -421,27 +437,21 @@ final class CodeNavigation {
                             appearance.text("code.references.refresh"));
             return;
         }
-        var position = request.origin.area().offsetToPosition(offset, Bias.Forward);
+        var position =
+                request.origin.area().offsetToPosition(relocatedReference.offset(), Bias.Forward);
         var relocated = new Position(position.getMajor(), position.getMinor());
-        if (request.originText.equals(request.origin.area().getText())) {
+        if (request.originText.equals(text)) {
             referencesRefresh.accept(request.origin, relocated);
             return;
         }
-        var expectedText = request.origin.area().getText();
         var menu = new ContextMenu();
         referenceChoices = menu;
-        int symbolStart = offset;
-        int symbolEnd = offset + 1;
-        while (symbolStart > 0
-                && Character.isJavaIdentifierPart(expectedText.charAt(symbolStart - 1)))
-            symbolStart--;
-        while (symbolEnd < expectedText.length()
-                && Character.isJavaIdentifierPart(expectedText.charAt(symbolEnd))) symbolEnd++;
         var item =
                 new MenuItem(
                         appearance.text("code.references.confirmRefresh")
                                 + ": "
-                                + expectedText.substring(symbolStart, symbolEnd)
+                                + text.substring(
+                                        relocatedReference.start(), relocatedReference.end())
                                 + " · "
                                 + request.origin.id()
                                 + ":"
@@ -452,7 +462,7 @@ final class CodeNavigation {
             referenceChoices = null;
             if (referencesRequest == request
                     && lookup.apply(request.origin.id()) == request.origin
-                    && expectedText.equals(request.origin.area().getText())
+                    && text.equals(request.origin.area().getText())
                     && allowed.getAsBoolean()) referencesRefresh.accept(request.origin, relocated);
         });
         menu.getItems().add(item);
@@ -460,14 +470,20 @@ final class CodeNavigation {
         if (bounds != null) menu.show(referencesPanel(), bounds.getMinX(), bounds.getMinY());
     }
 
-    static int relocateReference(String oldText, String newText, int offset) {
-        if (offset < 0 || offset >= oldText.length()) return -1;
-        if (oldText.equals(newText)) return offset;
-        if (!Character.isJavaIdentifierPart(oldText.charAt(offset))) return -1;
-        int start = offset;
-        int end = offset + 1;
-        while (start > 0 && Character.isJavaIdentifierPart(oldText.charAt(start - 1))) start--;
-        while (end < oldText.length() && Character.isJavaIdentifierPart(oldText.charAt(end))) end++;
+    record RelocatedReference(int offset, int start, int end) {}
+
+    static RelocatedReference relocateReference(
+            String oldText, String newText, int offset, Optional<ReferenceLocation> origin) {
+        if (!CodeEditorTarget.characterBoundary(oldText, offset)) return null;
+        if (oldText.equals(newText)) return new RelocatedReference(offset, offset, offset);
+        if (origin.isEmpty()) return null;
+        int start = origin.orElseThrow().startUtf16();
+        int end = origin.orElseThrow().endUtf16();
+        if (end <= start
+                || offset < start
+                || offset > end
+                || !CodeEditorTarget.characterBoundary(oldText, start)
+                || !CodeEditorTarget.characterBoundary(oldText, end)) return null;
         int prefix = 0;
         while (prefix < oldText.length()
                 && prefix < newText.length()
@@ -479,18 +495,16 @@ final class CodeNavigation {
                         == newText.charAt(newText.length() - suffix - 1)) suffix++;
         int oldChangeEnd = oldText.length() - suffix;
         int shift;
-        if (oldChangeEnd <= start && prefix < start) shift = newText.length() - oldText.length();
-        else if (prefix >= end) shift = 0;
-        else return -1;
+        // An edit at either boundary can merge the name with surrounding syntax.
+        if (oldChangeEnd < start) shift = newText.length() - oldText.length();
+        else if (prefix > end) shift = 0;
+        else return null;
         int newStart = start + shift;
         int newEnd = end + shift;
-        if (newStart < 0
-                || newEnd > newText.length()
-                || !oldText.substring(start, end).equals(newText.substring(newStart, newEnd))
-                || newStart > 0 && Character.isJavaIdentifierPart(newText.charAt(newStart - 1))
-                || newEnd < newText.length()
-                        && Character.isJavaIdentifierPart(newText.charAt(newEnd))) return -1;
-        return offset + shift;
+        if (!CodeEditorTarget.characterBoundary(newText, newStart)
+                || !CodeEditorTarget.characterBoundary(newText, newEnd)
+                || !newText.regionMatches(newStart, oldText, start, end - start)) return null;
+        return new RelocatedReference(offset + shift, newStart, newEnd);
     }
 
     private void visitReference(DefinitionTarget target) {

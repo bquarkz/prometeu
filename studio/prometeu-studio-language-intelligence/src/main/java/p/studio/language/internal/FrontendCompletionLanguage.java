@@ -14,6 +14,11 @@ final class FrontendCompletionLanguage implements CompletionLanguage {
     }
 
     @Override
+    public boolean triggersAutomatically(int codePoint) {
+        return provider.triggersAutomatically(codePoint);
+    }
+
+    @Override
     public Set<String> triggerCharacters() {
         return Set.copyOf(provider.triggerCharacters());
     }

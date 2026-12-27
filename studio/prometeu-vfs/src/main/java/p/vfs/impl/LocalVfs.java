@@ -55,8 +55,8 @@ public final class LocalVfs implements Vfs {
         Objects.requireNonNull(factory);
         this.root = root.toAbsolutePath().normalize();
         this.options = Objects.requireNonNull(options);
-        paths = new LocalVfsPaths(this.root);
-        scanner = new LocalVfsScanner(this.root, paths, scanned, staging, () -> closing);
+        paths = new LocalVfsPaths(this.root, options);
+        scanner = new LocalVfsScanner(this.root, options, paths, scanned, staging, () -> closing);
         refresh();
         watcher = new LocalVfsWatcher(this, this.root, options, factory);
         watcher.start();

@@ -27,6 +27,11 @@ class FrontendCompletionLanguageTest {
                     }
 
                     @Override
+                    public boolean triggersAutomatically(int codePoint) {
+                        return codePoint == ' ';
+                    }
+
+                    @Override
                     public FrontendCompletionResult complete(
                             FrontendCompletionRequest request, BooleanSupplier cancelled) {
                         return new FrontendCompletionResult(
@@ -38,6 +43,8 @@ class FrontendCompletionLanguageTest {
         triggers.clear();
         assertEquals(Set.of(":", "😀"), declared);
         assertThrows(UnsupportedOperationException.class, () -> declared.add("."));
+        assertTrue(language.triggersAutomatically(' '));
+        assertFalse(language.triggersAutomatically('a'));
     }
 
     @Test
@@ -51,6 +58,8 @@ class FrontendCompletionLanguageTest {
                                 FrontendCompletionStatus.COMPLETE, 0, 0, List.of()));
         assertEquals(Set.of(), language.triggerCharacters());
         assertEquals(Set.of(), frontend.triggerCharacters());
+        assertFalse(language.triggersAutomatically('a'));
+        assertFalse(frontend.triggersAutomatically('a'));
         assertThrows(
                 UnsupportedOperationException.class, () -> language.triggerCharacters().add("."));
         assertThrows(

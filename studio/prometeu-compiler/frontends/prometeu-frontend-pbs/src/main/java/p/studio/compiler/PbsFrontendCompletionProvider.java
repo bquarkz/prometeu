@@ -23,6 +23,12 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
     private static final Set<String> TRIGGER_CHARACTERS = Set.copyOf(COMPLETION_TRIGGERS);
 
     @Override
+    public boolean triggersAutomatically(int codePoint) {
+        return PbsLexer.isIdentifierPart(codePoint)
+                || FrontendCompletionProvider.super.triggersAutomatically(codePoint);
+    }
+
+    @Override
     public Set<String> triggerCharacters() {
         return TRIGGER_CHARACTERS;
     }

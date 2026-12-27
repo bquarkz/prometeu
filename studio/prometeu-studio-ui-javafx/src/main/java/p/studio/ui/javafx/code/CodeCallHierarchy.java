@@ -98,7 +98,8 @@ final class CodeCallHierarchy implements AutoCloseable {
     void context(ProjectHighlightContext next) {
         closeContext();
         if (next != null) {
-            var bridge = new CodeHighlightContext(next, () -> Platform.runLater(this::refresh));
+            var bridge =
+                    CodeHighlightContext.consultation(next, () -> Platform.runLater(this::refresh));
             context = bridge;
         }
         invalidate();
@@ -294,17 +295,18 @@ final class CodeCallHierarchy implements AutoCloseable {
             }
             duplicated.forEach(sources::remove);
             var rejected = new HashSet<CodeCallHierarchyGraph.Key>();
+            var positions = new CodeNavigationTargets();
             for (var root : result.roots()) {
                 if (token.get()) return null;
-                var key = add(root, targets, rejected, sources, view);
+                var key = add(root, targets, rejected, sources, view, positions);
                 if (key == null) complete = false;
                 else confirmedRoots.add(key);
             }
             for (var edge : result.edges()) {
                 if (token.get()) return null;
-                var caller = add(edge.caller(), targets, rejected, sources, view);
-                var callee = add(edge.callee(), targets, rejected, sources, view);
-                var site = add(edge.site(), targets, rejected, sources, view);
+                var caller = add(edge.caller(), targets, rejected, sources, view, positions);
+                var callee = add(edge.callee(), targets, rejected, sources, view, positions);
+                var site = add(edge.site(), targets, rejected, sources, view, positions);
                 if (caller == null || callee == null || site == null) complete = false;
                 else edges.add(new CodeCallHierarchyGraph.Edge(caller, callee, site));
             }
@@ -325,7 +327,8 @@ final class CodeCallHierarchy implements AutoCloseable {
             Map<CodeCallHierarchyGraph.Key, CodeCallHierarchyGraph.Destination> destinations,
             Set<CodeCallHierarchyGraph.Key> rejected,
             Map<Path, ProjectHighlightSource> sources,
-            ProjectHighlightView view) {
+            ProjectHighlightView view,
+            CodeNavigationTargets positions) {
         var key = CodeCallHierarchyGraph.Key.of(target);
         if (destinations.containsKey(key)) return key;
         if (rejected.contains(key)) return null;
@@ -335,8 +338,7 @@ final class CodeCallHierarchy implements AutoCloseable {
                                 || source.role() == ProjectHighlightSourceRole.MODULE_SURFACE
                                         && !view.moduleSurfaceConfirmed(source)
                         ? null
-                        : CodeLanguagePresentation.referenceTarget(
-                                source, key.start(), key.end(), "");
+                        : positions.target(source, key.start(), key.end(), "");
         if (definition == null) {
             rejected.add(key);
             return null;
@@ -372,7 +374,8 @@ final class CodeCallHierarchy implements AutoCloseable {
 
     private static Row declarationRow(Result result, CodeCallHierarchyGraph.Key key) {
         var destination = result.graph().destination(key);
-        return new Row(key, destination.label() + " · " + destination.source().path());
+        return new Row(
+                key, destination.label() + " · " + CodeSourceLabel.location(destination.source()));
     }
 
     private void selectRoot(Row selected) {
@@ -436,7 +439,8 @@ final class CodeCallHierarchy implements AutoCloseable {
                                                         site,
                                                         appearance.text("code.callHierarchy.site")
                                                                 + " · "
-                                                                + destination.source().path()
+                                                                + CodeSourceLabel.location(
+                                                                        destination.source())
                                                                 + ":"
                                                                 + (position.line() + 1)
                                                                 + ":"

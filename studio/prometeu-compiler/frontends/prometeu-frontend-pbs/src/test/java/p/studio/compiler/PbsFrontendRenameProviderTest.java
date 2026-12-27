@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
-import p.studio.compiler.models.FrontendSemanticPresentationSpec;
 import p.studio.compiler.services.*;
 import p.studio.language.api.DeclarationSnapshot;
 import p.studio.language.api.HighlightSnapshot;
@@ -557,18 +556,10 @@ class PbsFrontendRenameProviderTest {
                         Optional.empty());
         var language =
                 FrontendLanguages.provider(
-                                "pbs",
-                                Optional.empty(),
-                                Optional.empty(),
-                                FrontendSemanticPresentationSpec.empty(),
-                                Optional.empty(),
+                                new PbsFrontendProvider(),
                                 (provider, input, diagnosticSnapshot, cancelled) -> {
                                     throw new AssertionError("Unexpected diagnostics");
-                                },
-                                Optional.empty(),
-                                Optional.empty(),
-                                Optional.empty(),
-                                Optional.of(new PbsFrontendRenameProvider()))
+                                })
                         .rename()
                         .orElseThrow();
         var result = language.identify(snapshot, () -> false);

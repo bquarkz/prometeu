@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import p.studio.compiler.services.FrontendStructureResult;
 import p.studio.compiler.services.FrontendStructureStatus;
 import p.studio.compiler.services.FrontendSymbolKind;
+import p.studio.compiler.services.FrontendSymbolPresentation;
 import p.studio.compiler.services.FrontendWorkspaceSymbol;
 import p.studio.language.api.DeclarationStatus;
 import p.studio.language.api.HighlightSource;
@@ -29,7 +30,9 @@ class FrontendProjectSymbolsLanguageTest {
                                                 "",
                                                 sources.getFirst().path(),
                                                 4,
-                                                8),
+                                                8,
+                                                new FrontendSymbolPresentation(
+                                                        "name(): Unit", "operation", "override")),
                                         new FrontendWorkspaceSymbol(
                                                 "invalid",
                                                 FrontendSymbolKind.FUNCTION,
@@ -46,6 +49,10 @@ class FrontendProjectSymbolsLanguageTest {
         assertEquals(source.path(), target.sourceKey());
         assertEquals("name", source.text().substring(target.startUtf16(), target.endUtf16()));
         assertEquals(1, result.symbols().size());
+        var presentation = result.symbols().getFirst().presentation();
+        assertEquals("name(): Unit", presentation.declaration());
+        assertEquals("operation", presentation.kindLabel());
+        assertEquals("override", presentation.modifier());
     }
 
     @Test

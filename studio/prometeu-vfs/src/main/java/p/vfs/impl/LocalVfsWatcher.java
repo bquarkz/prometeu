@@ -64,14 +64,21 @@ final class LocalVfsWatcher {
                     Set<Path> dirty = new HashSet<>();
                     if (key != null) {
                         for (WatchEvent<?> event : key.pollEvents()) {
-                            reconcile = true;
                             if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
+                                reconcile = true;
                                 owner.markObservationLoss("Filesystem watcher overflow");
                                 full = true;
                             } else if (keys.get(key) != null
-                                    && event.context() instanceof Path changed)
-                                dirty.add(root.relativize(keys.get(key).resolve(changed)));
-                            else full = true;
+                                    && event.context() instanceof Path changed) {
+                                var relative = root.relativize(keys.get(key).resolve(changed));
+                                if (!options.excludes(relative)) {
+                                    dirty.add(relative);
+                                    reconcile = true;
+                                }
+                            } else {
+                                full = true;
+                                reconcile = true;
+                            }
                         }
                         if (!key.reset()) {
                             keys.remove(key);
@@ -129,6 +136,8 @@ final class LocalVfsWatcher {
                     @Override
                     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs)
                             throws IOException {
+                        if (options.excludes(root.relativize(dir)))
+                            return FileVisitResult.SKIP_SUBTREE;
                         WatchKey key =
                                 dir.register(
                                         service,
@@ -143,6 +152,8 @@ final class LocalVfsWatcher {
                     @Override
                     public FileVisitResult visitFileFailed(Path file, IOException error)
                             throws IOException {
+                        if (options.excludes(root.relativize(file)))
+                            return FileVisitResult.CONTINUE;
                         throw error;
                     }
                 });

@@ -102,15 +102,14 @@ class CodeProjectSymbolsTest {
                         Optional.of("sdk-math"),
                         Optional.of(new ProjectSourceReader.InstalledSource("sdk-math")),
                         Optional.empty());
-        assertEquals("@sdk:numeric/math · math.pbs", CodeProjectSymbols.sourceLocation(sdk));
-        assertEquals(
-                "@core · root.pbs", CodeProjectSymbols.sourceLocation(source("root.pbs", "CORE")));
+        assertEquals("sdk / numeric / math · math.pbs", CodeSourceLabel.location(sdk));
+        assertEquals("core · root.pbs", CodeSourceLabel.location(source("root.pbs", "CORE")));
         assertEquals(
                 Path.of("game.pbs").toAbsolutePath().toString(),
-                CodeProjectSymbols.sourceLocation(source("game.pbs", "PROJECT")));
+                CodeSourceLabel.location(source("game.pbs", "PROJECT")));
         assertEquals(
                 Path.of("lib.pbs").toAbsolutePath().toString(),
-                CodeProjectSymbols.sourceLocation(source("lib.pbs", "STUDIO_MANAGED")));
+                CodeSourceLabel.location(source("lib.pbs", "STUDIO_MANAGED")));
     }
 
     @Test

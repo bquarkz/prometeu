@@ -39,7 +39,7 @@ final class CodeDocumentLinks implements AutoCloseable {
             ProjectHighlightSource source) {
         @Override
         public String toString() {
-            return label + " → " + target.path();
+            return label + " → " + CodeSourceLabel.location(source);
         }
     }
 
@@ -90,7 +90,9 @@ final class CodeDocumentLinks implements AutoCloseable {
     void context(ProjectHighlightContext next) {
         closeContext();
         if (next != null) {
-            var bridge = new CodeHighlightContext(next, () -> Platform.runLater(this::invalidate));
+            var bridge =
+                    CodeHighlightContext.consultation(
+                            next, () -> Platform.runLater(this::invalidate));
             context = bridge;
         }
         invalidate();
@@ -189,6 +191,7 @@ final class CodeDocumentLinks implements AutoCloseable {
         var result = language.resolve(snapshot, token::get);
         var state = result.status();
         var entries = new ArrayList<Entry>();
+        var positions = new CodeNavigationTargets();
         if (state == DeclarationStatus.FOUND
                 || state == DeclarationStatus.PARTIAL
                 || state == DeclarationStatus.NO_RESULT) {
@@ -208,10 +211,8 @@ final class CodeDocumentLinks implements AutoCloseable {
                                                                 .ProjectHighlightSourceRole
                                                                 .MODULE_SURFACE
                                                 || view.moduleSurfaceConfirmed(matches.getFirst()))
-                                ? CodeLanguagePresentation.referenceTarget(
-                                        bridge,
-                                        snapshot,
-                                        target.sourceKey(),
+                                ? positions.target(
+                                        matches.getFirst(),
                                         target.startUtf16(),
                                         target.endUtf16(),
                                         target.label())

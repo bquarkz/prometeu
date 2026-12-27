@@ -117,6 +117,23 @@ class PbsDocumentFormatterTest {
     }
 
     @Test
+    void reusesLexicalContextForAChangedLineInALargeDocument() {
+        String prefix = "// unchanged source context\n".repeat(1600) + "fn f() {\n";
+        String source = prefix + "    if yes }\n";
+        var layout = PbsDocumentFormatter.prepare(source, () -> {});
+        int insertOffset = source.lastIndexOf('}');
+
+        assertEquals(2, layout.afterInsertingOpening(insertOffset, "{").orElseThrow());
+        assertEquals(2, layout.afterEditingLine(prefix.length(), "    if no {").orElseThrow());
+        assertTrue(layout.afterEditingLine(prefix.length(), "    // {").isEmpty());
+        assertTrue(layout.afterEditingLine(prefix.length(), "    let s = \"{").isEmpty());
+
+        String docPrefix = prefix + "[Doc(markdown = \"\"\"\n";
+        var withDoc = PbsDocumentFormatter.prepare(docPrefix + "    prose\n\"\"\")]\n}", () -> {});
+        assertTrue(withDoc.afterEditingLine(docPrefix.length(), "    prose {").isEmpty());
+    }
+
+    @Test
     void formatsAndWarnsInTabsWhenTheProjectUsesTabs() {
         var indentation = new Indentation(true, 8);
         String source = "fn f() {\n if yes {\n  return;\n }\n}";

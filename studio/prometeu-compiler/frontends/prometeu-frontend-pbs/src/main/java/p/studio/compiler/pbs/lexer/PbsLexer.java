@@ -471,7 +471,7 @@ public final class PbsLexer {
         return c == '_' || Character.isAlphabetic(c);
     }
 
-    private boolean isIdentifierPart(final int c) {
+    public static boolean isIdentifierPart(final int c) {
         return c == '_' || Character.isAlphabetic(c) || Character.isDigit(c);
     }
 

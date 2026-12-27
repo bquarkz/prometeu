@@ -45,6 +45,19 @@ final class CodeProblems extends BorderPane {
     }
 
     private final AppearanceContext appearance;
+    private p.studio.language.api.LanguageCatalog languages =
+            new p.studio.language.api.LanguageCatalog(List.of());
+
+    void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
+        languages = catalog;
+        list.refresh();
+    }
+
+    String quickFixTitle(String languageId, p.studio.language.api.QuickFix fix) {
+        return CodeEditorialMessages.quickFixTitle(
+                languages, languageId, appearance.settings().language().locale(), fix);
+    }
+
     private final ListView<Problem> list = new ListView<>();
     private final Label heading = new Label();
     private final Label context = new Label();
@@ -322,23 +335,7 @@ final class CodeProblems extends BorderPane {
     }
 
     private String localizedMessage(ViewDiagnostic issue) {
-        var key =
-                "code.diagnostic."
-                        + issue.language().toLowerCase(Locale.ROOT)
-                        + "."
-                        + issue.template();
-        var pattern = appearance.rawText(key);
-        if (pattern.isEmpty()) return issue.message();
-        var matcher =
-                java.util.regex.Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)\\}")
-                        .matcher(pattern.orElseThrow());
-        var result = new StringBuilder();
-        while (matcher.find()) {
-            var value = issue.parameters().get(matcher.group(1));
-            if (value == null) return issue.message();
-            matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(value));
-        }
-        matcher.appendTail(result);
-        return result.toString();
+        return CodeEditorialMessages.diagnostic(
+                languages, appearance.settings().language().locale(), issue);
     }
 }

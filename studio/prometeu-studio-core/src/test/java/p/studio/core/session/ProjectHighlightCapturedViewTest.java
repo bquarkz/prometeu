@@ -42,6 +42,7 @@ final class ProjectHighlightCapturedViewTest {
                         List.of(),
                         new DependencyIndexInventory.Snapshot(
                                 true, Optional.of(List.of()), List.of()),
+                        false,
                         Optional.empty(),
                         null,
                         new ProjectHighlightModuleInventory(false, Set.of(), Map.of()),

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import p.studio.language.api.DocumentSymbol;
+import p.studio.language.api.SymbolPresentation;
 
 class CodeDocumentSymbolsTest {
     @Test
@@ -34,11 +35,22 @@ class CodeDocumentSymbolsTest {
 
     @Test
     void validatesAMutableFieldAndRendersItsDeclaredType() {
-        var field = new DocumentSymbol("value", "FIELD", "int", 0, 5, 0, 5, List.of(), true);
+        var field =
+                new DocumentSymbol(
+                        "value",
+                        "FIELD",
+                        "int",
+                        0,
+                        5,
+                        0,
+                        5,
+                        List.of(),
+                        true,
+                        new SymbolPresentation("int value", "field", "var"));
         var validated = CodeDocumentSymbols.validTree(List.of(field), "value").getFirst();
 
         assertEquals(field, validated);
-        assertEquals("value: int", CodeDocumentSymbols.declaration(validated));
+        assertEquals("int value", CodeDocumentSymbols.declaration(validated));
     }
 
     private static DocumentSymbol symbol(

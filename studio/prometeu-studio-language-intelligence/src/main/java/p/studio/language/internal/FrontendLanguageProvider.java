@@ -1,23 +1,37 @@
 package p.studio.language.internal;
 
+import java.util.Objects;
 import java.util.Optional;
+import p.studio.compiler.models.FrontendDocumentLayout;
 import p.studio.compiler.models.FrontendSemanticPresentationSpec;
+import p.studio.compiler.models.FrontendSpec;
 import p.studio.compiler.services.FrontendDocumentLinksProvider;
 import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendHighlightProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
+import p.studio.compiler.services.FrontendProvider;
 import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.language.api.DocumentLinksLanguage;
 import p.studio.language.api.DocumentSymbolsLanguage;
 import p.studio.language.api.FoldingLanguage;
 import p.studio.language.api.HighlightLanguage;
 import p.studio.language.api.HighlightTheme;
+import p.studio.language.api.IndentationLanguage;
 import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalLanguage;
 import p.studio.language.api.StructuralSelectionLanguage;
+import p.studio.language.spi.FrontendDiagnosticRunner;
 
 public final class FrontendLanguageProvider implements LanguageProvider {
+    private java.util.function.BiFunction<java.util.Locale, String, Optional<String>>
+            editorialMessages = (locale, key) -> Optional.empty();
+
+    @Override
+    public Optional<String> editorialMessage(java.util.Locale locale, String key) {
+        return editorialMessages.apply(locale, key);
+    }
+
     private final String id;
     private final Optional<FrontendLexicalScanner> scanner;
     private final Optional<FrontendHighlightProvider> highlighter;
@@ -35,123 +49,59 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         this(id, scanner, Optional.empty(), FrontendSemanticPresentationSpec.empty());
     }
 
-    public FrontendLanguageProvider(
+    public FrontendLanguageProvider(FrontendProvider frontend, FrontendDiagnosticRunner runner) {
+        this(frontend, frontend.specification(), runner);
+    }
+
+    private FrontendLanguageProvider(
+            FrontendProvider frontend,
+            FrontendSpec specification,
+            FrontendDiagnosticRunner runner) {
+        this(
+                specification.getLanguageId(),
+                frontend.lexicalScanner(),
+                frontend.highlightProvider(),
+                specification.getSemanticPresentation());
+        this.runner = Objects.requireNonNull(runner);
+        this.editorialMessages = frontend::editorialMessage;
+        diagnostics = Objects.requireNonNull(frontend.diagnosticProvider());
+        declarations = Objects.requireNonNull(frontend.declarationProvider());
+        completions = Objects.requireNonNull(frontend.completionProvider());
+        references = Objects.requireNonNull(frontend.usagesProvider());
+        rename = Objects.requireNonNull(frontend.renameProvider());
+        withHover(frontend.hoverProvider());
+        withSignatureHelp(frontend.signatureHelpProvider());
+        withStructure(frontend.documentSymbolsProvider(), frontend.foldingProvider());
+        withStructuralSelection(frontend.structuralSelectionProvider());
+        withDocumentLinks(frontend.documentLinksProvider());
+        withCallHierarchy(frontend.callHierarchyProvider());
+        withProjectSymbols(frontend.projectSymbolsProvider());
+        withQuickFixes(frontend.quickFixProvider());
+        withIndentation(specification.getDocumentLayout());
+    }
+
+    private FrontendLanguageProvider(
             String id,
             Optional<FrontendLexicalScanner> scanner,
             Optional<FrontendHighlightProvider> highlighter,
             FrontendSemanticPresentationSpec presentation) {
         this.id = id;
-        this.scanner = java.util.Objects.requireNonNull(scanner);
-        this.highlighter = java.util.Objects.requireNonNull(highlighter);
-        this.presentation = java.util.Objects.requireNonNull(presentation);
-    }
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics) {
-        this(id, scanner, highlighter, presentation);
-        this.diagnostics = java.util.Objects.requireNonNull(diagnostics);
+        this.scanner = Objects.requireNonNull(scanner);
+        this.highlighter = Objects.requireNonNull(highlighter);
+        this.presentation = Objects.requireNonNull(presentation);
     }
 
     private Optional<p.studio.compiler.services.FrontendCompletionProvider> completions =
             Optional.empty();
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
-            p.studio.language.spi.FrontendDiagnosticRunner runner,
-            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
-            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions) {
-        this(id, scanner, highlighter, presentation, diagnostics, runner, declarations);
-        this.completions = java.util.Objects.requireNonNull(completions);
-    }
+    private Optional<p.studio.compiler.services.FrontendUsagesProvider> references =
+            Optional.empty();
+    private Optional<p.studio.compiler.services.FrontendRenameProvider> rename = Optional.empty();
+    private FrontendDiagnosticRunner runner =
+            (provider, input, snapshot, cancelled) -> provider.analyze(input, cancelled);
 
     @Override
     public Optional<p.studio.language.api.CompletionLanguage> completion() {
         return completions.map(FrontendCompletionLanguage::new);
-    }
-
-    private p.studio.language.spi.FrontendDiagnosticRunner runner =
-            (provider, input, snapshot, cancelled) -> provider.analyze(input, cancelled);
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
-            p.studio.language.spi.FrontendDiagnosticRunner runner) {
-        this(id, scanner, highlighter, presentation, diagnostics);
-        this.runner = java.util.Objects.requireNonNull(runner);
-    }
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
-            p.studio.language.spi.FrontendDiagnosticRunner runner,
-            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations) {
-        this(id, scanner, highlighter, presentation, diagnostics, runner);
-        this.declarations = java.util.Objects.requireNonNull(declarations);
-    }
-
-    private Optional<p.studio.compiler.services.FrontendUsagesProvider> references =
-            Optional.empty();
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
-            p.studio.language.spi.FrontendDiagnosticRunner runner,
-            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
-            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions,
-            Optional<p.studio.compiler.services.FrontendUsagesProvider> references) {
-        this(
-                id,
-                scanner,
-                highlighter,
-                presentation,
-                diagnostics,
-                runner,
-                declarations,
-                completions);
-        this.references = java.util.Objects.requireNonNull(references);
-    }
-
-    private Optional<p.studio.compiler.services.FrontendRenameProvider> rename = Optional.empty();
-
-    public FrontendLanguageProvider(
-            String id,
-            Optional<FrontendLexicalScanner> scanner,
-            Optional<FrontendHighlightProvider> highlighter,
-            FrontendSemanticPresentationSpec presentation,
-            Optional<p.studio.compiler.services.FrontendDiagnosticProvider> diagnostics,
-            p.studio.language.spi.FrontendDiagnosticRunner runner,
-            Optional<p.studio.compiler.services.FrontendDeclarationProvider> declarations,
-            Optional<p.studio.compiler.services.FrontendCompletionProvider> completions,
-            Optional<p.studio.compiler.services.FrontendUsagesProvider> references,
-            Optional<p.studio.compiler.services.FrontendRenameProvider> rename) {
-        this(
-                id,
-                scanner,
-                highlighter,
-                presentation,
-                diagnostics,
-                runner,
-                declarations,
-                completions,
-                references);
-        this.rename = java.util.Objects.requireNonNull(rename);
     }
 
     private Optional<p.studio.compiler.services.FrontendSignatureHelpProvider> signatureHelp =
@@ -159,7 +109,7 @@ public final class FrontendLanguageProvider implements LanguageProvider {
 
     public FrontendLanguageProvider withSignatureHelp(
             Optional<p.studio.compiler.services.FrontendSignatureHelpProvider> provider) {
-        this.signatureHelp = java.util.Objects.requireNonNull(provider);
+        this.signatureHelp = Objects.requireNonNull(provider);
         return this;
     }
 
@@ -235,6 +185,18 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         return structuralSelection;
     }
 
+    private Optional<IndentationLanguage> indentation = Optional.empty();
+
+    public FrontendLanguageProvider withIndentation(Optional<FrontendDocumentLayout> layout) {
+        indentation = layout.map(FrontendIndentationLanguage::new);
+        return this;
+    }
+
+    @Override
+    public Optional<IndentationLanguage> indentation() {
+        return indentation;
+    }
+
     private Optional<FoldingLanguage> folding = Optional.empty();
 
     public FrontendLanguageProvider withStructure(
@@ -259,7 +221,7 @@ public final class FrontendLanguageProvider implements LanguageProvider {
 
     public FrontendLanguageProvider withHover(
             Optional<p.studio.compiler.services.FrontendHoverProvider> provider) {
-        this.hover = java.util.Objects.requireNonNull(provider);
+        this.hover = Objects.requireNonNull(provider);
         return this;
     }
 

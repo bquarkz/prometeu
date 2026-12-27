@@ -9,13 +9,21 @@ import p.studio.compiler.pbs.lexer.*;
 import p.studio.compiler.pbs.linking.PbsModuleVisibilityValidator;
 import p.studio.compiler.pbs.parser.*;
 import p.studio.compiler.services.*;
+import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
 import p.studio.compiler.source.tables.NameTable;
 import p.studio.utilities.structures.ReadOnlyList;
 
 final class PbsBarrelDeclarationResolver {
+    record Resolution(
+            FrontendDeclarationResult declaration, Optional<FrontendUsageLocation> origin) {}
+
     static FrontendDeclarationResult resolve(FrontendDeclarationSnapshot request, Runnable check) {
+        return resolveWithOrigin(request, check).declaration();
+    }
+
+    static Resolution resolveWithOrigin(FrontendDeclarationSnapshot request, Runnable check) {
         var snapshot = request.sources();
         var current = snapshot.document();
         var docs = new ArrayList<FrontendSourceDocument>();
@@ -35,10 +43,11 @@ final class PbsBarrelDeclarationResolver {
         int nextId = 1;
         for (var doc : docs) {
             check.run();
-            if (doc.moduleProject() == null || doc.sourceRole() == FrontendSourceRole.UNKNOWN)
-                continue;
+            if (!current.languageId().equals(doc.languageId())
+                    || doc.moduleProject() == null
+                    || doc.sourceRole() == FrontendSourceRole.UNKNOWN) continue;
             var key = new ArrayList<String>();
-            key.add(doc.moduleProject());
+            key.add(PbsHighlightImports.moduleOwner(doc));
             key.addAll(doc.modulePath());
             var id = new FileId(nextId++);
             byId.put(id, doc);
@@ -74,16 +83,6 @@ final class PbsBarrelDeclarationResolver {
             if (sink.hasErrors()) invalid.add(key);
         }
         if (target == null) return result(FrontendDeclarationStatus.UNAVAILABLE);
-        var visited = new HashSet<List<String>>();
-        var pending = new ArrayDeque<List<String>>();
-        pending.add(targetKey);
-        while (!pending.isEmpty()) {
-            check.run();
-            var key = pending.removeFirst();
-            if (!visited.add(key)) continue;
-            if (invalid.contains(key)) return result(FrontendDeclarationStatus.PARTIAL);
-            pending.addAll(dependencies.getOrDefault(key, Set.of()));
-        }
         int byteOffset =
                 current.text()
                         .substring(0, request.offsetUtf16())
@@ -95,6 +94,20 @@ final class PbsBarrelDeclarationResolver {
                 if (item != null) return result(FrontendDeclarationStatus.PARTIAL);
                 item = entry.getKey();
             }
+        var origin =
+                item == null
+                        ? Optional.<FrontendUsageLocation>empty()
+                        : origin(current, target.nameSpans().get(item));
+        var visited = new HashSet<List<String>>();
+        var pending = new ArrayDeque<List<String>>();
+        pending.add(targetKey);
+        while (!pending.isEmpty()) {
+            check.run();
+            var key = pending.removeFirst();
+            if (!visited.add(key)) continue;
+            if (invalid.contains(key)) return result(FrontendDeclarationStatus.PARTIAL, origin);
+            pending.addAll(dependencies.getOrDefault(key, Set.of()));
+        }
         if (item == null)
             return result(
                     request.contextComplete()
@@ -120,9 +133,10 @@ final class PbsBarrelDeclarationResolver {
             return result(
                     request.contextComplete()
                             ? FrontendDeclarationStatus.NO_RESULT
-                            : FrontendDeclarationStatus.PARTIAL);
+                            : FrontendDeclarationStatus.PARTIAL,
+                    origin);
         var dest = byId.get(bound.getFileId());
-        if (dest == null) return result(FrontendDeclarationStatus.UNAVAILABLE);
+        if (dest == null) return result(FrontendDeclarationStatus.UNAVAILABLE, origin);
         var tokens =
                 PbsLexer.lex(
                         dest.text(),
@@ -143,11 +157,11 @@ final class PbsBarrelDeclarationResolver {
                                         && d.span().getEnd() == bound.getEnd())
                         .findFirst()
                         .orElse(null);
-        if (declaration == null) return result(FrontendDeclarationStatus.PARTIAL);
+        if (declaration == null) return result(FrontendDeclarationStatus.PARTIAL, origin);
         String name = PbsGenericInstantiation.name(declaration);
-        if (name == null) return result(FrontendDeclarationStatus.PARTIAL);
+        if (name == null) return result(FrontendDeclarationStatus.PARTIAL, origin);
         var kind = declarationKind(declaration);
-        if (kind == null) return result(FrontendDeclarationStatus.PARTIAL);
+        if (kind == null) return result(FrontendDeclarationStatus.PARTIAL, origin);
         var candidates =
                 tokens.stream()
                         .filter(t ->
@@ -157,21 +171,32 @@ final class PbsBarrelDeclarationResolver {
                                         && t.end() <= bound.getEnd()
                                         && parsed.names().get(t.start()) == kind)
                         .toList();
-        if (candidates.size() != 1) return result(FrontendDeclarationStatus.PARTIAL);
+        if (candidates.size() != 1) return result(FrontendDeclarationStatus.PARTIAL, origin);
         var token = candidates.getFirst();
         int start = utf16(dest.text(), token.start()), end = utf16(dest.text(), token.end());
-        if (start < 0 || end < start) return result(FrontendDeclarationStatus.UNAVAILABLE);
-        return new FrontendDeclarationResult(
-                invalid.isEmpty()
-                        ? FrontendDeclarationStatus.FOUND
-                        : FrontendDeclarationStatus.PARTIAL,
-                List.of(
-                        new FrontendDeclarationTarget(
-                                dest.path(),
-                                start,
-                                end,
-                                name,
-                                FrontendDeclarationTargetKind.DECLARATION)));
+        if (start < 0 || end < start) return result(FrontendDeclarationStatus.UNAVAILABLE, origin);
+        return new Resolution(
+                new FrontendDeclarationResult(
+                        invalid.isEmpty()
+                                ? FrontendDeclarationStatus.FOUND
+                                : FrontendDeclarationStatus.PARTIAL,
+                        List.of(
+                                new FrontendDeclarationTarget(
+                                        dest.path(),
+                                        start,
+                                        end,
+                                        name,
+                                        FrontendDeclarationTargetKind.DECLARATION))),
+                origin);
+    }
+
+    private static Optional<FrontendUsageLocation> origin(
+            FrontendSourceDocument source, Span span) {
+        int start = utf16(source.text(), (int) span.getStart());
+        int end = utf16(source.text(), (int) span.getEnd());
+        return start >= 0 && end > start
+                ? Optional.of(new FrontendUsageLocation(source.path(), start, end))
+                : Optional.empty();
     }
 
     private static PbsSemanticKind declarationKind(PbsAst.TopDecl d) {
@@ -202,7 +227,12 @@ final class PbsBarrelDeclarationResolver {
         return count == bytes ? text.length() : -1;
     }
 
-    private static FrontendDeclarationResult result(FrontendDeclarationStatus status) {
-        return new FrontendDeclarationResult(status, List.of());
+    private static Resolution result(FrontendDeclarationStatus status) {
+        return result(status, Optional.empty());
+    }
+
+    private static Resolution result(
+            FrontendDeclarationStatus status, Optional<FrontendUsageLocation> origin) {
+        return new Resolution(new FrontendDeclarationResult(status, List.of()), origin);
     }
 }

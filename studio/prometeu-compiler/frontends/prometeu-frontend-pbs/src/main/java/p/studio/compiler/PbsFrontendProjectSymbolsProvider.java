@@ -90,7 +90,8 @@ final class PbsFrontendProjectSymbolsProvider implements FrontendProjectSymbolsP
                                 container,
                                 path,
                                 symbol.selectionStart(),
-                                symbol.selectionEnd()));
+                                symbol.selectionEnd(),
+                                symbol.presentation()));
             collect(symbol.children(), qualified, query, path, results, check);
         }
     }

@@ -42,11 +42,13 @@ import p.studio.document.impl.FileDraftStore;
 import p.vfs.impl.LocalVfs;
 
 final class DefaultProjectHighlightContextTest {
-    @Test
-    void installedResourceMutationInvalidatesCapturedView(@TempDir Path temporary)
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void installedResourceMutationInvalidatesCapturedView(
+            boolean internalDependency, @TempDir Path temporary) throws Exception {
         var root = Files.createDirectory(temporary.resolve("project")).toRealPath();
-        var dependency = Files.createDirectory(temporary.resolve("dep"));
+        var dependency =
+                Files.createDirectory((internalDependency ? root : temporary).resolve("dep"));
         var transitive = Files.createDirectory(root.resolve("new-owner"));
         var admittedRoots = new AtomicReference<>(List.of(dependency));
         var index =
@@ -216,14 +218,31 @@ final class DefaultProjectHighlightContextTest {
             assertTrue(context.isCurrentOnDisk(externalHover, () -> false));
             assertTrue(context.captureHover(library, () -> true).isEmpty());
             var dependencyChanged = new CountDownLatch(1);
+            var symbolsChanged = new CountDownLatch(1);
             try (var observation =
-                    context.observeDependencySources(externalHover, dependencyChanged::countDown)) {
+                            context.observeDependencySources(
+                                    externalHover, dependencyChanged::countDown);
+                    var symbolsObservation =
+                            context.observeDependencySources(
+                                    projectView, symbolsChanged::countDown)) {
                 dependencyText.set("fn revised() {}");
                 assertTrue(dependencyChanged.await(5, TimeUnit.SECONDS));
+                assertTrue(symbolsChanged.await(5, TimeUnit.SECONDS));
                 assertFalse(context.isCurrentOnDisk(externalHover, () -> false));
             }
             dependencyText.set("fn before() {}");
-            Files.writeString(index, "changed");
+            var consultation = context.captureConsultation(library, () -> false).orElseThrow();
+            var resourceChanged = new CountDownLatch(1);
+            var consultationChanges = new AtomicInteger();
+            try (var resourceObservation = context.observe(resourceChanged::countDown);
+                    var consultationObservation =
+                            context.observeConsultation(consultationChanges::incrementAndGet)) {
+                var updatedIndex = Files.writeString(temporary.resolve("updated-index"), "changed");
+                Files.move(updatedIndex, index, StandardCopyOption.REPLACE_EXISTING);
+                assertTrue(resourceChanged.await(5, TimeUnit.SECONDS));
+                assertTrue(context.isCurrentOnDisk(consultation, () -> false));
+                assertEquals(0, consultationChanges.get());
+            }
             assertFalse(context.isCurrentOnDisk(view, () -> false));
             assertFalse(context.isCurrentOnDisk(externalHover, () -> false));
             var reads = dependencyReadCount.get();
@@ -460,7 +479,7 @@ final class DefaultProjectHighlightContextTest {
             linkCreated = false;
         }
         var project = new ProjectReference("game", "1", "pbs", 1, ProjectTarget.Game, root);
-        try (var vfs = LocalVfs.open(root);
+        try (var vfs = ProjectDocumentSessionFactory.openDocumentVfs(root);
                 var docs =
                         new DefaultDocumentSession(
                                 Map.of(
@@ -655,20 +674,17 @@ final class DefaultProjectHighlightContextTest {
                 var first = captured.orElseThrow();
                 assertTrue(context.isCurrent(first));
                 // Persisting editor state must not invalidate an otherwise coherent source view.
+                var sourceVersions = vfs.snapshot();
                 Files.createDirectory(root.resolve(".studio"));
                 Files.writeString(root.resolve(".studio/state.json"), "{}");
-                vfs.refresh();
-                var delivered = new CountDownLatch(1);
-                var stateObservation = vfs.observe(event -> delivered.countDown());
                 var temporaryState = root.resolve(".studio/state.json.tmp");
                 Files.writeString(temporaryState, "{\"tab\": 1}");
                 Files.move(
                         temporaryState,
                         root.resolve(".studio/state.json"),
                         StandardCopyOption.REPLACE_EXISTING);
-                vfs.refresh();
-                assertTrue(delivered.await(5, TimeUnit.SECONDS));
-                stateObservation.subscription().close();
+                assertEquals(sourceVersions, vfs.refresh());
+                assertEquals("{\"tab\": 1}", Files.readString(root.resolve(".studio/state.json")));
                 assertTrue(context.isCurrent(first));
                 assertFalse(first.availability().projectComplete());
                 assertTrue(first.availability().missingSources().contains("other.pbs"));

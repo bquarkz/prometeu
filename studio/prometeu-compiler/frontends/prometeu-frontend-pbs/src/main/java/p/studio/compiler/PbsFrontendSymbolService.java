@@ -24,6 +24,7 @@ import p.studio.compiler.services.FrontendDocumentRequest;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendEditorialContext;
 import p.studio.compiler.services.FrontendSymbolKind;
+import p.studio.compiler.services.FrontendSymbolPresentation;
 import p.studio.compiler.services.PbsFrontendPhaseService.BarrelDocument;
 import p.studio.compiler.services.PbsFrontendPhaseService.PbsSemanticReadSurface;
 import p.studio.compiler.source.Span;
@@ -75,16 +76,21 @@ final class PbsFrontendSymbolService {
                 .peek(ignored -> check.run())
                 .flatMap(item ->
                         Optional.ofNullable(barrel.nameSpans().get(item)).stream()
-                                .map(name ->
-                                        new FrontendDocumentSymbol(
-                                                item.name(),
-                                                barrelSymbolKind(item),
-                                                barrelDetail(item, name, tokens, check),
-                                                toOffset(item.span().getStart()),
-                                                toOffset(item.span().getEnd()),
-                                                toOffset(name.getStart()),
-                                                toOffset(name.getEnd()),
-                                                List.of())))
+                                .map(name -> {
+                                    var kind = barrelSymbolKind(item);
+                                    var detail = barrelDetail(item, name, tokens, check);
+                                    return new FrontendDocumentSymbol(
+                                            item.name(),
+                                            kind,
+                                            detail,
+                                            toOffset(item.span().getStart()),
+                                            toOffset(item.span().getEnd()),
+                                            toOffset(name.getStart()),
+                                            toOffset(name.getEnd()),
+                                            List.of(),
+                                            false,
+                                            presentation(item.name(), kind, detail, false));
+                                }))
                 .toList();
     }
 
@@ -242,7 +248,12 @@ final class PbsFrontendSymbolService {
                                                 check)
                                         : toFrontendDocumentSymbol(child, tokens, check))
                         .toList(),
-                symbol.mutable());
+                symbol.mutable(),
+                presentation(
+                        symbol.name(),
+                        toFrontendSymbolKind(symbol.kind()),
+                        symbol.detail(),
+                        symbol.mutable()));
     }
 
     private static FrontendDocumentSymbol errorCaseSymbol(
@@ -259,6 +270,26 @@ final class PbsFrontendSymbolService {
                 toOffset(spanStart),
                 toOffset(spanEnd),
                 List.of());
+    }
+
+    private static FrontendSymbolPresentation presentation(
+            String name, FrontendSymbolKind kind, String detail, boolean mutable) {
+        String kindLabel =
+                switch (kind) {
+                    case FUNCTION -> "func";
+                    case CONSTRUCTOR -> "ctor";
+                    case BUILTIN_TYPE -> "type";
+                    default -> "";
+                };
+        String separator =
+                switch (kind) {
+                    case FIELD, CONST, GLOBAL, PARAMETER, LOCAL -> ": ";
+                    default -> " ";
+                };
+        return new FrontendSymbolPresentation(
+                detail.isBlank() ? name : name + separator + detail,
+                kindLabel,
+                kind == FrontendSymbolKind.FIELD && mutable ? "mut" : "");
     }
 
     private static Map<String, Optional<Span>> errorCaseSpans(

@@ -60,7 +60,23 @@ class PbsFrontendUsagesProviderTest {
                         "demo",
                         List.of(),
                         FrontendSourceRole.SOURCE);
-        var snapshot = new FrontendHighlightSnapshot(live, List.of(stale, sdk, barrel), "v1");
+        var otherLanguage =
+                new FrontendSourceDocument(
+                        Path.of("other/module.surface"),
+                        "!",
+                        "PROJECT",
+                        "Other module",
+                        "other",
+                        false,
+                        new FrontendEditorialContext(null, null, null),
+                        List.of(),
+                        "",
+                        "demo",
+                        List.of(),
+                        FrontendSourceRole.MODULE_SURFACE);
+        var snapshot =
+                new FrontendHighlightSnapshot(
+                        live, List.of(stale, sdk, barrel, otherLanguage), "v1");
         var result =
                 new PbsFrontendUsagesProvider()
                         .search(
@@ -69,6 +85,10 @@ class PbsFrontendUsagesProviderTest {
                                 Optional.empty(),
                                 () -> false);
         assertEquals(FrontendUsagesStatus.COMPLETE, result.status());
+        int aliasUse = text.lastIndexOf("Tint");
+        assertEquals(
+                new FrontendUsageLocation(live.path(), aliasUse, aliasUse + "Tint".length()),
+                result.origin().orElseThrow());
         assertEquals(sdk.path(), result.declarations().getFirst().sourceKey());
         assertTrue(
                 result.usages().stream().anyMatch(u -> u.startUtf16() == text.lastIndexOf("Tint")));
@@ -193,6 +213,10 @@ class PbsFrontendUsagesProviderTest {
                                 Optional.empty(),
                                 () -> false);
         assertEquals(FrontendUsagesStatus.COMPLETE, result.status(), result.toString());
+        int barrelName = barrel.text().indexOf("Color");
+        assertEquals(
+                new FrontendUsageLocation(barrel.path(), barrelName, barrelName + "Color".length()),
+                result.origin().orElseThrow());
         assertEquals(implementation.path(), result.declarations().getFirst().sourceKey());
         assertTrue(result.usages().stream().anyMatch(u -> u.sourceKey().equals(barrel.path())));
         assertTrue(
@@ -366,6 +390,98 @@ class PbsFrontendUsagesProviderTest {
     }
 
     @Test
+    void incompleteBarrelBindingPreservesTheConfirmedOrigin() {
+        var barrel =
+                source(
+                        "lib/mod.barrel",
+                        "pub struct Missing;",
+                        "PROJECT",
+                        "demo",
+                        List.of("color"),
+                        FrontendSourceRole.MODULE_SURFACE);
+        var broken =
+                source(
+                        "lib/main.pbs",
+                        "fn invalid( {",
+                        "PROJECT",
+                        "demo",
+                        List.of("color"),
+                        FrontendSourceRole.SOURCE);
+        var snapshot = new FrontendHighlightSnapshot(barrel, List.of(barrel, broken), "v1");
+        int start = barrel.text().indexOf("Missing");
+        var result =
+                new PbsFrontendUsagesProvider()
+                        .search(
+                                new FrontendDeclarationSnapshot(snapshot, start, true),
+                                Optional.empty(),
+                                () -> false);
+        assertEquals(FrontendUsagesStatus.PARTIAL, result.status());
+        assertTrue(result.declarations().isEmpty());
+        assertTrue(result.usages().isEmpty());
+        assertEquals(
+                new FrontendUsageLocation(barrel.path(), start, start + "Missing".length()),
+                result.origin().orElseThrow());
+    }
+
+    @Test
+    void installedModuleDoesNotSupplyNamesToSameNamedProjectBarrel() {
+        var installed =
+                source(
+                        "installed/color/main.pbs",
+                        "declare builtin type Color() {} declare struct Shade(value: Color);",
+                        "CORE",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.SOURCE);
+        var installedBarrel =
+                source(
+                        "installed/color/mod.barrel",
+                        "pub struct Color; pub struct Shade;",
+                        "CORE",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.MODULE_SURFACE);
+        var local =
+                source(
+                        "local/color/main.pbs",
+                        "declare struct Color(); fn local(value: Color) {}",
+                        "PROJECT",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.SOURCE);
+        var localBarrel =
+                source(
+                        "local/color/mod.barrel",
+                        "pub struct Color; pub fn local(Color);",
+                        "PROJECT",
+                        "core",
+                        List.of("color"),
+                        FrontendSourceRole.MODULE_SURFACE);
+        String text = "import { Color } from @core:color; fn run(value: Color) {}";
+        var client =
+                source("client.pbs", text, "PROJECT", "demo", List.of(), FrontendSourceRole.SOURCE);
+        var snapshot =
+                new FrontendHighlightSnapshot(
+                        client,
+                        List.of(client, installed, installedBarrel, local, localBarrel),
+                        "v1");
+        var result =
+                new PbsFrontendUsagesProvider()
+                        .search(
+                                new FrontendDeclarationSnapshot(
+                                        snapshot, text.lastIndexOf("Color"), true),
+                                Optional.empty(),
+                                () -> false);
+        assertEquals(installed.path(), result.declarations().getFirst().sourceKey());
+        assertTrue(
+                result.usages().stream()
+                        .anyMatch(usage -> usage.sourceKey().equals(client.path())));
+        assertTrue(
+                result.usages().stream()
+                        .noneMatch(usage -> usage.sourceKey().equals(localBarrel.path())));
+    }
+
+    @Test
     void unresolvedOverloadedCallMakesSearchPartial() {
         var text =
                 "fn val() -> int { return 1; } fn val() -> bool { return true; } fn test() { let x = val(); }";
@@ -398,6 +514,26 @@ class PbsFrontendUsagesProviderTest {
                         Optional.empty(),
                         () -> false);
         assertEquals(FrontendUsagesStatus.PARTIAL, declaration.status(), declaration.toString());
+    }
+
+    @Test
+    void unresolvedCallKeepsItsOriginWithoutClaimingAnyDestination() {
+        var text = "fn test() { missing(); }";
+        var doc = source("main.pbs", text, "PROJECT", "demo", List.of(), FrontendSourceRole.SOURCE);
+        var snapshot = new FrontendHighlightSnapshot(doc, List.of(doc), "v1");
+        int start = text.indexOf("missing");
+        var result =
+                new PbsFrontendUsagesProvider()
+                        .search(
+                                new FrontendDeclarationSnapshot(snapshot, start, true),
+                                Optional.empty(),
+                                () -> false);
+        assertEquals(FrontendUsagesStatus.PARTIAL, result.status());
+        assertEquals(
+                new FrontendUsageLocation(doc.path(), start, start + "missing".length()),
+                result.origin().orElseThrow());
+        assertTrue(result.declarations().isEmpty());
+        assertTrue(result.usages().isEmpty());
     }
 
     @Test

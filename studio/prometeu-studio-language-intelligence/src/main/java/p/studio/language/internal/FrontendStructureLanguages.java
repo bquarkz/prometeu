@@ -11,6 +11,7 @@ import p.studio.compiler.services.FrontendDocumentSymbolsProvider;
 import p.studio.compiler.services.FrontendFoldingProvider;
 import p.studio.compiler.services.FrontendStructuralSelectionProvider;
 import p.studio.compiler.services.FrontendStructureDocument;
+import p.studio.compiler.services.FrontendSymbolPresentation;
 import p.studio.language.api.DocumentSymbol;
 import p.studio.language.api.DocumentSymbolsLanguage;
 import p.studio.language.api.FoldingLanguage;
@@ -20,6 +21,7 @@ import p.studio.language.api.StructuralSelectionRange;
 import p.studio.language.api.StructureDocument;
 import p.studio.language.api.StructureResult;
 import p.studio.language.api.StructureStatus;
+import p.studio.language.api.SymbolPresentation;
 
 final class FrontendStructureLanguages {
     private FrontendStructureLanguages() {}
@@ -136,9 +138,15 @@ final class FrontendStructureLanguages {
                             selectionStart,
                             selectionEnd,
                             symbols(symbol.children(), offsets, cancelled),
-                            symbol.mutable()));
+                            symbol.mutable(),
+                            presentation(symbol.presentation())));
         }
         return items;
+    }
+
+    static SymbolPresentation presentation(FrontendSymbolPresentation presentation) {
+        return new SymbolPresentation(
+                presentation.declaration(), presentation.kindLabel(), presentation.modifier());
     }
 
     private static FrontendStructureDocument input(StructureDocument document) {

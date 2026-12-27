@@ -36,6 +36,7 @@ import javafx.css.PseudoClass;
 import javafx.util.Duration;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.model.PlainTextChange;
+import org.fxmisc.richtext.model.TwoDimensional.Bias;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
@@ -45,7 +46,6 @@ import p.studio.api.session.EditorPalette;
 import p.studio.api.session.Position;
 import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightContext;
-import p.studio.api.session.ProjectHighlightSource;
 import p.studio.api.session.ProjectHighlightView;
 import p.studio.api.session.ProjectTextChange;
 import p.studio.api.session.Severity;
@@ -65,6 +65,7 @@ import p.studio.language.api.HighlightSnapshot;
 import p.studio.language.api.HighlightSource;
 import p.studio.language.api.HighlightSourceRole;
 import p.studio.language.api.HighlightStyle;
+import p.studio.language.api.IndentationLanguage;
 import p.studio.language.api.LanguageCatalog;
 import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalDocument;
@@ -97,6 +98,8 @@ final class CodeLanguagePresentation {
         final ProjectSourceReader.Request request;
         final ProjectSourceReader.Snapshot snapshot;
         final String markup;
+        private final String capturedPath;
+        private final String capturedLanguage;
         final Runnable initialPaintChanged;
         String displayed;
         final Supplier<ProjectDocuments.Document> currentEdit;
@@ -111,7 +114,9 @@ final class CodeLanguagePresentation {
         long localCatalogVersion;
         final AtomicReference<ProjectTextChange> textChange = new AtomicReference<>();
         boolean retired;
-        EditorLayout layout;
+        IndentationLanguage.Snapshot layout;
+        CodeIndentation.Checkpoint indentationCheckpoint;
+        long layoutCatalogVersion;
         int insertedOpeningEnd = -1;
         int insertedOpeningLevel;
         StyleWarnings styleWarnings;
@@ -151,6 +156,8 @@ final class CodeLanguagePresentation {
             this.area = area;
             this.request = request;
             this.snapshot = snapshot;
+            this.capturedPath = null;
+            this.capturedLanguage = null;
             this.markup = snapshot == null ? null : CodeMarkup.language(snapshot.path());
             this.initialPaintChanged = initialPaintChanged;
             displayed = area.getText();
@@ -162,12 +169,25 @@ final class CodeLanguagePresentation {
                             : InitialPaint.DISPLAYED;
         }
 
+        Editor(CodeArea area, String path, String language, Runnable initialPaintChanged) {
+            this.area = area;
+            this.request = null;
+            this.snapshot = null;
+            this.capturedPath = path;
+            this.capturedLanguage = language;
+            this.markup = CodeMarkup.language(path);
+            this.initialPaintChanged = initialPaintChanged;
+            this.displayed = area.getText();
+            this.currentEdit = null;
+            this.initialPaint = InitialPaint.DISPLAYED;
+        }
+
         private boolean hasLanguageView() {
             return snapshot != null && markup == null && !"text".equals(snapshot.languageId());
         }
 
         String path() {
-            return snapshot == null ? null : snapshot.path();
+            return snapshot == null ? capturedPath : snapshot.path();
         }
 
         boolean preparing() {
@@ -225,12 +245,13 @@ final class CodeLanguagePresentation {
             String language,
             Object identity,
             LexicalLanguage localProvider,
+            IndentationLanguage indentationProvider,
             long catalogVersion) {}
 
-    private record LexicalPaint(
+    record LexicalPaint(
             Paint paint,
             List<CodeMarkup.Span> markup,
-            EditorLayout layout,
+            IndentationLanguage.Snapshot layout,
             StyleWarnings warnings,
             List<LexicalSegment> segments) {}
 
@@ -629,7 +650,7 @@ final class CodeLanguagePresentation {
     }
 
     private void openHighlights() {
-        if (closed || editor == null || editor.markup != null) return;
+        if (closed || editor == null) return;
         var target = editor;
         var id = languageId(target);
         var provider =
@@ -786,7 +807,12 @@ final class CodeLanguagePresentation {
             if (update != null) CodeVisualSpans.preserveViewport(editor.area, update);
         }
         if (lexing != null) lexing.cancelled().set(true);
-        if (editor != null) editor.lexicalNeeded = true;
+        if (editor != null) {
+            editor.layout = null;
+            editor.indentationCheckpoint = null;
+            editor.insertedOpeningEnd = -1;
+            editor.lexicalNeeded = true;
+        }
         openLexical();
     }
 
@@ -918,6 +944,7 @@ final class CodeLanguagePresentation {
         this.executor = executor;
         if (editor != null) {
             editor.layout = null;
+            editor.indentationCheckpoint = null;
             editor.styleWarnings = null;
             editor.insertedOpeningEnd = -1;
             editor.lexicalNeeded = true;
@@ -1234,12 +1261,14 @@ final class CodeLanguagePresentation {
                                             cancelled);
                             if (!bridge.isCurrent(view))
                                 return CodeNavigation.ReferenceResponse.unavailable();
+                            var targets = new CodeNavigationTargets();
                             var declarations = new ArrayList<DefinitionTarget>();
                             var usages = new ArrayList<DefinitionTarget>();
                             boolean incomplete = false;
                             for (var destination : result.declarations()) {
                                 var converted =
                                         referenceTarget(
+                                                targets,
                                                 bridge,
                                                 view,
                                                 destination.sourceKey(),
@@ -1252,6 +1281,7 @@ final class CodeLanguagePresentation {
                             for (var destination : result.usages()) {
                                 var converted =
                                         referenceTarget(
+                                                targets,
                                                 bridge,
                                                 view,
                                                 destination.sourceKey(),
@@ -1261,21 +1291,32 @@ final class CodeLanguagePresentation {
                                 if (converted == null) incomplete = true;
                                 else usages.add(converted);
                             }
+                            var documentPath = view.document().path();
+                            var origin =
+                                    result.origin()
+                                            .filter(location ->
+                                                    location.sourceKey().equals(documentPath));
                             if (incomplete && result.status() == ReferenceStatus.CHOICE_REQUIRED)
                                 return new CodeNavigation.ReferenceResponse(
-                                        ReferenceStatus.PARTIAL, List.of(), List.of(), usages);
+                                        ReferenceStatus.PARTIAL,
+                                        List.of(),
+                                        List.of(),
+                                        usages,
+                                        origin);
                             return new CodeNavigation.ReferenceResponse(
                                     incomplete ? ReferenceStatus.PARTIAL : result.status(),
                                     result.declarations(),
                                     declarations,
-                                    usages);
+                                    usages,
+                                    origin);
                         },
                         worker);
             }
         };
     }
 
-    static DefinitionTarget referenceTarget(
+    private static DefinitionTarget referenceTarget(
+            CodeNavigationTargets targets,
             CodeHighlightContext bridge,
             HighlightSnapshot view,
             Path key,
@@ -1283,29 +1324,8 @@ final class CodeLanguagePresentation {
             int to,
             String label) {
         return bridge.source(view, key)
-                .map(item -> referenceTarget(item, from, to, label))
+                .map(item -> targets.target(item, from, to, label))
                 .orElse(null);
-    }
-
-    static DefinitionTarget referenceTarget(
-            ProjectHighlightSource item, int from, int to, String label) {
-        if (item.request().isEmpty() || item.sourceId().isEmpty()) return null;
-        var text = item.text();
-        int startOffset = navigationOffset(text, from);
-        int endOffset = navigationOffset(text, to);
-        if (startOffset < 0 || endOffset < startOffset) return null;
-        var normalized = text.startsWith("\ufeff") ? text.substring(1) : text;
-        normalized = normalized.replace("\r\n", "\n").replace('\r', '\n');
-        var offsets = lines(normalized);
-        return new DefinitionTarget(
-                item.sourceId().orElseThrow(),
-                label.isEmpty()
-                        ? item.sourceId().orElseThrow()
-                        : label + " · " + item.sourceId().orElseThrow(),
-                item.request().orElseThrow(),
-                text,
-                diagnosticPosition(offsets, normalized, startOffset),
-                diagnosticPosition(offsets, normalized, endOffset));
     }
 
     static int navigationOffset(String text, int offset) {
@@ -1344,6 +1364,12 @@ final class CodeLanguagePresentation {
             hideCurrentPresentation(editor);
         }
         editor = active;
+        if (active != null && active.layoutCatalogVersion != catalogVersion) {
+            active.layout = null;
+            active.indentationCheckpoint = null;
+            active.insertedOpeningEnd = -1;
+            active.lexicalNeeded = true;
+        }
         if (active != null && active.modernSnapshot != null && !hasModernDiagnostics(active)) {
             active.modernCapabilityRemoved = true;
             active.modernSnapshot = null;
@@ -1505,24 +1531,41 @@ final class CodeLanguagePresentation {
         }
     }
 
-    private static void advanceLayout(
+    private void advanceLayout(
             Editor target,
             ProjectDocuments.Document before,
             ProjectDocuments.Document after,
             PlainTextChange change) {
-        var layout = target.layout;
+        var layout = target.layoutCatalogVersion == catalogVersion ? target.layout : null;
+        var checkpoint =
+                target.layoutCatalogVersion == catalogVersion ? target.indentationCheckpoint : null;
         target.layout = null;
+        target.indentationCheckpoint = null;
         target.insertedOpeningEnd = -1;
-        if (before == null || !before.binding().equals(after.binding()) || !after.available()) {
-            return;
-        }
-        // The text-change listener accepted this exact replacement through the editor binding.
-        if (layout == null
+        if ((layout == null && checkpoint == null)
+                || before == null
+                || !before.binding().equals(after.binding())
+                || !before.languageId().equals(after.languageId())
+                || !after.available()
                 || change == null
                 || after.revision() <= before.revision()
-                || !change.getRemoved().isEmpty()
-                || change.getInserted().length() != 1) return;
-        var transition = layout.afterInsertingOpening(change.getPosition(), change.getInserted());
+                || !matchesChange(before.text(), after.text(), change)
+                || change.getPosition() > target.area.getLength()) {
+            return;
+        }
+        var point = target.area.offsetToPosition(change.getPosition(), Bias.Forward);
+        target.indentationCheckpoint =
+                CodeIndentation.advance(
+                        layout,
+                        checkpoint,
+                        change.getPosition() - point.getMinor(),
+                        change.getRemoved(),
+                        change.getInserted());
+        if (layout == null || !change.getRemoved().isEmpty() || change.getInserted().length() != 1)
+            return;
+        var transition =
+                CodeIndentation.resolve(() ->
+                        layout.afterInsertingOpening(change.getPosition(), change.getInserted()));
         if (transition.isPresent()) {
             target.insertedOpeningEnd = change.getPosition() + 1;
             target.insertedOpeningLevel = transition.getAsInt();
@@ -1634,15 +1677,14 @@ final class CodeLanguagePresentation {
         }
         var target = editor;
         var markup = target.markup;
-        if (markup == null && !hasLocalLanguage(target)) {
-            return;
-        }
-        target.lexicalNeeded = false;
         var id = languageId(target);
         var localProvider =
                 id == null
                         ? null
                         : catalog.find(id).flatMap(LanguageProvider::lexical).orElse(null);
+        var indentationProvider = indentationProvider(target);
+        if (markup == null && localProvider == null && indentationProvider == null) return;
+        target.lexicalNeeded = false;
         Object identity =
                 target.edited != null
                         ? target.edited.binding()
@@ -1657,6 +1699,7 @@ final class CodeLanguagePresentation {
                         id,
                         identity,
                         localProvider,
+                        indentationProvider,
                         catalogVersion);
         lexing = job;
         CompletableFuture.supplyAsync(() -> scan(job, markup), lexicalWorker)
@@ -1673,8 +1716,12 @@ final class CodeLanguagePresentation {
         }
         var revision = job.revision();
         String text = revision.text();
-        if (markup != null) {
-            return new LexicalPaint(null, CodeMarkup.scan(text, markup), null, null, List.of());
+        if (markup != null && job.localProvider() == null) {
+            return scanMarkup(
+                    text,
+                    markup,
+                    job.indentationProvider(),
+                    () -> job.cancelled().get() || Thread.currentThread().isInterrupted());
         }
         if (job.localProvider() != null) {
             var target = revision.editor();
@@ -1742,13 +1789,55 @@ final class CodeLanguagePresentation {
                 target.localText = null;
                 throw failure;
             }
-            return new LexicalPaint(null, List.of(), null, null, segments);
+            return new LexicalPaint(null, List.of(), prepareIndentation(job, text), null, segments);
+        }
+        return new LexicalPaint(null, List.of(), prepareIndentation(job, text), null, List.of());
+    }
+
+    private static IndentationLanguage.Snapshot prepareIndentation(Lexical job, String text) {
+        return prepareIndentation(
+                job.indentationProvider(),
+                text,
+                () -> job.cancelled().get() || Thread.currentThread().isInterrupted());
+    }
+
+    static LexicalPaint scanMarkup(
+            String text, String markup, IndentationLanguage provider, BooleanSupplier cancelled) {
+        return new LexicalPaint(
+                null,
+                CodeMarkup.scan(text, markup),
+                prepareIndentation(provider, text, cancelled),
+                null,
+                List.of());
+    }
+
+    static IndentationLanguage.Snapshot prepareIndentation(
+            IndentationLanguage provider, String text, BooleanSupplier cancelled) {
+        if (provider == null) return null;
+        try {
+            return provider.prepare(text, cancelled);
+        } catch (CancellationException cancelledAnalysis) {
+            if (cancelled.getAsBoolean()) throw cancelledAnalysis;
+            LOG.warn(
+                    "Editor indentation provider cancelled without a cancelled request",
+                    cancelledAnalysis);
+        } catch (RuntimeException failure) {
+            LOG.warn("Failed to prepare editor indentation", failure);
         }
         return null;
     }
 
+    IndentationLanguage indentationProvider(Editor target) {
+        var id = languageId(target);
+        return id == null
+                ? null
+                : catalog.find(id).flatMap(LanguageProvider::indentation).orElse(null);
+    }
+
     private static String languageId(Editor target) {
-        return languageId(target.edited, target.snapshot);
+        return target.capturedLanguage == null
+                ? languageId(target.edited, target.snapshot)
+                : target.capturedLanguage;
     }
 
     static String languageId(
@@ -1773,6 +1862,12 @@ final class CodeLanguagePresentation {
                 && job.catalogVersion() == catalogVersion
                 && job.revision().current(editor)) {
             var target = job.revision().editor();
+            if (result != null && result.layout() != null) {
+                target.layout = result.layout();
+                target.indentationCheckpoint = null;
+                target.layoutCatalogVersion = catalogVersion;
+                target.insertedOpeningEnd = -1;
+            }
             if (target.markup != null || hasLocalLanguage(target)) {
                 if (result != null) {
                     var markup = result.markup();
@@ -1882,7 +1977,9 @@ final class CodeLanguagePresentation {
 
     void paintInitial(Editor target, Paint paint, List<CodeMarkup.Span> markup) {
         target.lexicalNeeded =
-                (target.edited != null || hasLocalLanguage(target)) && target.markup == null;
+                hasLocalLanguage(target)
+                        || indentationProvider(target) != null
+                        || target.edited != null && target.markup == null;
         if (paint != null) {
             target.lexical = paint;
             paint(target, paint, List.of());

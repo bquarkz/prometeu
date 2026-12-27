@@ -62,6 +62,7 @@ import p.studio.api.execution.ExecutionDiagnostic;
 import p.studio.api.execution.ExecutionDiagnostic.Excerpt;
 import p.studio.api.execution.RuntimeDiagnostic;
 import p.studio.api.execution.RuntimeDiagnostic.Span;
+import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
 import p.studio.core.appearance.FileAppearanceLibrary;
 import p.studio.ui.javafx.appearance.*;
 import p.studio.ui.javafx.arenas.ArenaIconFixture;
@@ -1726,6 +1727,53 @@ class FoundationDesktopTest {
                 return null;
             });
         }
+    }
+
+    @Test
+    void tabAndShiftTabUseProjectIndentation() throws Exception {
+        Window window = fx(FoundationDesktopTest::openCodePreview);
+        try {
+            fx(() -> {
+                var scene = window.stage.getScene();
+                var workspace = (CodeWorkspace) scene.lookup("#code-workspace");
+                var editor = (CodeArea) scene.lookup("#code-editor-player");
+                for (var setup :
+                        List.of(
+                                new EditorIndentationSetup("spaces", 2),
+                                new EditorIndentationSetup("tabs", 8))) {
+                    workspace.configureEditorIndentation(setup);
+                    String unit = setup.usesTabs() ? "\t" : "  ";
+                    String original = unit + "a\n" + unit + "b\nc";
+                    editor.replaceText(original);
+                    editor.selectRange(original.length() - 1, 0);
+                    pressIndentKey(editor, true);
+                    assertEquals("a\nb\nc", editor.getText());
+                    assertEquals(4, editor.getAnchor());
+                    assertEquals(0, editor.getCaretPosition());
+                    editor.undo();
+                    assertEquals(original, editor.getText());
+
+                    editor.moveTo(unit.length());
+                    pressIndentKey(editor, false);
+                    assertEquals(unit + original, editor.getText());
+                    editor.undo();
+                    assertEquals(original, editor.getText());
+                }
+                return null;
+            });
+        } finally {
+            fx(() -> {
+                window.stage.close();
+                return null;
+            });
+        }
+    }
+
+    private static void pressIndentKey(CodeArea editor, boolean shift) {
+        Event.fireEvent(
+                editor,
+                new KeyEvent(
+                        KeyEvent.KEY_PRESSED, "", "", KeyCode.TAB, shift, false, false, false));
     }
 
     @Test

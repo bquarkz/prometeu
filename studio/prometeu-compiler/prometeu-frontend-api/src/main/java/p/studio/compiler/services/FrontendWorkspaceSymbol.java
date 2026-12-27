@@ -10,9 +10,30 @@ public record FrontendWorkspaceSymbol(
         String containerName,
         Path path,
         int startOffset,
-        int endOffset) {
+        int endOffset,
+        FrontendSymbolPresentation presentation) {
+
+    public FrontendWorkspaceSymbol(
+            String name,
+            FrontendSymbolKind kind,
+            String detail,
+            String containerName,
+            Path path,
+            int startOffset,
+            int endOffset) {
+        this(
+                name,
+                kind,
+                detail,
+                containerName,
+                path,
+                startOffset,
+                endOffset,
+                FrontendSymbolPresentation.DEFAULT);
+    }
 
     public FrontendWorkspaceSymbol {
+        Objects.requireNonNull(presentation);
         name = requireText(name, "name");
         kind = Objects.requireNonNull(kind, "kind");
         detail = detail == null ? "" : detail.trim();

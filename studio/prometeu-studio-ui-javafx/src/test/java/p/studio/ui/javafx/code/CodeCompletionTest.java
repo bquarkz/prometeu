@@ -5,27 +5,56 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
+import p.studio.language.api.CompletionLanguage;
+import p.studio.language.api.CompletionRequest;
+import p.studio.language.api.CompletionResult;
 import p.studio.language.api.HighlightSnapshot;
 import p.studio.language.api.HighlightSource;
 
 class CodeCompletionTest {
     @Test
-    void punctuationRequiresADeclaredLanguageTrigger() {
-        assertTrue(CodeCompletion.isAutomaticTrigger(".", Set.of(".")));
-        assertFalse(CodeCompletion.isAutomaticTrigger(".", Set.of(":")));
-        assertTrue(CodeCompletion.isAutomaticTrigger(":", Set.of(":")));
-        assertFalse(CodeCompletion.isAutomaticTrigger("(", Set.of(".")));
-        assertFalse(CodeCompletion.isAutomaticTrigger(";", Set.of()));
-        assertFalse(CodeCompletion.isAutomaticTrigger("‿", Set.of()));
+    void automaticCompletionFollowsTheLanguagePolicy() {
+        CompletionLanguage explicitOnly = (request, cancelled) -> null;
+        for (String input : List.of("a", "9", "_", "é", "𐐀", ".", " "))
+            assertFalse(CodeCompletion.isAutomaticTrigger(input, explicitOnly), input);
+
+        CompletionLanguage otherLanguage =
+                new CompletionLanguage() {
+                    @Override
+                    public Set<String> triggerCharacters() {
+                        return Set.of(":", " ", "𐐀");
+                    }
+
+                    @Override
+                    public CompletionResult complete(
+                            CompletionRequest request, BooleanSupplier cancelled) {
+                        throw new AssertionError("Only the typing policy is queried");
+                    }
+                };
+        for (String trigger : List.of(":", " ", "𐐀"))
+            assertTrue(CodeCompletion.isAutomaticTrigger(trigger, otherLanguage), trigger);
+        for (String input : List.of("", "ab", ".", "_", "\uD800"))
+            assertFalse(CodeCompletion.isAutomaticTrigger(input, otherLanguage), input);
     }
 
     @Test
-    void wordCharactersRefreshCompletionWithoutADedicatedTrigger() {
-        for (String wordCharacter : List.of("a", "9", "_", "é", "𐐀"))
-            assertTrue(CodeCompletion.isAutomaticTrigger(wordCharacter, Set.of()), wordCharacter);
-        for (String input : List.of("", "ab", " ", "\n", "\u0000"))
-            assertFalse(CodeCompletion.isAutomaticTrigger(input, Set.of(input)), input);
+    void aFailingTypingPolicyDoesNotStartCompletion() {
+        CompletionLanguage broken =
+                new CompletionLanguage() {
+                    @Override
+                    public boolean triggersAutomatically(int codePoint) {
+                        throw new IllegalStateException("Broken typing policy");
+                    }
+
+                    @Override
+                    public CompletionResult complete(
+                            CompletionRequest request, BooleanSupplier cancelled) {
+                        throw new AssertionError("Only the typing policy is queried");
+                    }
+                };
+        assertFalse(CodeCompletion.isAutomaticTrigger("a", broken));
     }
 
     @Test

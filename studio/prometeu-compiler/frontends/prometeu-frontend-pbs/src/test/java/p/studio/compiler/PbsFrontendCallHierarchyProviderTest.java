@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.services.FrontendCallHierarchyProvider;
@@ -35,6 +36,174 @@ class PbsFrontendCallHierarchyProviderTest {
         assertEquals("choice(bool)", edge.callee().label());
         assertEquals(text.indexOf("choice(true)"), edge.site().startUtf16());
         assertEquals(result.edges().getLast().caller(), result.edges().getLast().callee());
+    }
+
+    @Test
+    void keepsLocalCallsInProjectsNamedLikeInstalledNamespaces() {
+        for (var name : List.of("core", "sdk")) {
+            var installedOrigin = name.toUpperCase(Locale.ROOT);
+            var text =
+                    "import { installed } from @"
+                            + name
+                            + ":math;\n"
+                            + "fn local() {} fn run() { local(); sibling(); installed(); }";
+            var module = List.of("math");
+            var focus =
+                    source("main.pbs", text, "PROJECT", name, module, FrontendSourceRole.SOURCE);
+            var sibling =
+                    source(
+                            "sibling.pbs",
+                            "fn sibling() {}",
+                            "PROJECT",
+                            name,
+                            module,
+                            FrontendSourceRole.SOURCE);
+            var ownSurface =
+                    source(
+                            "mod.barrel",
+                            "pub fn sibling();",
+                            "PROJECT",
+                            name,
+                            module,
+                            FrontendSourceRole.MODULE_SURFACE);
+            var installed =
+                    source(
+                            "installed/math.pbs",
+                            "fn installed() {}",
+                            installedOrigin,
+                            name,
+                            module,
+                            FrontendSourceRole.SOURCE);
+            var installedSurface =
+                    source(
+                            "installed/mod.barrel",
+                            "pub fn installed();",
+                            installedOrigin,
+                            name,
+                            module,
+                            FrontendSourceRole.MODULE_SURFACE);
+            var result =
+                    new PbsFrontendCallHierarchyProvider()
+                            .resolve(
+                                    new FrontendDeclarationSnapshot(
+                                            new FrontendHighlightSnapshot(
+                                                    focus,
+                                                    List.of(
+                                                            focus,
+                                                            sibling,
+                                                            ownSurface,
+                                                            installed,
+                                                            installedSurface),
+                                                    "v1"),
+                                            text.indexOf("run"),
+                                            true),
+                                    () -> false);
+            assertEquals(FrontendDeclarationStatus.FOUND, result.status(), result.toString());
+            assertEquals(
+                    List.of(focus.path(), sibling.path(), installed.path()),
+                    result.edges().stream().map(edge -> edge.callee().sourceKey()).toList());
+        }
+    }
+
+    @Test
+    void ignoresOtherLanguagesInTheModuleInventory() {
+        var pbs =
+                source(
+                        "main.pbs",
+                        "fn local() {} fn run() { local(); }",
+                        "PROJECT",
+                        "Editor",
+                        List.of(),
+                        FrontendSourceRole.SOURCE);
+        var other =
+                new FrontendSourceDocument(
+                        Path.of("main.other"),
+                        "!! this is not PBS",
+                        "PROJECT",
+                        "main.other",
+                        "other",
+                        false,
+                        pbs.context(),
+                        List.of(),
+                        "",
+                        "Editor",
+                        List.of(),
+                        FrontendSourceRole.SOURCE);
+        var snapshot = new FrontendHighlightSnapshot(pbs, List.of(pbs, other), "v1");
+        var result =
+                new PbsFrontendHoverProvider()
+                        .hover(
+                                new FrontendDeclarationSnapshot(
+                                        snapshot, pbs.text().lastIndexOf("local"), true),
+                                () -> false);
+        assertTrue(result.complete());
+        assertFalse(result.candidates().isEmpty());
+    }
+
+    @Test
+    void barrelHoverUsesItsOwnOriginAndLanguage() {
+        var coordinates = List.of("color");
+        var source =
+                source(
+                        "game/color.pbs",
+                        "fn tint() {}",
+                        "PROJECT",
+                        "core",
+                        coordinates,
+                        FrontendSourceRole.SOURCE);
+        var barrel =
+                source(
+                        "game/mod.barrel",
+                        "pub fn tint();",
+                        "PROJECT",
+                        "core",
+                        coordinates,
+                        FrontendSourceRole.MODULE_SURFACE);
+        var installed =
+                source(
+                        "installed/color.pbs",
+                        "fn tint() {}",
+                        "CORE",
+                        "core",
+                        coordinates,
+                        FrontendSourceRole.SOURCE);
+        var installedBarrel =
+                source(
+                        "installed/mod.barrel",
+                        "pub fn tint();",
+                        "CORE",
+                        "core",
+                        coordinates,
+                        FrontendSourceRole.MODULE_SURFACE);
+        var foreign =
+                new FrontendSourceDocument(
+                        Path.of("game/foreign"),
+                        "!! this is not PBS",
+                        "PROJECT",
+                        "foreign",
+                        "other",
+                        false,
+                        source.context(),
+                        List.of(),
+                        "",
+                        "core",
+                        coordinates,
+                        FrontendSourceRole.SOURCE);
+        var request =
+                new FrontendDeclarationSnapshot(
+                        new FrontendHighlightSnapshot(
+                                barrel,
+                                List.of(source, barrel, installed, installedBarrel, foreign),
+                                "v1"),
+                        barrel.text().indexOf("tint"),
+                        true);
+        var declaration = new PbsFrontendDeclarationProvider().resolve(request, () -> false);
+        assertEquals(FrontendDeclarationStatus.FOUND, declaration.status());
+        assertEquals(
+                List.of(source.path()),
+                declaration.targets().stream().map(t -> t.sourceKey()).toList());
+        assertFalse(
+                new PbsFrontendHoverProvider().hover(request, () -> false).candidates().isEmpty());
     }
 
     @Test

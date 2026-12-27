@@ -19,6 +19,25 @@ class LocalVfsTest {
     @TempDir Path root;
 
     @Test
+    void exclusionAppliesToDescendantsEvenWhenOnlyTheirParentMatches() throws Exception {
+        var excluded = Path.of("private");
+        var hiddenFile = Files.createDirectories(root.resolve(excluded)).resolve("state.txt");
+        Files.writeString(hiddenFile, "state");
+        var included = Path.of("private-other", "source.txt");
+        Files.createDirectories(root.resolve(included.getParent()));
+        Files.writeString(root.resolve(included), "source");
+        try (var vfs =
+                LocalVfs.open(root, LocalVfsOptions.defaults().excluding(excluded::equals))) {
+            assertFalse(vfs.snapshot().entries().containsKey(excluded));
+            assertFalse(vfs.snapshot().entries().containsKey(root.relativize(hiddenFile)));
+            assertThrows(
+                    IllegalArgumentException.class, () -> vfs.read(root.relativize(hiddenFile)));
+            assertTrue(vfs.snapshot().entries().containsKey(included));
+            assertEquals("state", Files.readString(hiddenFile));
+        }
+    }
+
+    @Test
     void detectsLossAndReconcilesWithoutReportingUnreadableTreeAsDeletion() throws Exception {
         Path file = root.resolve("a.bin");
         Files.write(file, new byte[] {0, 1, -1});

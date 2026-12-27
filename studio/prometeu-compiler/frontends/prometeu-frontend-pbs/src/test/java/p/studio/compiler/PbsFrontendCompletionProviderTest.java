@@ -971,11 +971,16 @@ class PbsFrontendCompletionProviderTest {
 
     @Test
     void declaresTheSameTriggersAsTheLanguageService() {
-        var triggers = new PbsFrontendCompletionProvider().triggerCharacters();
+        var provider = new PbsFrontendCompletionProvider();
+        var triggers = provider.triggerCharacters();
         assertEquals(Set.of(".", "@", "/", ":", "-"), triggers);
         assertEquals(
                 List.of(".", "@", "/", ":", "-"),
                 new PbsFrontendLanguageService().completionTriggerCharacters());
+        for (String input : List.of(".", "@", "/", ":", "-", "a", "9", "_", "é", "𐐀"))
+            assertTrue(provider.triggersAutomatically(input.codePointAt(0)), input);
+        for (String input : List.of(" ", "(", ";", "‿"))
+            assertFalse(provider.triggersAutomatically(input.codePointAt(0)), input);
     }
 
     @Test

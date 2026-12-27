@@ -3,6 +3,7 @@ package p.studio.compiler.services;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import p.assets.DataModel;
@@ -11,6 +12,11 @@ import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.models.FrontendSpec;
 
 public interface FrontendProvider {
+    /** Looks up a raw editor message template for the given locale. */
+    default Optional<String> editorialMessage(Locale locale, String key) {
+        return Optional.empty();
+    }
+
     FrontendSpec specification();
 
     FrontendPhaseService compiler();

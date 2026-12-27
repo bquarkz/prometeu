@@ -12,7 +12,8 @@ public record FrontendDocumentSymbol(
         int selectionStart,
         int selectionEnd,
         List<FrontendDocumentSymbol> children,
-        boolean mutable) {
+        boolean mutable,
+        FrontendSymbolPresentation presentation) {
 
     public FrontendDocumentSymbol(
             String name,
@@ -35,7 +36,31 @@ public record FrontendDocumentSymbol(
                 false);
     }
 
+    public FrontendDocumentSymbol(
+            String name,
+            FrontendSymbolKind kind,
+            String detail,
+            int rangeStart,
+            int rangeEnd,
+            int selectionStart,
+            int selectionEnd,
+            List<FrontendDocumentSymbol> children,
+            boolean mutable) {
+        this(
+                name,
+                kind,
+                detail,
+                rangeStart,
+                rangeEnd,
+                selectionStart,
+                selectionEnd,
+                children,
+                mutable,
+                FrontendSymbolPresentation.DEFAULT);
+    }
+
     public FrontendDocumentSymbol {
+        Objects.requireNonNull(presentation);
         name = requireText(name, "name");
         kind = Objects.requireNonNull(kind, "kind");
         detail = detail == null ? "" : detail.trim();

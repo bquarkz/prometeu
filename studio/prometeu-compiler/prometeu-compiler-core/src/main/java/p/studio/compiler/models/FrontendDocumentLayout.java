@@ -40,6 +40,14 @@ public interface FrontendDocumentLayout {
             return OptionalInt.empty();
         }
 
+        /**
+         * Finds the level after typing an opener in an edited line. The caller must guarantee that
+         * the text before the line is unchanged from the snapshot.
+         */
+        default OptionalInt afterEditingLine(int lineStartOffset, String linePrefix) {
+            return OptionalInt.empty();
+        }
+
         /** Replaces leading whitespace only, preserving line boundaries and source content. */
         Optional<String> format(Indentation indentation, Runnable checkCancelled);
 

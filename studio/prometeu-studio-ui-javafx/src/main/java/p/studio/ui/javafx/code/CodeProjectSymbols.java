@@ -127,6 +127,8 @@ final class CodeProjectSymbols implements AutoCloseable {
         final ListView<Entry> choices = new ListView<>();
         final Label status = new Label();
         final PauseTransition debounce = new PauseTransition(Duration.millis(150));
+        final CodeSourceObservation sourceObservation =
+                new CodeSourceObservation(Platform::runLater);
         AtomicBoolean cancelled = new AtomicBoolean(true);
         Result result;
         boolean searching;
@@ -183,6 +185,7 @@ final class CodeProjectSymbols implements AutoCloseable {
             });
             debounce.setOnFinished(event -> start(appearance));
             dialog.setOnHidden(event -> {
+                sourceObservation.close();
                 debounce.stop();
                 cancelled.set(true);
                 button.disableProperty().unbind();
@@ -215,6 +218,7 @@ final class CodeProjectSymbols implements AutoCloseable {
 
         void refresh() {
             if (picker != this) return;
+            sourceObservation.close();
             cancelled.set(true);
             result = null;
             searching = false;
@@ -256,6 +260,11 @@ final class CodeProjectSymbols implements AutoCloseable {
                                     else if (stale) showStatus(appearance, "stale");
                                     else {
                                         result = outcome;
+                                        sourceObservation.watch(
+                                                invalidated ->
+                                                        bridge.observeDependencySources(
+                                                                outcome.view(), invalidated),
+                                                this::refresh);
                                         choices.getItems().setAll(outcome.entries());
                                         choices.getSelectionModel().selectFirst();
                                         showStatus(appearance, outcome.status());
@@ -292,48 +301,31 @@ final class CodeProjectSymbols implements AutoCloseable {
     private static HBox symbolGraphic(Entry entry) {
         var symbol = entry.symbol();
         String kind = symbol.kind().toLowerCase(Locale.ROOT);
-        var category =
-                new Label(
-                        switch (kind) {
-                            case "function" -> "func";
-                            case "constructor" -> "ctor";
-                            case "builtin_type" -> "type";
-                            default -> kind;
-                        });
+        var label = symbol.presentation().kindLabel();
+        var category = new Label(label.isEmpty() ? kind : label);
         category.getStyleClass().addAll("code-document-symbol-chip", "code-document-symbol-kind");
-        String separator =
-                switch (kind) {
-                    case "field", "const", "global", "parameter", "local" -> ": ";
-                    default -> " ";
-                };
-        var declaration =
-                new Label(
-                        symbol.detail().isBlank()
-                                ? symbol.name()
-                                : symbol.name() + separator + symbol.detail());
+        String declarationText = symbol.presentation().declaration();
+        if (declarationText.isEmpty())
+            declarationText =
+                    symbol.detail().isBlank()
+                            ? symbol.name()
+                            : symbol.name() + " · " + symbol.detail();
+        var declaration = new Label(declarationText);
         declaration.getStyleClass().add("code-document-symbol-declaration");
         var source =
                 new Label(
                         (symbol.containerName().isBlank() ? "" : symbol.containerName() + " · ")
-                                + sourceLocation(entry.source()));
+                                + CodeSourceLabel.location(entry.source()));
         source.getStyleClass().add("code-project-symbol-source");
-        var row = new HBox(6, category, new VBox(2, declaration, source));
+        var row = new HBox(6, category);
+        if (!symbol.presentation().modifier().isEmpty()) {
+            var badge = new Label(symbol.presentation().modifier());
+            badge.getStyleClass().addAll("code-document-symbol-chip", "code-document-symbol-mut");
+            row.getChildren().add(badge);
+        }
+        row.getChildren().add(new VBox(2, declaration, source));
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
-    }
-
-    static String sourceLocation(ProjectHighlightSource source) {
-        if (!"CORE".equals(source.origin()) && !"SDK".equals(source.origin()))
-            return source.path().toString();
-        String owner =
-                source.moduleProject() == null || source.moduleProject().isBlank()
-                        ? source.origin().toLowerCase(Locale.ROOT)
-                        : source.moduleProject();
-        String module =
-                source.modulePath().isEmpty()
-                        ? "@" + owner
-                        : "@" + owner + ":" + String.join("/", source.modulePath());
-        return module + " · " + source.name();
     }
 
     static Result search(
@@ -350,6 +342,7 @@ final class CodeProjectSymbols implements AutoCloseable {
         var view = context.captureProject(requestedScopes, cancelled).orElse(null);
         if (view == null || cancelled.getAsBoolean()) return null;
         var entries = new ArrayList<Entry>();
+        var positions = new CodeNavigationTargets();
         var byLanguage = new TreeMap<String, List<ProjectHighlightSource>>();
         var byPath = new HashMap<java.nio.file.Path, List<ProjectHighlightSource>>();
         for (var source : view.sources()) {
@@ -402,7 +395,7 @@ final class CodeProjectSymbols implements AutoCloseable {
                 }
                 var source = matching.getFirst();
                 var definition =
-                        CodeLanguagePresentation.referenceTarget(
+                        positions.target(
                                 source, target.startUtf16(), target.endUtf16(), symbol.name());
                 if (definition == null) partial = true;
                 else entries.add(new Entry(symbol, source, definition));

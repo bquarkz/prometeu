@@ -13,6 +13,7 @@ import p.studio.compiler.pbs.lexer.PbsTokenKind;
 
 public final class PbsDocumentFormatter {
     private static final Indentation DEFAULT_INDENTATION = new Indentation(false, 4);
+    private static final int MAX_INTERACTIVE_PREFIX = 4096;
     private static final int MAX_FORMAT_GROWTH = 4 * 1024 * 1024;
     private static final String INDENTATION_WARNING = "style.indentation";
     private static final Runnable NO_CANCELLATION = () -> {};
@@ -186,9 +187,41 @@ public final class PbsDocumentFormatter {
             if (!"{".equals(character) || offset < 0 || offset > text.length())
                 return OptionalInt.empty();
             var line = lineAt(offset);
-            return offset == line.end() && !line.protectedEnd()
-                    ? OptionalInt.of(line.depthAfter() + 1)
-                    : OptionalInt.empty();
+            if (offset == line.end()) {
+                return !line.protectedEnd()
+                        ? OptionalInt.of(line.depthAfter() + 1)
+                        : OptionalInt.empty();
+            }
+            if (offset > line.end()
+                    || offset - line.start() >= MAX_INTERACTIVE_PREFIX
+                    || offset > 0
+                            && Character.isSurrogatePair(
+                                    text.charAt(offset - 1), text.charAt(offset)))
+                return OptionalInt.empty();
+            return afterEditingLine(line.start(), text.substring(line.start(), offset) + character);
+        }
+
+        @Override
+        public OptionalInt afterEditingLine(int lineStartOffset, String linePrefix) {
+            if (lineStartOffset < 0
+                    || lineStartOffset > text.length()
+                    || linePrefix.length() > MAX_INTERACTIVE_PREFIX
+                    || !linePrefix.endsWith("{")
+                    || linePrefix.indexOf('\n') >= 0
+                    || linePrefix.indexOf('\r') >= 0) return OptionalInt.empty();
+            var line = lineAt(lineStartOffset);
+            if (line.start() != lineStartOffset || line.protectedStart())
+                return OptionalInt.empty();
+
+            var tokens = PbsLexer.layoutTokens(linePrefix, NO_CANCELLATION).tokens();
+            if (tokens.isEmpty() || tokens.getLast().kind() != PbsTokenKind.LEFT_BRACE)
+                return OptionalInt.empty();
+            int depth = line.depthAtStart();
+            for (var token : tokens) {
+                if (isOpener(token.kind())) depth++;
+                else if (isCloser(token.kind())) depth = Math.max(0, depth - 1);
+            }
+            return OptionalInt.of(depth);
         }
 
         private Line lineAt(int offset) {

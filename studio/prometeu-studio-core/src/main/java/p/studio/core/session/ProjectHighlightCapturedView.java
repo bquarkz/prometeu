@@ -24,6 +24,7 @@ record ProjectHighlightCapturedView(
         List<p.studio.api.session.ProjectHighlightResource> installedResources,
         List<p.studio.api.session.ProjectHighlightDependencyIndex> dependencyIndices,
         DependencyIndexInventory.Snapshot dependencySnapshot,
+        boolean requireDependencyIndices,
         java.util.Optional<ProjectAnalysisInputs> projectInputs,
         ProjectHighlightAvailability availability,
         ProjectHighlightModuleInventory moduleInventory,

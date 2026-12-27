@@ -461,21 +461,15 @@ final class CodeDocumentSymbols implements AutoCloseable {
 
         HBox symbolGraphic(DocumentSymbol symbol) {
             String kind = symbol.kind().toLowerCase(Locale.ROOT);
-            var category =
-                    new Label(
-                            switch (kind) {
-                                case "function" -> "func";
-                                case "constructor" -> "ctor";
-                                case "builtin_type" -> "type";
-                                default -> kind;
-                            });
+            var label = symbol.presentation().kindLabel();
+            var category = new Label(label.isEmpty() ? kind : label);
             category.getStyleClass()
                     .addAll("code-document-symbol-chip", "code-document-symbol-kind");
             var row = new HBox(6, category);
             row.setAlignment(Pos.CENTER_LEFT);
             row.setMinWidth(Region.USE_PREF_SIZE);
-            if ("field".equals(kind) && symbol.mutable()) {
-                var mutable = new Label("mut");
+            if (!symbol.presentation().modifier().isEmpty()) {
+                var mutable = new Label(symbol.presentation().modifier());
                 mutable.getStyleClass()
                         .addAll("code-document-symbol-chip", "code-document-symbol-mut");
                 row.getChildren().add(mutable);
@@ -538,11 +532,8 @@ final class CodeDocumentSymbols implements AutoCloseable {
     }
 
     static String declaration(DocumentSymbol symbol) {
-        if (symbol.detail().isBlank()) return symbol.name();
-        return switch (symbol.kind().toUpperCase(Locale.ROOT)) {
-            case "FIELD", "CONST", "GLOBAL", "PARAMETER", "LOCAL" ->
-                    symbol.name() + ": " + symbol.detail();
-            default -> symbol.name() + " " + symbol.detail();
-        };
+        var declaration = symbol.presentation().declaration();
+        if (!declaration.isEmpty()) return declaration;
+        return symbol.detail().isBlank() ? symbol.name() : symbol.name() + " · " + symbol.detail();
     }
 }

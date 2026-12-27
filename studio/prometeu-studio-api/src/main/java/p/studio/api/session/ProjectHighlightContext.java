@@ -97,6 +97,11 @@ public interface ProjectHighlightContext extends AutoCloseable {
     /** Registers a change signal. Callbacks can run on any thread. */
     AutoCloseable observe(Runnable changed);
 
+    /** Registers a change signal for navigation inputs, excluding documentation-only changes. */
+    default AutoCloseable observeConsultation(Runnable changed) {
+        return observe(changed);
+    }
+
     @Override
     void close();
 }

@@ -36,7 +36,17 @@ public interface FrontendQuickFixProvider {
 
     /** Half-open UTF-16 replacement tied to one of the requested problems. */
     record Repair(
-            Problem problem, String title, int startUtf16, int endUtf16, String replacement) {}
+            Problem problem,
+            String title,
+            int startUtf16,
+            int endUtf16,
+            String replacement,
+            String titleKey) {
+        public Repair(
+                Problem problem, String title, int startUtf16, int endUtf16, String replacement) {
+            this(problem, title, startUtf16, endUtf16, replacement, "");
+        }
+    }
 
     record Result(Status status, List<Repair> repairs) {
         public Result {

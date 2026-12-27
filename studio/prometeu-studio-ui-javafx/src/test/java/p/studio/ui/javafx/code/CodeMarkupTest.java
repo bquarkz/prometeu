@@ -3,9 +3,50 @@ package p.studio.ui.javafx.code;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import p.studio.api.project.ProjectSourceReader;
+import p.studio.api.session.Position;
+import p.studio.api.session.StyledSpan;
+import p.studio.api.session.TokenStyle;
+import p.studio.api.session.ViewPresentation;
 
 class CodeMarkupTest {
+    @Test
+    void sourcePreparationPreservesCustomLanguageAndPrefersItsPresentationForJsonPath() {
+        var text = "{\"x\":1}";
+        var source =
+                new ProjectSourceReader.Snapshot(
+                        "custom",
+                        "data.json",
+                        ProjectSourceReader.Origin.PROJECT,
+                        "custom-json",
+                        text,
+                        new ProjectSourceReader.Format(
+                                false,
+                                ProjectSourceReader.LineEndings.NONE,
+                                false,
+                                "hash",
+                                text.length()));
+        var presentation =
+                new ViewPresentation(
+                        List.of(
+                                new StyledSpan(
+                                        new Position(0, 0),
+                                        new Position(0, 1),
+                                        new TokenStyle("#56d4dd", false, false, false))),
+                        List.of(),
+                        false);
+        var prepared = CodeWorkspace.prepareSource(source, Optional.of(presentation));
+        var fallback = CodeWorkspace.prepareSource(source, Optional.empty());
+
+        assertEquals("custom-json", prepared.languageId());
+        assertEquals("custom-json", fallback.languageId());
+        assertEquals(1, prepared.paint.highlights().size());
+        assertTrue(prepared.markup.isEmpty());
+        assertTrue(match(text, fallback.markup, "\"x\"", "property"));
+    }
+
     @Test
     void colorsEscapesAndStartsFreshOnTheNextNdjsonLine() {
         var source =

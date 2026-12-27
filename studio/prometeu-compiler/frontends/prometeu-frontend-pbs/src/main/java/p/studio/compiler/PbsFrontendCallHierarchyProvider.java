@@ -52,11 +52,9 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
         var sources = new LinkedHashMap<Path, List<FrontendSourceDocument>>();
         for (var source : snapshot.sources()) {
             check.run();
-            if (source.languageId().equals(document.languageId()) && admittedOrigin(source))
+            if (source.languageId().equals(document.languageId()))
                 sources.computeIfAbsent(source.path(), ignored -> new ArrayList<>()).add(source);
         }
-        if (!admittedOrigin(document))
-            return new Result(FrontendDeclarationStatus.PARTIAL, List.of(), List.of());
         var focus = sources.computeIfAbsent(document.path(), ignored -> List.of(document));
         if (focus.size() != 1)
             return new Result(FrontendDeclarationStatus.UNAVAILABLE, List.of(), List.of());
@@ -178,14 +176,6 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
                 edges.stream().distinct().toList());
     }
 
-    private static boolean admittedOrigin(FrontendSourceDocument source) {
-        return switch (java.util.Objects.toString(source.moduleProject(), "")) {
-            case "core" -> source.origin().equals("CORE");
-            case "sdk" -> source.origin().equals("SDK");
-            default -> true;
-        };
-    }
-
     private static Span constructor(
             HierarchyDocument document,
             PbsAst.NewExpr constructor,
@@ -196,12 +186,10 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
             boolean[] incomplete,
             int[] range) {
         var close =
-                document.tokens().stream()
-                        .filter(token ->
-                                token.kind() == PbsTokenKind.RIGHT_PAREN
-                                        && token.end() == constructor.span().getEnd())
-                        .findFirst()
-                        .orElse(null);
+                document.positions()
+                        .endingAt(
+                                constructor.span().getEnd(),
+                                token -> token.kind() == PbsTokenKind.RIGHT_PAREN);
         if (close == null) return null;
         incomplete[0] = false;
         range[0] = -1;
@@ -223,7 +211,7 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
 
     private record HierarchyDocument(
             FrontendSourceDocument source,
-            ReadOnlyList<PbsToken> tokens,
+            SourcePositions positions,
             PbsAst.File ast,
             PbsDeclarationContext context,
             boolean syntaxIncomplete) {
@@ -247,7 +235,69 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
                             ast,
                             check,
                             modules);
-            return new HierarchyDocument(source, tokens, ast, context, sink.hasErrors());
+            return new HierarchyDocument(
+                    source,
+                    new SourcePositions(source.text(), tokens, check),
+                    ast,
+                    context,
+                    sink.hasErrors());
+        }
+    }
+
+    /** Per-source index for the byte-based tokens and UTF-16 editor offsets. */
+    private static final class SourcePositions {
+        private final String text;
+        private final List<PbsToken> tokens;
+        private final int[] bytesAtUtf16;
+
+        SourcePositions(String text, ReadOnlyList<PbsToken> tokens, Runnable check) {
+            this.text = text;
+            this.tokens = tokens.asList();
+            bytesAtUtf16 = new int[text.length() + 1];
+            int bytes = 0;
+            for (int offset = 0; offset < text.length(); ) {
+                check.run();
+                int cp = text.codePointAt(offset);
+                bytesAtUtf16[offset++] = bytes;
+                if (Character.isSupplementaryCodePoint(cp)) bytesAtUtf16[offset++] = bytes;
+                bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+            }
+            bytesAtUtf16[text.length()] = bytes;
+        }
+
+        int utf16(int byteOffset) {
+            int offset = java.util.Arrays.binarySearch(bytesAtUtf16, byteOffset);
+            if (offset > 0
+                    && offset < text.length()
+                    && Character.isSurrogatePair(text.charAt(offset - 1), text.charAt(offset))) {
+                return offset - 1;
+            }
+            return offset;
+        }
+
+        Iterable<PbsToken> within(long start, long end) {
+            return tokens.subList(lowerBound(start, false), lowerBound(end, false));
+        }
+
+        PbsToken endingAt(long end, java.util.function.Predicate<PbsToken> match) {
+            for (int i = lowerBound(end, true); i < tokens.size(); i++) {
+                var token = tokens.get(i);
+                if (token.end() != end) break;
+                if (match.test(token)) return token;
+            }
+            return null;
+        }
+
+        private int lowerBound(long position, boolean byEnd) {
+            int first = 0;
+            int last = tokens.size();
+            while (first < last) {
+                int middle = (first + last) >>> 1;
+                var token = tokens.get(middle);
+                if ((byEnd ? token.end() : token.start()) < position) first = middle + 1;
+                else last = middle;
+            }
+            return first;
         }
     }
 
@@ -363,8 +413,7 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
             var key = PbsReferenceIdentity.of(document.source().path(), document.context(), span);
             if (key == null) return null;
             boolean expectName = !fn && !ctor;
-            for (var token : document.tokens()) {
-                if (token.start() < span.getStart()) continue;
+            for (var token : document.positions().within(span.getStart(), span.getEnd())) {
                 if (token.end() > span.getEnd()) break;
                 if (expectName
                         && token.kind() == PbsTokenKind.IDENTIFIER
@@ -399,18 +448,18 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
                                     case PbsAst.IdentifierExpr identifier ->
                                             firstName(identifier.span(), identifier.authoredName());
                                     case PbsAst.MemberExpr member ->
-                                            document.tokens().stream()
-                                                    .filter(item ->
-                                                            item.end() == member.span().getEnd()
-                                                                    && item.kind()
-                                                                            == PbsTokenKind
-                                                                                    .IDENTIFIER
-                                                                    && item.lexeme()
-                                                                            .equals(
-                                                                                    member
-                                                                                            .memberName()))
-                                                    .findFirst()
-                                                    .orElse(null);
+                                            document.positions()
+                                                    .endingAt(
+                                                            member.span().getEnd(),
+                                                            tokenAtEnd ->
+                                                                    tokenAtEnd.kind()
+                                                                                    == PbsTokenKind
+                                                                                            .IDENTIFIER
+                                                                            && tokenAtEnd
+                                                                                    .lexeme()
+                                                                                    .equals(
+                                                                                            member
+                                                                                                    .memberName()));
                                     case null, default -> null;
                                 };
                 if (token != null) sites.add(new Site(caller, token, expression));
@@ -424,33 +473,31 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
         private PbsToken constructorName(PbsAst.NewExpr constructor) {
             if (constructor.ctorName() == null)
                 return firstName(constructor.typeNameSpan(), constructor.authoredTypeName());
-            return document.tokens().stream()
-                    .filter(token ->
-                            token.start() >= constructor.typeNameSpan().getEnd()
-                                    && token.end() <= constructor.span().getEnd())
-                    .takeWhile(token -> token.kind() != PbsTokenKind.LEFT_PAREN)
-                    .filter(token ->
-                            token.kind() == PbsTokenKind.IDENTIFIER
-                                    && token.lexeme().equals(constructor.ctorName()))
-                    .reduce((first, last) -> last)
-                    .orElse(null);
+            PbsToken name = null;
+            for (var token :
+                    document.positions()
+                            .within(
+                                    constructor.typeNameSpan().getEnd(),
+                                    constructor.span().getEnd())) {
+                if (token.kind() == PbsTokenKind.LEFT_PAREN) break;
+                if (token.kind() == PbsTokenKind.IDENTIFIER
+                        && token.lexeme().equals(constructor.ctorName())) name = token;
+            }
+            return name;
         }
 
         private PbsToken firstName(Span span, String name) {
-            return document.tokens().stream()
-                    .filter(token ->
-                            token.start() >= span.getStart()
-                                    && token.end() <= span.getEnd()
-                                    && token.kind() == PbsTokenKind.IDENTIFIER
-                                    && token.lexeme().equals(name))
-                    .findFirst()
-                    .orElse(null);
+            for (var token : document.positions().within(span.getStart(), span.getEnd())) {
+                if (token.end() <= span.getEnd()
+                        && token.kind() == PbsTokenKind.IDENTIFIER
+                        && token.lexeme().equals(name)) return token;
+            }
+            return null;
         }
 
         private FrontendDeclarationTarget target(PbsToken token, String label) {
-            var text = document.source().text();
-            int start = PbsFrontendCompletionProvider.utf16(text, Math.toIntExact(token.start()));
-            int end = PbsFrontendCompletionProvider.utf16(text, Math.toIntExact(token.end()));
+            int start = document.positions().utf16(token.start());
+            int end = document.positions().utf16(token.end());
             return start < 0 || end <= start
                     ? null
                     : new FrontendDeclarationTarget(

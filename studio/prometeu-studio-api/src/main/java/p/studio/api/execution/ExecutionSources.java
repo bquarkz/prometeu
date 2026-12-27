@@ -61,7 +61,20 @@ public record ExecutionSources(
             String kind,
             String sha256,
             String text,
-            CodeDocumentRef reference) {
+            CodeDocumentRef reference,
+            String languageId) {
+        public Source(
+                int fileId,
+                int projectId,
+                String path,
+                String logicalPath,
+                String kind,
+                String sha256,
+                String text,
+                CodeDocumentRef reference) {
+            this(fileId, projectId, path, logicalPath, kind, sha256, text, reference, "text");
+        }
+
         public Source(
                 int fileId,
                 int projectId,
@@ -79,6 +92,8 @@ public record ExecutionSources(
             Objects.requireNonNull(path);
             Objects.requireNonNull(logicalPath);
             Objects.requireNonNull(kind);
+            if (Objects.requireNonNull(languageId).isBlank() || languageId.length() > 256)
+                throw new IllegalArgumentException("Invalid execution source language");
             Objects.requireNonNull(sha256);
             Objects.requireNonNull(text);
             if (!Set.of("source", "dependency", "sdk", "generated").contains(kind))

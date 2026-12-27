@@ -18,6 +18,21 @@ import p.studio.compiler.services.PbsFrontendPhaseService;
 
 public final class PbsFrontendProvider implements FrontendProvider {
     @Override
+    public Optional<String> editorialMessage(java.util.Locale locale, String key) {
+        try {
+            return Optional.of(
+                    java.util.ResourceBundle.getBundle(
+                                    "p.studio.compiler.editorial",
+                                    locale,
+                                    java.util.ResourceBundle.Control.getNoFallbackControl(
+                                            java.util.ResourceBundle.Control.FORMAT_PROPERTIES))
+                            .getString(key));
+        } catch (java.util.MissingResourceException absent) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public void publishProject(java.nio.file.Path project, java.nio.file.Path destination)
             throws java.io.IOException {
         p.studio.compiler.pbs.PbsProjectPackage.publish(project, destination);

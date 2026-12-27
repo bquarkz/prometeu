@@ -3,7 +3,6 @@ package p.studio.ui.javafx.code;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -37,10 +36,13 @@ import javafx.stage.Popup;
 import javafx.stage.Screen;
 import javafx.util.Duration;
 import org.fxmisc.richtext.model.PlainTextChange;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import p.studio.api.session.ProjectDocuments.Document;
 import p.studio.api.session.ProjectHighlightContext;
 import p.studio.language.api.CompletionEdit;
 import p.studio.language.api.CompletionItem;
+import p.studio.language.api.CompletionLanguage;
 import p.studio.language.api.CompletionRequest;
 import p.studio.language.api.CompletionStatus;
 import p.studio.language.api.CompletionTrigger;
@@ -52,6 +54,7 @@ import p.studio.ui.javafx.code.CodeEditorTarget.Request;
 
 /** One transient completion list for the focused editor in a Code workspace. */
 final class CodeCompletion {
+    private static final Logger LOG = LoggerFactory.getLogger(CodeCompletion.class);
     private static final KeyCombination INVOKE =
             new KeyCodeCombination(KeyCode.SPACE, KeyCombination.CONTROL_DOWN);
     private static final int MAX_SUGGESTIONS = 100;
@@ -312,7 +315,7 @@ final class CodeCompletion {
                 catalog.find(target.document().get().languageId())
                         .flatMap(LanguageProvider::completion)
                         .orElse(null);
-        if (language == null || !isAutomaticTrigger(inserted, language.triggerCharacters())) return;
+        if (language == null || !isAutomaticTrigger(inserted, language)) return;
         var selection = target.area().getSelection();
         CompletionTrigger trigger = CompletionTrigger.AUTOMATIC;
         expectEdit(
@@ -325,14 +328,17 @@ final class CodeCompletion {
                                         && change.getInserted().equals(inserted)));
     }
 
-    static boolean isAutomaticTrigger(String inserted, Set<String> triggers) {
+    static boolean isAutomaticTrigger(String inserted, CompletionLanguage language) {
         if (inserted == null || inserted.codePointCount(0, inserted.length()) != 1) return false;
-        int point = inserted.codePointAt(0);
-        if (Character.isWhitespace(point) || Character.isIdentifierIgnorable(point)) return false;
-        return point == '_'
-                || Character.isAlphabetic(point)
-                || Character.isDigit(point)
-                || triggers.contains(inserted);
+        int codePoint = inserted.codePointAt(0);
+        if (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)
+            return false;
+        try {
+            return language.triggersAutomatically(codePoint);
+        } catch (RuntimeException failure) {
+            LOG.warn("Failed to determine the automatic completion trigger", failure);
+            return false;
+        }
     }
 
     private void expectEdit(Typing expected) {

@@ -8,9 +8,11 @@ import java.util.Objects;
 final class LocalVfsPaths {
     private final Path root;
     private final Object rootKey;
+    private final LocalVfsOptions options;
 
-    LocalVfsPaths(Path root) throws IOException {
+    LocalVfsPaths(Path root, LocalVfsOptions options) throws IOException {
         this.root = root;
+        this.options = options;
         if (Files.isSymbolicLink(root) || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Root must be a non-symlink directory");
         rootKey =
@@ -27,6 +29,7 @@ final class LocalVfsPaths {
                 || !path.equals(path.normalize())
                 || path.startsWith(".."))
             throw new IllegalArgumentException("Expected normalized relative path");
+        if (options.excludes(path)) throw new IllegalArgumentException("Path excluded from VFS");
         return path;
     }
 

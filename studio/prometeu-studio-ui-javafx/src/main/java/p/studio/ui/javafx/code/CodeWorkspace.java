@@ -2152,19 +2152,16 @@ public final class CodeWorkspace extends BorderPane {
 
     public static final class PreparedSource {
         final ProjectSourceReader.Snapshot snapshot;
-        final String language;
         final String displayed;
         final List<CodeMarkup.Span> markup;
         final CodeLanguagePresentation.Paint paint;
 
         private PreparedSource(
                 ProjectSourceReader.Snapshot snapshot,
-                String language,
                 String displayed,
                 List<CodeMarkup.Span> markup,
                 CodeLanguagePresentation.Paint paint) {
             this.snapshot = snapshot;
-            this.language = language;
             this.displayed = displayed;
             this.markup = markup;
             this.paint = paint;
@@ -2173,21 +2170,25 @@ public final class CodeWorkspace extends BorderPane {
         public ProjectSourceReader.Snapshot snapshot() {
             return snapshot;
         }
+
+        String languageId() {
+            return snapshot.languageId();
+        }
     }
 
     /** Prepares styled ranges on the source read worker, without accessing the scene. */
     public static PreparedSource prepareSource(
             ProjectSourceReader.Snapshot source, Optional<ViewPresentation> initial) {
         var displayed = source.text().replace("\r\n", "\n").replace('\r', '\n');
-        var language = CodeMarkup.language(source.path());
-        if (language != null) {
-            return new PreparedSource(
-                    source, language, displayed, CodeMarkup.scan(displayed, language), null);
-        }
         var paint =
                 initial.map(value -> CodeLanguagePresentation.prepareInitial(value, displayed))
                         .orElse(null);
-        return new PreparedSource(source, source.languageId(), displayed, List.of(), paint);
+        var fallback = paint == null ? CodeMarkup.language(source.path()) : null;
+        var markup =
+                fallback == null
+                        ? List.<CodeMarkup.Span>of()
+                        : CodeMarkup.scan(displayed, fallback);
+        return new PreparedSource(source, displayed, markup, paint);
     }
 
     /** Save feedback receives a message key or null to clear the previous document notice. */
@@ -2371,7 +2372,7 @@ public final class CodeWorkspace extends BorderPane {
                                 source.id(),
                                 source.path(),
                                 null,
-                                prepared.language,
+                                prepared.languageId(),
                                 prepared.displayed,
                                 binding == null
                                         || source.origin() != ProjectSourceReader.Origin.PROJECT,

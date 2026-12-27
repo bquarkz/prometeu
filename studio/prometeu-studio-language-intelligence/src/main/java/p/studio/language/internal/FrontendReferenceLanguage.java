@@ -57,7 +57,11 @@ final class FrontendReferenceLanguage implements ReferenceLanguage {
                             .map(t ->
                                     new ReferenceLocation(
                                             t.sourceKey(), t.startUtf16(), t.endUtf16()))
-                            .toList());
+                            .toList(),
+                    result.origin()
+                            .map(t ->
+                                    new ReferenceLocation(
+                                            t.sourceKey(), t.startUtf16(), t.endUtf16())));
         } catch (java.util.concurrent.CancellationException ex) {
             return empty(ReferenceStatus.CANCELLED);
         } catch (RuntimeException ex) {

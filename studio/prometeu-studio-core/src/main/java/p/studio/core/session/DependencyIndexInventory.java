@@ -24,7 +24,7 @@ import p.vfs.impl.CatalogVfsSource;
 
 /** Observes only the fixed published index in each dependency root admitted by the graph. */
 final class DependencyIndexInventory implements AutoCloseable {
-    private static final String INDEX = "authoring-resources-v1.json";
+    static final String INDEX = "authoring-resources-v1.json";
     private final Supplier<List<Path>> admittedRoots;
     private final CatalogVfs vfs = new CatalogVfs(this::load);
     private Map<Path, Path> roots = Map.of();

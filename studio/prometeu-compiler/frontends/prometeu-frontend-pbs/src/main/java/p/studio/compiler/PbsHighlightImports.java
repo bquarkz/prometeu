@@ -19,6 +19,7 @@ import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
 import p.studio.compiler.pbs.semantics.PbsSourceBindings;
 import p.studio.compiler.services.FrontendHighlightSnapshot;
+import p.studio.compiler.services.FrontendSourceDocument;
 import p.studio.compiler.services.FrontendSourceRole;
 import p.studio.compiler.services.PbsTypeDependencies;
 import p.studio.compiler.source.Span;
@@ -129,6 +130,14 @@ final class PbsHighlightImports {
         }
     }
 
+    static String moduleOwner(FrontendSourceDocument source) {
+        var owner = source.moduleProject();
+        // Keep local siblings together without exposing them through reserved SDK imports.
+        if (("core".equals(owner) && !"CORE".equals(source.origin()))
+                || ("sdk".equals(owner) && !"SDK".equals(source.origin()))) return "\0" + owner;
+        return owner;
+    }
+
     private static ModuleIndex index(
             FrontendHighlightSnapshot snapshot, Runnable check, Purpose purpose) {
         boolean completion = purpose == Purpose.COMPLETION;
@@ -146,10 +155,11 @@ final class PbsHighlightImports {
         int nextId = 0;
         for (var source : snapshot.sources()) {
             check.run();
-            if (source.moduleProject() == null || source.sourceRole() == FrontendSourceRole.UNKNOWN)
-                continue;
+            if (!snapshot.document().languageId().equals(source.languageId())
+                    || source.moduleProject() == null
+                    || source.sourceRole() == FrontendSourceRole.UNKNOWN) continue;
             var key = new ArrayList<String>();
-            key.add(source.moduleProject());
+            key.add(moduleOwner(source));
             key.addAll(source.modulePath());
             var id = new FileId(nextId++);
             paths.put(id, source.path());
@@ -261,7 +271,8 @@ final class PbsHighlightImports {
         if (completion)
             for (var unit : units) {
                 check.run();
-                if (unit.barrelFiles().size() != 1) continue;
+                if (unit.barrelFiles().size() != 1 || unit.coordinates().project().startsWith("\0"))
+                    continue;
                 var byName = new HashMap<String, List<PbsAst.BarrelItem>>();
                 for (var export : unit.barrelFiles().getFirst().ast().items()) {
                     check.run();
@@ -410,7 +421,7 @@ final class PbsHighlightImports {
         for (var unit : units) {
             check.run();
             if (snapshot.document().moduleProject() == null
-                    || !unit.coordinates().project().equals(snapshot.document().moduleProject())
+                    || !unit.coordinates().project().equals(moduleOwner(snapshot.document()))
                     || !unit.coordinates()
                             .pathSegments()
                             .asList()

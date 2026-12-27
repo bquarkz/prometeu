@@ -934,7 +934,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/math/mod.barrel"),
                         "pub struct Point;",
-                        "sdk",
+                        "SDK",
                         "mod.barrel",
                         "pbs",
                         true,
@@ -995,7 +995,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/facade/use.pbs"),
                         "import { Point } from @sdk:math;",
-                        "sdk",
+                        "SDK",
                         "use.pbs",
                         "pbs",
                         true,
@@ -1009,7 +1009,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/facade/mod.barrel"),
                         "pub struct Point;",
-                        "sdk",
+                        "SDK",
                         "mod.barrel",
                         "pbs",
                         true,
@@ -1109,7 +1109,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/facade/repeated.pbs"),
                         "import { Point } from @sdk:math;",
-                        "sdk",
+                        "SDK",
                         "repeated.pbs",
                         "pbs",
                         true,
@@ -1143,7 +1143,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/facade/other.pbs"),
                         "import { Point } from @sdk:other;",
-                        "sdk",
+                        "SDK",
                         "other.pbs",
                         "pbs",
                         true,
@@ -1201,7 +1201,7 @@ class PbsFrontendHighlightProviderTest {
                 new FrontendSourceDocument(
                         Path.of("sdk/math/other.barrel"),
                         "pub struct Point;",
-                        "sdk",
+                        "SDK",
                         "other.barrel",
                         "pbs",
                         true,

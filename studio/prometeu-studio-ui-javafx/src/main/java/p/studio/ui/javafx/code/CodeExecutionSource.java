@@ -49,6 +49,8 @@ final class CodeExecutionSource {
         return "debug-source:"
                 + source.kind()
                 + ":"
+                + source.languageId()
+                + ":"
                 + source.sha256()
                 + ":"
                 + source.reference().value();

@@ -494,25 +494,7 @@ public class StudioApplicationConfiguration {
                 FrontendRegistryService.listProviders().stream()
                         .map(provider ->
                                 FrontendLanguages.provider(
-                                        provider.specification().getLanguageId(),
-                                        provider.lexicalScanner(),
-                                        provider.highlightProvider(),
-                                        provider.specification().getSemanticPresentation(),
-                                        provider.diagnosticProvider(),
-                                        new EditorDiagnosticRunner(provider),
-                                        provider.declarationProvider(),
-                                        provider.completionProvider(),
-                                        provider.usagesProvider(),
-                                        provider.renameProvider(),
-                                        provider.hoverProvider(),
-                                        provider.signatureHelpProvider(),
-                                        provider.documentSymbolsProvider(),
-                                        provider.foldingProvider(),
-                                        provider.structuralSelectionProvider(),
-                                        provider.documentLinksProvider(),
-                                        provider.callHierarchyProvider(),
-                                        provider.projectSymbolsProvider(),
-                                        provider.quickFixProvider()))
+                                        provider, new EditorDiagnosticRunner(provider)))
                         .toList());
     }
 

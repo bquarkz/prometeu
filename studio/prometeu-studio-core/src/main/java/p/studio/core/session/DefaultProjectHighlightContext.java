@@ -19,10 +19,14 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private final ScheduledExecutorService worker;
     private final ScheduledThreadPoolExecutor dependencyObservations =
             new ScheduledThreadPoolExecutor(
-                    1, Thread.ofPlatform().daemon().name("hover-dependency-observation").factory());
+                    1,
+                    Thread.ofPlatform().daemon().name("editor-dependency-observation").factory());
+    private final Set<DependencyObservation> observedDependencies = new LinkedHashSet<>();
+    private ScheduledFuture<?> dependencyPoll;
     private final AutoCloseable documentObservation;
     private final AutoCloseable sourceObservation;
     private final Set<Runnable> listeners = new CopyOnWriteArraySet<>();
+    private final Set<Runnable> consultationListeners = new CopyOnWriteArraySet<>();
     private final Set<Runnable> closeListeners = new CopyOnWriteArraySet<>();
     private final Object sessionIdentity = new Object();
     private Map<String, p.vfs.api.VfsSnapshot> inputsVersions;
@@ -90,12 +94,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         synchronized (this) {
             generation++;
         }
-        listeners.forEach(listener -> {
-            try {
-                listener.run();
-            } catch (RuntimeException ignored) {
-            }
-        });
+        notifyChanged(true);
     }
 
     private void sourcesChanged() {
@@ -110,30 +109,30 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             inventoryGeneration++;
         }
         if (!notify) return;
-        listeners.forEach(listener -> {
-            try {
-                listener.run();
-            } catch (RuntimeException ignored) {
-            }
-        });
+        notifyChanged(true);
     }
 
     private void publishDependencyInputs(DependencyIndexInventory.Snapshot next) {
         boolean notify;
+        boolean rootsChanged;
         synchronized (this) {
             var previous = dependencySnapshot;
             if (closed || Objects.equals(previous, next)) return;
             dependencySnapshot = next;
+            documents.configureHighlightDocumentationIndices(
+                    next.roots().stream()
+                            .filter(path -> path.startsWith(project.rootPath()))
+                            .map(path ->
+                                    project.rootPath()
+                                            .relativize(
+                                                    path.resolve(DependencyIndexInventory.INDEX)))
+                            .collect(java.util.stream.Collectors.toUnmodifiableSet()));
             notify = previous != null;
+            rootsChanged =
+                    previous != null && !previous.admittedRoots().equals(next.admittedRoots());
             if (notify) dependencyGeneration++;
         }
-        if (notify)
-            listeners.forEach(listener -> {
-                try {
-                    listener.run();
-                } catch (RuntimeException ignored) {
-                }
-            });
+        if (notify) notifyChanged(rootsChanged);
     }
 
     private void refresh() {
@@ -169,13 +168,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 }
                 before = inventoryGeneration;
             }
-            if (invalidated)
-                listeners.forEach(listener -> {
-                    try {
-                        listener.run();
-                    } catch (RuntimeException ignored) {
-                    }
-                });
+            if (invalidated) notifyChanged(true);
             var sources = new LinkedHashMap<String, ProjectHighlightSource>();
             var ambiguous = new HashSet<String>();
             var missingMetadata = new LinkedHashMap<String, ProjectHighlightSource>();
@@ -468,13 +461,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     dependencyGeneration++;
                 }
             }
-            if (different)
-                listeners.forEach(listener -> {
-                    try {
-                        listener.run();
-                    } catch (RuntimeException ignored) {
-                    }
-                });
+            if (different) notifyChanged(true);
         } catch (RuntimeException failure) {
             boolean different;
             synchronized (this) {
@@ -486,13 +473,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     dependencyGeneration++;
                 }
             }
-            if (different)
-                listeners.forEach(listener -> {
-                    try {
-                        listener.run();
-                    } catch (RuntimeException ignored) {
-                    }
-                });
+            if (different) notifyChanged(true);
         }
     }
 
@@ -807,7 +788,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     || cancelled.getAsBoolean()
                     || generation != version
                     || (!projectWide && targetSource == null)
-                    || !dependencyInputsCurrent(projectWide, scopes, dependencyView))
+                    || !dependencyInputsCurrent(
+                            projectWide, scopes, kind != CaptureKind.CONSULTATION, dependencyView))
                 return Optional.empty();
             var captured =
                     new ProjectHighlightCapturedView(
@@ -822,6 +804,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                     : inventoryResources,
                             kind == CaptureKind.CONSULTATION ? List.of() : dependencyView.indices(),
                             dependencyView,
+                            !projectWide && kind != CaptureKind.CONSULTATION,
                             projectWide || kind == CaptureKind.CONSULTATION
                                     ? Optional.empty()
                                     : projectInputs(versions),
@@ -853,8 +836,11 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private boolean dependencyInputsCurrent(
             boolean projectWide,
             Set<ProjectHighlightScope> scopes,
+            boolean requireIndices,
             DependencyIndexInventory.Snapshot captured) {
         var current = dependencySnapshot;
+        if (!projectWide && !requireIndices)
+            return current != null && current.admittedRoots().equals(captured.admittedRoots());
         return projectWide
                 ? !scopes.contains(ProjectHighlightScope.PROJECT)
                         || current != null
@@ -938,8 +924,11 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         if (!(view instanceof ProjectHighlightCapturedView v) || v.owner() != this) return false;
         if (closed
                 || v.generation() != generation
-                || !dependencyInputsCurrent(v.target() == null, v.scopes(), v.dependencySnapshot()))
-            return false;
+                || !dependencyInputsCurrent(
+                        v.target() == null,
+                        v.scopes(),
+                        v.requireDependencyIndices(),
+                        v.dependencySnapshot())) return false;
         if (v.lifecycle() != documents.highlightLifecycle()
                 || !v.documentStamps().equals(documents.highlightDocumentStamps())
                 || !v.versions().equals(documents.highlightSourceSnapshots())
@@ -962,7 +951,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         }
         if (!(view instanceof ProjectHighlightCapturedView captured)
                 || captured.owner() != this
-                || (captured.target() != null
+                || (captured.requireDependencyIndices()
                         && !dependencyIndices.isCurrent(captured.dependencySnapshot())))
             return false;
         if ((captured.scopes().contains(ProjectHighlightScope.PROJECT)
@@ -1004,42 +993,70 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         return !cancelled.getAsBoolean() && isCurrent(view);
     }
 
+    private static final class DependencyObservation {
+        private final ProjectSourceReader.DependencySources expected;
+        private final Runnable invalidated;
+
+        DependencyObservation(
+                ProjectSourceReader.DependencySources expected, Runnable invalidated) {
+            this.expected = expected;
+            this.invalidated = invalidated;
+        }
+    }
+
     @Override
-    public AutoCloseable observeDependencySources(ProjectHighlightView view, Runnable invalidated) {
+    public synchronized AutoCloseable observeDependencySources(
+            ProjectHighlightView view, Runnable invalidated) {
         if (closed
                 || !(view instanceof ProjectHighlightCapturedView captured)
                 || captured.owner() != this
-                || captured.target() == null
                 || captured.dependencySources().isEmpty()
                 || captured.dependencySnapshot().admittedRoots().filter(List::isEmpty).isPresent()
                         && captured.dependencySources().orElseThrow().sources().isEmpty())
             return () -> {};
-        var stopped = new java.util.concurrent.atomic.AtomicBoolean();
-        BooleanSupplier cancelled = () -> closed || stopped.get();
-        Runnable validate =
-                () -> {
-                    if (cancelled.getAsBoolean()) return;
-                    boolean current;
-                    try {
-                        current =
-                                captured.dependencySources()
-                                        .orElseThrow()
-                                        .equals(reader.readDependencies(cancelled));
-                    } catch (RuntimeException unavailable) {
-                        current = false;
-                    }
-                    if (!current && !closed && stopped.compareAndSet(false, true))
-                        invalidated.run();
-                };
+        var observation =
+                new DependencyObservation(captured.dependencySources().orElseThrow(), invalidated);
+        observedDependencies.add(observation);
+        if (dependencyPoll == null) {
+            dependencyPoll =
+                    dependencyObservations.scheduleWithFixedDelay(
+                            this::pollDependencySources, 0, 2, TimeUnit.SECONDS);
+        }
+        return () -> releaseDependencyObservation(observation);
+    }
+
+    private synchronized boolean releaseDependencyObservation(DependencyObservation observation) {
+        boolean removed = observedDependencies.remove(observation);
+        if (observedDependencies.isEmpty() && dependencyPoll != null) {
+            dependencyPoll.cancel(false);
+            dependencyPoll = null;
+        }
+        return removed;
+    }
+
+    private void pollDependencySources() {
+        List<DependencyObservation> observers;
+        synchronized (this) {
+            if (closed || observedDependencies.isEmpty()) return;
+            observers = List.copyOf(observedDependencies);
+        }
+        ProjectSourceReader.DependencySources current;
         try {
-            var task =
-                    dependencyObservations.scheduleWithFixedDelay(validate, 0, 2, TimeUnit.SECONDS);
-            return () -> {
-                stopped.set(true);
-                task.cancel(true);
-            };
-        } catch (RejectedExecutionException closedContext) {
-            return () -> {};
+            current =
+                    reader.readDependencies(() -> closed || Thread.currentThread().isInterrupted());
+        } catch (RuntimeException unavailable) {
+            current = null;
+        }
+        for (var observation : observers) {
+            if (!observation.expected.equals(current)
+                    && releaseDependencyObservation(observation)
+                    && !closed) {
+                try {
+                    observation.invalidated.run();
+                } catch (RuntimeException ignored) {
+                    // Keep the remaining observations active.
+                }
+            }
         }
     }
 
@@ -1159,8 +1176,11 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                 || !opened.available()
                 || !sameDisplayText(source.text(), opened.text())
                 || v.sources().stream().noneMatch(source::equals)
-                || !dependencyInputsCurrent(v.target() == null, v.scopes(), v.dependencySnapshot()))
-            return false;
+                || !dependencyInputsCurrent(
+                        v.target() == null,
+                        v.scopes(),
+                        v.requireDependencyIndices(),
+                        v.dependencySnapshot())) return false;
         long lifecycle = documents.highlightLifecycle();
         if (lifecycle != v.lifecycle() + 2
                 || generation != v.generation() + 1
@@ -1185,6 +1205,26 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         return text.replace("\r\n", "\n").replace('\r', '\n').equals(displayed);
     }
 
+    private void notifyChanged(boolean consultationChanged) {
+        if (consultationChanged)
+            consultationListeners.forEach(DefaultProjectHighlightContext::notifyListener);
+        listeners.forEach(DefaultProjectHighlightContext::notifyListener);
+    }
+
+    private static void notifyListener(Runnable listener) {
+        try {
+            listener.run();
+        } catch (RuntimeException ignored) {
+            // Other consumers still need the notification.
+        }
+    }
+
+    @Override
+    public AutoCloseable observeConsultation(Runnable listener) {
+        consultationListeners.add(listener);
+        return () -> consultationListeners.remove(listener);
+    }
+
     @Override
     public AutoCloseable observe(Runnable listener) {
         listeners.add(listener);
@@ -1196,6 +1236,9 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         synchronized (this) {
             if (closed) return;
             closed = true;
+            observedDependencies.clear();
+            if (dependencyPoll != null) dependencyPoll.cancel(true);
+            dependencyPoll = null;
             backingInventory = null;
             generation++;
             dependencyGeneration++;
@@ -1229,5 +1272,6 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         } catch (Exception ignored) {
         }
         listeners.clear();
+        consultationListeners.clear();
     }
 }

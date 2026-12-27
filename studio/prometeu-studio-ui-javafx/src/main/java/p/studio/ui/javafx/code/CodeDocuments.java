@@ -163,6 +163,7 @@ final class CodeDocuments extends BorderPane {
 
     void setLanguageCatalog(p.studio.language.api.LanguageCatalog catalog) {
         recognition.setLanguageCatalog(catalog);
+        problems().setLanguageCatalog(catalog);
         completion.setLanguageCatalog(catalog);
         hover.catalog(catalog);
         documentLinks.catalog(catalog);
@@ -344,7 +345,7 @@ final class CodeDocuments extends BorderPane {
     private Supplier<AppearanceContext> dialogAppearance;
     private Consumer<String> saveFeedback = ignored -> {};
     private Alert closeDialog;
-    private TextInputDialog destinationDialog;
+    private final CodeSaveDialogs saveDialogs;
     private Supplier<ProjectDocuments.Editor> createDraft;
     private Consumer<CodeDocumentRef> documentBound = ignored -> {};
     private boolean closePending;
@@ -376,6 +377,7 @@ final class CodeDocuments extends BorderPane {
             Node commands,
             Consumer<String> emptyNavigationNotice) {
         this.appearance = appearance;
+        saveDialogs = new CodeSaveDialogs(appearance, this::refreshLabels);
         this.emptyNavigationNotice = emptyNavigationNotice;
         this.notice = notice;
         recognition = new CodeLanguagePresentation(appearance, this::scheduleTabLayout);
@@ -1010,7 +1012,7 @@ final class CodeDocuments extends BorderPane {
 
     private void refreshActivePresentation(Editor editor) {
         canNew.set(createDraft != null && manualFileActionsAllowed());
-        canSave.set(canSaveEditor(editor) && !closePending && destinationDialog == null);
+        canSave.set(canSaveEditor(editor) && !closePending && !saveDialogs.choosingDestination());
         refreshFormat();
         refreshSymbolCommands();
         refreshEditorTarget();
@@ -1640,7 +1642,7 @@ final class CodeDocuments extends BorderPane {
         return !applyingWorkspaceEdit
                 && !recoveryRestoring
                 && !closePending
-                && destinationDialog == null
+                && !saveDialogs.choosingDestination()
                 && !disposed.get()
                 && contains(editor);
     }
@@ -1686,7 +1688,7 @@ final class CodeDocuments extends BorderPane {
                 && !disposed.get()
                 && !recoveryRestoring
                 && !closePending
-                && destinationDialog == null;
+                && !saveDialogs.choosingDestination();
     }
 
     private boolean manualEditingAllowed() {
@@ -1889,7 +1891,7 @@ final class CodeDocuments extends BorderPane {
         CodeLanguagePresentation.QuickFixPublication quickFixPublication;
         List<CodeProblems.Problem> quickFixProblems = List.of();
         boolean quickFixFromProblems;
-        String quickFixTitle;
+        QuickFix quickFix;
 
         WorkspaceEditRequest(WorkspaceEditKind kind, Editor editor) {
             this.kind = kind;
@@ -2049,7 +2051,8 @@ final class CodeDocuments extends BorderPane {
                         setText(
                                 empty || fix == null
                                         ? null
-                                        : appearance.rawText(fix.title()).orElse(fix.title()));
+                                        : problems()
+                                                .quickFixTitle(request.revision.languageId(), fix));
                     }
                 });
         choices.getSelectionModel().selectFirst();
@@ -2065,7 +2068,8 @@ final class CodeDocuments extends BorderPane {
                     var fix = dialog.getResult();
                     if (fix == null) endWorkspaceEdit(request, null);
                     else proposeQuickFix(request, fix);
-                });
+                },
+                choices::refresh);
     }
 
     private void proposeQuickFix(WorkspaceEditRequest request, QuickFix fix) {
@@ -2074,7 +2078,7 @@ final class CodeDocuments extends BorderPane {
             return;
         }
         var documents = workspaceDocuments;
-        request.quickFixTitle = appearance.rawText(fix.title()).orElse(fix.title());
+        request.quickFix = fix;
         var edit =
                 new ProjectDocuments.WorkspaceFileEdit(
                         request.editor.document.path(),
@@ -2304,8 +2308,16 @@ final class CodeDocuments extends BorderPane {
 
     private void configureWorkspaceEditDialog(
             WorkspaceEditRequest request, Dialog<?> dialog, Runnable hidden) {
+        configureWorkspaceEditDialog(request, dialog, hidden, () -> {});
+    }
+
+    private void configureWorkspaceEditDialog(
+            WorkspaceEditRequest request, Dialog<?> dialog, Runnable hidden, Runnable refresh) {
         var child = dialogAppearance == null ? null : dialogAppearance.get();
-        if (child != null) child.attach(dialog.getDialogPane());
+        if (child != null) {
+            child.attach(dialog.getDialogPane());
+            child.observe(refresh);
+        }
         var cancel = (Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL);
         cancel.setText(appearance.text("settings.cancel"));
         cancel.setId(request.kind.controlId + "-cancel");
@@ -2373,10 +2385,22 @@ final class CodeDocuments extends BorderPane {
         var pane = dialog.getDialogPane();
         pane.setId(request.kind.controlId + "-preview-dialog");
         int changes = preview.files().stream().mapToInt(file -> file.edits().size()).sum();
-        String summary =
-                appearance.text("code.workspaceEdit.summary", preview.files().size(), changes);
-        pane.setHeaderText(
-                request.quickFixTitle == null ? summary : request.quickFixTitle + "\n" + summary);
+        Runnable refreshHeader =
+                () -> {
+                    String summary =
+                            appearance.text(
+                                    "code.workspaceEdit.summary", preview.files().size(), changes);
+                    pane.setHeaderText(
+                            request.quickFix == null
+                                    ? summary
+                                    : problems()
+                                                    .quickFixTitle(
+                                                            request.revision.languageId(),
+                                                            request.quickFix)
+                                            + "\n"
+                                            + summary);
+                };
+        refreshHeader.run();
         pane.setContent(
                 new CodeWorkspaceEditPreview(appearance, request.kind.controlId, preview.files()));
         var apply = new ButtonType(appearance.text(request.message("apply")), ButtonData.OK_DONE);
@@ -2390,7 +2414,8 @@ final class CodeDocuments extends BorderPane {
                 () -> {
                     if (dialog.getResult() == apply) applyWorkspaceEdit(request, preview);
                     else endWorkspaceEdit(request, null);
-                });
+                },
+                refreshHeader);
     }
 
     private void applyWorkspaceEdit(
@@ -2623,7 +2648,7 @@ final class CodeDocuments extends BorderPane {
         canSaveAll.set(
                 !closePending
                         && !saveAllPending
-                        && destinationDialog == null
+                        && !saveDialogs.choosingDestination()
                         && editors.values().stream().anyMatch(this::canSaveEditor));
     }
 
@@ -2810,39 +2835,8 @@ final class CodeDocuments extends BorderPane {
     }
 
     private Optional<String> chooseDestination(Editor editor) {
-        if (dialogOwner == null || !dialogOwner.isShowing() || appearance.isClosed())
-            return Optional.empty();
-        var dialog = new TextInputDialog();
-        destinationDialog = dialog;
-        dialog.initOwner(dialogOwner);
-        dialog.setTitle(appearance.text("code.documents.saveAs.title"));
-        dialog.setHeaderText(appearance.text("code.documents.saveAs.prompt", editor.tab.getText()));
-        dialog.setContentText(appearance.text("code.documents.saveAs.path"));
-        dialog.getEditor().getStyleClass().add("studio-field");
-        dialog.getEditor().setPromptText(appearance.text("code.documents.saveAs.example"));
-        var pane = dialog.getDialogPane();
-        pane.setId("code-document-save-as-dialog");
-        var save = (Button) pane.lookupButton(ButtonType.OK);
-        save.setId("code-document-save-as-confirm");
-        save.setText(appearance.text("code.documents.close.save"));
-        save.disableProperty()
-                .bind(
-                        javafx.beans.binding.Bindings.createBooleanBinding(
-                                () -> dialog.getEditor().getText().isBlank(),
-                                dialog.getEditor().textProperty()));
-        var cancel = (Button) pane.lookupButton(ButtonType.CANCEL);
-        cancel.setId("code-document-save-as-cancel");
-        cancel.setText(appearance.text("settings.cancel"));
-        var child = dialogAppearance == null ? null : dialogAppearance.get();
-        if (child != null) child.attach(pane);
-        refreshLabels();
-        try {
-            return dialog.showAndWait().filter(path -> !path.isBlank());
-        } finally {
-            if (child != null) child.close();
-            destinationDialog = null;
-            if (!appearance.isClosed()) refreshLabels();
-        }
+        return saveDialogs.chooseDestination(
+                dialogOwner, dialogAppearance, editor.tab.getText(), editor.document.path());
     }
 
     private CompletableFuture<Boolean> save(SaveRequest request) {
@@ -2871,7 +2865,10 @@ final class CodeDocuments extends BorderPane {
                                         && request.editor().binding.conversionRequired())
                         .map(request -> request.editor().tab.getText())
                         .toList();
-        if (!converting.isEmpty() && !showLineEndings(converting)) return null;
+        if (!converting.isEmpty()
+                && !saveDialogs.confirmLineEndings(dialogOwner, dialogAppearance, converting)) {
+            return null;
+        }
         return requests.stream()
                 .map(request ->
                         new SaveRequest(
@@ -2885,35 +2882,15 @@ final class CodeDocuments extends BorderPane {
         var result = new CompletableFuture<Boolean>();
         Platform.runLater(() -> {
             try {
-                result.complete(!appearance.isClosed() && showLineEndings(paths));
+                result.complete(
+                        !appearance.isClosed()
+                                && saveDialogs.confirmLineEndings(
+                                        dialogOwner, dialogAppearance, paths));
             } catch (RuntimeException failure) {
                 result.completeExceptionally(failure);
             }
         });
         return result;
-    }
-
-    private boolean showLineEndings(List<String> paths) {
-        if (dialogOwner == null || !dialogOwner.isShowing()) return false;
-        var dialog = new Alert(Alert.AlertType.CONFIRMATION);
-        dialog.initOwner(dialogOwner);
-        dialog.getDialogPane().setId("code-document-line-endings-dialog");
-        dialog.getDialogPane()
-                .lookupButton(ButtonType.OK)
-                .setId("code-document-line-endings-confirm");
-        dialog.getDialogPane()
-                .lookupButton(ButtonType.CANCEL)
-                .setId("code-document-line-endings-cancel");
-        dialog.setTitle(appearance.text("code.documents.lineEndings.title"));
-        dialog.setHeaderText(appearance.text("code.documents.lineEndings.prompt"));
-        dialog.setContentText(String.join("\n", paths));
-        var child = dialogAppearance == null ? null : dialogAppearance.get();
-        if (child != null) child.attach(dialog.getDialogPane());
-        try {
-            return dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
-        } finally {
-            if (child != null) child.close();
-        }
     }
 
     private SaveTarget prepareSave(SaveRequest request) {
@@ -3161,7 +3138,7 @@ final class CodeDocuments extends BorderPane {
         if (closePending
                 || recoveryRestoring
                 || recoveryDialog != null
-                || destinationDialog != null) {
+                || saveDialogs.choosingDestination()) {
             completion.accept(null);
             return;
         }
@@ -3599,12 +3576,18 @@ final class CodeDocuments extends BorderPane {
                         id,
                         source.logicalPath(),
                         appearance.text("code.documents.origin." + source.kind()),
-                        source.logicalPath().endsWith(".pbs") ? "pbs" : "text",
+                        source.languageId(),
                         CodeExecutionSource.capturedText(source),
                         true);
         var editor = new Editor(document, source.reference(), false, null, null, null);
         editor.breakpointSavedRevision = source.sha256();
         editor.capturedExecutionSource = true;
+        editor.languageEditor =
+                new CodeLanguagePresentation.Editor(
+                        editor.area,
+                        document.path(),
+                        document.language(),
+                        editor::initialPaintChanged);
         installEditor(editor, List.of());
         showOpenDocuments();
         return id;
@@ -3696,7 +3679,7 @@ final class CodeDocuments extends BorderPane {
         tabs.widthProperty().removeListener(tabSizeChanged);
         tabs.heightProperty().removeListener(tabSizeChanged);
         completion.activate(null);
-        if (destinationDialog != null) destinationDialog.close();
+        saveDialogs.close();
         if (recoveryDialog != null) recoveryDialog.hide();
         recoveryChanged = () -> {};
         if (closeDialog != null) {
@@ -3997,10 +3980,10 @@ final class CodeDocuments extends BorderPane {
                             renameActive();
                             event.consume();
                         } else if (event.getCode() == KeyCode.TAB) {
-                            CodeIndentation.onTab(area, event, composing);
+                            CodeIndentation.onTab(area, event, composing, indentation);
                         } else if (event.getCode() == KeyCode.ENTER) {
                             CodeIndentation.onEnter(
-                                    area, event, composing, enterLayout(), indentation);
+                                    area, event, composing, this::enterLayout, indentation);
                         }
                     });
             area.addEventFilter(
@@ -4220,7 +4203,7 @@ final class CodeDocuments extends BorderPane {
                             source.id(),
                             source.path(),
                             null,
-                            prepared.language,
+                            prepared.languageId(),
                             prepared.displayed,
                             true,
                             source.origin());
@@ -4405,7 +4388,7 @@ final class CodeDocuments extends BorderPane {
             if (activeEditor() == this) refreshActivePresentation(this);
         }
 
-        private p.studio.ui.javafx.code.EditorLayout currentLayout() {
+        private p.studio.language.api.IndentationLanguage.Snapshot currentLayout() {
             if (documentBinding.state() == null
                     || languageEditor == null
                     || languageEditor.edited != documentBinding.state()
@@ -4431,8 +4414,12 @@ final class CodeDocuments extends BorderPane {
             if (languageEditor.insertedOpeningEnd == position) {
                 return OptionalInt.of(languageEditor.insertedOpeningLevel);
             }
-            var layout = currentLayout();
-            return layout == null ? OptionalInt.empty() : layout.afterOpening(position);
+            return CodeIndentation.enterLevel(
+                    currentLayout(),
+                    languageEditor.indentationCheckpoint,
+                    area.getParagraph(area.getCurrentParagraph()).getText(),
+                    position - area.getCaretColumn(),
+                    position);
         }
 
         private boolean authoringWritable() {

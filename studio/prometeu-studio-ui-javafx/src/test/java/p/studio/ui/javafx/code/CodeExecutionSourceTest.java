@@ -118,6 +118,26 @@ class CodeExecutionSourceTest {
                 matches(excerpt(replacement, sha256, "available"), old.reference(), old.sha256()));
     }
 
+    @Test
+    void capturedTabUsesTheBuildLanguageEvenWithAnIdenticalPathAndRevision() {
+        var old = source("generated", "main.pbs", CodeDocumentRef.Kind.GENERATED, "main.pbs");
+        var replacement =
+                new Source(
+                        old.fileId(),
+                        old.projectId(),
+                        old.path(),
+                        old.logicalPath(),
+                        old.kind(),
+                        old.sha256(),
+                        old.text(),
+                        old.reference(),
+                        "another-language");
+
+        assertNotEquals(
+                CodeExecutionSource.capturedTabId(old),
+                CodeExecutionSource.capturedTabId(replacement));
+    }
+
     private static boolean matches(Excerpt excerpt, CodeDocumentRef reference, String revision) {
         return CodeExecutionSource.matches(excerpt, reference, revision, null, null, null);
     }

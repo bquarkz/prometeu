@@ -69,7 +69,8 @@ record FrontendQuickFixLanguage(FrontendQuickFixProvider provider) implements Qu
                             repair.title(),
                             repair.startUtf16(),
                             repair.endUtf16(),
-                            repair.replacement()));
+                            repair.replacement(),
+                            repair.titleKey()));
         }
         return new QuickFixResult(status, fixes);
     }

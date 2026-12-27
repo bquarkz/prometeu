@@ -32,9 +32,20 @@ final class CodeHighlightContext implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
 
     CodeHighlightContext(ProjectHighlightContext context, Runnable changed) {
+        this(context, context::observe, changed);
+    }
+
+    static CodeHighlightContext consultation(ProjectHighlightContext context, Runnable changed) {
+        return new CodeHighlightContext(context, context::observeConsultation, changed);
+    }
+
+    private CodeHighlightContext(
+            ProjectHighlightContext context,
+            java.util.function.Function<Runnable, AutoCloseable> observe,
+            Runnable changed) {
         this.context = context;
         observation =
-                context.observe(() -> {
+                observe.apply(() -> {
                     synchronized (generationLock) {
                         generation.incrementAndGet();
                     }

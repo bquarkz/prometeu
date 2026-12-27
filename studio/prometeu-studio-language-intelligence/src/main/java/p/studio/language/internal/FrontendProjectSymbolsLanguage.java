@@ -75,7 +75,8 @@ record FrontendProjectSymbolsLanguage(FrontendProjectSymbolsProvider provider)
                                     start,
                                     end,
                                     item.name(),
-                                    DeclarationTargetKind.DECLARATION)));
+                                    DeclarationTargetKind.DECLARATION),
+                            FrontendStructureLanguages.presentation(item.presentation())));
         }
         return new ProjectSymbolsResult(
                 symbols.isEmpty() && status == DeclarationStatus.FOUND

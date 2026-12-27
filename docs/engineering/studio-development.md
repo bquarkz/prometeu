@@ -32,18 +32,15 @@ the ignored-expression variant uses `pbs.ignored-value.expression`, with no
 callee. Diagnostic codes, severity, ranges and producer messages are not changed
 when a translation is selected.
 
-Translations currently live in the Studio UI UTF-8 bundles:
-
-- `prometeu-studio-ui-javafx/src/main/resources/p/studio/ui/javafx/i18n/messages_en.properties`
-- `prometeu-studio-ui-javafx/src/main/resources/p/studio/ui/javafx/i18n/messages_pt_BR.properties`
-
-The key is `code.diagnostic.<language-id>.<template-id>`. For the example above,
-the language ID is `pbs` and the template ID is `pbs.ignored-value.call`, so
-the bundle entries are:
+Frontends supply their translations through the optional editorial catalog.
+The PBS UTF-8 bundles live in
+`prometeu-compiler/frontends/prometeu-frontend-pbs/src/main/resources/p/studio/compiler/`
+as `editorial_en.properties` and `editorial_pt_BR.properties`.
+Diagnostic keys are template IDs within the frontend's catalog:
 
 ```properties
-code.diagnostic.pbs.pbs.ignored-value.call=The return value of '{callee}' is unused
-code.diagnostic.pbs.pbs.ignored-value.call=O valor de retorno de '{callee}' não é utilizado
+pbs.ignored-value.call=The return value of '{callee}' is unused
+pbs.ignored-value.call=O valor de retorno de '{callee}' não é utilizado
 ```
 
 Put the first entry in the English file and the second in the Brazilian

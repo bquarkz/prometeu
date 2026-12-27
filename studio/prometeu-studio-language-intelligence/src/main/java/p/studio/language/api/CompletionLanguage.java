@@ -5,7 +5,12 @@ import java.util.function.BooleanSupplier;
 
 @FunctionalInterface
 public interface CompletionLanguage {
-    /** Language-specific characters that can request automatic completion. */
+    /** Called on the editor thread for one typed code point. Implementations must be cheap. */
+    default boolean triggersAutomatically(int codePoint) {
+        return triggerCharacters().contains(Character.toString(codePoint));
+    }
+
+    /** Explicit trigger characters, separate from any automatic typing policy. */
     default Set<String> triggerCharacters() {
         return Set.of();
     }

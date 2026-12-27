@@ -76,6 +76,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     private final java.util.Map<ProjectDocumentBinding, Runnable> highlightSubscriptions =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final DefaultDocumentSession documents;
+    private volatile java.util.Set<Path> documentationIndices = java.util.Set.of();
     private final HighlightProjectSourceVersions highlightSourceVersions =
             new HighlightProjectSourceVersions();
     private final Supplier<ManualLease> manual;
@@ -262,28 +263,38 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         documents.refreshSources();
     }
 
+    void configureHighlightDocumentationIndices(java.util.Set<Path> indices) {
+        documentationIndices = java.util.Set.copyOf(indices);
+    }
+
     java.util.Map<String, p.vfs.api.VfsSnapshot> highlightSourceSnapshots() {
         var snapshots = new java.util.HashMap<>(documents.sourceSnapshots());
         snapshots.computeIfPresent(
-                "project", (name, snapshot) -> highlightSourceVersions.project(snapshot));
+                "project",
+                (name, snapshot) ->
+                        highlightSourceVersions.project(snapshot, documentationIndices));
         return java.util.Map.copyOf(snapshots);
     }
 
     AutoCloseable observeHighlightSources(
             java.util.function.BiConsumer<String, p.vfs.api.VfsSnapshot> listener) {
         var observedProject = new HighlightProjectSourceVersions();
-        var initial = documents.sourceSnapshots().get("project");
         var previous =
                 new java.util.concurrent.atomic.AtomicReference<>(
-                        initial == null ? null : observedProject.project(initial));
+                        documents.sourceSnapshots().get("project"));
         return documents.observeSources((origin, event) -> {
             if (!origin.equals("project")) {
                 listener.accept(origin, event.snapshot());
                 return;
             }
-            var next = observedProject.project(event.snapshot());
-            var old = previous.getAndSet(next);
-            if (!next.equals(old)) listener.accept(origin, next);
+            var raw = event.snapshot();
+            var old =
+                    previous.getAndUpdate(
+                            last -> last == null || last.revision() < raw.revision() ? raw : last);
+            if (old != null && raw.revision() <= old.revision()) return;
+            observedProject
+                    .change(old, raw, documentationIndices)
+                    .ifPresent(next -> listener.accept(origin, next));
         });
     }
 

@@ -12,6 +12,7 @@ import p.vfs.api.VfsEntryKind;
 
 final class LocalVfsScanner {
     private final Path root;
+    private final LocalVfsOptions options;
     private final LocalVfsPaths paths;
     private final Map<Path, ScannedEntry> scanned;
     private final Set<Path> staging;
@@ -19,11 +20,13 @@ final class LocalVfsScanner {
 
     LocalVfsScanner(
             Path root,
+            LocalVfsOptions options,
             LocalVfsPaths paths,
             Map<Path, ScannedEntry> scanned,
             Set<Path> staging,
             BooleanSupplier closing) {
         this.root = root;
+        this.options = options;
         this.paths = paths;
         this.scanned = scanned;
         this.staging = staging;
@@ -54,7 +57,9 @@ final class LocalVfsScanner {
                 root,
                 new SimpleFileVisitor<>() {
                     private void add(Path file, BasicFileAttributes attrs) throws IOException {
-                        if (file.equals(root) || staging.contains(file)) return;
+                        if (file.equals(root)
+                                || staging.contains(file)
+                                || options.excludes(root.relativize(file))) return;
                         VfsEntryKind kind = kindOf(attrs);
                         Path relative = root.relativize(file);
                         ScannedEntry old = scanned.get(relative);
@@ -92,6 +97,8 @@ final class LocalVfsScanner {
                     @Override
                     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs)
                             throws IOException {
+                        if (options.excludes(root.relativize(dir)))
+                            return FileVisitResult.SKIP_SUBTREE;
                         add(dir, attrs);
                         return FileVisitResult.CONTINUE;
                     }
@@ -106,6 +113,8 @@ final class LocalVfsScanner {
                     @Override
                     public FileVisitResult visitFileFailed(Path file, IOException error)
                             throws IOException {
+                        if (options.excludes(root.relativize(file)))
+                            return FileVisitResult.CONTINUE;
                         throw error;
                     }
                 });
