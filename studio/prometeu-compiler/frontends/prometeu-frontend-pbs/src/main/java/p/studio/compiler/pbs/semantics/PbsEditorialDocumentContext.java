@@ -459,6 +459,8 @@ final class PbsEditorialDocumentContext {
         }
         final var scopeState = editorialScope.scopeStateAt(offset);
         final var token = lexical.token(tokenIndex);
+        var constructorDeclaration = constructorDeclarationHover(tokenIndex);
+        if (constructorDeclaration.isPresent()) return constructorDeclaration;
         final var declaration = members.memberDeclarationHover(token.lexeme(), offset);
         if (declaration.isPresent()) return declaration;
         var generic = genericHover(token.lexeme(), offset);
@@ -466,6 +468,8 @@ final class PbsEditorialDocumentContext {
         final Integer previousTokenIndex = lexical.previousSignificantTokenIndex(tokenIndex);
         if (previousTokenIndex != null
                 && lexical.token(previousTokenIndex).kind() == PbsTokenKind.DOT) {
+            var constructor = namedConstructorHover(previousTokenIndex, token.lexeme());
+            if (constructor.isPresent()) return constructor;
             if (receivers.isBaseReceiver(previousTokenIndex, scopeState)) {
                 return members.baseMemberHover(token.lexeme(), scopeState);
             }
@@ -479,6 +483,57 @@ final class PbsEditorialDocumentContext {
             return members.resolveMemberHover(receiverType, token.lexeme());
         }
         return resolveSymbolHover(token.lexeme(), tokenIndex, scopeState);
+    }
+
+    private Optional<PbsEditorialResolvedSymbol> constructorDeclarationHover(int tokenIndex) {
+        var previous = lexical.previousSignificantTokenIndex(tokenIndex);
+        if (previous == null || lexical.token(previous).kind() != PbsTokenKind.CTOR)
+            return Optional.empty();
+        var token = lexical.token(tokenIndex);
+        for (var declaration : ast.topDecls()) {
+            check.run();
+            if (!(declaration instanceof PbsAst.StructDecl owner)
+                    || !owner.span().contains(token.start())) continue;
+            for (var constructor : owner.ctors()) {
+                if (!constructor.name().equals(token.lexeme())
+                        || constructor.span().getStart() != lexical.token(previous).start())
+                    continue;
+                var signature =
+                        presentation.signatureFromCtor(
+                                owner.name() + "." + constructor.name(), constructor);
+                return Optional.of(
+                        presentation.constructorSymbolFromTopDecl(
+                                new TopDeclSymbol(constructor.name(), owner, "current module"),
+                                List.of(signature)));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<PbsEditorialResolvedSymbol> namedConstructorHover(int dot, String name) {
+        var typeIndex = lexical.previousSignificantTokenIndex(dot);
+        if (typeIndex == null || lexical.token(typeIndex).kind() != PbsTokenKind.IDENTIFIER)
+            return Optional.empty();
+        var keywordIndex = lexical.previousSignificantTokenIndex(typeIndex);
+        if (keywordIndex == null || lexical.token(keywordIndex).kind() != PbsTokenKind.NEW)
+            return Optional.empty();
+        var typeName = lexical.token(typeIndex).lexeme();
+        var owners = constructorDeclarations(typeName);
+        if (owners.size() != 1
+                || !(owners.getFirst() instanceof PbsAst.StructDecl owner)
+                || PbsMixins.isMixin(owner)
+                || !PbsStdlibConstruction.allowed(owner, ast, editorialSupplementalTopDecls))
+            return Optional.empty();
+        var signatures =
+                owner.ctors().stream()
+                        .filter(constructor -> constructor.name().equals(name))
+                        .map(constructor ->
+                                presentation.signatureFromCtor(typeName + "." + name, constructor))
+                        .toList();
+        if (signatures.isEmpty()) return Optional.empty();
+        return Optional.of(
+                presentation.constructorSymbolFromTopDecl(
+                        new TopDeclSymbol(name, owner, typeName), signatures));
     }
 
     List<BankReference> assetReferences(int assetId) {

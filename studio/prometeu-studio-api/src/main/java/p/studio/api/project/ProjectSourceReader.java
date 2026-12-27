@@ -60,7 +60,15 @@ public interface ProjectSourceReader extends AutoCloseable {
     record DependencySource(
             Snapshot snapshot,
             Optional<ProjectGroupCoordinates> coordinates,
-            Optional<ProjectSolution.SourceRole> role) {}
+            Optional<ProjectSolution.SourceRole> role,
+            Optional<java.nio.file.Path> root) {
+        public DependencySource(
+                Snapshot snapshot,
+                Optional<ProjectGroupCoordinates> coordinates,
+                Optional<ProjectSolution.SourceRole> role) {
+            this(snapshot, coordinates, role, Optional.empty());
+        }
+    }
 
     record DependencySources(
             boolean complete, java.util.Map<SolutionSource, DependencySource> sources) {

@@ -1069,8 +1069,10 @@ final class CodeDocuments extends BorderPane {
         return recognition.problems();
     }
 
-    void configureHoverDocumentation(java.util.function.Consumer<String> callback) {
+    void configureHoverDocumentation(
+            java.util.function.Consumer<String> callback, Runnable invalidated) {
         hover.documentation(callback);
+        hover.onDocumentationInvalidated(invalidated);
     }
 
     void configureDocumentation(
@@ -3856,11 +3858,13 @@ final class CodeDocuments extends BorderPane {
                     new CodeHoverTarget(
                             area,
                             () -> binding == null ? null : binding.snapshot(),
-                            request instanceof ProjectSourceReader.InstalledSource installed
-                                    ? installed
-                                    : null,
+                            CodeHoverTarget.consultationRequest(request, source),
                             document.language(),
-                            () -> manualEditingAllowed() && !disposed.get());
+                            () -> manualEditingAllowed() && !disposed.get(),
+                            () ->
+                                    structureReady(this)
+                                            && !installedUnavailable
+                                            && !structureInstalledLoading);
             if (editorTarget != null) {
                 area.addEventFilter(
                         KeyEvent.KEY_PRESSED,

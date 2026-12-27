@@ -4,14 +4,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
+import p.studio.api.project.SourceRevision;
 import p.studio.api.session.*;
+import p.studio.language.api.DeclarationSnapshot;
+import p.studio.language.api.HoverCandidate;
+import p.studio.language.api.HoverLanguage;
+import p.studio.language.api.HoverResult;
+import p.studio.language.api.SignatureHelpDocumentationContext;
 
 class CodeHighlightContextTest {
     @Test
@@ -87,6 +95,93 @@ class CodeHighlightContextTest {
         }
     }
 
+    @Test
+    void hoverUsesCurrentLocaleAndCapturedDocumentationAndRejectsLateResourceResults()
+            throws Exception {
+        var service = new FakeContext();
+        var revision = new SourceRevision(UUID.randomUUID(), 1);
+        service.resources =
+                List.of(
+                        new ProjectHighlightResource(
+                                "doc", "core", List.of("math"), "readme.md", "old", revision));
+        var bridge = new CodeHighlightContext(service, () -> {});
+        try {
+            var language =
+                    new HoverLanguage() {
+                        @Override
+                        public HoverResult resolve(
+                                DeclarationSnapshot request, BooleanSupplier cancelled) {
+                            return fail("Hover omitted the captured documentation context");
+                        }
+
+                        @Override
+                        public HoverResult resolve(
+                                DeclarationSnapshot request,
+                                SignatureHelpDocumentationContext resources,
+                                Locale locale,
+                                BooleanSupplier cancelled) {
+                            assertEquals(
+                                    SignatureHelpDocumentationContext.SourceScope.PROJECT,
+                                    resources
+                                            .sourceScopes()
+                                            .get(request.sources().document().path()));
+                            String documentation =
+                                    locale.toLanguageTag()
+                                            + " "
+                                            + resources.installed().getFirst().text();
+                            if (locale.equals(Locale.FRENCH)) {
+                                service.resources =
+                                        List.of(
+                                                new ProjectHighlightResource(
+                                                        "doc",
+                                                        "core",
+                                                        List.of("math"),
+                                                        "readme.md",
+                                                        "new",
+                                                        new SourceRevision(
+                                                                revision.identity(), 2)));
+                                service.changed.run();
+                            }
+                            return new HoverResult(
+                                    List.of(
+                                            new HoverCandidate(
+                                                    "symbol",
+                                                    "FUNCTION",
+                                                    "",
+                                                    "",
+                                                    List.of(),
+                                                    documentation,
+                                                    "")),
+                                    true,
+                                    true);
+                        }
+                    };
+            var first = bridge.capture(service.document, () -> false).orElseThrow();
+            var english =
+                    CodeHover.resolve(
+                            bridge, first, language, "text", 0, Locale.ENGLISH, () -> false);
+            assertNotNull(english);
+            assertEquals("en old", english.result().candidates().getFirst().documentation());
+            assertNull(
+                    CodeHover.resolve(
+                            bridge, first, language, "text", 0, Locale.FRENCH, () -> false));
+            var current = bridge.capture(service.document, () -> false).orElseThrow();
+            var portuguese =
+                    CodeHover.resolve(
+                            bridge,
+                            current,
+                            language,
+                            "text",
+                            0,
+                            Locale.forLanguageTag("pt-BR"),
+                            () -> false);
+            assertNotNull(portuguese);
+            assertEquals("pt-BR new", portuguese.result().candidates().getFirst().documentation());
+        } finally {
+            bridge.close();
+        }
+    }
+
     private static final class FakeContext implements ProjectHighlightContext {
         final ProjectDocuments.Document document =
                 new ProjectDocuments.Document(
@@ -103,14 +198,21 @@ class CodeHighlightContextTest {
                         List.of("nested"),
                         ProjectHighlightSourceRole.SOURCE);
         Runnable changed;
+        List<ProjectHighlightResource> resources = List.of();
         boolean valid = true;
         boolean dependenciesValid = true;
         boolean unsubscribed;
 
         public Optional<ProjectHighlightView> capture(
                 ProjectDocuments.Document target, BooleanSupplier cancelled) {
+            var capturedResources = resources;
             return Optional.of(
                     new ProjectHighlightView() {
+                        @Override
+                        public List<ProjectHighlightResource> installedResources() {
+                            return capturedResources;
+                        }
+
                         public ProjectDocuments.Document target() {
                             return target;
                         }

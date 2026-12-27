@@ -50,6 +50,17 @@ record ProjectHighlightCapturedView(
     }
 
     @Override
+    public Optional<java.nio.file.Path> dependencyRoot(ProjectHighlightSource source) {
+        if (!dependencyMembers.contains(source)
+                || !(source.request().orElse(null)
+                        instanceof ProjectSourceReader.SolutionSource request))
+            return Optional.empty();
+        return dependencySources
+                .map(inventory -> inventory.sources().get(request))
+                .flatMap(ProjectSourceReader.DependencySource::root);
+    }
+
+    @Override
     public boolean scopeComplete(ProjectHighlightScope scope) {
         if (target == null && !scopes.contains(scope)) return false;
         return switch (scope) {

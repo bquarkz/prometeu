@@ -27,12 +27,31 @@ public interface ProjectHighlightContext extends AutoCloseable {
         return Optional.empty();
     }
 
+    /** Captures the document and its admitted dependency sources for hover documentation. */
+    default Optional<ProjectHighlightView> captureHover(
+            ProjectDocuments.Document target, BooleanSupplier cancelled) {
+        return capture(target, cancelled);
+    }
+
+    /** Captures an installed or admitted read-only dependency source for hover documentation. */
+    default Optional<ProjectHighlightView> captureHover(
+            p.studio.api.project.ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        return request instanceof p.studio.api.project.ProjectSourceReader.InstalledSource
+                ? captureInstalled(request, cancelled)
+                : Optional.empty();
+    }
+
     /** Checks the complete view before applying or repainting a result. */
     boolean isCurrent(ProjectHighlightView view);
 
     /** Refreshes source observations and validates the captured view. */
     default boolean isCurrentOnDisk(ProjectHighlightView view, BooleanSupplier cancelled) {
         return !cancelled.getAsBoolean() && isCurrent(view);
+    }
+
+    /** Observes dependency source changes while a captured documentation page remains available. */
+    default AutoCloseable observeHover(ProjectHighlightView view, Runnable invalidated) {
+        return () -> {};
     }
 
     /** Checks whether every dependency except the captured target remains unchanged. */

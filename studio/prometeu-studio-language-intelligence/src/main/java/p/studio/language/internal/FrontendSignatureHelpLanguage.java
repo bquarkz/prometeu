@@ -113,44 +113,7 @@ final class FrontendSignatureHelpLanguage implements SignatureHelpLanguage {
                                 .map(r ->
                                         new p.studio.compiler.services.FrontendSignatureHelpRange(
                                                 r.startUtf16(), r.endUtf16())));
-        var project = context.project();
-        var resources =
-                new p.studio.compiler.services.FrontendDocumentationContext() {
-                    public java.nio.file.Path projectRoot() {
-                        return project.map(p -> p.projectRoot()).orElse(null);
-                    }
-
-                    public java.util.Set<java.nio.file.Path> files() {
-                        return project.map(p -> p.files()).orElse(java.util.Set.of());
-                    }
-
-                    public java.util.Set<java.nio.file.Path> symbolicLinks() {
-                        return project.map(p -> p.symbolicLinks()).orElse(java.util.Set.of());
-                    }
-
-                    public byte[] read(java.nio.file.Path path) throws java.io.IOException {
-                        if (project.isEmpty())
-                            throw new java.io.IOException("Project resources unavailable");
-                        return project.orElseThrow().read(path);
-                    }
-
-                    public java.util.List<InstalledResource> installed() {
-                        return context.installed().stream()
-                                .map(r ->
-                                        new InstalledResource(
-                                                r.moduleProject(),
-                                                r.modulePath(),
-                                                r.name(),
-                                                r.text()))
-                                .toList();
-                    }
-
-                    public java.util.List<PublishedIndex> published() {
-                        return context.published().stream()
-                                .map(r -> new PublishedIndex(r.root(), r.text()))
-                                .toList();
-                    }
-                };
+        var resources = FrontendDocumentationInputs.from(context);
         return fromFrontend(provider.resolveDocumentation(input, resources, locale, cancelled));
     }
 }

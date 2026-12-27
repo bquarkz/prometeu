@@ -329,7 +329,8 @@ public final class CompilerProjectSourceReader
                                             .flatMap(ProjectSolution.Group::coordinates),
                                     roles.size() == 1
                                             ? Optional.of(roles.getFirst())
-                                            : Optional.empty());
+                                            : Optional.empty(),
+                                    Optional.of(dependency));
                     var previous = sources.putIfAbsent(request, item);
                     if (previous != null && !previous.equals(item)) conflicts.add(request);
                 }

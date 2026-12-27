@@ -389,32 +389,15 @@ final class CodeSignatureHelp implements AutoCloseable {
                                                             bridge.isComplete(snapshot)),
                                                     reason,
                                                     token::get);
-                            var view = bridge.view(snapshot);
-                            if (view.isEmpty()) return null;
-                            var resources =
-                                    new p.studio.language.api.SignatureHelpDocumentationContext(
-                                            bridge.projectInputs(snapshot),
-                                            view.orElseThrow().installedResources().stream()
-                                                    .map(r ->
-                                                            new p.studio.language.api
-                                                                    .SignatureHelpDocumentationContext
-                                                                    .InstalledResource(
-                                                                    r.moduleProject(),
-                                                                    r.modulePath(),
-                                                                    r.name(),
-                                                                    r.text()))
-                                                    .toList(),
-                                            view.orElseThrow().dependencyIndices().stream()
-                                                    .map(r ->
-                                                            new p.studio.language.api
-                                                                    .SignatureHelpDocumentationContext
-                                                                    .PublishedIndex(
-                                                                    r.root(), r.text()))
-                                                    .toList());
+                            var resources = bridge.documentation(snapshot);
+                            if (resources.isEmpty()) return null;
                             result =
                                     language.get()
                                             .resolveDocumentation(
-                                                    result, resources, locale, token::get);
+                                                    result,
+                                                    resources.orElseThrow(),
+                                                    locale,
+                                                    token::get);
                             if (!bridge.isCurrentOnDisk(snapshot, token::get)) return null;
                             return new Object[] {snapshot, result};
                         },

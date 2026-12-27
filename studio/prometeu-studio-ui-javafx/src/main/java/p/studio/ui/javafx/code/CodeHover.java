@@ -1,14 +1,21 @@
 package p.studio.ui.javafx.code;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import p.studio.api.session.ProjectHighlightContext;
 import p.studio.language.api.DeclarationSnapshot;
+import p.studio.language.api.HighlightSnapshot;
+import p.studio.language.api.HoverLanguage;
 import p.studio.language.api.LanguageCatalog;
 import p.studio.ui.javafx.appearance.AppearanceContext;
+import p.studio.ui.javafx.appearance.PresentationSettings;
 
 /** Coordinates a single hover request against a coherent project view. */
 final class CodeHover implements AutoCloseable {
@@ -16,8 +23,13 @@ final class CodeHover implements AutoCloseable {
 
     CodeHover(AppearanceContext appearance) {
         this.appearance = appearance;
+        appearance.settingsProperty().addListener(languageListener);
     }
 
+    private final ChangeListener<PresentationSettings> languageListener =
+            (property, before, after) -> {
+                if (before.language() != after.language()) invalidateDocumentation();
+            };
     private Executor executor;
     private LanguageCatalog catalog = new LanguageCatalog(List.of());
     private CodeHighlightContext context;
@@ -25,32 +37,49 @@ final class CodeHover implements AutoCloseable {
     private EditorHoverPopup popup;
     private AppearanceContext popupAppearance;
     private java.util.function.Consumer<String> documentation = value -> {};
+    private final CodeHoverObservation documentationObservation =
+            new CodeHoverObservation(Platform::runLater);
+    private final CodeHoverObservation popupObservation =
+            new CodeHoverObservation(Platform::runLater);
+    private Runnable documentationInvalidated = () -> {};
 
     void documentation(java.util.function.Consumer<String> callback) {
         documentation = callback;
     }
 
+    void onDocumentationInvalidated(Runnable callback) {
+        documentationInvalidated = callback;
+    }
+
     private AtomicBoolean cancelled = new AtomicBoolean();
     private long generation;
+    private long contextEpoch;
 
     void configure(Executor executor) {
         this.executor = executor;
     }
 
     void catalog(LanguageCatalog catalog) {
-        dismiss();
+        invalidateDocumentation();
         this.catalog = catalog;
     }
 
     void context(ProjectHighlightContext value) {
-        dismiss();
+        invalidateDocumentation();
+        long epoch = ++contextEpoch;
         if (context != null) {
             try {
                 context.close();
             } catch (Exception ignored) {
             }
         }
-        context = new CodeHighlightContext(value, () -> Platform.runLater(this::dismiss));
+        context =
+                new CodeHighlightContext(
+                        value,
+                        () ->
+                                Platform.runLater(() -> {
+                                    if (contextEpoch == epoch) invalidateDocumentation();
+                                }));
     }
 
     void activate(CodeHoverTarget target) {
@@ -76,7 +105,18 @@ final class CodeHover implements AutoCloseable {
         else cancel();
     }
 
+    private void invalidateDocumentation() {
+        dismiss();
+        expireDocumentation();
+    }
+
+    private void expireDocumentation() {
+        documentationObservation.close();
+        documentationInvalidated.run();
+    }
+
     private void cancel() {
+        popupObservation.close();
         cancelled.set(true);
         generation++;
     }
@@ -85,14 +125,14 @@ final class CodeHover implements AutoCloseable {
         cancel();
         var target = active;
         var bridge = context;
-        if (target == null || !target.allowed().getAsBoolean()) return;
+        if (target == null || !target.consultationAllowed().getAsBoolean()) return;
         if (bridge == null || executor == null) {
             unavailable(explicit);
             return;
         }
         var document = target.document().get();
         String text = target.area().getText();
-        if ((document == null && target.installed() == null)
+        if ((document == null && target.request() == null)
                 || (document != null && (!document.available() || !text.equals(document.text())))
                 || !CodeEditorTarget.characterBoundary(text, offset)) return;
         var language = catalog.find(target.language()).flatMap(p -> p.hover());
@@ -103,27 +143,24 @@ final class CodeHover implements AutoCloseable {
         var token = new AtomicBoolean();
         cancelled = token;
         long requestGeneration = generation;
+        long sourceGeneration = bridge.generation();
+        Locale locale = appearance.settings().language().locale();
         CompletableFuture.supplyAsync(
                         () -> {
                             var snapshot =
                                     document == null
-                                            ? bridge.captureInstalled(
-                                                    target.installed(), token::get)
-                                            : bridge.capture(document, token::get);
-                            if (snapshot.isEmpty()
-                                    || token.get()
-                                    || !snapshot.get().document().text().equals(text)) return null;
-                            var captured = snapshot.orElseThrow();
-                            var result =
-                                    language.orElseThrow()
-                                            .resolve(
-                                                    new DeclarationSnapshot(
-                                                            captured,
-                                                            offset,
-                                                            bridge.isComplete(captured)),
-                                                    token::get);
-                            if (!bridge.isCurrentOnDisk(captured, token::get)) return null;
-                            return new CodeHoverResponse(captured, result);
+                                            ? bridge.captureHover(target.request(), token::get)
+                                            : bridge.captureHover(document, token::get);
+                            return snapshot.isEmpty()
+                                    ? null
+                                    : resolve(
+                                            bridge,
+                                            snapshot.orElseThrow(),
+                                            language.orElseThrow(),
+                                            text,
+                                            offset,
+                                            locale,
+                                            token::get);
                         },
                         executor)
                 .whenComplete((result, failure) ->
@@ -132,6 +169,8 @@ final class CodeHover implements AutoCloseable {
                                     || requestGeneration != generation
                                     || active != target
                                     || context != bridge
+                                    || !appearance.settings().language().locale().equals(locale)
+                                    || !bridge.isGenerationCurrent(sourceGeneration)
                                     || popup == null) return;
                             if (failure != null) {
                                 message(explicit, "code.hover.failed");
@@ -144,10 +183,10 @@ final class CodeHover implements AutoCloseable {
                             var latest = target.document().get();
                             var captured = result.snapshot();
                             var response = result.result();
-                            if (!java.util.Objects.equals(document, latest)
+                            if (!Objects.equals(document, latest)
                                     || (explicit && target.area().getCaretPosition() != offset)
                                     || !target.area().getText().equals(text)
-                                    || !target.allowed().getAsBoolean()
+                                    || !target.consultationAllowed().getAsBoolean()
                                     || !bridge.isCurrent(captured)) return;
                             if (!response.available()) {
                                 unavailable(explicit);
@@ -158,10 +197,57 @@ final class CodeHover implements AutoCloseable {
                                     CodeHoverMarkdown.render(
                                             response,
                                             appearance.text("code.hover.alias"),
-                                            appearance.text("code.hover.module"));
-                            if (explicit) documentation.accept(output.toString());
-                            else popup.show(output.toString());
+                                            appearance.text("code.hover.module"),
+                                            appearance.text("code.hover.noDocumentation"),
+                                            appearance.text("code.hover.documentationUnverified"));
+                            bridge.runIfGenerationCurrent(
+                                    sourceGeneration,
+                                    () -> {
+                                        if (explicit) {
+                                            expireDocumentation();
+                                            documentation.accept(output);
+                                            documentationObservation.watch(
+                                                    changed ->
+                                                            bridge.observeHover(captured, changed),
+                                                    this::expireDocumentation);
+                                        } else {
+                                            popup.show(output);
+                                            if (popup.isShowing()) {
+                                                popupObservation.watch(
+                                                        changed ->
+                                                                bridge.observeHover(
+                                                                        captured, changed),
+                                                        this::dismiss);
+                                            }
+                                        }
+                                    });
                         }));
+    }
+
+    static CodeHoverResponse resolve(
+            CodeHighlightContext bridge,
+            HighlightSnapshot snapshot,
+            HoverLanguage language,
+            String text,
+            int offset,
+            Locale locale,
+            BooleanSupplier cancelled) {
+        String raw = snapshot.document().text();
+        if (cancelled.getAsBoolean() || !text.equals(CodeConsultationInput.normalize(raw)))
+            return null;
+        int rawOffset = CodeConsultationInput.rawOffset(raw, offset);
+        if (rawOffset < 0) return null;
+        var resources = bridge.hoverDocumentation(snapshot);
+        if (resources.isEmpty() || cancelled.getAsBoolean()) return null;
+        var result =
+                language.resolve(
+                        new DeclarationSnapshot(snapshot, rawOffset, bridge.isComplete(snapshot)),
+                        resources.orElseThrow(),
+                        locale,
+                        cancelled);
+        return cancelled.getAsBoolean() || !bridge.isCurrentOnDisk(snapshot, cancelled)
+                ? null
+                : new CodeHoverResponse(snapshot, result);
     }
 
     private void unavailable(boolean explicit) {
@@ -169,12 +255,19 @@ final class CodeHover implements AutoCloseable {
     }
 
     private void message(boolean explicit, String key) {
-        if (explicit) documentation.accept(appearance.text(key));
+        if (explicit) {
+            expireDocumentation();
+            documentation.accept(appearance.text(key));
+        }
     }
 
     @Override
     public void close() {
+        contextEpoch++;
+        documentationObservation.close();
+        appearance.settingsProperty().removeListener(languageListener);
         if (popup != null) popup.close();
+        else cancel();
         popup = null;
         if (popupAppearance != null) popupAppearance.close();
         popupAppearance = null;

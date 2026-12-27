@@ -35,6 +35,16 @@ class PbsSignatureDocumentationTest {
             Set<Path> links,
             List<FrontendDocumentationContext.InstalledResource> installed,
             List<FrontendDocumentationContext.PublishedIndex> published) {
+        return context(files, links, installed, published, Map.of(), Map.of());
+    }
+
+    private static FrontendDocumentationContext context(
+            Map<Path, String> files,
+            Set<Path> links,
+            List<FrontendDocumentationContext.InstalledResource> installed,
+            List<FrontendDocumentationContext.PublishedIndex> published,
+            Map<Path, FrontendDocumentationContext.SourceScope> scopes,
+            Map<Path, Path> dependencyRoots) {
         return new FrontendDocumentationContext() {
             public Path projectRoot() {
                 return Path.of("/project");
@@ -55,6 +65,16 @@ class PbsSignatureDocumentationTest {
 
             public List<InstalledResource> installed() {
                 return installed;
+            }
+
+            @Override
+            public Optional<SourceScope> sourceScope(Path sourcePath) {
+                return Optional.ofNullable(scopes.get(sourcePath));
+            }
+
+            @Override
+            public Optional<Path> dependencyRoot(Path sourcePath) {
+                return Optional.ofNullable(dependencyRoots.get(sourcePath));
             }
 
             public List<PublishedIndex> published() {
@@ -128,6 +148,49 @@ class PbsSignatureDocumentationTest {
                         Set.of(),
                         List.of(),
                         List.of());
+        var hoverRequest =
+                new FrontendDeclarationSnapshot(
+                        request.sources(), caller.text().indexOf("at(1"), true);
+        var hover = new PbsFrontendHoverProvider();
+        assertEquals(
+                "Posição no mundo",
+                hover.hover(hoverRequest, captured, Locale.forLanguageTag("pt-BR"), () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        assertEquals(
+                "Posição",
+                hover.hover(hoverRequest, captured, Locale.forLanguageTag("pt-PT"), () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        assertEquals(
+                "Position in the world.",
+                hover.hover(hoverRequest, captured, Locale.ENGLISH, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        var declarationRequest =
+                new FrontendDeclarationSnapshot(
+                        new FrontendHighlightSnapshot(
+                                owner, List.of(caller, owner, barrel), "test"),
+                        owner.text().indexOf("at(x: bool)"),
+                        true);
+        var constructor =
+                hover.hover(
+                                declarationRequest,
+                                captured,
+                                Locale.forLanguageTag("pt-BR"),
+                                () -> false)
+                        .candidates()
+                        .getFirst();
+        assertEquals(FrontendSymbolKind.CONSTRUCTOR, constructor.kind());
+        assertEquals("Posição no mundo", constructor.documentation().text());
+        assertEquals(1, constructor.signatures().size());
+        assertTrue(constructor.signatures().getFirst().label().contains("bool"));
         for (var translation :
                 Map.of(
                                 "pt-BR",
@@ -193,6 +256,195 @@ class PbsSignatureDocumentationTest {
                 "demo",
                 List.of(module),
                 role);
+    }
+
+    @Test
+    void hoverUsesCapturedInstalledAndPublishedResources() {
+        var installed =
+                List.of(
+                        new FrontendDocumentationContext.InstalledResource(
+                                "core",
+                                List.of("color"),
+                                "i18n/pt-BR.properties",
+                                "color.guide=@markdown:empty.md"),
+                        new FrontendDocumentationContext.InstalledResource(
+                                "core", List.of("color"), "i18n/empty.md", "  "),
+                        new FrontendDocumentationContext.InstalledResource(
+                                "core",
+                                List.of("color"),
+                                "i18n/pt.properties",
+                                "color.guide=@markdown:color.md"),
+                        new FrontendDocumentationContext.InstalledResource(
+                                "core", List.of("color"), "i18n/color.md", "Cor"));
+        var index =
+                new FrontendDocumentationContext.PublishedIndex(
+                        Path.of("/project/.studio/deps/lib"),
+                        """
+                        {"version":1,"resources":[
+                          {"module":"@lib:color","locale":"pt-BR","key":"color.guide","format":"markdown","content":""},
+                          {"module":"@lib:color","locale":"pt","key":"color.guide","format":"markdown","content":"Cor da biblioteca"}
+                        ]}
+                        """);
+        var installedRequest = colorHover("/virtual/core/color/color.pbs", "CORE", "core");
+        var publishedRequest =
+                colorHover(
+                        "/project/.studio/deps/lib/src/color/color.pbs", "STUDIO_MANAGED", "lib");
+        var shadowedRequest = colorHover("/project/src/color/color.pbs", "PROJECT", "core");
+        var captured = context(Map.of(), Set.of(), installed, List.of(index));
+        var provider = new PbsFrontendHoverProvider();
+        var locale = Locale.forLanguageTag("pt-BR");
+        assertEquals(
+                "Cor",
+                provider.hover(installedRequest, captured, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        assertEquals(
+                "Cor da biblioteca",
+                provider.hover(publishedRequest, captured, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        assertTrue(
+                provider.hover(shadowedRequest, captured, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .isBlank());
+        var local =
+                context(
+                        Map.of(
+                                Path.of("src/color/i18n/pt-BR.properties"),
+                                "color.guide=@markdown:local.md",
+                                Path.of("src/color/i18n/local.md"),
+                                "Cor do projeto"),
+                        Set.of(),
+                        installed,
+                        List.of(index));
+        assertEquals(
+                "Cor do projeto",
+                provider.hover(shadowedRequest, local, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        var reservedPublished =
+                new FrontendDocumentationContext.PublishedIndex(
+                        index.root(), index.text().replace("@lib:color", "@core:color"));
+        var result =
+                new PbsFrontendSignatureHelpProvider()
+                        .resolveDocumentation(
+                                request(
+                                        "core",
+                                        List.of("color"),
+                                        publishedRequest.sources().document().path(),
+                                        "color.guide"),
+                                context(Map.of(), Set.of(), installed, List.of(reservedPublished)),
+                                locale,
+                                () -> false);
+        assertEquals("Cor da biblioteca", result.signatures().getFirst().documentation());
+
+        var missing =
+                provider.hover(
+                        installedRequest,
+                        context(Map.of(), Set.of(), List.of(), List.of()),
+                        locale,
+                        () -> false);
+        assertTrue(missing.complete());
+        assertTrue(missing.candidates().getFirst().documentation().isBlank());
+        var ambiguous =
+                provider.hover(
+                        publishedRequest,
+                        context(Map.of(), Set.of(), installed, List.of(index, index)),
+                        locale,
+                        () -> false);
+        assertFalse(ambiguous.complete());
+        assertTrue(ambiguous.candidates().getFirst().documentation().isBlank());
+    }
+
+    @Test
+    void hoverUsesAdmittedOriginWhenDependencyRootOverlapsProjectSources() {
+        var local = colorHover("/project/src/lib/support/color/color.pbs", "STUDIO_MANAGED", "lib");
+        var dependency =
+                colorHover("/project/src/lib/src/color/color.pbs", "STUDIO_MANAGED", "lib");
+        var index =
+                new FrontendDocumentationContext.PublishedIndex(
+                        Path.of("/project/src/lib"),
+                        """
+                        {"version":1,"resources":[
+                          {"module":"@lib:color","locale":"pt","key":"color.guide","format":"markdown","content":"Cor da biblioteca"}
+                        ]}
+                        """);
+        var scopes =
+                Map.of(
+                        local.sources().document().path(),
+                                FrontendDocumentationContext.SourceScope.PROJECT,
+                        dependency.sources().document().path(),
+                                FrontendDocumentationContext.SourceScope.DEPENDENCIES);
+        var files =
+                Map.of(
+                        Path.of("src/lib/support/color/i18n/pt.properties"),
+                                "color.guide=@markdown:local.md",
+                        Path.of("src/lib/support/color/i18n/local.md"), "Cor do projeto",
+                        Path.of("src/lib/src/color/i18n/pt.properties"),
+                                "color.guide=@markdown:incorrect.md",
+                        Path.of("src/lib/src/color/i18n/incorrect.md"),
+                                "Recurso sem origem verificada");
+        var provider = new PbsFrontendHoverProvider();
+        var locale = Locale.forLanguageTag("pt");
+        var outer =
+                new FrontendDocumentationContext.PublishedIndex(
+                        index.root().getParent(),
+                        index.text().replace("Cor da biblioteca", "Índice externo"));
+        var roots = Map.of(dependency.sources().document().path(), index.root());
+        var captured = context(files, Set.of(), List.of(), List.of(outer, index), scopes, roots);
+        assertEquals(
+                "Cor do projeto",
+                provider.hover(local, captured, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        assertEquals(
+                "Cor da biblioteca",
+                provider.hover(dependency, captured, locale, () -> false)
+                        .candidates()
+                        .getFirst()
+                        .documentation()
+                        .text());
+        var missingIndex =
+                provider.hover(
+                        dependency,
+                        context(files, Set.of(), List.of(), List.of(outer), scopes, roots),
+                        locale,
+                        () -> false);
+        assertFalse(missingIndex.complete());
+        assertTrue(missingIndex.candidates().getFirst().documentation().isBlank());
+    }
+
+    private static FrontendDeclarationSnapshot colorHover(
+            String path, String origin, String owner) {
+        var content = "[Doc(code=\"color.guide\")] declare struct Color(pub red: int) {}";
+        var source =
+                new FrontendSourceDocument(
+                        Path.of(path),
+                        content,
+                        origin,
+                        "color.pbs",
+                        "pbs",
+                        true,
+                        new FrontendEditorialContext(null, null, null),
+                        List.of(),
+                        "",
+                        owner,
+                        List.of("color"),
+                        FrontendSourceRole.SOURCE);
+        return new FrontendDeclarationSnapshot(
+                new FrontendHighlightSnapshot(source, List.of(source), "test"),
+                content.indexOf("Color"),
+                true);
     }
 
     @Test

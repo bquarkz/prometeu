@@ -397,10 +397,12 @@ public final class CodeWorkspace extends BorderPane {
                         ratio -> rememberDivider(Divider.LEFT_DOCK, ratio));
         documentation = new CodeDocumentationBrowser(appearance);
         documentation.onDefinition(canvas.navigation()::visitSymbol);
-        canvas.configureHoverDocumentation(text -> {
-            documentation.openHover(text);
-            rightTop.setSelected(true);
-        });
+        canvas.configureHoverDocumentation(
+                text -> {
+                    documentation.openHover(text);
+                    rightTop.setSelected(true);
+                },
+                documentation::invalidateHover);
         canvas.configureDocumentation(
                 (text, request) -> {
                     if (!rightTop.isSelected()) {

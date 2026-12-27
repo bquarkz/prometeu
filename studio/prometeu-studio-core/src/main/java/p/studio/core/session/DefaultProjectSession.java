@@ -169,6 +169,39 @@ public final class DefaultProjectSession implements ProjectSession {
                             }
 
                             @Override
+                            public java.util.Map<String, Result> readInstalledBatch(
+                                    java.util.Collection<String> ids, BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        gate -> service.readInstalledBatch(ids, gate));
+                            }
+
+                            @Override
+                            public java.util.Map<SolutionSource, Result> readProjectMembers(
+                                    java.util.Collection<SolutionSource> members,
+                                    BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        gate -> service.readProjectMembers(members, gate));
+                            }
+
+                            @Override
+                            public Optional<java.util.Set<SolutionSource>> dependencyMembership(
+                                    java.util.Set<SolutionSource> candidates,
+                                    BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        gate -> service.dependencyMembership(candidates, gate));
+                            }
+
+                            @Override
+                            public DependencySources readDependencies(BooleanSupplier cancelled) {
+                                return scanWhileOpen(
+                                        () -> closing || cancelled.getAsBoolean(),
+                                        service::readDependencies);
+                            }
+
+                            @Override
                             public AutoCloseable observeInstalled(
                                     InstalledSource source, Runnable changed) {
                                 if (closing || closed) return () -> {};

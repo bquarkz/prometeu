@@ -73,7 +73,8 @@ final class DefaultProjectHighlightContextTest {
                                         "pbs",
                                         text,
                                         new Format(
-                                                false, LineEndings.NONE, false, "", text.length()));
+                                                false, LineEndings.NONE, false, "", text.length()),
+                                        Optional.of(new SourceRevision(identity, revision.get())));
                         return new DependencySources(
                                 true,
                                 Map.of(
@@ -200,8 +201,31 @@ final class DefaultProjectHighlightContextTest {
             assertEquals("doc 1", view.installedResources().getFirst().text());
             assertTrue(context.isCurrentOnDisk(view, () -> false));
             assertEquals("original", view.dependencyIndices().getFirst().text());
+            assertEquals(1, view.sources().size());
+            var library = new ProjectSourceReader.SolutionSource("library");
+            var externalHover = context.captureHover(library, () -> false).orElseThrow();
+            assertEquals("fn before() {}", externalHover.targetSource().text());
+            assertEquals(library, externalHover.targetSource().request().orElseThrow());
+            assertTrue(externalHover.targetSource().readOnly());
+            assertEquals("original", externalHover.dependencyIndices().getFirst().text());
+            var installedHover =
+                    context.captureHover(
+                                    new ProjectSourceReader.InstalledSource("source"), () -> false)
+                            .orElseThrow();
+            assertTrue(installedHover.sources().contains(externalHover.targetSource()));
+            assertTrue(context.isCurrentOnDisk(externalHover, () -> false));
+            assertTrue(context.captureHover(library, () -> true).isEmpty());
+            var dependencyChanged = new CountDownLatch(1);
+            try (var observation =
+                    context.observeHover(externalHover, dependencyChanged::countDown)) {
+                dependencyText.set("fn revised() {}");
+                assertTrue(dependencyChanged.await(5, TimeUnit.SECONDS));
+                assertFalse(context.isCurrentOnDisk(externalHover, () -> false));
+            }
+            dependencyText.set("fn before() {}");
             Files.writeString(index, "changed");
             assertFalse(context.isCurrentOnDisk(view, () -> false));
+            assertFalse(context.isCurrentOnDisk(externalHover, () -> false));
             var reads = dependencyReadCount.get();
             var local =
                     context.captureProject(Set.of(ProjectHighlightScope.PROJECT), () -> false)

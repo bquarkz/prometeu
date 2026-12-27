@@ -1,5 +1,6 @@
 package p.studio.api.session;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,6 +19,11 @@ public interface ProjectHighlightView {
 
     default ProjectHighlightScope sourceScope(ProjectHighlightSource source) {
         return scopeOf(source);
+    }
+
+    /** Identifies the dependency that admitted this exact captured source. */
+    default Optional<Path> dependencyRoot(ProjectHighlightSource source) {
+        return Optional.empty();
     }
 
     static ProjectHighlightScope scopeOf(ProjectHighlightSource source) {

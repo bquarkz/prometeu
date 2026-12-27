@@ -67,6 +67,7 @@ final class CodeDocumentationBrowser extends BorderPane {
         double listScroll;
         DefinitionTarget selected;
         Page contextualPage;
+        boolean contextualPageExpired;
 
         Visit(String destination) {
             this.destination = destination;
@@ -89,6 +90,15 @@ final class CodeDocumentationBrowser extends BorderPane {
         visits.add(visit);
         current = visits.size() - 1;
         render();
+    }
+
+    void invalidateHover() {
+        var shown = visits.get(current);
+        boolean refresh = reading && shown.contextualPage != null && !shown.contextualPageExpired;
+        for (var visit : visits) {
+            if (visit.contextualPage != null) visit.contextualPageExpired = true;
+        }
+        if (refresh) render();
     }
 
     private static final String LEARN = "doc:learn";
@@ -654,7 +664,13 @@ final class CodeDocumentationBrowser extends BorderPane {
         String base = hash < 0 ? destination : destination.substring(0, hash);
         var currentVisit = visits.get(current);
         if (currentVisit.contextualPage != null && currentVisit.destination.equals(destination))
-            return currentVisit.contextualPage;
+            return currentVisit.contextualPageExpired
+                    ? new Page(
+                            destination,
+                            appearance.text("code.hover.title"),
+                            "",
+                            appearance.text("code.hover.expired"))
+                    : currentVisit.contextualPage;
         var found =
                 pages.stream().filter(p -> p.destination().equals(base)).findFirst().orElse(null);
         if (found != null) return found;

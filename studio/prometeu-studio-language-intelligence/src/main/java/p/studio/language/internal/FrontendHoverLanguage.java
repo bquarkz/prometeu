@@ -19,17 +19,32 @@ final class FrontendHoverLanguage implements HoverLanguage {
 
     @Override
     public HoverResult resolve(DeclarationSnapshot snapshot, BooleanSupplier cancelled) {
+        return resolve(snapshot, null, null, cancelled);
+    }
+
+    @Override
+    public HoverResult resolve(
+            DeclarationSnapshot snapshot,
+            p.studio.language.api.SignatureHelpDocumentationContext documentation,
+            java.util.Locale locale,
+            BooleanSupplier cancelled) {
         var sources = snapshot.sources();
         var input =
                 new FrontendHighlightSnapshot(
                         FrontendHighlightLanguage.source(sources.document()),
                         sources.sources().stream().map(FrontendHighlightLanguage::source).toList(),
                         sources.contextIdentity());
+        var request =
+                new FrontendDeclarationSnapshot(
+                        input, snapshot.offsetUtf16(), snapshot.contextComplete());
         var result =
-                provider.hover(
-                        new FrontendDeclarationSnapshot(
-                                input, snapshot.offsetUtf16(), snapshot.contextComplete()),
-                        cancelled);
+                documentation == null
+                        ? provider.hover(request, cancelled)
+                        : provider.hover(
+                                request,
+                                FrontendDocumentationInputs.from(documentation),
+                                locale,
+                                cancelled);
         return new HoverResult(
                 result.candidates().stream()
                         .map(c ->

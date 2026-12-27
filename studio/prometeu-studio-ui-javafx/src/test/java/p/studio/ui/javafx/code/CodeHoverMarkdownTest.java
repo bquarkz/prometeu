@@ -22,27 +22,44 @@ class CodeHoverMarkdownTest {
                         "");
         var result =
                 CodeHoverMarkdown.render(
-                        new HoverResult(List.of(item), true, true), "Alias", "Module");
+                        new HoverResult(List.of(item), true, true),
+                        "Alias",
+                        "Module",
+                        "No documentation",
+                        "Unverified documentation");
         assertEquals(result.indexOf(signature), result.lastIndexOf(signature));
         assertTrue(result.contains("## `" + signature + "`"));
         assertTrue(result.contains("# Module: Gfx"));
         assertFalse(result.contains("METHOD"));
         assertTrue(result.contains("**rectangle**"));
+        assertFalse(result.contains("No documentation"));
     }
 
     @Test
-    void showsTheSameConfirmedOverloadsWithPartialOrCompleteAnalysis() {
+    void showsConfirmedOverloadsAndDistinguishesUnverifiedDocumentation() {
         var item =
                 new HoverCandidate(
                         "f", "METHOD", "", "", List.of("f(x: int)", "f(x: float)"), "", "");
         var result =
                 CodeHoverMarkdown.render(
-                        new HoverResult(List.of(item), true, true), "Alias", "Module");
+                        new HoverResult(List.of(item), true, true),
+                        "Alias",
+                        "Module",
+                        "No documentation",
+                        "Unverified documentation");
         assertTrue(result.contains("f(x: int)"));
         assertTrue(result.contains("f(x: float)"));
-        assertEquals(
-                result,
+        assertTrue(result.contains("No documentation"));
+        var partial =
                 CodeHoverMarkdown.render(
-                        new HoverResult(List.of(item), false, true), "Alias", "Module"));
+                        new HoverResult(List.of(item), false, true),
+                        "Alias",
+                        "Module",
+                        "No documentation",
+                        "Unverified documentation");
+        assertTrue(partial.contains("f(x: int)"));
+        assertTrue(partial.contains("f(x: float)"));
+        assertFalse(partial.contains("No documentation"));
+        assertTrue(partial.contains("Unverified documentation"));
     }
 }

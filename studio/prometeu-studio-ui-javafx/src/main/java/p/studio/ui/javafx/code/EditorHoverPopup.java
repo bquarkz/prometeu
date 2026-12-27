@@ -113,6 +113,10 @@ public final class EditorHoverPopup implements AutoCloseable {
         this.renderer = Objects.requireNonNull(renderer);
     }
 
+    boolean isShowing() {
+        return popup.isShowing();
+    }
+
     public void show(String text) {
         if (area.getScene() == null || area.getScene().getWindow() == null) return;
         content.setAccessibleHelp(text);
