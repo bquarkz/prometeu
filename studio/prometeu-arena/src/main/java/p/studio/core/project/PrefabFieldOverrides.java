@@ -2,12 +2,15 @@ package p.studio.core.project;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import p.studio.api.project.EditorScene.BehaviourReferenceProperty;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.FieldIssue;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.IntegerProperty;
 import p.studio.api.project.EditorScene.PropertyKey;
@@ -22,23 +25,34 @@ final class PrefabFieldOverrides {
 
     static Map<PropertyKey, IntegerProperty> resolve(
             JsonNode layer, String sourceId, Map<PropertyKey, IntegerProperty> inherited) {
-        return resolve(layer, sourceId, inherited, Set.of());
+        return resolve(layer, sourceId, inherited, Set.of(), new ArrayList<>());
     }
 
     static Map<PropertyKey, IntegerProperty> resolve(
             JsonNode layer,
             String sourceId,
             Map<PropertyKey, IntegerProperty> inherited,
-            Set<String> removed) {
+            Set<String> removed,
+            List<FieldIssue> issues) {
         var overrides = childObject(childObject(layer, KEY), sourceId);
         var result = new LinkedHashMap<PropertyKey, IntegerProperty>();
         inherited.forEach((key, property) -> {
             if (removed.contains(key.behaviour())) return;
             var value = childObject(overrides, key.behaviour()).get(key.field());
-            if (value != null && (!value.isIntegralNumber() || !value.canConvertToInt()))
-                throw new IllegalArgumentException(
-                        "Expected integer override for " + sourceId + " " + key);
-            result.put(key, property.resolve(value == null ? null : value.intValue()));
+            try {
+                if (value != null && (!value.isIntegralNumber() || !value.canConvertToInt()))
+                    throw new IllegalArgumentException("Expected integer");
+                result.put(key, property.resolve(value == null ? null : value.intValue()));
+            } catch (IllegalArgumentException failure) {
+                issues.add(
+                        new FieldIssue(
+                                key,
+                                value.toString(),
+                                property.field().toString(),
+                                failure.getMessage(),
+                                true));
+                result.put(key, property);
+            }
         });
         return result;
     }
@@ -48,7 +62,8 @@ final class PrefabFieldOverrides {
             String sourceId,
             Map<PropertyKey, BehaviourReferenceProperty> inherited,
             Set<String> removed,
-            UnaryOperator<BehaviourReferenceTarget> occurrenceTarget) {
+            UnaryOperator<BehaviourReferenceTarget> occurrenceTarget,
+            List<FieldIssue> issues) {
         var overrides = childObject(childObject(layer, KEY), sourceId);
         var result = new LinkedHashMap<PropertyKey, BehaviourReferenceProperty>();
         inherited.forEach((key, property) -> {
@@ -57,13 +72,24 @@ final class PrefabFieldOverrides {
             var projected =
                     new BehaviourReferenceProperty(
                             property.field(), occurrenceTarget.apply(property.value()));
-            result.put(
-                    key,
-                    projected.resolve(
-                            value == null
-                                    ? null
-                                    : BehaviourSchemas.referenceTarget(
-                                            value, key, property.field())));
+            try {
+                result.put(
+                        key,
+                        projected.resolve(
+                                value == null
+                                        ? null
+                                        : BehaviourSchemas.referenceTarget(
+                                                value, key, property.field())));
+            } catch (IllegalArgumentException failure) {
+                issues.add(
+                        new FieldIssue(
+                                key,
+                                value.toString(),
+                                property.field().toString(),
+                                failure.getMessage(),
+                                true));
+                result.put(key, projected);
+            }
         });
         return result;
     }
@@ -72,30 +98,44 @@ final class PrefabFieldOverrides {
             JsonNode layer,
             String sourceId,
             Map<PropertyKey, Vector2Property> inherited,
-            Set<String> removed) {
+            Set<String> removed,
+            List<FieldIssue> issues) {
         var overrides = childObject(childObject(layer, KEY), sourceId);
         var result = new LinkedHashMap<PropertyKey, Vector2Property>();
         inherited.forEach((key, property) -> {
             if (removed.contains(key.behaviour())) return;
             var values = childObject(overrides, key.behaviour());
             var stored = values.get(key.field());
-            var local =
-                    stored == null ? null : BehaviourSchemas.vector(stored, sourceId + " " + key);
-            if (stored == null
-                    && key.behaviour().equals("SpriteRenderer")
-                    && key.field().equals("pivot")
-                    && (values.has("pivotX") || values.has("pivotY"))) {
-                var x = values.get("pivotX");
-                var y = values.get("pivotY");
-                if (x != null && (!x.isIntegralNumber() || !x.canConvertToInt())
-                        || y != null && (!y.isIntegralNumber() || !y.canConvertToInt()))
-                    throw new IllegalArgumentException("Invalid legacy pivot override");
-                local =
-                        new Vector2(
-                                x == null ? property.value().x() : x.intValue(),
-                                y == null ? property.value().y() : y.intValue());
+            try {
+                var local =
+                        stored == null
+                                ? null
+                                : BehaviourSchemas.vector(stored, sourceId + " " + key);
+                if (stored == null
+                        && key.behaviour().equals("SpriteRenderer")
+                        && key.field().equals("pivot")
+                        && (values.has("pivotX") || values.has("pivotY"))) {
+                    var x = values.get("pivotX");
+                    var y = values.get("pivotY");
+                    if (x != null && (!x.isIntegralNumber() || !x.canConvertToInt())
+                            || y != null && (!y.isIntegralNumber() || !y.canConvertToInt()))
+                        throw new IllegalArgumentException("Invalid legacy pivot override");
+                    local =
+                            new Vector2(
+                                    x == null ? property.value().x() : x.intValue(),
+                                    y == null ? property.value().y() : y.intValue());
+                }
+                result.put(key, property.resolve(local));
+            } catch (IllegalArgumentException failure) {
+                issues.add(
+                        new FieldIssue(
+                                key,
+                                stored == null ? values.toString() : stored.toString(),
+                                property.field().toString(),
+                                failure.getMessage(),
+                                true));
+                result.put(key, property);
             }
-            result.put(key, property.resolve(local));
         });
         return result;
     }

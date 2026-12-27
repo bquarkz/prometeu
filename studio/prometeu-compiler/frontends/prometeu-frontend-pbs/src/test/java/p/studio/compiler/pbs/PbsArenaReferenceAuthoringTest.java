@@ -59,6 +59,43 @@ class PbsArenaReferenceAuthoringTest {
     @TempDir Path project;
 
     @Test
+    void incompatibleSavedBehaviourFieldBlocksPublicationUntilExplicitlyRepaired()
+            throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        Files.writeString(
+                Files.createDirectory(project.resolve("src")).resolve("main.pbs"),
+                "[Behaviour(name=\"Motor\")] rom MotorDef { [Field(initial=1)] power: int; }");
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                """
+                {"gameObjects":[{"id":"a","name":"Robot","behaviours":["Motor"],
+                  "behaviourProperties":{"Motor":{"power":"old"}}}]}
+                """);
+        var provider = new PbsArenaBehaviours();
+        var scene = ProjectSceneFiles.list(project, provider).getFirst();
+        var object = scene.load().getFirst();
+        assertEquals(1, object.issues().size());
+        var failure = assertThrows(IllegalArgumentException.class, this::projectArena);
+        assertTrue(failure.getMessage().contains("Robot"));
+        assertTrue(failure.getMessage().contains("Motor.power"));
+        scene.repairField(object, object.issues().getFirst(), "4", false);
+        assertDoesNotThrow(this::projectArena);
+    }
+
+    @Test
+    void missingBehaviourDeclarationBlocksPublication() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                """
+                {"gameObjects":[{"id":"a","name":"Robot","behaviours":["Missing"]}]}
+                """);
+        var failure = assertThrows(IllegalArgumentException.class, this::projectArena);
+        assertTrue(failure.getMessage().contains("Robot"));
+        assertTrue(failure.getMessage().contains("Missing"));
+    }
+
+    @Test
     void uiBehaviourSchemasKeepTheirDomainAndRejectDuplicateNames() throws Exception {
         var src = Files.createDirectory(project.resolve("src"));
         var source = src.resolve("main.pbs");
@@ -888,7 +925,7 @@ class PbsArenaReferenceAuthoringTest {
         var key = new PropertyKey("Mover", "offset");
         var object = arena.load().getFirst();
         var vector = new Vector2(12, -9);
-        var transform = new Transform(new Vector2(4, 5), 0, 1, 1);
+        var transform = new Transform(new Vector2(4, 5));
         object =
                 arena.edit(
                                 object,

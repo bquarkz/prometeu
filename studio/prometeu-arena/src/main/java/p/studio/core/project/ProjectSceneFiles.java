@@ -615,6 +615,157 @@ public final class ProjectSceneFiles {
         }
 
         @Override
+        public List<GameObject> repairField(
+                GameObject previous,
+                EditorScene.FieldIssue issue,
+                String replacementJson,
+                boolean reset) {
+            return mutate(
+                    this,
+                    (roots, schemas, before) -> {
+                        var current = requireObject(before, previous.id());
+                        if (!Objects.equals(previous.prefab(), current.prefab())
+                                || !current.issues().contains(issue))
+                            throw new IllegalStateException(
+                                    "Behaviour field or schema has changed on disk");
+                        var key = issue.key();
+                        var link = current.prefab();
+                        ObjectNode values;
+                        if (issue.override()) {
+                            if (link == null)
+                                throw new IllegalArgumentException("Expected prefab override");
+                            values =
+                                    locate(roots, link.instanceId())
+                                            .node()
+                                            .withObjectProperty("fieldOverrides")
+                                            .withObjectProperty(link.sourceId())
+                                            .withObjectProperty(key.behaviour());
+                        } else {
+                            if (link != null && !current.instanceOwns(key.behaviour()))
+                                throw new IllegalArgumentException(
+                                        "Edit inherited field in prefab source");
+                            var node =
+                                    link == null
+                                            ? locate(roots, current.id()).node()
+                                            : additions(roots, link);
+                            values =
+                                    node.withObjectProperty("behaviourProperties")
+                                            .withObjectProperty(key.behaviour());
+                        }
+                        JsonNode old = values.get(key.field());
+                        boolean legacyPivot =
+                                old == null
+                                        && key.behaviour().equals("SpriteRenderer")
+                                        && key.field().equals("pivot")
+                                        && (values.has("pivotX") || values.has("pivotY"));
+                        if (legacyPivot) old = values;
+                        if (old == null || !old.toString().equals(issue.savedJson()))
+                            throw new IllegalStateException("Behaviour field has changed on disk");
+                        if (reset) {
+                            if (!issue.override())
+                                throw new IllegalArgumentException("Expected prefab override");
+                            if (!Objects.equals(
+                                            previous.properties().get(key),
+                                            current.properties().get(key))
+                                    || !Objects.equals(
+                                            previous.vectors().get(key), current.vectors().get(key))
+                                    || !Objects.equals(
+                                            previous.references().get(key),
+                                            current.references().get(key)))
+                                throw new IllegalStateException(
+                                        "Inherited field has changed on disk");
+                            if (current.issues().stream()
+                                    .anyMatch(
+                                            other -> !other.override() && other.key().equals(key)))
+                                throw new IllegalArgumentException("Inherited value is invalid");
+                            values.remove(key.field());
+                            if (legacyPivot) {
+                                values.remove("pivotX");
+                                values.remove("pivotY");
+                            }
+                            var instance = locate(roots, link.instanceId()).node();
+                            var allOverrides = (ObjectNode) instance.get("fieldOverrides");
+                            var bySource = (ObjectNode) allOverrides.get(link.sourceId());
+                            if (values.isEmpty()) bySource.remove(key.behaviour());
+                            if (bySource.isEmpty()) allOverrides.remove(link.sourceId());
+                            if (allOverrides.isEmpty()) instance.remove("fieldOverrides");
+                            return;
+                        }
+                        final JsonNode replacement;
+                        try {
+                            replacement =
+                                    JSON.reader()
+                                            .with(
+                                                    com.fasterxml.jackson.databind
+                                                            .DeserializationFeature
+                                                            .FAIL_ON_TRAILING_TOKENS)
+                                            .readTree(replacementJson);
+                        } catch (IOException failure) {
+                            throw new IllegalArgumentException("Invalid JSON value", failure);
+                        }
+                        if (replacement == null)
+                            throw new IllegalArgumentException("Expected a value");
+                        if (current.properties().containsKey(key)) {
+                            if (!replacement.isIntegralNumber() || !replacement.canConvertToInt())
+                                throw new IllegalArgumentException("Expected integer");
+                            current.properties().get(key).field().checked(replacement.intValue());
+                        } else if (current.vectors().containsKey(key)) {
+                            current.vectors()
+                                    .get(key)
+                                    .field()
+                                    .checked(BehaviourSchemas.vector(replacement, key.toString()));
+                        } else if (current.references().containsKey(key)) {
+                            var field = current.references().get(key).field();
+                            var target = BehaviourSchemas.referenceTarget(replacement, key, field);
+                            if (!field.optional()
+                                    && target.objectId() == null
+                                    && target.bankId() == null)
+                                throw new IllegalArgumentException("Expected a reference");
+                            if (target.objectId() != null) {
+                                var referenced = requireObject(before, target.objectId());
+                                if (!referenced.behaviours().contains(field.targetType()))
+                                    throw new IllegalArgumentException(
+                                            "Target lacks " + field.targetType());
+                            }
+                            if (target.bankId() != null) {
+                                var route = field.bankRoute();
+                                var options =
+                                        ArenaBankOptions.read(
+                                                path.getParent().getParent(),
+                                                Set.of(target.bankId()));
+                                boolean exists =
+                                        options.stream()
+                                                .filter(bank ->
+                                                        bank.id().equals(target.bankId())
+                                                                && route.family.equals(
+                                                                        bank.family()))
+                                                .flatMap(bank -> bank.members().stream())
+                                                .anyMatch(member ->
+                                                        member.route().equals(route.route)
+                                                                && member.id()
+                                                                        .equals(target.memberId())
+                                                                && (route
+                                                                                != EditorScene
+                                                                                        .BankRoute
+                                                                                        .DATA
+                                                                        || member.id()
+                                                                                .equals(
+                                                                                        field
+                                                                                                .targetType())));
+                                if (!exists)
+                                    throw new IllegalArgumentException(
+                                            "Unavailable " + route.route + " selection");
+                            }
+                        } else throw new IllegalStateException("Behaviour schema is unavailable");
+                        values.set(key.field(), replacement);
+                        if (legacyPivot) {
+                            values.remove("pivotX");
+                            values.remove("pivotY");
+                        }
+                    });
+        }
+
+        @Override
         public List<GameObject> edit(
                 GameObject previous,
                 String name,
@@ -793,9 +944,6 @@ public final class ProjectSceneFiles {
                             data.putObject("position")
                                     .put("x", transform.x())
                                     .put("y", transform.y());
-                            data.put("rotation", transform.rotation())
-                                    .put("scaleX", transform.scaleX())
-                                    .put("scaleY", transform.scaleY());
                         }
                     });
         }
@@ -893,12 +1041,7 @@ public final class ProjectSceneFiles {
         var position = data.has("position") ? data.get("position") : data;
         if (!position.isObject())
             throw new IllegalArgumentException("Expected Transform position vector");
-        return new Transform(
-                pixel(position, "x"),
-                pixel(position, "y"),
-                number(data, "rotation", 0),
-                number(data, "scaleX", 1),
-                number(data, "scaleY", 1));
+        return new Transform(pixel(position, "x"), pixel(position, "y"));
     }
 
     // Older Studio descriptors allowed subpixel positions. Reading never rewrites the file.
@@ -934,6 +1077,7 @@ public final class ProjectSceneFiles {
                 throw new IllegalArgumentException("Expected children array on " + id);
             if (!ids.add(id)) throw new IllegalArgumentException("Duplicate GameObject id: " + id);
             var types = behaviours(entry);
+            schemas.resetIssues(entry);
             result.add(
                     new EditorScene.GameObject(
                             id,
@@ -946,7 +1090,8 @@ public final class ProjectSceneFiles {
                             types,
                             List.of(),
                             schemas.references(types, entry),
-                            schemas.vectors(types, entry)));
+                            schemas.vectors(types, entry),
+                            schemas.issues(entry, types)));
         }
         return List.copyOf(result);
     }

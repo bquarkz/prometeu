@@ -83,6 +83,7 @@ tasks.register<Test>("desktopTest") {
     useJUnitPlatform()
     include("**/FoundationDesktopTest.class", "**/BankSheetsDesktopTest.class")
     include("**/SpritePivotDialogDesktopTest.class")
+    include("**/BehaviourRepairDesktopTest.class")
     // JavaFX cannot restart after Platform.exit(); each class owns its toolkit.
     forkEvery = 1
     systemProperty("java.awt.headless", "false")

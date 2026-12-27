@@ -317,9 +317,9 @@ public interface EditorScene extends GameObjectDocument {
         }
     }
 
-    record Transform(Vector2 position, double rotation, double scaleX, double scaleY) {
-        public Transform(int x, int y, double rotation, double scaleX, double scaleY) {
-            this(new Vector2(x, y), rotation, scaleX, scaleY);
+    record Transform(Vector2 position) {
+        public Transform(int x, int y) {
+            this(new Vector2(x, y));
         }
 
         public int x() {
@@ -330,12 +330,10 @@ public interface EditorScene extends GameObjectDocument {
             return position.y();
         }
 
-        public static final Transform IDENTITY = new Transform(0, 0, 0, 1, 1);
+        public static final Transform IDENTITY = new Transform(0, 0);
 
         public Transform {
             java.util.Objects.requireNonNull(position);
-            if (!Double.isFinite(rotation) || !Double.isFinite(scaleX) || !Double.isFinite(scaleY))
-                throw new IllegalArgumentException("Transform values must be finite");
         }
     }
 
@@ -508,6 +506,10 @@ public interface EditorScene extends GameObjectDocument {
         }
     }
 
+    /** Saved value incompatible with the current behaviour declaration. */
+    record FieldIssue(
+            PropertyKey key, String savedJson, String expected, String message, boolean override) {}
+
     record GameObject(
             String id,
             String name,
@@ -519,7 +521,35 @@ public interface EditorScene extends GameObjectDocument {
             List<String> declaredBehaviours,
             List<String> instanceBehaviours,
             Map<PropertyKey, BehaviourReferenceProperty> references,
-            Map<PropertyKey, Vector2Property> vectors) {
+            Map<PropertyKey, Vector2Property> vectors,
+            List<FieldIssue> issues) {
+        public GameObject(
+                String id,
+                String name,
+                Transform transform,
+                List<String> behaviours,
+                List<GameObject> children,
+                Map<PropertyKey, IntegerProperty> properties,
+                PrefabLink prefab,
+                List<String> declaredBehaviours,
+                List<String> instanceBehaviours,
+                Map<PropertyKey, BehaviourReferenceProperty> references,
+                Map<PropertyKey, Vector2Property> vectors) {
+            this(
+                    id,
+                    name,
+                    transform,
+                    behaviours,
+                    children,
+                    properties,
+                    prefab,
+                    declaredBehaviours,
+                    instanceBehaviours,
+                    references,
+                    vectors,
+                    List.of());
+        }
+
         public GameObject(
                 String id,
                 String name,
@@ -660,6 +690,7 @@ public interface EditorScene extends GameObjectDocument {
             properties = Collections.unmodifiableMap(new LinkedHashMap<>(properties));
             references = Collections.unmodifiableMap(new LinkedHashMap<>(references));
             vectors = Collections.unmodifiableMap(new LinkedHashMap<>(vectors));
+            issues = List.copyOf(issues);
         }
     }
 }

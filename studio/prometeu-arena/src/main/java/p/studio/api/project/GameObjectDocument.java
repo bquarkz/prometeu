@@ -33,6 +33,15 @@ public interface GameObjectDocument {
 
     Map<String, ArenaBehaviourProvider.Schema> behaviourCatalog();
 
+    /** Replace a saved incompatible field, or reset an instance override to its source. */
+    default List<GameObject> repairField(
+            GameObject previous,
+            EditorScene.FieldIssue issue,
+            String replacementJson,
+            boolean reset) {
+        throw new UnsupportedOperationException();
+    }
+
     List<GameObject> attach(String objectId, String behaviour);
 
     List<GameObject> detach(String objectId, String behaviour);

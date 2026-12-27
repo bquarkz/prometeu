@@ -35,6 +35,173 @@ class ProjectArenaFilesTest {
     @TempDir Path project;
 
     @Test
+    void incompatibleSavedFieldsCanBeRepairedWithoutLosingOtherData() throws Exception {
+        var schemas = Files.createDirectories(project.resolve("behaviours"));
+        Files.writeString(
+                schemas.resolve("Motor.json"),
+                """
+                {"fields":[{"id":"power","type":"int","min":0,"default":3}]}
+                """);
+        var path = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
+        var original =
+                """
+                {"gameObjects":[{"id":"a","name":"A","behaviours":["Motor"],
+                "behaviourProperties":{"Motor":{"power":"old","future":7}}}]}
+                """;
+        Files.writeString(path, original);
+        var scene = ProjectSceneFiles.list(project).getFirst();
+        var object = scene.load().getFirst();
+        assertEquals(original, Files.readString(path));
+        assertEquals(1, object.issues().size());
+        var issue = object.issues().getFirst();
+        assertEquals("\"old\"", issue.savedJson());
+        scene.edit(object, "Renamed", object.transform());
+        object = scene.load().getFirst();
+        assertEquals(
+                "old",
+                new ObjectMapper()
+                        .readTree(path.toFile())
+                        .at("/gameObjects/0/behaviourProperties/Motor/power")
+                        .textValue());
+        var stale = object;
+        assertThrows(
+                IllegalArgumentException.class, () -> scene.repairField(stale, issue, "-1", false));
+        var repaired = scene.repairField(object, issue, "4", false).getFirst();
+        assertTrue(repaired.issues().isEmpty());
+        assertEquals(4, repaired.properties().get(new PropertyKey("Motor", "power")).value());
+        assertEquals(
+                7,
+                new ObjectMapper()
+                        .readTree(path.toFile())
+                        .at("/gameObjects/0/behaviourProperties/Motor/future")
+                        .intValue());
+        assertThrows(
+                IllegalStateException.class, () -> scene.repairField(stale, issue, "5", false));
+    }
+
+    @Test
+    void incompatiblePrefabOverrideCanBeRepairedOrResetWithoutChangingTheSource() throws Exception {
+        var schemas = Files.createDirectories(project.resolve("behaviours"));
+        Files.writeString(
+                schemas.resolve("Motor.json"),
+                """
+                {"fields":[{"id":"power","type":"int","min":0,"default":3}]}
+                """);
+        var path = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
+        Files.writeString(
+                path,
+                """
+                {"gameObjects":[{"id":"a","name":"A","behaviours":["Motor"],
+                "behaviourProperties":{"Motor":{"power":5}}}]}
+                """);
+        var scene = ProjectSceneFiles.list(project).getFirst();
+        var prefab = scene.createPrefab("a", "A").getFirst().prefab().asset();
+        var mapper = new ObjectMapper();
+        var data = (ObjectNode) mapper.readTree(path.toFile());
+        ((ObjectNode) data.at("/gameObjects/0"))
+                .putObject("fieldOverrides")
+                .putObject("a")
+                .putObject("Motor")
+                .put("power", "old");
+        mapper.writeValue(path.toFile(), data);
+        var instance = scene.load().getFirst();
+        assertEquals(1, instance.issues().size());
+        assertTrue(instance.issues().getFirst().override());
+        var fixed = scene.repairField(instance, instance.issues().getFirst(), "", true).getFirst();
+        assertTrue(fixed.issues().isEmpty());
+        assertEquals(5, fixed.properties().get(new PropertyKey("Motor", "power")).value());
+        assertEquals(
+                5,
+                scene.loadPrefab(prefab)
+                        .properties()
+                        .get(new PropertyKey("Motor", "power"))
+                        .value());
+    }
+
+    @Test
+    void incompatibleVectorsAndReferencesRemainEditable() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{}");
+        var vector = new EditorScene.Vector2Field(0, 20, new EditorScene.Vector2(0, 0));
+        var reference = new BehaviourReferenceField("Peer", false, null);
+        var schema =
+                new ArenaBehaviourProvider.Schema(
+                        "MotorDef",
+                        Map.of(),
+                        Map.of("peer", reference),
+                        "",
+                        null,
+                        ArenaBehaviourProvider.Domain.ARENA,
+                        Map.of("offset", vector));
+        var provider =
+                new ArenaBehaviourProvider() {
+                    public String language() {
+                        return "test";
+                    }
+
+                    public Map<String, Schema> discover(Path project, int stdlib, String target) {
+                        return Map.of("Motor", schema);
+                    }
+                };
+        var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
+        Files.writeString(
+                file,
+                """
+                {"gameObjects":[{"id":"a","name":"A","behaviours":["Motor"],
+                "behaviourProperties":{"Motor":{"offset":9,"peer":42}}},
+                {"id":"b","name":"B","behaviours":["Peer"]}]}
+                """);
+        var scene = ProjectSceneFiles.list(project, provider).getFirst();
+        var object = scene.load().getFirst();
+        assertEquals(2, object.issues().size());
+        var offset =
+                object.issues().stream()
+                        .filter(i -> i.key().field().equals("offset"))
+                        .findFirst()
+                        .orElseThrow();
+        object = scene.repairField(object, offset, "{\"x\":2,\"y\":3}", false).getFirst();
+        assertEquals(1, object.issues().size());
+        object = scene.repairField(object, object.issues().getFirst(), "\"b\"", false).getFirst();
+        assertTrue(object.issues().isEmpty());
+        assertEquals(
+                new EditorScene.Vector2(2, 3),
+                object.vectors().get(new PropertyKey("Motor", "offset")).value());
+        assertEquals(
+                "b", object.references().get(new PropertyKey("Motor", "peer")).value().objectId());
+    }
+
+    @Test
+    void temporarilyUnavailableSchemaKeepsTheSceneEditableAndItsDataIntact() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{}");
+        var provider =
+                new ArenaBehaviourProvider() {
+                    public String language() {
+                        return "test";
+                    }
+
+                    public Map<String, Schema> discover(Path project, int stdlib, String target) {
+                        throw new IllegalArgumentException("Source has an error");
+                    }
+                };
+        var file = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
+        Files.writeString(
+                file,
+                """
+                {"gameObjects":[{"id":"a","name":"A","behaviours":["Motor"],
+                "behaviourProperties":{"Motor":{"value":7}}}]}
+                """);
+        var scene = ProjectSceneFiles.list(project, provider).getFirst();
+        var object = scene.load().getFirst();
+        assertEquals("Source has an error", object.issues().getFirst().message());
+        scene.edit(object, "Renamed", object.transform());
+        assertEquals(
+                7,
+                new ObjectMapper()
+                        .readTree(file.toFile())
+                        .at("/gameObjects/0/behaviourProperties/Motor/value")
+                        .intValue());
+    }
+
+    @Test
     void uiHierarchySurvivesReopenAndCountsAsSceneContent() {
         var scene = ProjectSceneFiles.create(project, "Hud");
         assertTrue(scene.composition().ui().isEmpty());
@@ -342,7 +509,7 @@ class ProjectArenaFilesTest {
         var arena = ProjectSceneFiles.create(project, "Lab");
         arena.add(null, "wall", "Wall");
         arena.add("wall", "sensor", "Left sensor");
-        var t = new Transform(7, 12, 45, 2, 1);
+        var t = new Transform(7, 12);
         arena.edit(arena.load().getFirst().children().getFirst(), "Left sensor", t);
         arena.add("sensor", "ray", "Ray");
         var original = arena.createPrefab("sensor", "Sensor").getFirst().children().getFirst();
@@ -362,7 +529,7 @@ class ProjectArenaFilesTest {
         assertNotEquals("ray", childId);
         assertEquals(List.of(prefab), otherArena.prefabs());
         var child = source.children().getFirst();
-        arena.editPrefab(prefab, child, "Beam", new Transform(2, 3, 0, 1, 1), Map.of());
+        arena.editPrefab(prefab, child, "Beam", new Transform(2, 3), Map.of());
         var reopened = ProjectSceneFiles.list(project);
         var hall =
                 reopened.stream()
@@ -741,7 +908,7 @@ class ProjectArenaFilesTest {
         arena.add(null, "room", "Room");
         arena.add(null, "robot", "Robot");
         var robot = arena.add("robot", "tool", "Tool").get(1);
-        var transform = new Transform(14, -3, 90, 2, .5);
+        var transform = new Transform(14, -3);
         arena.edit(robot, "Player", transform);
         var roots = arena.move("robot", "room", Placement.BEFORE);
         assertEquals(List.of("robot", "room"), roots.stream().map(GameObject::id).toList());
@@ -750,6 +917,14 @@ class ProjectArenaFilesTest {
         assertEquals(transform, nested.transform());
         assertEquals("tool", nested.children().getFirst().id());
         var path = project.resolve("scenes/Workshop.json");
+        var storedTransform =
+                new ObjectMapper()
+                        .readTree(path.toFile())
+                        .at("/gameObjects/0/children/0/transform");
+        assertTrue(storedTransform.isObject());
+        assertFalse(storedTransform.has("rotation"));
+        assertFalse(storedTransform.has("scaleX"));
+        assertFalse(storedTransform.has("scaleY"));
         var before = Files.readString(path);
         assertThrows(
                 IllegalArgumentException.class, () -> arena.move("room", "tool", Placement.CHILD));
@@ -768,13 +943,13 @@ class ProjectArenaFilesTest {
                 path,
                 """
                 {"future":true,"gameObjects":[{"id":"robot","name":"Robot","behaviours":["PulseTool"],
-                  "extra":4,"transform":{"futureAxis":7,"x":2.5,"y":-3.5}}]}
+                  "extra":4,"transform":{"futureAxis":7,"x":2.5,"y":-3.5,"rotation":"legacy","scaleX":2,"scaleY":null}}]}
                 """);
         var arena = ProjectSceneFiles.list(project).getFirst();
         var original = arena.load().getFirst();
-        assertEquals(new Transform(2, -4, 0, 1, 1), original.transform());
+        assertEquals(new Transform(2, -4), original.transform());
         assertTrue(Files.readString(path).contains("-3.5"));
-        arena.edit(original, "Player", new Transform(20, 0, 0, 1, 1));
+        arena.edit(original, "Player", new Transform(20, 0));
         assertThrows(
                 IllegalStateException.class,
                 () -> arena.edit(original, "Stale", Transform.IDENTITY));
@@ -783,6 +958,9 @@ class ProjectArenaFilesTest {
         assertTrue(json.get("future").booleanValue());
         assertEquals(4, robot.get("extra").intValue());
         assertEquals(7, robot.get("transform").get("futureAxis").intValue());
+        assertEquals("legacy", robot.at("/transform/rotation").textValue());
+        assertEquals(2, robot.at("/transform/scaleX").intValue());
+        assertTrue(robot.at("/transform/scaleY").isNull());
         assertTrue(robot.at("/transform/position/x").isInt());
         assertTrue(robot.at("/transform/position/y").isInt());
         assertEquals(20, robot.at("/transform/position/x").intValue());

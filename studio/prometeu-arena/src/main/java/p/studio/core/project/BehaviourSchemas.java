@@ -9,7 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,7 @@ import p.studio.api.project.ArenaBehaviourProvider;
 import p.studio.api.project.EditorScene.BehaviourReferenceField;
 import p.studio.api.project.EditorScene.BehaviourReferenceProperty;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
+import p.studio.api.project.EditorScene.FieldIssue;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.IntegerField;
 import p.studio.api.project.EditorScene.IntegerProperty;
@@ -68,7 +71,35 @@ final class BehaviourSchemas {
         this.source = source;
     }
 
+    private final Map<JsonNode, List<FieldIssue>> issues = new IdentityHashMap<>();
+
+    void resetIssues(JsonNode object) {
+        issues.remove(object);
+    }
+
+    List<FieldIssue> issues(JsonNode object, List<String> types) {
+        addDiscoveryIssues(object, types);
+        return List.copyOf(issues.getOrDefault(object, List.of()));
+    }
+
+    private void invalid(
+            JsonNode object,
+            PropertyKey key,
+            JsonNode stored,
+            Object schema,
+            IllegalArgumentException failure) {
+        issues.computeIfAbsent(object, ignored -> new ArrayList<>())
+                .add(
+                        new FieldIssue(
+                                key,
+                                stored == null ? "null" : stored.toString(),
+                                schema.toString(),
+                                failure.getMessage(),
+                                false));
+    }
+
     private Map<String, ArenaBehaviourProvider.Schema> declarations;
+    private String discoveryFailure;
 
     Map<String, ArenaBehaviourProvider.Schema> declarations() {
         if (declarations != null) return declarations;
@@ -85,7 +116,20 @@ final class BehaviourSchemas {
             return declarations;
         } catch (IOException failure) {
             throw new UncheckedIOException("Reading project manifest " + manifest, failure);
+        } catch (IllegalArgumentException | UncheckedIOException failure) {
+            discoveryFailure = failure.getMessage();
+            return declarations;
         }
+    }
+
+    void addDiscoveryIssues(JsonNode object, List<String> types) {
+        declarations();
+        if (discoveryFailure == null) return;
+        for (var type : types)
+            issues.computeIfAbsent(object, ignored -> new ArrayList<>())
+                    .add(
+                            new FieldIssue(
+                                    new PropertyKey(type, ""), "", "", discoveryFailure, false));
     }
 
     Map<PropertyKey, IntegerProperty> properties(List<String> types, JsonNode object) {
@@ -101,9 +145,17 @@ final class BehaviourSchemas {
                         "Expected behaviour properties on " + object.path("id") + " for " + type);
             fields.forEach((name, field) -> {
                 var stored = values.get(name);
-                int value =
-                        stored == null ? field.defaultValue() : integer(stored, type + "." + name);
-                result.put(new PropertyKey(type, name), new IntegerProperty(field, value));
+                var key = new PropertyKey(type, name);
+                try {
+                    int value =
+                            stored == null
+                                    ? field.defaultValue()
+                                    : integer(stored, type + "." + name);
+                    result.put(key, new IntegerProperty(field, value));
+                } catch (IllegalArgumentException failure) {
+                    invalid(object, key, stored, field, failure);
+                    result.put(key, new IntegerProperty(field, field.defaultValue()));
+                }
             });
         }
         return result;
@@ -124,10 +176,18 @@ final class BehaviourSchemas {
             schema.references()
                     .forEach((name, field) -> {
                         var key = new PropertyKey(type, name);
-                        result.put(
-                                key,
-                                new BehaviourReferenceProperty(
-                                        field, referenceTarget(values.get(name), key, field)));
+                        try {
+                            result.put(
+                                    key,
+                                    new BehaviourReferenceProperty(
+                                            field, referenceTarget(values.get(name), key, field)));
+                        } catch (IllegalArgumentException failure) {
+                            invalid(object, key, values.get(name), field, failure);
+                            result.put(
+                                    key,
+                                    new BehaviourReferenceProperty(
+                                            field, new BehaviourReferenceTarget(null)));
+                        }
                     });
         }
         return result;
@@ -142,25 +202,29 @@ final class BehaviourSchemas {
             schema.vectors()
                     .forEach((name, field) -> {
                         var stored = values.get(name);
-                        var value =
-                                stored == null
-                                        ? field.defaultValue()
-                                        : vector(stored, type + "." + name);
-                        if (stored == null
-                                && type.equals("SpriteRenderer")
-                                && name.equals("pivot")
-                                && (values.has("pivotX") || values.has("pivotY")))
-                            value =
-                                    new Vector2(
-                                            values.has("pivotX")
-                                                    ? integer(values.get("pivotX"), "pivotX")
-                                                    : 0,
-                                            values.has("pivotY")
-                                                    ? integer(values.get("pivotY"), "pivotY")
-                                                    : 0);
-                        result.put(
-                                new PropertyKey(type, name),
-                                new Vector2Property(field, field.checked(value)));
+                        var key = new PropertyKey(type, name);
+                        try {
+                            var value =
+                                    stored == null
+                                            ? field.defaultValue()
+                                            : vector(stored, type + "." + name);
+                            if (stored == null
+                                    && type.equals("SpriteRenderer")
+                                    && name.equals("pivot")
+                                    && (values.has("pivotX") || values.has("pivotY")))
+                                value =
+                                        new Vector2(
+                                                values.has("pivotX")
+                                                        ? integer(values.get("pivotX"), "pivotX")
+                                                        : 0,
+                                                values.has("pivotY")
+                                                        ? integer(values.get("pivotY"), "pivotY")
+                                                        : 0);
+                            result.put(key, new Vector2Property(field, field.checked(value)));
+                        } catch (IllegalArgumentException failure) {
+                            invalid(object, key, stored == null ? values : stored, field, failure);
+                            result.put(key, new Vector2Property(field, field.defaultValue()));
+                        }
                     });
         }
         return result;

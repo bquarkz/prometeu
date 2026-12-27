@@ -1,6 +1,5 @@
 package p.studio.ui.javafx.arenas;
 
-import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,9 +44,6 @@ final class GameObjectInspector extends ScrollPane {
     private final Label arena = value("inspected-arena");
     private final TextField x = input("transform-x");
     private final TextField y = input("transform-y");
-    private final TextField angle = input("transform-rotation");
-    private final TextField sx = input("transform-scale-x");
-    private final TextField sy = input("transform-scale-y");
     private final VBox behaviours = new VBox();
     private final Button attach = new Button();
     private final Map<PropertyKey, IntegerEditor> propertyEditors = new LinkedHashMap<>();
@@ -123,9 +119,7 @@ final class GameObjectInspector extends ScrollPane {
                 new VBox(
                         property(
                                 "arenas.position",
-                                vectorPair(x, y, Integer.MIN_VALUE, Integer.MAX_VALUE)),
-                        property("arenas.rotation", angle),
-                        property("arenas.scale", pair(axis("X", sx), axis("Y", sy))));
+                                vectorPair(x, y, Integer.MIN_VALUE, Integer.MAX_VALUE)));
         spatial.getStyleClass().add("arena-property-group");
         configureAttach(attach);
         attach.setOnAction(event -> chooseBehaviour());
@@ -152,18 +146,16 @@ final class GameObjectInspector extends ScrollPane {
                         behaviourSection(behaviours, attach),
                         apply);
         fields.getStyleClass().add("studio-inspector-fields");
-        for (var input : List.of(name, x, y, angle, sx, sy)) {
+        for (var input : List.of(name, x, y)) {
             ArenaMenus.installTextMenu(input, context);
             input.textProperty().addListener((o, before, after) -> validate());
             input.setOnAction(event -> submit());
         }
         context.observe(() -> {
             setAccessibleText(context.text("arenas.inspector"));
-            for (var coordinate : List.of(x, y, sx, sy)) {
-                String key =
-                        coordinate == x || coordinate == y ? "arenas.position" : "arenas.scale";
+            for (var coordinate : List.of(x, y)) {
                 coordinate.setAccessibleText(
-                        context.text(key) + (coordinate == x || coordinate == sx ? " X" : " Y"));
+                        context.text("arenas.position") + (coordinate == x ? " X" : " Y"));
             }
         });
     }
@@ -1352,9 +1344,6 @@ final class GameObjectInspector extends ScrollPane {
         var t = object.transform();
         x.setText(Integer.toString(t.x()));
         y.setText(Integer.toString(t.y()));
-        angle.setText(format(t.rotation()));
-        sx.setText(format(t.scaleX()));
-        sy.setText(format(t.scaleY()));
         var dragGroup = new Object();
         for (var type : object.declaredBehaviours()) {
             showBehaviour(
@@ -1653,16 +1642,28 @@ final class GameObjectInspector extends ScrollPane {
         row.getChildren().add(action);
         behaviours.getChildren().add(row);
         if (!removed && !shadowed) {
+            boolean spritePreviewAvailable =
+                    object.issues().stream()
+                            .noneMatch(issue ->
+                                    issue.key().behaviour().equals("SpriteRenderer")
+                                            && Set.of("tile", "palette", "pivot")
+                                                    .contains(issue.key().field()));
             object.properties()
                     .forEach((key, property) -> {
-                        if (key.behaviour().equals(type)) addIntegerField(key, property, inherited);
+                        if (key.behaviour().equals(type)
+                                && object.issues().stream()
+                                        .noneMatch(issue -> issue.key().equals(key)))
+                            addIntegerField(key, property, inherited);
                     });
             object.vectors()
                     .forEach((key, property) -> {
-                        if (!key.behaviour().equals(type)) return;
+                        if (!key.behaviour().equals(type)
+                                || object.issues().stream()
+                                        .anyMatch(issue -> issue.key().equals(key))) return;
                         var editor = vectorField(key, property, inherited);
                         vectorEditors.put(key, editor);
-                        if (!(type.equals("SpriteRenderer")
+                        if (!(spritePreviewAvailable
+                                && type.equals("SpriteRenderer")
                                 && key.field().equals("pivot")
                                 && glyphBanks != null
                                 && object.references().containsKey(new PropertyKey(type, "tile"))
@@ -1672,7 +1673,9 @@ final class GameObjectInspector extends ScrollPane {
                     });
             object.references()
                     .forEach((key, property) -> {
-                        if (!key.behaviour().equals(type)) return;
+                        if (!key.behaviour().equals(type)
+                                || object.issues().stream()
+                                        .anyMatch(issue -> issue.key().equals(key))) return;
                         if (property.field().bankRoute() == null)
                             addReferenceField(key, property, inherited);
                         else {
@@ -1685,12 +1688,37 @@ final class GameObjectInspector extends ScrollPane {
                                     && (key.field().equals("tile")
                                             || key.field().equals("palette")))
                                 editor.setDisable(true);
-                            if (glyphBanks == null
+                            if (!spritePreviewAvailable
+                                    || glyphBanks == null
                                     || !type.equals("SpriteRenderer")
                                     || !(key.field().equals("tile")
                                             || key.field().equals("palette")))
                                 behaviours.getChildren().add(editor);
                         }
+                    });
+            object.issues().stream()
+                    .filter(issue ->
+                            issue.key().behaviour().equals(type) && !issue.key().field().isEmpty())
+                    .forEach(issue -> {
+                        var button = new Button(context.text("arenas.repairField"));
+                        button.setId(
+                                "repair-"
+                                        + issue.key().behaviour()
+                                        + "-"
+                                        + issue.key().field()
+                                        + (issue.override() ? "-override" : "-source"));
+                        button.setOnAction(event -> repairField(object, issue));
+                        var origin =
+                                object.prefab() == null
+                                        ? ""
+                                        : " "
+                                                + context.text(
+                                                        issue.override()
+                                                                ? "arenas.repairOriginOverride"
+                                                                : "arenas.repairOriginSource");
+                        behaviours
+                                .getChildren()
+                                .add(new HBox(8, new Label(issue.key().field() + origin), button));
                     });
             if (type.equals("SpriteRenderer")) addSpritePreview(object, type, inherited);
             var nodes =
@@ -1712,6 +1740,61 @@ final class GameObjectInspector extends ScrollPane {
                 "toggle-behaviour-" + type + (addition ? "-local" : ""),
                 type,
                 content);
+    }
+
+    private void repairField(GameObject object, EditorScene.FieldIssue issue) {
+        if (object.prefab() != null
+                && !issue.override()
+                && !object.instanceOwns(issue.key().behaviour())) {
+            openPrefab.fire();
+            return;
+        }
+        var dialog = new TextInputDialog();
+        dialog.initOwner(getScene().getWindow());
+        dialog.setTitle(context.text("arenas.repairField"));
+        dialog.setHeaderText(
+                context.text(
+                        "arenas.repairDescription",
+                        issue.key().field(),
+                        issue.savedJson(),
+                        issue.message(),
+                        repairExpected(object, issue.key())));
+        dialog.setContentText(context.text("arenas.repairReplacement"));
+        ButtonType reset =
+                new ButtonType(context.text("arenas.repairReset"), ButtonBar.ButtonData.OTHER);
+        if (issue.override()) dialog.getDialogPane().getButtonTypes().add(reset);
+        dialog.setResultConverter(button ->
+                button == reset
+                        ? null
+                        : button == ButtonType.OK ? dialog.getEditor().getText() : null);
+        var resetRequested = new boolean[1];
+        if (issue.override())
+            dialog.getDialogPane()
+                    .lookupButton(reset)
+                    .addEventFilter(javafx.event.ActionEvent.ACTION, e -> resetRequested[0] = true);
+        var replacement = dialog.showAndWait();
+        if (resetRequested[0]) write.accept(() -> document.repairField(object, issue, "", true));
+        else
+            replacement.ifPresent(
+                    value -> write.accept(() -> document.repairField(object, issue, value, false)));
+    }
+
+    private String repairExpected(GameObject object, PropertyKey key) {
+        var integer = object.properties().get(key);
+        if (integer != null)
+            return context.text(
+                    "arenas.repairInteger", integer.field().minimum(), integer.field().maximum());
+        var vector = object.vectors().get(key);
+        if (vector != null)
+            return context.text(
+                    "arenas.repairVector", vector.field().minimum(), vector.field().maximum());
+        var reference = object.references().get(key);
+        if (reference != null)
+            return context.text(
+                    reference.field().bankRoute() == null
+                            ? "arenas.repairObjectReference"
+                            : "arenas.repairBankReference");
+        return "";
     }
 
     private void addSpritePreview(GameObject object, String type, boolean inherited) {
@@ -2266,21 +2349,9 @@ final class GameObjectInspector extends ScrollPane {
         return group;
     }
 
-    private static String format(double value) {
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
-    }
-
-    private static double number(TextField field) {
-        return Double.parseDouble(field.getText().strip().replace(',', '.'));
-    }
-
     private Transform draft() {
         return new Transform(
-                Integer.parseInt(x.getText().strip()),
-                Integer.parseInt(y.getText().strip()),
-                number(angle),
-                number(sx),
-                number(sy));
+                Integer.parseInt(x.getText().strip()), Integer.parseInt(y.getText().strip()));
     }
 
     private void validate() {

@@ -200,6 +200,34 @@ public final class PbsArenaRomAuthoring {
         var composition = arena.composition();
         var byId = new LinkedHashMap<String, EditorScene.GameObject>();
         for (var root : composition.arena().gameObjects()) index(root, byId, slots);
+        for (var object : byId.values()) {
+            if (!object.issues().isEmpty()) {
+                var issue = object.issues().getFirst();
+                throw new IllegalArgumentException(
+                        arenaName
+                                + " → "
+                                + object.name()
+                                + " → "
+                                + issue.key().behaviour()
+                                + "."
+                                + issue.key().field()
+                                + ": "
+                                + issue.message()
+                                + " (saved: "
+                                + issue.savedJson()
+                                + ")");
+            }
+            for (var type : object.behaviours())
+                if (!composition.catalog().containsKey(type))
+                    throw new IllegalArgumentException(
+                            arenaName
+                                    + " → "
+                                    + object.name()
+                                    + " ("
+                                    + object.id()
+                                    + "): missing PBS behaviour declaration "
+                                    + type);
+        }
         var authored = composition.banks().stream().map(bank -> bankLoad(arenaName, bank)).toList();
         var needs = new LinkedHashMap<Integer, FESurfaceContext.AssetTarget>();
         for (var bank : surface.bankDependencies().dependencies(arenaName, authored))
@@ -524,11 +552,8 @@ public final class PbsArenaRomAuthoring {
             attachments.put(type, attachments.size());
             var schema = content.composition().catalog().get(type);
             if (schema == null) {
-                if (object.properties().keySet().stream()
-                        .anyMatch(key -> key.behaviour().equals(type)))
-                    throw new IllegalArgumentException(
-                            "Missing PBS behaviour declaration for " + object.id() + "." + type);
-                continue;
+                throw new IllegalArgumentException(
+                        "Missing PBS behaviour declaration for " + object.id() + "." + type);
             }
             var values = new LinkedHashMap<String, Object>();
             schema.fields()

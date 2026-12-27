@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.stream.Stream;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.Prefab;
@@ -180,13 +181,20 @@ final class ProjectPrefabs {
         var removals = removedBehaviours(entry, node.id());
         var active = new ArrayList<>(node.behaviours());
         active.removeAll(removals);
-        var fields = PrefabFieldOverrides.resolve(entry, node.id(), node.properties(), removals);
+        var issues =
+                new ArrayList<>(
+                        node.issues().stream()
+                                .filter(issue -> !removals.contains(issue.key().behaviour()))
+                                .toList());
+        var fields =
+                PrefabFieldOverrides.resolve(entry, node.id(), node.properties(), removals, issues);
         var byNode = entry.path("addedBehaviours");
         var local = byNode.path(node.id());
         if ((!byNode.isMissingNode() && !byNode.isObject())
                 || (!local.isMissingNode() && !local.isObject()))
             throw new IllegalArgumentException(
                     "Expected added behaviours by source node on " + instanceId);
+        schemas.resetIssues(local);
         var additions = ProjectSceneFiles.behaviours(local);
         var visible = additions.stream().filter(type -> !node.behaviours().contains(type)).toList();
         active.addAll(visible);
@@ -201,10 +209,12 @@ final class ProjectPrefabs {
                                 target.objectId() == null
                                         ? target
                                         : new BehaviourReferenceTarget(
-                                                occurrenceId(source, entry, target.objectId())));
+                                                occurrenceId(source, entry, target.objectId())),
+                        issues);
         references.putAll(schemas.references(visible, local));
         var vectors =
-                PrefabFieldOverrides.resolveVectors(entry, node.id(), node.vectors(), removals);
+                PrefabFieldOverrides.resolveVectors(
+                        entry, node.id(), node.vectors(), removals, issues);
         vectors.putAll(schemas.vectors(visible, local));
         return new GameObject(
                 id,
@@ -219,7 +229,8 @@ final class ProjectPrefabs {
                 node.behaviours(),
                 additions,
                 references,
-                vectors);
+                vectors,
+                Stream.concat(issues.stream(), schemas.issues(local, visible).stream()).toList());
     }
 
     private static String occurrenceId(Source source, JsonNode entry, String sourceId) {
