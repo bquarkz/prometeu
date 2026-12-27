@@ -59,6 +59,8 @@ final class CodeDocumentLinks implements AutoCloseable {
     private CodeConsultationInput active;
     private AtomicBoolean cancelled = new AtomicBoolean(true);
     private Result published;
+    private final CodeSourceObservation sourceObservation =
+            new CodeSourceObservation(Platform::runLater);
     private Dialog<Entry> dialog;
     private ListView<Entry> choices;
     private Label status;
@@ -117,6 +119,7 @@ final class CodeDocumentLinks implements AutoCloseable {
     }
 
     private void clear() {
+        sourceObservation.close();
         debounce.stop();
         cancelled.set(true);
         var previous = active;
@@ -149,6 +152,7 @@ final class CodeDocumentLinks implements AutoCloseable {
                                     updateDialog("unavailable", List.of());
                                 else {
                                     published = result;
+                                    observePublished();
                                     CodeVisualSpans.applyDocumentLinks(
                                             input.area(), styles(result.entries()));
                                     updateDialog(statusKey(result), result.entries());
@@ -157,6 +161,18 @@ final class CodeDocumentLinks implements AutoCloseable {
         } catch (RejectedExecutionException stopped) {
             updateDialog("unavailable", List.of());
         }
+    }
+
+    private void observePublished() {
+        var bridge = context;
+        var result = published;
+        if (bridge == null || result == null || (dialog == null && result.entries().isEmpty())) {
+            sourceObservation.close();
+            return;
+        }
+        sourceObservation.watch(
+                changed -> bridge.observeDependencySources(result.snapshot(), changed),
+                this::invalidate);
     }
 
     static Result resolve(
@@ -289,12 +305,18 @@ final class CodeDocumentLinks implements AutoCloseable {
             dialog = null;
             choices = null;
             status = null;
+            if (published != null && published.entries().isEmpty()) sourceObservation.close();
             if (entry != null) visit(entry);
         });
         dialog = popup;
-        if (current())
-            updateDialog(statusKey(published), subset == null ? published.entries() : subset);
-        else updateDialog(lookupStatus, List.of());
+        if (current()) {
+            if (published.entries().isEmpty()) {
+                // A result without visible links was only checked when it was produced.
+                invalidate();
+            } else {
+                updateDialog(statusKey(published), subset == null ? published.entries() : subset);
+            }
+        } else updateDialog(lookupStatus, List.of());
         popup.show();
         choices.requestFocus();
     }

@@ -3,13 +3,13 @@ package p.studio.ui.javafx.code;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** An observation owned by one presented hover result. */
-final class CodeHoverObservation implements AutoCloseable {
+/** An observation owned by one presented source analysis result. */
+final class CodeSourceObservation implements AutoCloseable {
     private final Consumer<Runnable> schedule;
     private AutoCloseable lease;
     private long generation;
 
-    CodeHoverObservation(Consumer<Runnable> schedule) {
+    CodeSourceObservation(Consumer<Runnable> schedule) {
         this.schedule = schedule;
     }
 

@@ -1267,64 +1267,6 @@ final class PbsEditorialSupportServiceTest {
     }
 
     @Test
-    void shouldFlattenOutlineMembersForWorkspaceSearchAndFilterByName() {
-        final var source =
-                """
-                import { Log } from @sdk:log;
-
-                declare struct Vec(x: int) {
-                  ctor make(x: int) { return; }
-                  fn blend(dx: int, dy: int) -> int { return dx; }
-                }
-
-                fn helper() -> int { return 42; }
-                fn helper(value: int) -> int { return value; }
-
-                fn frame() -> void {
-                  let local = 1;
-                  helper(local);
-                }
-                """;
-        final var ast = parseOrdinary(source);
-        final var all = service.workspaceSymbols(ast, "");
-        assertEquals(
-                List.of("Vec", "x", "make", "blend", "helper", "helper", "frame"),
-                all.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
-        assertEquals("", all.getFirst().containerName());
-        assertEquals(
-                "Vec",
-                all.stream()
-                        .filter(symbol -> symbol.name().equals("blend"))
-                        .findFirst()
-                        .orElseThrow()
-                        .containerName());
-        assertEquals(
-                "Vec",
-                all.stream()
-                        .filter(symbol -> symbol.name().equals("x"))
-                        .findFirst()
-                        .orElseThrow()
-                        .containerName());
-        assertTrue(
-                all.stream()
-                        .noneMatch(symbol ->
-                                symbol.name().equals("Log") || symbol.name().equals("local")));
-
-        final var blendHits = service.workspaceSymbols(ast, "BLEND");
-        assertEquals(
-                List.of("blend"),
-                blendHits.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
-        assertEquals("Vec", blendHits.getFirst().containerName());
-
-        final var helperHits = service.workspaceSymbols(ast, "helper");
-        assertEquals(2, helperHits.size());
-        assertNotEquals(helperHits.getFirst().detail(), helperHits.get(1).detail());
-
-        final var qualifiedMiss = service.workspaceSymbols(ast, "Vec.blend");
-        assertTrue(qualifiedMiss.isEmpty());
-    }
-
-    @Test
     void shouldOmitInvalidDeclarationsAndKeepNamedDeclsFromRecoveredAst() {
         final var source =
                 """
@@ -1335,10 +1277,6 @@ final class PbsEditorialSupportServiceTest {
         final var symbols = service.documentSymbols(ast);
         assertEquals(List.of("ok"), names(symbols));
         assertEquals(PbsEditorialSymbolKind.FUNCTION, symbols.getFirst().kind());
-        final var workspaceSymbols = service.workspaceSymbols(ast, "");
-        assertEquals(
-                List.of("ok"),
-                workspaceSymbols.stream().map(PbsEditorialWorkspaceSymbol::name).toList());
     }
 
     @Test

@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,8 +30,7 @@ class CodeDependencyHoverTest {
     @TempDir Path home;
 
     @Test
-    void resolvesPublishedDocumentationForAReadOnlySourceOpenedByItsSolutionRequest()
-            throws Exception {
+    void consultsPublishedDependenciesThroughTheirAdmittedSolutionRequests() throws Exception {
         var oldHome = System.getProperty("user.home");
         System.setProperty("user.home", home.toString());
         try (var app =
@@ -75,7 +76,9 @@ class CodeDependencyHoverTest {
             Files.writeString(project.rootPath().resolve("src/main.pbs"), main);
             var module = Files.createDirectories(library.rootPath().resolve("src/math"));
             var source = module.resolve("api.pbs");
-            var text = "[Doc(code=\"api.guide\")] fn api() -> int { return 7; }\n";
+            var text =
+                    "import { api as nestedApi } from @Nested:math;\n"
+                            + "[Doc(code=\"api.guide\")] fn api() -> int { return nestedApi(); }\n";
             Files.writeString(source, text);
             Files.writeString(module.resolve("mod.barrel"), "pub fn api() -> int;\n");
             Files.writeString(
@@ -87,7 +90,8 @@ class CodeDependencyHoverTest {
                     """);
             var nestedModule = Files.createDirectories(nested.rootPath().resolve("src/math"));
             var nestedSource = nestedModule.resolve("api.pbs");
-            Files.writeString(nestedSource, text);
+            Files.writeString(
+                    nestedSource, "[Doc(code=\"api.guide\")] fn api() -> int { return 7; }\n");
             Files.writeString(nestedModule.resolve("mod.barrel"), "pub fn api() -> int;\n");
             Files.writeString(
                     nested.rootPath().resolve("authoring-resources-v1.json"),
@@ -149,8 +153,8 @@ class CodeDependencyHoverTest {
                                 bridge,
                                 nestedCapture,
                                 provider,
-                                text,
-                                text.indexOf("api()"),
+                                nestedCapture.document().text(),
+                                nestedCapture.document().text().indexOf("api()"),
                                 Locale.forLanguageTag("pt-BR"),
                                 () -> false);
                 assertNotNull(nestedHover);
@@ -199,6 +203,85 @@ class CodeDependencyHoverTest {
                     assertEquals(
                             "Guia da biblioteca",
                             importedResult.result().candidates().getFirst().documentation());
+                    var language = app.getBean(LanguageCatalog.class).find("pbs").orElseThrow();
+                    var links = language.documentLinks().orElseThrow();
+                    var hierarchy = language.callHierarchy().orElseThrow();
+                    var mainInput =
+                            new CodeConsultationInput(
+                                    null, editor.snapshot(), null, "pbs", main, true);
+                    var linksInProject =
+                            CodeDocumentLinks.resolve(
+                                    mainInput, bridge, links, new AtomicBoolean());
+                    assertNotNull(linksInProject);
+                    assertEquals(1, linksInProject.entries().size());
+                    var projectLink = linksInProject.entries().getFirst();
+                    assertEquals(module.resolve("mod.barrel"), projectLink.source().path());
+                    assertTrue(
+                            bridge.captureConsultation(
+                                            new ProjectSourceReader.SolutionSource(
+                                                    DocumentRef.forPath(
+                                                                    project.rootPath()
+                                                                            .resolve(
+                                                                                    "src/main.pbs"))
+                                                            .value()),
+                                            () -> false)
+                                    .isEmpty());
+                    var dependencyInput =
+                            new CodeConsultationInput(null, null, target, "pbs", text, true);
+                    var linksInDependency =
+                            CodeDocumentLinks.resolve(
+                                    dependencyInput, bridge, links, new AtomicBoolean());
+                    assertNotNull(linksInDependency);
+                    assertEquals(
+                            nestedModule.resolve("mod.barrel"),
+                            linksInDependency.entries().getFirst().source().path());
+
+                    var callers =
+                            CodeCallHierarchy.resolve(
+                                    dependencyInput,
+                                    text.indexOf("fn api") + 3,
+                                    bridge,
+                                    hierarchy,
+                                    new AtomicBoolean());
+                    assertNotNull(callers);
+                    var projectPath = project.rootPath().resolve("src/main.pbs");
+                    assertTrue(
+                            callers.roots().stream()
+                                    .anyMatch(root ->
+                                            callers
+                                                    .graph()
+                                                    .branches(
+                                                            root,
+                                                            CodeCallHierarchyGraph.Direction
+                                                                    .INCOMING)
+                                                    .stream()
+                                                    .anyMatch(branch ->
+                                                            branch.target()
+                                                                    .source()
+                                                                    .equals(projectPath))),
+                            () -> callers.toString());
+
+                    var invalidated = new CountDownLatch(2);
+                    try (var linkObservation =
+                                    bridge.observeDependencySources(
+                                            linksInProject.snapshot(), invalidated::countDown);
+                            var hierarchyObservation =
+                                    bridge.observeDependencySources(
+                                            callers.snapshot(), invalidated::countDown)) {
+                        Files.writeString(source, text.replace("nestedApi()", "nestedApi() + 1"));
+                        assertTrue(
+                                invalidated.await(10, TimeUnit.SECONDS),
+                                "Published links and hierarchy should observe the external edit");
+                    }
+                    assertEquals(
+                            DefinitionStatus.STALE,
+                            CodeNavigation.verifyCapturedVisit(
+                                            bridge,
+                                            linksInProject.snapshot(),
+                                            projectLink.target(),
+                                            () -> false)
+                                    .status());
+                    assertFalse(bridge.isCurrentOnDisk(callers.snapshot(), () -> false));
                 }
             }
         } finally {

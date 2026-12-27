@@ -10,6 +10,7 @@ import p.studio.api.session.ProjectDocuments;
 import p.studio.api.session.ProjectHighlightAvailability;
 import p.studio.api.session.ProjectHighlightScope;
 import p.studio.api.session.ProjectHighlightSource;
+import p.studio.api.session.ProjectHighlightSourceRole;
 import p.studio.api.session.ProjectHighlightView;
 import p.vfs.api.VfsSnapshot;
 
@@ -39,7 +40,30 @@ record ProjectHighlightCapturedView(
         implements ProjectHighlightView {
     @Override
     public boolean moduleSurfaceConfirmed(ProjectHighlightSource source) {
-        return moduleInventory.confirms(source);
+        if (!dependencyMembers.contains(source)) return moduleInventory.confirms(source);
+        if (source.role() != ProjectHighlightSourceRole.MODULE_SURFACE
+                || source.moduleProject() == null
+                || source.revision().isEmpty()
+                || dependencySources
+                        .filter(ProjectSourceReader.DependencySources::complete)
+                        .isEmpty()
+                || !moduleInventory.solutionEnumerated()) return false;
+        var local =
+                new ProjectHighlightModuleInventory.Module(
+                        ProjectHighlightModuleInventory.SOLUTION,
+                        source.moduleProject(),
+                        source.modulePath());
+        var excluded = ownedByDependencies.orElse(Set.of());
+        if (!excluded.containsAll(moduleInventory.sources().getOrDefault(local, Set.of())))
+            return false;
+        return dependencyMembers.stream()
+                        .filter(member ->
+                                member.role() == ProjectHighlightSourceRole.MODULE_SURFACE
+                                        && source.moduleProject().equals(member.moduleProject())
+                                        && source.modulePath().equals(member.modulePath()))
+                        .limit(2)
+                        .count()
+                == 1;
     }
 
     @Override

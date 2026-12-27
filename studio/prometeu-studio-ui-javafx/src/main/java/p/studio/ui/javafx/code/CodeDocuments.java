@@ -1400,10 +1400,10 @@ final class CodeDocuments extends BorderPane {
                 || editor.installedUnavailable
                 || editor.structureInstalledLoading) return null;
         var revision = editor.navigationRevision();
-        var request = editor.request();
+        var request = editor.hoverTarget.request();
         var text = editor.area.getText();
         if (revision == null
-                ? !(request instanceof ProjectSourceReader.InstalledSource)
+                ? request == null
                 : !revision.available() || !revision.bound() || !revision.text().equals(text))
             return null;
         return new CodeConsultationInput(

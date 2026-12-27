@@ -9,22 +9,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import p.studio.compiler.messages.FESurfaceContext;
-import p.studio.compiler.pbs.PbsCallHierarchy;
 import p.studio.compiler.pbs.ast.PbsAst;
 import p.studio.compiler.pbs.semantics.PbsEditorialLocation;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService.EditorialDocument;
-import p.studio.compiler.services.FrontendCallHierarchyItem;
-import p.studio.compiler.services.FrontendCallSite;
 import p.studio.compiler.services.FrontendDefinitionLocation;
-import p.studio.compiler.services.FrontendDocumentLink;
 import p.studio.compiler.services.FrontendDocumentRequest;
 import p.studio.compiler.services.FrontendEditorialContext;
 import p.studio.compiler.services.FrontendSourceDocument;
-import p.studio.compiler.services.PbsFrontendPhaseService.PbsSemanticReadSurface;
-import p.studio.compiler.source.Span;
 import p.studio.compiler.source.tables.FileTableReader;
-import p.studio.compiler.source.tables.ModuleReference;
 import p.studio.utilities.structures.ReadOnlyList;
 
 final class PbsFrontendNavigationService {
@@ -200,111 +193,5 @@ final class PbsFrontendNavigationService {
                     }
                     return List.copyOf(mapped.values());
                 });
-    }
-
-    public boolean documentLinksSupported() {
-        return true;
-    }
-
-    public List<FrontendDocumentLink> documentLinks(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext) {
-        if (request == null
-                || editorialContext == null
-                || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface)
-                || surface.physicalModuleFileByReference() == null
-                || ast.imports() == null) {
-            return List.of();
-        }
-        final ArrayList<FrontendDocumentLink> links = new ArrayList<>();
-        for (final PbsAst.ImportDecl importDecl : ast.imports()) {
-            if (importDecl == null || importDecl.moduleRef() == null) {
-                continue;
-            }
-            final PbsAst.ModuleRef moduleRef = importDecl.moduleRef();
-            final Span span = moduleRef.span();
-            if (span == null
-                    || span.isNone()
-                    || moduleRef.project() == null
-                    || moduleRef.project().isBlank()) {
-                continue;
-            }
-            final Path target =
-                    surface.physicalModuleFileByReference()
-                            .get(
-                                    new ModuleReference(
-                                            moduleRef.project(), moduleRef.pathSegments()));
-            if (target == null) {
-                continue;
-            }
-            links.add(
-                    new FrontendDocumentLink(
-                            target, toOffset(span.getStart()), toOffset(span.getEnd())));
-        }
-        return List.copyOf(links);
-    }
-
-    public boolean callHierarchySupported() {
-        return true;
-    }
-
-    public List<FrontendCallHierarchyItem> prepareCallHierarchy(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final int offset) {
-        final PbsAst.File ast = callHierarchyAst(editorialContext);
-        if (ast == null) {
-            return List.of();
-        }
-        return PbsCallHierarchy.prepare(ast, offset).stream().map(this::toCallItem).toList();
-    }
-
-    public List<FrontendCallSite> incomingCalls(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final FrontendCallHierarchyItem target) {
-        return callSites(callHierarchyAst(editorialContext), target, true);
-    }
-
-    public List<FrontendCallSite> outgoingCalls(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final FrontendCallHierarchyItem target) {
-        return callSites(callHierarchyAst(editorialContext), target, false);
-    }
-
-    private List<FrontendCallSite> callSites(
-            final PbsAst.File ast, final FrontendCallHierarchyItem target, final boolean incoming) {
-        if (ast == null || target == null) {
-            return List.of();
-        }
-        final PbsCallHierarchy.Callable callable =
-                new PbsCallHierarchy.Callable(
-                        target.name(), target.method(), target.startOffset(), target.endOffset());
-        final var calls =
-                incoming
-                        ? PbsCallHierarchy.incomingCalls(ast, callable)
-                        : PbsCallHierarchy.outgoingCalls(ast, callable);
-        return calls.stream()
-                .map(call ->
-                        new FrontendCallSite(
-                                toCallItem(incoming ? call.caller() : call.callee()),
-                                call.startOffset(),
-                                call.endOffset()))
-                .toList();
-    }
-
-    private static PbsAst.File callHierarchyAst(final FrontendEditorialContext editorialContext) {
-        if (editorialContext == null
-                || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)) {
-            return null;
-        }
-        return ast;
-    }
-
-    private FrontendCallHierarchyItem toCallItem(final PbsCallHierarchy.Callable callable) {
-        return new FrontendCallHierarchyItem(
-                callable.name(), callable.method(), callable.startOffset(), callable.endOffset());
     }
 }

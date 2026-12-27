@@ -1,9 +1,6 @@
 package p.studio.compiler;
 
-import static p.studio.compiler.PbsFrontendDocumentSupport.pathForRegularSource;
-
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,7 +8,6 @@ import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.messages.FrontendPhaseContext;
 import p.studio.compiler.models.FrontendBundledSources;
 import p.studio.compiler.models.FrontendSemanticToken;
-import p.studio.compiler.models.SourceKind;
 import p.studio.compiler.pbs.PbsDocumentFormatter;
 import p.studio.compiler.pbs.PbsStructureRanges;
 import p.studio.compiler.pbs.ast.PbsAst;
@@ -20,14 +16,8 @@ import p.studio.compiler.pbs.semantics.PbsEditorialLocation;
 import p.studio.compiler.pbs.semantics.PbsEditorialResolvedSymbol;
 import p.studio.compiler.pbs.semantics.PbsEditorialSignatureHelp;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
-import p.studio.compiler.pbs.semantics.PbsQuickFix;
-import p.studio.compiler.pbs.semantics.PbsQuickFixCollector;
-import p.studio.compiler.services.FrontendCallHierarchyItem;
-import p.studio.compiler.services.FrontendCallSite;
-import p.studio.compiler.services.FrontendCodeAction;
 import p.studio.compiler.services.FrontendCompletionCandidate;
 import p.studio.compiler.services.FrontendDefinitionLocation;
-import p.studio.compiler.services.FrontendDocumentLink;
 import p.studio.compiler.services.FrontendDocumentRequest;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendEditorialContext;
@@ -38,12 +28,8 @@ import p.studio.compiler.services.FrontendRenameResult;
 import p.studio.compiler.services.FrontendSelectionRange;
 import p.studio.compiler.services.FrontendSignatureHelp;
 import p.studio.compiler.services.FrontendSourceDocument;
-import p.studio.compiler.services.FrontendWorkspaceRequest;
-import p.studio.compiler.services.FrontendWorkspaceSymbol;
-import p.studio.compiler.services.PbsFrontendPhaseService.PbsSemanticReadSurface;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
-import p.studio.compiler.source.tables.FileTableReader;
 import p.studio.utilities.structures.ReadOnlyList;
 
 public final class PbsFrontendLanguageService implements FrontendLanguageService {
@@ -239,13 +225,6 @@ public final class PbsFrontendLanguageService implements FrontendLanguageService
     }
 
     @Override
-    public List<FrontendWorkspaceSymbol> workspaceSymbols(
-            final FrontendWorkspaceRequest request,
-            final FrontendEditorialContext editorialContext) {
-        return symbolService.workspaceSymbols(request, editorialContext);
-    }
-
-    @Override
     public Optional<FrontendDefinitionLocation> prepareRename(
             final FrontendDocumentRequest request,
             final FrontendEditorialContext editorialContext,
@@ -260,18 +239,6 @@ public final class PbsFrontendLanguageService implements FrontendLanguageService
             final int offset,
             final String newName) {
         return editService.rename(request, editorialContext, offset, newName);
-    }
-
-    @Override
-    public boolean documentLinksSupported() {
-        return navigationService.documentLinksSupported();
-    }
-
-    @Override
-    public List<FrontendDocumentLink> documentLinks(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext) {
-        return navigationService.documentLinks(request, editorialContext);
     }
 
     @Override
@@ -303,35 +270,6 @@ public final class PbsFrontendLanguageService implements FrontendLanguageService
     }
 
     @Override
-    public boolean callHierarchySupported() {
-        return navigationService.callHierarchySupported();
-    }
-
-    @Override
-    public List<FrontendCallHierarchyItem> prepareCallHierarchy(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final int offset) {
-        return navigationService.prepareCallHierarchy(request, editorialContext, offset);
-    }
-
-    @Override
-    public List<FrontendCallSite> incomingCalls(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final FrontendCallHierarchyItem target) {
-        return navigationService.incomingCalls(request, editorialContext, target);
-    }
-
-    @Override
-    public List<FrontendCallSite> outgoingCalls(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext,
-            final FrontendCallHierarchyItem target) {
-        return navigationService.outgoingCalls(request, editorialContext, target);
-    }
-
-    @Override
     public boolean formattingSupported() {
         return true;
     }
@@ -343,44 +281,6 @@ public final class PbsFrontendLanguageService implements FrontendLanguageService
                         request == null || request.documentText() == null
                                 ? ""
                                 : request.documentText()));
-    }
-
-    @Override
-    public boolean codeActionsSupported() {
-        return true;
-    }
-
-    @Override
-    public List<FrontendCodeAction> codeActions(
-            final FrontendDocumentRequest request,
-            final FrontendEditorialContext editorialContext) {
-        if (request == null
-                || editorialContext == null
-                || !(editorialContext.syntaxTree() instanceof PbsAst.File ast)
-                || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)) {
-            return List.of();
-        }
-        final FileId fileId = ast.span() == null ? null : ast.span().getFileId();
-        final Path path = pathForRegularSource(fileId, fileTable);
-        if (path == null || !path.equals(request.documentPath().toAbsolutePath().normalize())) {
-            return List.of();
-        }
-        final boolean interfaceModule =
-                editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface
-                        && surface.sourceKindByFile() != null
-                        && surface.sourceKindByFile().get(fileId) == SourceKind.SDK_INTERFACE;
-        final ArrayList<FrontendCodeAction> actions = new ArrayList<>();
-        for (final PbsQuickFix repair : PbsQuickFixCollector.collect(ast, interfaceModule)) {
-            actions.add(
-                    new FrontendCodeAction(
-                            repair.title(),
-                            repair.diagnosticCode(),
-                            path,
-                            repair.startOffset(),
-                            repair.endOffset(),
-                            repair.newText()));
-        }
-        return List.copyOf(actions);
     }
 
     @Override

@@ -52,6 +52,16 @@ final class CodeHighlightContext implements AutoCloseable {
         return trackCapture(() -> context.captureInstalled(request, cancelled), cancelled);
     }
 
+    Optional<HighlightSnapshot> captureConsultation(
+            ProjectDocuments.Document document, BooleanSupplier cancelled) {
+        return trackCapture(() -> context.captureConsultation(document, cancelled), cancelled);
+    }
+
+    Optional<HighlightSnapshot> captureConsultation(
+            ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        return trackCapture(() -> context.captureConsultation(request, cancelled), cancelled);
+    }
+
     Optional<HighlightSnapshot> captureHover(
             ProjectDocuments.Document document, BooleanSupplier cancelled) {
         return trackCapture(() -> context.captureHover(document, cancelled), cancelled);
@@ -141,9 +151,9 @@ final class CodeHighlightContext implements AutoCloseable {
         return view.sources().stream().filter(source -> source.path().equals(key)).findFirst();
     }
 
-    AutoCloseable observeHover(HighlightSnapshot snapshot, Runnable invalidated) {
+    AutoCloseable observeDependencySources(HighlightSnapshot snapshot, Runnable invalidated) {
         return view(snapshot)
-                .map(capture -> context.observeHover(capture, invalidated))
+                .map(capture -> context.observeDependencySources(capture, invalidated))
                 .orElse(() -> {});
     }
 

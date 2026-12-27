@@ -2,9 +2,6 @@ package p.studio.compiler;
 
 import static p.studio.compiler.PbsFrontendDocumentSupport.*;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,19 +20,15 @@ import p.studio.compiler.pbs.parser.PbsParser;
 import p.studio.compiler.pbs.semantics.PbsEditorialDocumentSymbol;
 import p.studio.compiler.pbs.semantics.PbsEditorialSupportService;
 import p.studio.compiler.pbs.semantics.PbsEditorialSymbolKind;
-import p.studio.compiler.pbs.semantics.PbsEditorialWorkspaceSymbol;
 import p.studio.compiler.services.FrontendDocumentRequest;
 import p.studio.compiler.services.FrontendDocumentSymbol;
 import p.studio.compiler.services.FrontendEditorialContext;
 import p.studio.compiler.services.FrontendSymbolKind;
-import p.studio.compiler.services.FrontendWorkspaceRequest;
-import p.studio.compiler.services.FrontendWorkspaceSymbol;
 import p.studio.compiler.services.PbsFrontendPhaseService.BarrelDocument;
 import p.studio.compiler.services.PbsFrontendPhaseService.PbsSemanticReadSurface;
 import p.studio.compiler.source.Span;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
-import p.studio.compiler.source.tables.FileTableReader;
 import p.studio.utilities.structures.ReadOnlyList;
 
 final class PbsFrontendSymbolService {
@@ -216,65 +209,8 @@ final class PbsFrontendSymbolService {
         };
     }
 
-    public List<FrontendWorkspaceSymbol> workspaceSymbols(
-            final FrontendWorkspaceRequest request,
-            final FrontendEditorialContext editorialContext) {
-        if (request == null
-                || editorialContext == null
-                || !(editorialContext.sourceFiles() instanceof FileTableReader fileTable)
-                || !(editorialContext.projectSurface() instanceof PbsSemanticReadSurface surface)
-                || surface.astByFile() == null
-                || surface.astByFile().isEmpty()) {
-            return List.of();
-        }
-        final ArrayList<FrontendWorkspaceSymbol> symbols = new ArrayList<>();
-        for (final var entry : surface.astByFile().entrySet()) {
-            final Path path = pathForRegularSource(entry.getKey(), fileTable);
-            if (path == null) {
-                continue;
-            }
-            final PbsAst.File fileAst = entry.getValue();
-            if (fileAst == null) {
-                continue;
-            }
-            final var matches = editorialSupportService.workspaceSymbols(fileAst, request.query());
-            if (matches.isEmpty()) continue;
-            final var text = fileTable.get(entry.getKey()).observedText();
-            if (text.isEmpty()) continue;
-            final var tokens = declarationTokens(text.orElseThrow(), entry.getKey());
-            for (final var symbol : matches) {
-                toFrontendWorkspaceSymbol(symbol, path, tokens).ifPresent(symbols::add);
-            }
-        }
-        symbols.sort(
-                Comparator.comparing(FrontendWorkspaceSymbol::name, String.CASE_INSENSITIVE_ORDER)
-                        .thenComparing(symbol -> symbol.path().toString())
-                        .thenComparingInt(FrontendWorkspaceSymbol::startOffset));
-        return List.copyOf(symbols);
-    }
-
     static FrontendSymbolKind toFrontendSymbolKind(final PbsEditorialSymbolKind kind) {
         return FrontendSymbolKind.valueOf(kind.name());
-    }
-
-    private Optional<FrontendWorkspaceSymbol> toFrontendWorkspaceSymbol(
-            final PbsEditorialWorkspaceSymbol symbol,
-            final Path path,
-            final ReadOnlyList<PbsToken> tokens) {
-        if (symbol == null || path == null || symbol.span() == null || symbol.span().isNone()) {
-            return Optional.empty();
-        }
-        final var selection =
-                declarationSelection(symbol.name(), symbol.kind(), symbol.span(), tokens);
-        return Optional.of(
-                new FrontendWorkspaceSymbol(
-                        symbol.name(),
-                        toFrontendSymbolKind(symbol.kind()),
-                        symbol.detail(),
-                        symbol.containerName(),
-                        path,
-                        toOffset(selection.getStart()),
-                        toOffset(selection.getEnd())));
     }
 
     private FrontendDocumentSymbol toFrontendDocumentSymbol(

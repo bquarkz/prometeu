@@ -37,10 +37,10 @@ final class CodeHover implements AutoCloseable {
     private EditorHoverPopup popup;
     private AppearanceContext popupAppearance;
     private java.util.function.Consumer<String> documentation = value -> {};
-    private final CodeHoverObservation documentationObservation =
-            new CodeHoverObservation(Platform::runLater);
-    private final CodeHoverObservation popupObservation =
-            new CodeHoverObservation(Platform::runLater);
+    private final CodeSourceObservation documentationObservation =
+            new CodeSourceObservation(Platform::runLater);
+    private final CodeSourceObservation popupObservation =
+            new CodeSourceObservation(Platform::runLater);
     private Runnable documentationInvalidated = () -> {};
 
     void documentation(java.util.function.Consumer<String> callback) {
@@ -208,14 +208,15 @@ final class CodeHover implements AutoCloseable {
                                             documentation.accept(output);
                                             documentationObservation.watch(
                                                     changed ->
-                                                            bridge.observeHover(captured, changed),
+                                                            bridge.observeDependencySources(
+                                                                    captured, changed),
                                                     this::expireDocumentation);
                                         } else {
                                             popup.show(output);
                                             if (popup.isShowing()) {
                                                 popupObservation.watch(
                                                         changed ->
-                                                                bridge.observeHover(
+                                                                bridge.observeDependencySources(
                                                                         captured, changed),
                                                         this::dismiss);
                                             }

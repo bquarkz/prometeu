@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
-class CodeHoverObservationTest {
+class CodeSourceObservationTest {
     @Test
     void closingPopupIgnoresQueuedInvalidationAndKeepsF1Observation() {
         var callbacks = new ArrayDeque<Runnable>();
@@ -16,8 +16,8 @@ class CodeHoverObservationTest {
         var pageInvalidation = new AtomicReference<Runnable>();
         var pageReleased = new AtomicBoolean();
         var pageExpired = new AtomicBoolean();
-        try (var popup = new CodeHoverObservation(callbacks::add);
-                var page = new CodeHoverObservation(callbacks::add)) {
+        try (var popup = new CodeSourceObservation(callbacks::add);
+                var page = new CodeSourceObservation(callbacks::add)) {
             popup.watch(
                     changed -> {
                         popupInvalidation.set(changed);

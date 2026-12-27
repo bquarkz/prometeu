@@ -16,8 +16,8 @@ record CodeConsultationInput(
         boolean manual) {
     Optional<HighlightSnapshot> capture(CodeHighlightContext context, BooleanSupplier cancelled) {
         return revision == null
-                ? context.captureInstalled(request, cancelled)
-                : context.capture(revision, cancelled);
+                ? context.captureConsultation(request, cancelled)
+                : context.captureConsultation(revision, cancelled);
     }
 
     static String normalize(String text) {

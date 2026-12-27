@@ -68,6 +68,8 @@ final class CodeCallHierarchy implements AutoCloseable {
     private int caret;
     private long captureGeneration;
     private Result published;
+    private final CodeSourceObservation sourceObservation =
+            new CodeSourceObservation(Platform::runLater);
     private Dialog<Void> dialog;
     private ComboBox<Row> roots;
     private Label status;
@@ -113,6 +115,7 @@ final class CodeCallHierarchy implements AutoCloseable {
     }
 
     void invalidate() {
+        sourceObservation.close();
         cancelled.set(true);
         input = null;
         published = null;
@@ -345,6 +348,10 @@ final class CodeCallHierarchy implements AutoCloseable {
 
     private void publish(Result result) {
         published = result;
+        var bridge = context;
+        sourceObservation.watch(
+                changed -> bridge.observeDependencySources(result.snapshot(), changed),
+                this::invalidate);
         showStatus(
                 switch (result.status()) {
                     case FAILED -> "failed";

@@ -17,7 +17,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     private final DependencyIndexInventory dependencyIndices;
     private volatile DependencyIndexInventory.Snapshot dependencySnapshot;
     private final ScheduledExecutorService worker;
-    private final ScheduledThreadPoolExecutor hoverObservations =
+    private final ScheduledThreadPoolExecutor dependencyObservations =
             new ScheduledThreadPoolExecutor(
                     1, Thread.ofPlatform().daemon().name("hover-dependency-observation").factory());
     private final AutoCloseable documentObservation;
@@ -71,9 +71,9 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         this.bundled = bundled;
         this.reader = reader;
         this.dependencyIndices = new DependencyIndexInventory(dependencyRoots);
-        hoverObservations.setRemoveOnCancelPolicy(true);
-        hoverObservations.setKeepAliveTime(2, TimeUnit.SECONDS);
-        hoverObservations.allowCoreThreadTimeOut(true);
+        dependencyObservations.setRemoveOnCancelPolicy(true);
+        dependencyObservations.setKeepAliveTime(2, TimeUnit.SECONDS);
+        dependencyObservations.allowCoreThreadTimeOut(true);
         documentObservation = documents.observeHighlightDocuments(this::changed);
         worker =
                 Executors.newSingleThreadScheduledExecutor(r -> {
@@ -560,7 +560,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     @Override
     public Optional<ProjectHighlightView> capture(
             ProjectDocuments.Document target, BooleanSupplier cancelled) {
-        return captureSource(Objects.requireNonNull(target), null, null, false, cancelled);
+        return captureSource(
+                Objects.requireNonNull(target), null, null, CaptureKind.DOCUMENT, cancelled);
     }
 
     @Override
@@ -568,7 +569,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             ProjectSourceReader.Request request, BooleanSupplier cancelled) {
         Objects.requireNonNull(request);
         if (!(request instanceof ProjectSourceReader.InstalledSource)) return Optional.empty();
-        return captureSource(null, request, null, false, cancelled);
+        return captureSource(null, request, null, CaptureKind.DOCUMENT, cancelled);
     }
 
     @Override
@@ -579,13 +580,14 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     @Override
     public Optional<ProjectHighlightView> captureProject(
             Set<ProjectHighlightScope> scopes, BooleanSupplier cancelled) {
-        return captureSource(null, null, Set.copyOf(scopes), false, cancelled);
+        return captureSource(null, null, Set.copyOf(scopes), CaptureKind.DOCUMENT, cancelled);
     }
 
     @Override
     public Optional<ProjectHighlightView> captureHover(
             ProjectDocuments.Document target, BooleanSupplier cancelled) {
-        return captureSource(Objects.requireNonNull(target), null, null, true, cancelled);
+        return captureSource(
+                Objects.requireNonNull(target), null, null, CaptureKind.HOVER, cancelled);
     }
 
     @Override
@@ -594,16 +596,39 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         if (!(request instanceof ProjectSourceReader.InstalledSource)
                 && !(request instanceof ProjectSourceReader.SolutionSource))
             return Optional.empty();
-        return captureSource(null, request, null, true, cancelled);
+        return captureSource(null, request, null, CaptureKind.HOVER, cancelled);
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> captureConsultation(
+            ProjectDocuments.Document target, BooleanSupplier cancelled) {
+        return captureSource(
+                Objects.requireNonNull(target), null, null, CaptureKind.CONSULTATION, cancelled);
+    }
+
+    @Override
+    public Optional<ProjectHighlightView> captureConsultation(
+            ProjectSourceReader.Request request, BooleanSupplier cancelled) {
+        if (!(request instanceof ProjectSourceReader.InstalledSource)
+                && !(request instanceof ProjectSourceReader.SolutionSource))
+            return Optional.empty();
+        return captureSource(null, request, null, CaptureKind.CONSULTATION, cancelled);
+    }
+
+    private enum CaptureKind {
+        DOCUMENT,
+        HOVER,
+        CONSULTATION
     }
 
     private Optional<ProjectHighlightView> captureSource(
             ProjectDocuments.Document target,
             ProjectSourceReader.Request readOnlyTarget,
             Set<ProjectHighlightScope> scopes,
-            boolean hover,
+            CaptureKind kind,
             BooleanSupplier cancelled) {
         boolean projectWide = scopes != null;
+        boolean includeDependencies = kind != CaptureKind.DOCUMENT;
         long version;
         Map<String, ProjectHighlightSource> base;
         Map<String, p.vfs.api.VfsSnapshot> versions;
@@ -690,7 +715,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 Optional.of(document)));
         }
         var ownershipCandidates = new HashSet<ProjectSourceReader.SolutionSource>();
-        if (hover || projectWide && scopes.contains(ProjectHighlightScope.PROJECT)) {
+        if (includeDependencies || projectWide && scopes.contains(ProjectHighlightScope.PROJECT)) {
             for (var source : sources.values()) {
                 if (source.request().orElse(null)
                                 instanceof ProjectSourceReader.SolutionSource request
@@ -711,7 +736,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                                 && excluded.contains(request));
         ProjectSourceReader.DependencySources dependencySources = null;
         var dependencyMembers = new HashSet<ProjectHighlightSource>();
-        if (hover || projectWide && scopes.contains(ProjectHighlightScope.DEPENDENCIES)) {
+        if (includeDependencies
+                || projectWide && scopes.contains(ProjectHighlightScope.DEPENDENCIES)) {
             dependencySources = reader.readDependencies(cancelled);
             for (var entry : dependencySources.sources().entrySet()) {
                 if (cancelled.getAsBoolean()) return Optional.empty();
@@ -791,11 +817,15 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                             target,
                             targetSource,
                             List.copyOf(sources.values()),
-                            projectWide ? List.of() : inventoryResources,
-                            dependencyView.indices(),
+                            projectWide || kind == CaptureKind.CONSULTATION
+                                    ? List.of()
+                                    : inventoryResources,
+                            kind == CaptureKind.CONSULTATION ? List.of() : dependencyView.indices(),
                             dependencyView,
-                            projectWide ? Optional.empty() : projectInputs(versions),
-                            hover
+                            projectWide || kind == CaptureKind.CONSULTATION
+                                    ? Optional.empty()
+                                    : projectInputs(versions),
+                            includeDependencies
                                             && (dependencySources == null
                                                     || !dependencySources.complete()
                                                     || ownedByDependencies.isEmpty())
@@ -975,7 +1005,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
     }
 
     @Override
-    public AutoCloseable observeHover(ProjectHighlightView view, Runnable invalidated) {
+    public AutoCloseable observeDependencySources(ProjectHighlightView view, Runnable invalidated) {
         if (closed
                 || !(view instanceof ProjectHighlightCapturedView captured)
                 || captured.owner() != this
@@ -1002,7 +1032,8 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                         invalidated.run();
                 };
         try {
-            var task = hoverObservations.scheduleWithFixedDelay(validate, 0, 2, TimeUnit.SECONDS);
+            var task =
+                    dependencyObservations.scheduleWithFixedDelay(validate, 0, 2, TimeUnit.SECONDS);
             return () -> {
                 stopped.set(true);
                 task.cancel(true);
@@ -1171,7 +1202,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
             inventoryGeneration++;
         }
         worker.shutdownNow();
-        hoverObservations.shutdownNow();
+        dependencyObservations.shutdownNow();
         dependencyIndices.close();
         closeListeners.forEach(listener -> {
             try {

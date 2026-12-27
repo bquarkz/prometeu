@@ -113,11 +113,6 @@ public final class PbsEditorialSupportService {
         return PbsAstDocumentSymbols.list(ast, check);
     }
 
-    public List<PbsEditorialWorkspaceSymbol> workspaceSymbols(
-            final PbsAst.File ast, final String query) {
-        return PbsAstWorkspaceSymbols.list(ast, query);
-    }
-
     public List<PbsEditorialLocation> definition(
             final String sourceText,
             final PbsAst.File ast,

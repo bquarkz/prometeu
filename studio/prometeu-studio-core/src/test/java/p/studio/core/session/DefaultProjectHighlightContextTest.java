@@ -217,7 +217,7 @@ final class DefaultProjectHighlightContextTest {
             assertTrue(context.captureHover(library, () -> true).isEmpty());
             var dependencyChanged = new CountDownLatch(1);
             try (var observation =
-                    context.observeHover(externalHover, dependencyChanged::countDown)) {
+                    context.observeDependencySources(externalHover, dependencyChanged::countDown)) {
                 dependencyText.set("fn revised() {}");
                 assertTrue(dependencyChanged.await(5, TimeUnit.SECONDS));
                 assertFalse(context.isCurrentOnDisk(externalHover, () -> false));
