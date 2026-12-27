@@ -15,23 +15,31 @@ public final class PbsQuickFixCollector {
     private PbsQuickFixCollector() {}
 
     public static List<PbsQuickFix> collect(final PbsAst.File ast, final boolean interfaceModule) {
+        return collect(ast, interfaceModule, () -> {});
+    }
+
+    public static List<PbsQuickFix> collect(
+            final PbsAst.File ast, final boolean interfaceModule, final Runnable check) {
         if (ast == null) {
             return List.of();
         }
         final ArrayList<PbsQuickFix> repairs = new ArrayList<>();
         for (final PbsAst.TopDecl topDecl : ast.topDecls()) {
+            check.run();
             switch (topDecl) {
                 case PbsAst.FunctionDecl functionDecl ->
                         duplicateDoc(functionDecl.attributes(), repairs);
                 case PbsAst.StructDecl structDecl -> {
                     duplicateDoc(structDecl.attributes(), repairs);
                     for (final PbsAst.FunctionDecl method : structDecl.methods()) {
+                        check.run();
                         duplicateDoc(method.attributes(), repairs);
                     }
                 }
                 case PbsAst.ServiceDecl serviceDecl -> {
                     duplicateDoc(serviceDecl.attributes(), repairs);
                     for (final PbsAst.FunctionDecl method : serviceDecl.methods()) {
+                        check.run();
                         duplicateDoc(method.attributes(), repairs);
                     }
                 }
@@ -39,6 +47,7 @@ public final class PbsQuickFixCollector {
                     duplicateDoc(contractDecl.attributes(), repairs);
                     if (interfaceModule) {
                         for (final PbsAst.FunctionSignature signature : contractDecl.signatures()) {
+                            check.run();
                             duplicateDoc(signature.attributes(), repairs);
                         }
                     }
@@ -47,6 +56,7 @@ public final class PbsQuickFixCollector {
                     duplicateDoc(hostDecl.attributes(), repairs);
                     if (interfaceModule) {
                         for (final PbsAst.FunctionSignature signature : hostDecl.signatures()) {
+                            check.run();
                             collectHostSignature(signature, repairs);
                         }
                     }
@@ -57,6 +67,7 @@ public final class PbsQuickFixCollector {
                         duplicateNamed(builtinTypeDecl.attributes(), "BuiltinType", repairs);
                         for (final PbsAst.FunctionSignature signature :
                                 builtinTypeDecl.signatures()) {
+                            check.run();
                             duplicateDoc(signature.attributes(), repairs);
                             duplicateNamed(signature.attributes(), "IntrinsicCall", repairs);
                         }

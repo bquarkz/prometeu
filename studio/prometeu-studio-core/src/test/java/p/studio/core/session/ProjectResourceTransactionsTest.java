@@ -12,7 +12,9 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.ProjectSourceReader;
@@ -36,6 +38,114 @@ final class ProjectResourceTransactionsTest {
     @Test
     void failedPublicationDoesNotChangeOpenDraft() throws Exception {
         runTransaction(false, true);
+    }
+
+    @Test
+    void appliesReviewedCorrectionOnlyToTheCurrentAuthorizedBuffer() throws Exception {
+        var root = Files.createDirectory(temporary.toRealPath().resolve("quick-fix-project"));
+        var storage =
+                Files.createDirectory(
+                        temporary.toRealPath().resolve("quick-fix-private"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        var path = root.resolve("main.pbs");
+        Files.writeString(path, "value\n");
+        Files.writeString(root.resolve("other.pbs"), "other\n");
+        try (var owned = ProjectDocumentSessionFactory.open(root, storage, "pbs", Map.of(), null)) {
+            var local = new ProjectSourceFileReader(root);
+            ProjectSourceReader reader =
+                    (request, cancelled) ->
+                            local.read(
+                                    ((ProjectSourceReader.FileEntry) request).relativePath(),
+                                    "pbs",
+                                    cancelled);
+            var adapter = owned.adapter(() -> () -> {}, null, reader);
+            assertTrue(adapter.supportsWorkspaceEdits());
+            var control = new AtomicInteger(1);
+            adapter.configureControlGeneration(control::get);
+            var request = new ProjectSourceReader.FileEntry("main.pbs");
+            var snapshot = (ProjectSourceReader.Snapshot) reader.read(request, () -> false);
+            var editor =
+                    adapter.open(
+                            assertInstanceOf(
+                                    ProjectDocuments.Prepared.class,
+                                    adapter.prepare(request, snapshot, () -> false)));
+            editor.replace(editor.snapshot().revision(), 5, 5, " draft");
+            var otherRequest = new ProjectSourceReader.FileEntry("other.pbs");
+            var other =
+                    adapter.open(
+                            assertInstanceOf(
+                                    ProjectDocuments.Prepared.class,
+                                    adapter.prepare(
+                                            otherRequest,
+                                            (ProjectSourceReader.Snapshot)
+                                                    reader.read(otherRequest, () -> false),
+                                            () -> false)));
+            other.replace(other.snapshot().revision(), 5, 5, " draft");
+            var otherBefore = other.snapshot();
+            var validDiagnostic = new AtomicBoolean(true);
+            var correction = new ProjectDocuments.WorkspaceTextEdit(0, 5, "corrected");
+            Supplier<ProjectDocuments.WorkspaceEditPreview> prepare =
+                    () -> {
+                        var target = editor.snapshot();
+                        var edit =
+                                new ProjectDocuments.WorkspaceFileEdit(
+                                        target.path(), target.text(), List.of(correction));
+                        return assertInstanceOf(
+                                ProjectDocuments.WorkspaceEditPreview.class,
+                                adapter.prepareSingleDocumentWorkspaceEdit(
+                                        target,
+                                        edit,
+                                        ignored -> validDiagnostic.get(),
+                                        () -> false));
+                    };
+            var before = editor.snapshot();
+            var expiredDiagnostic = prepare.get();
+            validDiagnostic.set(false);
+            assertEquals(
+                    ProjectDocuments.WorkspaceEditStatus.STALE,
+                    adapter.applyWorkspaceEdit(expiredDiagnostic, () -> false).status());
+            validDiagnostic.set(true);
+            var expiredAuthority = prepare.get();
+            control.incrementAndGet();
+            assertEquals(
+                    ProjectDocuments.WorkspaceEditStatus.STALE,
+                    adapter.applyWorkspaceEdit(expiredAuthority, () -> false).status());
+            assertEquals(
+                    ProjectDocuments.WorkspaceEditStatus.CANCELLED,
+                    adapter.applyWorkspaceEdit(prepare.get(), () -> true).status());
+            assertEquals(before, editor.snapshot());
+
+            var expiredRevision = prepare.get();
+            editor.replace(before.revision(), 11, 11, " edit");
+            var updated = editor.snapshot();
+            assertEquals(
+                    ProjectDocuments.WorkspaceEditStatus.STALE,
+                    adapter.applyWorkspaceEdit(expiredRevision, () -> false).status());
+            assertEquals(updated, editor.snapshot());
+            assertInstanceOf(
+                    ProjectDocuments.WorkspaceEditProblem.class,
+                    adapter.prepareSingleDocumentWorkspaceEdit(
+                            before,
+                            new ProjectDocuments.WorkspaceFileEdit(
+                                    before.path(), before.text(), List.of(correction)),
+                            ignored -> true,
+                            () -> false));
+            var current = prepare.get();
+            var result = adapter.applyWorkspaceEdit(current, () -> false);
+            assertEquals(ProjectDocuments.WorkspaceEditStatus.APPLIED, result.status());
+            var applied = result.files().getFirst();
+            assertSame(editor, applied.editor());
+            assertEquals(updated, applied.before());
+            assertEquals("corrected draft edit\n", applied.after().text());
+            assertEquals(applied.after(), editor.snapshot());
+            assertEquals(otherBefore, other.snapshot());
+            assertEquals("value\n", Files.readString(path));
+            assertTrue(owned.recovery().fileIntents().isEmpty());
+            assertEquals(
+                    ProjectDocuments.WorkspaceEditStatus.STALE,
+                    adapter.applyWorkspaceEdit(current, () -> false).status());
+        }
     }
 
     @Test

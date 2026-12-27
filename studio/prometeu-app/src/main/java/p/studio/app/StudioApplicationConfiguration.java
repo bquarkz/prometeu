@@ -511,7 +511,8 @@ public class StudioApplicationConfiguration {
                                         provider.structuralSelectionProvider(),
                                         provider.documentLinksProvider(),
                                         provider.callHierarchyProvider(),
-                                        provider.projectSymbolsProvider()))
+                                        provider.projectSymbolsProvider(),
+                                        provider.quickFixProvider()))
                         .toList());
     }
 

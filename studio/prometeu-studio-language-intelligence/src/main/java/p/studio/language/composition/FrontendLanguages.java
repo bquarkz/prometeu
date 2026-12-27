@@ -13,6 +13,7 @@ import p.studio.compiler.services.FrontendHighlightProvider;
 import p.studio.compiler.services.FrontendHoverProvider;
 import p.studio.compiler.services.FrontendLexicalScanner;
 import p.studio.compiler.services.FrontendProjectSymbolsProvider;
+import p.studio.compiler.services.FrontendQuickFixProvider;
 import p.studio.compiler.services.FrontendRenameProvider;
 import p.studio.compiler.services.FrontendSignatureHelpProvider;
 import p.studio.compiler.services.FrontendStructuralSelectionProvider;
@@ -364,6 +365,48 @@ public final class FrontendLanguages {
             Optional<FrontendDocumentLinksProvider> documentLinks,
             Optional<FrontendCallHierarchyProvider> callHierarchy,
             Optional<FrontendProjectSymbolsProvider> projectSymbols) {
+        return provider(
+                id,
+                scanner,
+                highlighter,
+                presentation,
+                diagnostics,
+                runner,
+                declarations,
+                completions,
+                references,
+                rename,
+                hover,
+                signatureHelp,
+                symbols,
+                folding,
+                selection,
+                documentLinks,
+                callHierarchy,
+                projectSymbols,
+                Optional.empty());
+    }
+
+    public static LanguageProvider provider(
+            String id,
+            Optional<FrontendLexicalScanner> scanner,
+            Optional<FrontendHighlightProvider> highlighter,
+            FrontendSemanticPresentationSpec presentation,
+            Optional<FrontendDiagnosticProvider> diagnostics,
+            FrontendDiagnosticRunner runner,
+            Optional<FrontendDeclarationProvider> declarations,
+            Optional<FrontendCompletionProvider> completions,
+            Optional<FrontendUsagesProvider> references,
+            Optional<FrontendRenameProvider> rename,
+            Optional<FrontendHoverProvider> hover,
+            Optional<FrontendSignatureHelpProvider> signatureHelp,
+            Optional<FrontendDocumentSymbolsProvider> symbols,
+            Optional<FrontendFoldingProvider> folding,
+            Optional<FrontendStructuralSelectionProvider> selection,
+            Optional<FrontendDocumentLinksProvider> documentLinks,
+            Optional<FrontendCallHierarchyProvider> callHierarchy,
+            Optional<FrontendProjectSymbolsProvider> projectSymbols,
+            Optional<FrontendQuickFixProvider> quickFixes) {
         return new FrontendLanguageProvider(
                         id,
                         scanner,
@@ -381,6 +424,7 @@ public final class FrontendLanguages {
                 .withStructuralSelection(selection)
                 .withDocumentLinks(documentLinks)
                 .withCallHierarchy(callHierarchy)
-                .withProjectSymbols(projectSymbols);
+                .withProjectSymbols(projectSymbols)
+                .withQuickFixes(quickFixes);
     }
 }

@@ -154,7 +154,7 @@ final class PbsFrontendDiagnosticProvider implements FrontendDiagnosticProvider 
         return Optional.of(new FrontendDiagnosticLocation(document.path(), start, end));
     }
 
-    private static HashMap<Long, Integer> offsets(FrontendSourceDocument document, Runnable check) {
+    static HashMap<Long, Integer> offsets(FrontendSourceDocument document, Runnable check) {
         var offsets = new HashMap<Long, Integer>();
         long bytes = 0;
         var text = document.text();

@@ -86,6 +86,8 @@ import p.studio.api.session.SemanticRenameHistoryAction;
 import p.studio.api.session.SemanticRenameIdentification;
 import p.studio.api.session.SemanticRenameStatus;
 import p.studio.api.session.ViewPresentation;
+import p.studio.language.api.QuickFix;
+import p.studio.language.api.QuickFixResult;
 import p.studio.language.api.StructureDocument;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 
@@ -168,6 +170,7 @@ final class CodeDocuments extends BorderPane {
         signatureHelp.catalog(catalog);
         foldingAnalysis.catalog(catalog);
         structuralSelection.catalog(catalog);
+        refreshFormat();
     }
 
     private final CodeCompletion completion;
@@ -377,6 +380,9 @@ final class CodeDocuments extends BorderPane {
         this.notice = notice;
         recognition = new CodeLanguagePresentation(appearance, this::scheduleTabLayout);
         recognition.onLayoutChanged(this::refreshFormat);
+        problems()
+                .configureQuickFix(
+                        this::canQuickFix, this::quickFixFromProblems, this::refreshFormat);
         completion = new CodeCompletion(appearance);
         hover = new CodeHover(appearance);
         signatureHelp = new CodeSignatureHelp(appearance);
@@ -1791,6 +1797,18 @@ final class CodeDocuments extends BorderPane {
     }
 
     private void refreshFormat() {
+        var request = workspaceEditRequest;
+        if (!applyingWorkspaceEdit
+                && request != null
+                && request.kind == WorkspaceEditKind.QUICK_FIX
+                && !request.current()) {
+            endWorkspaceEdit(request, request.message("stale"));
+            if (workspaceEditDialog != null) {
+                workspaceEditDialog.setResult(null);
+                workspaceEditDialog.close();
+            }
+        }
+        problems().updateQuickFix();
         var editor = activeEditor();
         canRename.set(
                 workspaceEditRequest == null
@@ -1844,7 +1862,8 @@ final class CodeDocuments extends BorderPane {
     }
 
     private enum WorkspaceEditKind {
-        RENAME("code.rename.", "code-rename");
+        RENAME("code.rename.", "code-rename"),
+        QUICK_FIX("code.quickFix.", "code-quick-fix");
 
         final String messages;
         final String controlId;
@@ -1865,6 +1884,10 @@ final class CodeDocuments extends BorderPane {
         ProjectSemanticRename renameService;
         SemanticRenameCandidate renameCandidate;
         Boolean historyRedo;
+        CodeLanguagePresentation.QuickFixPublication quickFixPublication;
+        List<CodeProblems.Problem> quickFixProblems = List.of();
+        boolean quickFixFromProblems;
+        String quickFixTitle;
 
         WorkspaceEditRequest(WorkspaceEditKind kind, Editor editor) {
             this.kind = kind;
@@ -1890,6 +1913,7 @@ final class CodeDocuments extends BorderPane {
                     && workspaceEditAvailable(editor)
                     && (kind != WorkspaceEditKind.RENAME
                             || workspaceDocuments.semanticRename().orElse(null) == renameService)
+                    && (kind != WorkspaceEditKind.QUICK_FIX || currentQuickFix(this))
                     && revision.equals(editor.binding.snapshot())
                     && revision.text().equals(editor.area.getText())
                     && anchor == editor.area.getAnchor()
@@ -1903,6 +1927,182 @@ final class CodeDocuments extends BorderPane {
         refreshFormat();
         navigation.cancel();
         completion.dismiss(request.editor.editorTarget);
+    }
+
+    private boolean canQuickFix(CodeProblems.Problem problem) {
+        var editor = activeEditor();
+        return problem != null
+                && workspaceEditRequest == null
+                && workspaceEditAvailable(editor)
+                && !editor.composing
+                && problem.metadata() != null
+                && problem.metadata().location().isPresent()
+                && problem.revision() != null
+                && problem.revision().equals(editor.documentBinding.state())
+                && recognition.quickFixPublication(editor.languageEditor) != null;
+    }
+
+    private boolean currentQuickFix(WorkspaceEditRequest request) {
+        var current = recognition.quickFixPublication(request.editor.languageEditor);
+        return !request.editor.composing
+                && current != null
+                && current.snapshot() == request.quickFixPublication.snapshot()
+                && current.bridge() == request.quickFixPublication.bridge()
+                && current.catalogVersion() == request.quickFixPublication.catalogVersion()
+                && request.quickFixProblems.stream().allMatch(problems()::contains)
+                && (!request.quickFixFromProblems
+                        || problems().selectedProblem() == request.quickFixProblems.getFirst());
+    }
+
+    private void quickFixFromProblems(CodeProblems.Problem problem) {
+        if (canQuickFix(problem)) requestQuickFix(List.of(problem), true);
+    }
+
+    private void quickFixAtCaret(Editor editor) {
+        var targets =
+                problems().atCaret(editor.area.getCaretPosition()).stream()
+                        .filter(this::canQuickFix)
+                        .toList();
+        if (targets.isEmpty()) {
+            navigationNotice("code.quickFix.noDiagnostic");
+            return;
+        }
+        requestQuickFix(targets, false);
+    }
+
+    private void requestQuickFix(List<CodeProblems.Problem> targets, boolean fromProblems) {
+        var editor = activeEditor();
+        var request = new WorkspaceEditRequest(WorkspaceEditKind.QUICK_FIX, editor);
+        var publication = recognition.quickFixPublication(editor.languageEditor);
+        if (publication == null) return;
+        request.quickFixPublication = publication;
+        request.quickFixProblems = targets;
+        request.quickFixFromProblems = fromProblems;
+        var diagnostics = targets.stream().map(CodeProblems.Problem::metadata).distinct().toList();
+        beginWorkspaceEdit(request);
+        workspaceEditNotice(request, request.message("pending"));
+        try {
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    publication.isCurrentOnDisk(request.cancelled::get)
+                                            ? publication
+                                                    .language()
+                                                    .resolve(
+                                                            publication.snapshot().document(),
+                                                            diagnostics,
+                                                            request.cancelled::get)
+                                            : null,
+                            languageExecutor)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                if (!request.current()) {
+                                    endWorkspaceEdit(request, request.message("stale"));
+                                    return;
+                                }
+                                if (failure != null
+                                        || result != null
+                                                && result.status()
+                                                        == QuickFixResult.Status.FAILED) {
+                                    endWorkspaceEdit(request, request.message("failed"));
+                                    return;
+                                }
+                                if (result == null
+                                        || result.status() != QuickFixResult.Status.COMPLETE) {
+                                    endWorkspaceEdit(request, request.message("unavailable"));
+                                    return;
+                                }
+                                var fixes =
+                                        result.fixes().stream()
+                                                .filter(fix ->
+                                                        CodeQuickFixes.valid(
+                                                                request.revision.text(),
+                                                                diagnostics,
+                                                                fix))
+                                                .distinct()
+                                                .toList();
+                                if (fixes.isEmpty())
+                                    endWorkspaceEdit(request, request.message("empty"));
+                                else if (fixes.size() == 1)
+                                    proposeQuickFix(request, fixes.getFirst());
+                                else chooseQuickFix(request, fixes);
+                            }));
+        } catch (RuntimeException failure) {
+            endWorkspaceEdit(request, request.message("unavailable"));
+        }
+    }
+
+    private void chooseQuickFix(WorkspaceEditRequest request, List<QuickFix> fixes) {
+        var dialog = new Dialog<QuickFix>();
+        dialog.initModality(Modality.NONE);
+        dialog.setTitle(appearance.text(request.message("command")));
+        var pane = dialog.getDialogPane();
+        pane.setId("code-quick-fix-choice-dialog");
+        var choices = new javafx.scene.control.ListView<QuickFix>();
+        choices.getItems().setAll(fixes);
+        choices.setCellFactory(view ->
+                new javafx.scene.control.ListCell<>() {
+                    @Override
+                    protected void updateItem(QuickFix fix, boolean empty) {
+                        super.updateItem(fix, empty);
+                        setText(
+                                empty || fix == null
+                                        ? null
+                                        : appearance.rawText(fix.title()).orElse(fix.title()));
+                    }
+                });
+        choices.getSelectionModel().selectFirst();
+        var review = new ButtonType(appearance.text("code.rename.review"), ButtonData.OK_DONE);
+        pane.setContent(choices);
+        pane.getButtonTypes().setAll(review, ButtonType.CANCEL);
+        dialog.setResultConverter(
+                button -> button == review ? choices.getSelectionModel().getSelectedItem() : null);
+        configureWorkspaceEditDialog(
+                request,
+                dialog,
+                () -> {
+                    var fix = dialog.getResult();
+                    if (fix == null) endWorkspaceEdit(request, null);
+                    else proposeQuickFix(request, fix);
+                });
+    }
+
+    private void proposeQuickFix(WorkspaceEditRequest request, QuickFix fix) {
+        if (!request.current()) {
+            endWorkspaceEdit(request, request.message("stale"));
+            return;
+        }
+        var documents = workspaceDocuments;
+        request.quickFixTitle = appearance.rawText(fix.title()).orElse(fix.title());
+        var edit =
+                new ProjectDocuments.WorkspaceFileEdit(
+                        request.editor.document.path(),
+                        request.revision.text(),
+                        List.of(
+                                new ProjectDocuments.WorkspaceTextEdit(
+                                        fix.startUtf16(), fix.endUtf16(), fix.replacement())));
+        try {
+            CompletableFuture.supplyAsync(
+                            () ->
+                                    documents.prepareSingleDocumentWorkspaceEdit(
+                                            request.revision,
+                                            edit,
+                                            request.quickFixPublication::isCurrentOnDisk,
+                                            request.cancelled::get),
+                            languageExecutor)
+                    .whenComplete((prepared, failure) ->
+                            Platform.runLater(() -> {
+                                if (!request.current())
+                                    endWorkspaceEdit(request, request.message("stale"));
+                                else if (failure != null)
+                                    endWorkspaceEdit(request, request.message("failed"));
+                                else if (prepared
+                                        instanceof ProjectDocuments.WorkspaceEditPreview preview)
+                                    showWorkspaceEditPreview(request, preview);
+                                else endWorkspaceEdit(request, request.message("unavailable"));
+                            }));
+        } catch (RuntimeException failure) {
+            endWorkspaceEdit(request, request.message("unavailable"));
+        }
     }
 
     private boolean semanticHistory(Editor editor, boolean redo) {
@@ -2171,8 +2371,10 @@ final class CodeDocuments extends BorderPane {
         var pane = dialog.getDialogPane();
         pane.setId(request.kind.controlId + "-preview-dialog");
         int changes = preview.files().stream().mapToInt(file -> file.edits().size()).sum();
+        String summary =
+                appearance.text("code.workspaceEdit.summary", preview.files().size(), changes);
         pane.setHeaderText(
-                appearance.text("code.workspaceEdit.summary", preview.files().size(), changes));
+                request.quickFixTitle == null ? summary : request.quickFixTitle + "\n" + summary);
         pane.setContent(
                 new CodeWorkspaceEditPreview(appearance, request.kind.controlId, preview.files()));
         var apply = new ButtonType(appearance.text(request.message("apply")), ButtonData.OK_DONE);
@@ -2402,7 +2604,7 @@ final class CodeDocuments extends BorderPane {
     }
 
     private void workspaceEditNotice(WorkspaceEditRequest request, String key) {
-        if (key != null) {
+        if (key != null || request.kind == WorkspaceEditKind.QUICK_FIX) {
             navigationNotice(key);
         }
     }
@@ -3697,7 +3899,16 @@ final class CodeDocuments extends BorderPane {
                             if (!event.isKeyboardTrigger()) area.moveTo(targetOffset);
                             renameActive();
                         });
-                        new ContextMenu(item, rename)
+                        var fix = new MenuItem(appearance.text("code.quickFix.command"));
+                        fix.setId("code-quick-fix-context");
+                        fix.setDisable(
+                                problems().atCaret(targetOffset).stream()
+                                        .noneMatch(CodeDocuments.this::canQuickFix));
+                        fix.setOnAction(action -> {
+                            if (!event.isKeyboardTrigger()) area.moveTo(targetOffset);
+                            quickFixAtCaret(this);
+                        });
+                        new ContextMenu(item, rename, fix)
                                 .show(area, event.getScreenX(), event.getScreenY());
                         event.consume();
                     });
@@ -3740,6 +3951,16 @@ final class CodeDocuments extends BorderPane {
                     KeyEvent.KEY_PRESSED,
                     event -> {
                         if (event.isConsumed()) return;
+                        var edit = workspaceEditRequest;
+                        if (event.getCode() == KeyCode.ESCAPE
+                                && edit != null
+                                && edit.kind == WorkspaceEditKind.QUICK_FIX
+                                && !applyingWorkspaceEdit) {
+                            endWorkspaceEdit(edit, null);
+                            if (workspaceEditDialog != null) workspaceEditDialog.close();
+                            event.consume();
+                            return;
+                        }
                         if (event.isShortcutDown()
                                 && !event.isAltDown()
                                 && (event.getCode() == KeyCode.Z || event.getCode() == KeyCode.Y)
@@ -3759,6 +3980,14 @@ final class CodeDocuments extends BorderPane {
                             var point =
                                     area.offsetToPosition(area.getCaretPosition(), Bias.Forward);
                             findReferences(new Position(point.getMajor(), point.getMinor()));
+                            event.consume();
+                        } else if (event.getCode() == KeyCode.ENTER
+                                && event.isAltDown()
+                                && !event.isControlDown()
+                                && !event.isMetaDown()
+                                && !event.isShiftDown()
+                                && activeEditor() == this) {
+                            quickFixAtCaret(this);
                             event.consume();
                         } else if (RENAME_SYMBOL.match(event) && activeEditor() == this) {
                             renameActive();

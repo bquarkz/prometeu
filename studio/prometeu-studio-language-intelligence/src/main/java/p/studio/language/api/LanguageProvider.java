@@ -44,6 +44,10 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    default Optional<QuickFixLanguage> quickFixes() {
+        return Optional.empty();
+    }
+
     default Optional<ProjectSymbolsLanguage> projectSymbols() {
         return Optional.empty();
     }

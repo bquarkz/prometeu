@@ -384,11 +384,39 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     }
 
     @Override
+    public boolean supportsWorkspaceEdits() {
+        return resourceTransactions != null;
+    }
+
+    @Override
     public WorkspaceEditPreparation prepareWorkspaceEdit(
             WorkspaceEdit edit, BooleanSupplier cancelled) {
         return resourceTransactions == null
                 ? new WorkspaceEditProblem("Resource transactions are unavailable")
                 : resourceTransactions.prepare(edit, cancelled);
+    }
+
+    @Override
+    public WorkspaceEditPreparation prepareSingleDocumentWorkspaceEdit(
+            Document target,
+            WorkspaceFileEdit edit,
+            WorkspaceEditValidation validation,
+            BooleanSupplier cancelled) {
+        var current = languageDocuments();
+        if (!edit.path().equals(target.path())
+                || !edit.text().equals(target.text())
+                || !current.contains(target))
+            return new WorkspaceEditProblem("The editor document changed");
+        return prepareWorkspaceEdit(
+                new WorkspaceEdit(current, java.util.List.of(edit), validation), cancelled);
+    }
+
+    @Override
+    public WorkspaceEditResult applyWorkspaceEdit(
+            WorkspaceEditPreview preview, BooleanSupplier cancelled) {
+        return resourceTransactions == null
+                ? ProjectDocuments.super.applyWorkspaceEdit(preview, cancelled)
+                : resourceTransactions.publishOpenEdit(preview, cancelled);
     }
 
     ProjectRenamePublication publishSemanticRename(

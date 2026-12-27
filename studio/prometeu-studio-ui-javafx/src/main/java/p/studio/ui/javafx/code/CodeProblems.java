@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -46,6 +48,9 @@ final class CodeProblems extends BorderPane {
     private final ListView<Problem> list = new ListView<>();
     private final Label heading = new Label();
     private final Label context = new Label();
+    private final Button quickFix = new Button();
+    private Predicate<Problem> canQuickFix = ignored -> false;
+    private Runnable quickFixContextChanged = () -> {};
     private final Label status = new Label();
     private final Tooltip contextHint = new Tooltip();
     private final ReadOnlyIntegerWrapper count = new ReadOnlyIntegerWrapper(-1);
@@ -64,7 +69,9 @@ final class CodeProblems extends BorderPane {
         context.setTooltip(contextHint);
         status.setId("code-problems-status");
         status.setWrapText(true);
-        var title = new VBox(heading, context);
+        quickFix.setId("code-problems-quick-fix");
+        quickFix.setDisable(true);
+        var title = new VBox(new HBox(8, heading, quickFix), context);
         title.getStyleClass().add("code-navigation-header");
         setTop(title);
         list.setId("code-problems-list");
@@ -86,8 +93,49 @@ final class CodeProblems extends BorderPane {
         return count.getReadOnlyProperty();
     }
 
+    void configureQuickFix(
+            Predicate<Problem> available, Consumer<Problem> invoke, Runnable contextChanged) {
+        canQuickFix = available;
+        quickFixContextChanged = contextChanged;
+        quickFix.setOnAction(event -> {
+            var selected = selectedProblem();
+            if (canQuickFix.test(selected)) invoke.accept(selected);
+        });
+        list.getSelectionModel()
+                .selectedItemProperty()
+                .addListener((obs, previous, current) -> {
+                    updateQuickFix();
+                    quickFixContextChanged.run();
+                });
+        updateQuickFix();
+    }
+
+    Problem selectedProblem() {
+        return list.getSelectionModel().getSelectedItem();
+    }
+
+    boolean hasCurrentDiagnostics() {
+        return hasCurrentDiagnostics(state);
+    }
+
+    List<Problem> atCaret(int caret) {
+        return list.getItems().stream()
+                .filter(problem ->
+                        problem.start() >= 0
+                                && caret >= problem.start()
+                                && (caret < problem.end()
+                                        || problem.start() == problem.end()
+                                                && caret == problem.start()))
+                .toList();
+    }
+
+    void updateQuickFix() {
+        quickFix.setDisable(!canQuickFix.test(selectedProblem()) || list.isDisabled());
+    }
+
     void setWorkspaceEditApplying(boolean applying) {
         list.setDisable(applying);
+        updateQuickFix();
     }
 
     static State pendingForDocument(boolean available) {
@@ -120,6 +168,7 @@ final class CodeProblems extends BorderPane {
         if (!list.getItems().equals(problems)) publish(problems);
         count.set(state == State.AVAILABLE ? problems.size() : -1);
         refresh();
+        quickFixContextChanged.run();
     }
 
     private void publish(List<Problem> problems) {
@@ -139,6 +188,8 @@ final class CodeProblems extends BorderPane {
 
     private void refresh() {
         heading.setText(appearance.text("code.dock.debug.problems"));
+        quickFix.setText(appearance.text("code.quickFix.command"));
+        updateQuickFix();
         list.setAccessibleText(heading.getText());
         var scope = appearance.text("code.problems.scope");
         var stateText =

@@ -138,6 +138,18 @@ public interface ProjectDocuments {
         return new WorkspaceEditProblem("Workspace edits are unavailable");
     }
 
+    /**
+     * Prepares one open buffer edit on a worker against the supplied target revision. The session
+     * captures the other documents needed to validate publication.
+     */
+    default WorkspaceEditPreparation prepareSingleDocumentWorkspaceEdit(
+            Document target,
+            WorkspaceFileEdit edit,
+            WorkspaceEditValidation validation,
+            BooleanSupplier cancelled) {
+        return new WorkspaceEditProblem("Workspace edits are unavailable");
+    }
+
     /** Applies all replacements as one document transaction on a worker. */
     default WorkspaceEditResult applyWorkspaceEdit(
             WorkspaceEditPreview preview, BooleanSupplier cancelled) {

@@ -108,6 +108,10 @@ public interface FrontendProvider {
         return Optional.empty();
     }
 
+    default Optional<FrontendQuickFixProvider> quickFixProvider() {
+        return Optional.empty();
+    }
+
     default Optional<FrontendProjectSymbolsProvider> projectSymbolsProvider() {
         return Optional.empty();
     }

@@ -70,6 +70,7 @@ import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalDocument;
 import p.studio.language.api.LexicalLanguage;
 import p.studio.language.api.LexicalSegment;
+import p.studio.language.api.QuickFixLanguage;
 import p.studio.language.api.ReferenceStatus;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.Theme;
@@ -563,6 +564,32 @@ final class CodeLanguagePresentation {
     static boolean acceptDiagnosticPublication(
             boolean generationCurrent, boolean hasCapture, boolean captureCurrent) {
         return generationCurrent && (!hasCapture || captureCurrent);
+    }
+
+    record QuickFixPublication(
+            HighlightSnapshot snapshot,
+            CodeHighlightContext bridge,
+            QuickFixLanguage language,
+            long catalogVersion) {
+        boolean isCurrentOnDisk(BooleanSupplier cancelled) {
+            return bridge.isCurrentOnDisk(snapshot, cancelled);
+        }
+    }
+
+    QuickFixPublication quickFixPublication(Editor target) {
+        if (target == null
+                || target != editor
+                || closed
+                || highlightContext == null
+                || target.modernSnapshot == null
+                || !problems.hasCurrentDiagnostics()
+                || !highlightContext.isCurrent(target.modernSnapshot)) return null;
+        return catalog.find(languageId(target))
+                .flatMap(LanguageProvider::quickFixes)
+                .map(language ->
+                        new QuickFixPublication(
+                                target.modernSnapshot, highlightContext, language, catalogVersion))
+                .orElse(null);
     }
 
     private boolean revalidateModern(Editor target) {

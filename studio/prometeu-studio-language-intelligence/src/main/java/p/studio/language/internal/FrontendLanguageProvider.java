@@ -168,6 +168,19 @@ public final class FrontendLanguageProvider implements LanguageProvider {
         return signatureHelp.map(FrontendSignatureHelpLanguage::new);
     }
 
+    private Optional<p.studio.language.api.QuickFixLanguage> quickFixes = Optional.empty();
+
+    public FrontendLanguageProvider withQuickFixes(
+            Optional<p.studio.compiler.services.FrontendQuickFixProvider> provider) {
+        quickFixes = provider.map(FrontendQuickFixLanguage::new);
+        return this;
+    }
+
+    @Override
+    public Optional<p.studio.language.api.QuickFixLanguage> quickFixes() {
+        return quickFixes;
+    }
+
     private Optional<p.studio.language.api.ProjectSymbolsLanguage> projectSymbols =
             Optional.empty();
 

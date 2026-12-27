@@ -129,6 +129,11 @@ public final class PbsFrontendProvider implements FrontendProvider {
     }
 
     @Override
+    public Optional<p.studio.compiler.services.FrontendQuickFixProvider> quickFixProvider() {
+        return Optional.of(new PbsFrontendQuickFixProvider());
+    }
+
+    @Override
     public Optional<p.studio.compiler.services.FrontendProjectSymbolsProvider>
             projectSymbolsProvider() {
         return Optional.of(new PbsFrontendProjectSymbolsProvider());

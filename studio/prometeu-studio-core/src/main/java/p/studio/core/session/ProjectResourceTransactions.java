@@ -322,6 +322,26 @@ final class ProjectResourceTransactions {
 
     ProjectRenamePublication publishRename(
             ProjectDocuments.WorkspaceEditPreview preview, BooleanSupplier cancelled) {
+        return publishBufferEdit(preview, cancelled, true);
+    }
+
+    ProjectDocuments.WorkspaceEditResult publishOpenEdit(
+            ProjectDocuments.WorkspaceEditPreview preview, BooleanSupplier cancelled) {
+        if (!(preview instanceof ProjectResourcePlan plan) || plan.owner() != this)
+            return failure(ProjectDocuments.WorkspaceEditStatus.STALE, "Preview expired");
+        if (plan.targets().size() != 1
+                || plan.targets().getFirst().binding() == null
+                || !plan.edit().persistedFiles().isEmpty())
+            return failure(
+                    ProjectDocuments.WorkspaceEditStatus.UNSUPPORTED,
+                    "This edit requires one open source");
+        return publishBufferEdit(preview, cancelled, false).result();
+    }
+
+    private ProjectRenamePublication publishBufferEdit(
+            ProjectDocuments.WorkspaceEditPreview preview,
+            BooleanSupplier cancelled,
+            boolean rename) {
         if (!(preview instanceof ProjectResourcePlan plan)
                 || plan.owner() != this
                 || !plan.claimed().compareAndSet(false, true))
@@ -403,6 +423,14 @@ final class ProjectResourceTransactions {
                                                         .equals(target.before())))
                                     throw new IOException("Document changed");
                             }
+                            if (!rename
+                                    && (cancelled.getAsBoolean()
+                                            || control.getAsLong() != plan.controlGeneration()
+                                            || plan.targets()
+                                                    .getFirst()
+                                                    .binding()
+                                                    .editingBlocked()))
+                                throw new IOException("Workspace changed");
                             var applied = new ArrayList<ProjectDocuments.AppliedWorkspaceFile>();
                             var entries = new ArrayList<ProjectRenameCommandEntry>();
                             for (var target : plan.targets()) {
@@ -427,14 +455,15 @@ final class ProjectResourceTransactions {
                                                 after,
                                                 target.edit().edits(),
                                                 target.baseline().snapshot()));
-                                entries.add(
-                                        new ProjectRenameCommandEntry(
-                                                target.edit().path(),
-                                                target.baseline(),
-                                                target.baseline(),
-                                                binding,
-                                                before,
-                                                after));
+                                if (rename)
+                                    entries.add(
+                                            new ProjectRenameCommandEntry(
+                                                    target.edit().path(),
+                                                    target.baseline(),
+                                                    target.baseline(),
+                                                    binding,
+                                                    before,
+                                                    after));
                             }
                             result[0] =
                                     new ProjectRenamePublication(
@@ -442,7 +471,10 @@ final class ProjectResourceTransactions {
                                                     ProjectDocuments.WorkspaceEditStatus.APPLIED,
                                                     "",
                                                     applied),
-                                            new ProjectRenameCommand(UUID.randomUUID(), entries));
+                                            rename
+                                                    ? new ProjectRenameCommand(
+                                                            UUID.randomUUID(), entries)
+                                                    : null);
                         })) throw new IOException("Documents changed");
                 return result[0];
             }
@@ -451,10 +483,12 @@ final class ProjectResourceTransactions {
                     failure(
                             editingStarted.get()
                                     ? ProjectDocuments.WorkspaceEditStatus.UNCERTAIN
-                                    : ProjectDocuments.WorkspaceEditStatus.STALE,
+                                    : !rename && cancelled.getAsBoolean()
+                                            ? ProjectDocuments.WorkspaceEditStatus.CANCELLED
+                                            : ProjectDocuments.WorkspaceEditStatus.STALE,
                             editingStarted.get()
-                                    ? "Rename may have partially changed documents"
-                                    : "Rename inputs changed"),
+                                    ? "Edit may have changed documents"
+                                    : "Edit inputs changed"),
                     null);
         } finally {
             admissions.forEach(ProjectDocumentAdmission::close);
