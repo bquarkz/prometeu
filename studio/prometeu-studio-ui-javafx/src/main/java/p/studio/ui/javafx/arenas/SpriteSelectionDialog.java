@@ -309,6 +309,26 @@ final class SpriteSelectionDialog {
             GlyphBanks.Palette selected,
             List<GlyphBanks.Palette> palettes,
             String entry) {
+        int[] pixels = pixels(tile, selected, palettes, entry);
+        var image = new WritableImage(tile.width(), tile.height());
+        image.getPixelWriter()
+                .setPixels(
+                        0,
+                        0,
+                        tile.width(),
+                        tile.height(),
+                        PixelFormat.getIntArgbInstance(),
+                        pixels,
+                        0,
+                        tile.width());
+        return image;
+    }
+
+    static int[] pixels(
+            GlyphBanks.Tile tile,
+            GlyphBanks.Palette selected,
+            List<GlyphBanks.Palette> palettes,
+            String entry) {
         int[] pixels = tile.argb().clone();
         if (selected != null && !selected.original()) {
             var original =
@@ -330,17 +350,6 @@ final class SpriteSelectionDialog {
                             break;
                         }
         }
-        var image = new WritableImage(tile.width(), tile.height());
-        image.getPixelWriter()
-                .setPixels(
-                        0,
-                        0,
-                        tile.width(),
-                        tile.height(),
-                        PixelFormat.getIntArgbInstance(),
-                        pixels,
-                        0,
-                        tile.width());
-        return image;
+        return pixels;
     }
 }

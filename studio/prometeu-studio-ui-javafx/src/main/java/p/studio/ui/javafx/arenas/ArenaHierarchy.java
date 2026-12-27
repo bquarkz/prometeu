@@ -40,6 +40,15 @@ final class ArenaHierarchy extends TreeView<String> {
     private final GameObjectInspector inspector;
     private final SimpleBooleanProperty writing = new SimpleBooleanProperty();
     private final SimpleBooleanProperty listing = new SimpleBooleanProperty();
+
+    javafx.beans.value.ObservableBooleanValue writingProperty() {
+        return writing;
+    }
+
+    private final SimpleBooleanProperty sceneLocked = new SimpleBooleanProperty();
+    private SceneViewPanel sceneView;
+    private boolean syncingViewSelection;
+    private List<SceneViewGeometry.Key> pendingViewSelection = List.of();
     private boolean discovered;
     private ObjectItem dragged;
     private ArenaItem draggedArena;
@@ -83,6 +92,7 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private void setArenaLoaded(ArenaItem row, boolean loaded) {
+        if (!loaded && sceneView != null && sceneView.isActive(row.file.name())) return;
         var name = row.file.name();
         persist(composition.change(name, loaded), name);
     }
@@ -101,7 +111,9 @@ final class ArenaHierarchy extends TreeView<String> {
                             .orElseThrow();
             var row = previous.get(entry.name());
             boolean opening = row != null && !row.loaded && entry.loaded();
+            boolean closing = row != null && row.loaded && !entry.loaded();
             if (row == null) row = new ArenaItem(file);
+            if (closing) row.history.clear();
             row.loaded = entry.loaded();
             if (!row.loaded) {
                 row.revision++;
@@ -115,6 +127,8 @@ final class ArenaHierarchy extends TreeView<String> {
         }
         getSelectionModel().clearSelection();
         rows.setAll(ordered);
+        for (var item : ordered)
+            if (item instanceof ArenaItem arena && arena.loaded) arena.loadIfNeeded();
         if (rows.isEmpty()) rows.add(message("arenas.none"));
         if (focus != null)
             rows.stream()
@@ -125,6 +139,122 @@ final class ArenaHierarchy extends TreeView<String> {
                         inspect((ArenaItem) row);
                     });
         refresh();
+        if (sceneView != null) sceneView.reload();
+    }
+
+    void sceneView(SceneViewPanel view) {
+        this.sceneView = view;
+    }
+
+    void sceneViewChanged() {
+        var selectedOwner = owner(selected());
+        sceneLocked.set(
+                selectedOwner != null
+                        && sceneView != null
+                        && sceneView.isLocked(selectedOwner.file.name()));
+        refresh();
+    }
+
+    void selectFromSceneView(List<SceneViewGeometry.Key> selection) {
+        if (sceneView == null || selection.isEmpty()) {
+            getSelectionModel().clearSelection();
+            return;
+        }
+        var scene = selection.getFirst().scene();
+        var row =
+                getRoot().getChildren().stream()
+                        .filter(item ->
+                                item instanceof ArenaItem arena && arena.file.name().equals(scene))
+                        .map(item -> (ArenaItem) item)
+                        .findFirst()
+                        .orElse(null);
+        if (row == null) return;
+        var items =
+                selection.stream()
+                        .map(key -> findObjectRow(row, key.object()))
+                        .filter(Objects::nonNull)
+                        .toList();
+        if (items.size() != selection.size()) {
+            pendingViewSelection = List.copyOf(selection);
+            row.loadIfNeeded();
+            return;
+        }
+        pendingViewSelection = List.of();
+        syncingViewSelection = true;
+        try {
+            getSelectionModel().clearSelection();
+            for (var item : items) {
+                for (var parent = item.getParent(); parent != null; parent = parent.getParent())
+                    parent.setExpanded(true);
+                getSelectionModel().select(item);
+            }
+        } finally {
+            syncingViewSelection = false;
+        }
+    }
+
+    private static ObjectItem findObjectRow(TreeItem<String> parent, String id) {
+        for (var child : parent.getChildren()) {
+            if (child instanceof ObjectItem item && item.object.id().equals(id)) return item;
+            var found = findObjectRow(child, id);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    void moveFromSceneView(SceneViewCanvas.Move move) {
+        if (sceneView == null || move.objects().isEmpty()) return;
+        var name = sceneView.activeScene();
+        if (name == null || sceneView.isLocked(name)) return;
+        var row =
+                getRoot().getChildren().stream()
+                        .filter(item ->
+                                item instanceof ArenaItem arena && arena.file.name().equals(name))
+                        .map(item -> (ArenaItem) item)
+                        .findFirst()
+                        .orElse(null);
+        if (row == null) return;
+        var selectedIds =
+                move.objects().stream()
+                        .filter(key -> key.scene().equals(name))
+                        .map(SceneViewGeometry.Key::object)
+                        .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        var changes = new ArrayList<p.studio.api.project.GameObjectDocument.PositionChange>();
+        try {
+            for (var id : selectedIds) {
+                var item = findObjectRow(row, id);
+                if (item == null) throw new IllegalStateException("Selected object is unavailable");
+                boolean parentSelected = false;
+                for (var parent = item.getParent(); parent != null; parent = parent.getParent())
+                    if (parent instanceof ObjectItem ancestor
+                            && selectedIds.contains(ancestor.object.id())) parentSelected = true;
+                if (parentSelected) continue;
+                var current = item.object;
+                var ancestors =
+                        new ArrayList<p.studio.api.project.GameObjectDocument.PositionAncestor>();
+                for (var parent = item.getParent(); parent != null; parent = parent.getParent())
+                    if (parent instanceof ObjectItem ancestor)
+                        ancestors.addFirst(
+                                new p.studio.api.project.GameObjectDocument.PositionAncestor(
+                                        ancestor.object));
+                var next =
+                        new EditorScene.Transform(
+                                Math.addExact(current.transform().x(), move.dx()),
+                                Math.addExact(current.transform().y(), move.dy()));
+                changes.add(
+                        new p.studio.api.project.GameObjectDocument.PositionChange(
+                                current, next, false, ancestors));
+            }
+        } catch (RuntimeException failure) {
+            report.accept(failure);
+            return;
+        }
+        if (!changes.isEmpty())
+            recordedChange(
+                    row,
+                    changes.getFirst().previous().id(),
+                    move.objects(),
+                    () -> row.file.movePositions(changes));
     }
 
     ArenaHierarchy(
@@ -148,10 +278,55 @@ final class ArenaHierarchy extends TreeView<String> {
         setMinSize(0, 0);
         getRoot().setExpanded(true);
         setCellFactory(tree -> new HierarchyCell());
-        getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
+        getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        getSelectionModel()
+                .getSelectedItems()
+                .addListener(
+                        (javafx.collections.ListChangeListener<TreeItem<String>>)
+                                change -> {
+                                    if (syncingViewSelection || sceneView == null) return;
+                                    var selected =
+                                            getSelectionModel().getSelectedItems().stream()
+                                                    .filter(ObjectItem.class::isInstance)
+                                                    .map(ObjectItem.class::cast)
+                                                    .filter(item ->
+                                                            owner(item) != null
+                                                                    && sceneView.isActive(
+                                                                            owner(item)
+                                                                                    .file
+                                                                                    .name()))
+                                                    .map(item ->
+                                                            new SceneViewGeometry.Key(
+                                                                    owner(item).file.name(),
+                                                                    item.object.id()))
+                                                    .toList();
+                                    sceneView.select(selected);
+                                });
         getSelectionModel()
                 .selectedItemProperty()
                 .addListener((obs, previous, selected) -> {
+                    var selectedOwner = owner(selected);
+                    if (!syncingViewSelection
+                            && selected instanceof ObjectItem
+                            && selectedOwner != null) {
+                        syncingViewSelection = true;
+                        try {
+                            var unwanted =
+                                    getSelectionModel().getSelectedItems().stream()
+                                            .filter(item ->
+                                                    !(item instanceof ObjectItem)
+                                                            || owner(item) != selectedOwner)
+                                            .toList();
+                            for (var item : unwanted)
+                                getSelectionModel().clearSelection(getRow(item));
+                        } finally {
+                            syncingViewSelection = false;
+                        }
+                    }
+                    sceneLocked.set(
+                            selectedOwner != null
+                                    && sceneView != null
+                                    && sceneView.isLocked(selectedOwner.file.name()));
                     if (selected instanceof ObjectItem item) {
                         var parent =
                                 item.getParent() instanceof ObjectItem object
@@ -167,7 +342,9 @@ final class ArenaHierarchy extends TreeView<String> {
                                         .map(child -> ((ObjectItem) child).object)
                                         .toList(),
                                 arena.behaviours,
-                                operation -> change(arena, item.object.id(), operation));
+                                operation ->
+                                        recordedChange(
+                                                arena, item.object.id(), List.of(), operation));
                     } else if (selected instanceof UIItem item) {
                         var arena = owner(item);
                         inspector.showUI(
@@ -206,7 +383,7 @@ final class ArenaHierarchy extends TreeView<String> {
                     }
                 });
         disableProperty().bind(writing);
-        inspector.disableProperty().bind(writing);
+        inspector.disableProperty().bind(writing.or(sceneLocked));
         inspector.onOpenPrefab(() -> {
             if (selected() instanceof ObjectItem item && item.object.prefab() != null)
                 openPrefab.accept(item.object.prefab());
@@ -404,11 +581,12 @@ final class ArenaHierarchy extends TreeView<String> {
         if (selected instanceof ArenaItem row) {
             int index = getRoot().getChildren().indexOf(row);
             boolean canRemove =
-                    !row.loaded
-                            || composition.scenes().stream()
-                                            .filter(ScenePlayComposition.Row::loaded)
-                                            .count()
-                                    > 1;
+                    (sceneView == null || !sceneView.isActive(row.file.name()))
+                            && (!row.loaded
+                                    || composition.scenes().stream()
+                                                    .filter(ScenePlayComposition.Row::loaded)
+                                                    .count()
+                                            > 1);
             var name = row.file.name();
             actions.add(new SeparatorMenuItem());
             actions.add(
@@ -470,6 +648,11 @@ final class ArenaHierarchy extends TreeView<String> {
             }
             actions.add(delete);
         }
+        if (arena != null
+                && sceneView != null
+                && sceneView.isLocked(arena.file.name())
+                && !(selected instanceof ArenaItem))
+            for (int i = 2; i < actions.size(); i++) actions.get(i).setDisable(true);
         return actions;
     }
 
@@ -507,6 +690,12 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private void confirmDelete(TreeItem<String> row) {
+        var rowOwner = owner(row);
+        if (rowOwner != null && sceneView != null && sceneView.isLocked(rowOwner.file.name()))
+            return;
+        if (row instanceof ArenaItem scene
+                && sceneView != null
+                && sceneView.isActive(scene.file.name())) return;
         if (row instanceof ObjectItem item && !item.movable()) return;
         if (writing.get() || listing.get()) return;
         if (!(row instanceof ObjectItem || row instanceof ArenaItem arena && arena.empty.get()))
@@ -637,6 +826,7 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private void change(ArenaItem arena, String focusId, Supplier<List<GameObject>> operation) {
+        if (sceneView != null && sceneView.isLocked(arena.file.name())) return;
         write(
                 () -> {
                     operation.get();
@@ -646,6 +836,59 @@ final class ArenaHierarchy extends TreeView<String> {
                     arena.behaviours = saved.catalog();
                     arena.ui = saved.ui();
                     rebuild(arena, saved.arena().gameObjects(), focusId, true);
+                    if (sceneView != null) sceneView.reload();
+                });
+    }
+
+    private void recordedChange(
+            ArenaItem arena,
+            String focusId,
+            List<SceneViewGeometry.Key> selection,
+            Supplier<List<GameObject>> operation) {
+        if (sceneView != null && sceneView.isLocked(arena.file.name())) return;
+        write(
+                () -> {
+                    arena.history.execute(operation);
+                    return arena.file.composition();
+                },
+                saved -> {
+                    arena.behaviours = saved.catalog();
+                    arena.ui = saved.ui();
+                    rebuild(arena, saved.arena().gameObjects(), focusId, true);
+                    if (!selection.isEmpty()) selectFromSceneView(selection);
+                    if (sceneView != null) sceneView.reload();
+                });
+    }
+
+    void history(boolean redo) {
+        var arena = owner(selected());
+        if (arena == null && sceneView != null) {
+            var name = sceneView.activeScene();
+            arena =
+                    getRoot().getChildren().stream()
+                            .filter(item ->
+                                    item instanceof ArenaItem row && row.file.name().equals(name))
+                            .map(item -> (ArenaItem) item)
+                            .findFirst()
+                            .orElse(null);
+        }
+        if (arena == null || sceneView != null && sceneView.isLocked(arena.file.name())) return;
+        var target = arena;
+        var focus =
+                selected() instanceof ObjectItem item && owner(item) == target
+                        ? item.object.id()
+                        : null;
+        write(
+                () -> {
+                    if (redo) target.history.redo();
+                    else target.history.undo();
+                    return target.file.composition();
+                },
+                saved -> {
+                    target.behaviours = saved.catalog();
+                    target.ui = saved.ui();
+                    rebuild(target, saved.arena().gameObjects(), focus, true);
+                    if (sceneView != null) sceneView.reload();
                 });
     }
 
@@ -660,6 +903,7 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     void refreshInstances() {
+        if (sceneView != null) sceneView.reload();
         for (var entry : getRoot().getChildren()) {
             if (!(entry instanceof ArenaItem arena) || !arena.loaded || !arena.requested) continue;
             int revision = ++arena.revision;
@@ -697,11 +941,13 @@ final class ArenaHierarchy extends TreeView<String> {
                 failure -> {
                     writing.set(false);
                     report.accept(failure);
+                    refreshInstances();
                 });
     }
 
     private final class ArenaItem extends TreeItem<String> {
         final EditorScene file;
+        final p.studio.api.project.DocumentHistory history;
         final GameplayItem branch = new GameplayItem();
         final TreeItem<String> uiBranch = new UIBranchItem();
         List<EditorScene.GameObjectUI> ui = List.of();
@@ -715,6 +961,7 @@ final class ArenaHierarchy extends TreeView<String> {
         ArenaItem(EditorScene arena) {
             super(arena.name());
             file = arena;
+            history = new p.studio.api.project.DocumentHistory(arena);
             getChildren().add(message("arenas.loading"));
             expandedProperty()
                     .addListener((obs, before, expanded) -> {
@@ -758,6 +1005,9 @@ final class ArenaHierarchy extends TreeView<String> {
             uiBranch.getChildren().setAll(ui.stream().map(ArenaHierarchy::uiItem).toList());
             getChildren().setAll(List.of(branch, uiBranch));
             branch.setExpanded(true);
+            if (!pendingViewSelection.isEmpty()
+                    && pendingViewSelection.getFirst().scene().equals(file.name()))
+                Platform.runLater(() -> selectFromSceneView(pendingViewSelection));
         }
 
         void walkVisible(TreeItem<String> parent, Set<String> expanded) {
@@ -1262,6 +1512,10 @@ final class ArenaHierarchy extends TreeView<String> {
                 e.consume();
             });
             setOnDragDetected(e -> {
+                var rowOwner = owner(getTreeItem());
+                if (rowOwner != null
+                        && sceneView != null
+                        && sceneView.isLocked(rowOwner.file.name())) return;
                 if (getTreeItem() instanceof ArenaItem row) draggedArena = row;
                 else if (getTreeItem() instanceof ObjectItem item && item.movable()) dragged = item;
                 else return;
@@ -1367,6 +1621,46 @@ final class ArenaHierarchy extends TreeView<String> {
             if (row instanceof ArenaItem arena) {
                 var icons = new HBox(ArenaIcon.of(arena.loaded ? "loaded" : "unloaded", context));
                 icons.getStyleClass().add("arena-row-icons");
+                if (arena.loaded && sceneView != null) {
+                    var sceneName = arena.file.name();
+                    var active = new Button(sceneView.isActive(sceneName) ? "●" : "○");
+                    active.setId("scene-active-" + sceneName);
+                    active.setAccessibleText(context.text("sceneView.activate"));
+                    active.setTooltip(new Tooltip(context.text("sceneView.activate")));
+                    active.setOnAction(event -> {
+                        if (!sceneView.isActive(sceneName)) getSelectionModel().clearSelection();
+                        sceneView.activate(sceneName);
+                    });
+                    var visible = new Button(sceneView.isVisible(sceneName) ? "◉" : "○");
+                    visible.setId("scene-visible-" + sceneName);
+                    visible.setAccessibleText(context.text("sceneView.visibility"));
+                    visible.setTooltip(new Tooltip(context.text("sceneView.visibility")));
+                    visible.setOnAction(event -> {
+                        if (sceneView.isVisible(sceneName) && owner(selected()) == arena)
+                            getSelectionModel().clearSelection();
+                        sceneView.toggleVisible(sceneName);
+                    });
+                    var objects = new Button(sceneView.objectsVisible(sceneName) ? "G" : "–");
+                    objects.setId("scene-objects-visible-" + sceneName);
+                    objects.setAccessibleText(context.text("sceneView.objectVisibility"));
+                    objects.setTooltip(new Tooltip(context.text("sceneView.objectVisibility")));
+                    objects.setOnAction(event -> {
+                        if (sceneView.objectsVisible(sceneName) && owner(selected()) == arena)
+                            getSelectionModel().clearSelection();
+                        sceneView.toggleObjectsVisible(sceneName);
+                    });
+                    var lock = new Button(sceneView.isLocked(sceneName) ? "L" : "U");
+                    lock.setId("scene-locked-" + sceneName);
+                    lock.setAccessibleText(context.text("sceneView.lock"));
+                    lock.setTooltip(new Tooltip(context.text("sceneView.lock")));
+                    lock.setDisable(sceneView.isActive(sceneName));
+                    lock.setOnAction(event -> sceneView.toggleLocked(sceneName));
+                    for (var button : List.of(active, visible, objects, lock)) {
+                        button.setFocusTraversable(false);
+                        button.getStyleClass().add("arena-scene-view-control");
+                    }
+                    icons.getChildren().addAll(active, visible, objects, lock);
+                }
                 String state = "unloaded";
                 if (arena.loaded) {
                     state =

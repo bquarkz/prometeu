@@ -12,7 +12,29 @@ public record PresentationSettings(
         EditorTypeface editorTypeface,
         Typeface terminalTypeface,
         Typeface debuggerTypeface,
-        IconSet iconSet) {
+        IconSet iconSet,
+        String sceneSelectionColor) {
+    public PresentationSettings(
+            Theme theme,
+            StudioLanguage language,
+            Typeface typeface,
+            double scale,
+            EditorTypeface editorTypeface,
+            Typeface terminalTypeface,
+            Typeface debuggerTypeface,
+            IconSet iconSet) {
+        this(
+                theme,
+                language,
+                typeface,
+                scale,
+                editorTypeface,
+                terminalTypeface,
+                debuggerTypeface,
+                iconSet,
+                "#FFD700");
+    }
+
     public PresentationSettings(
             Theme theme, StudioLanguage language, Typeface typeface, double scale) {
         this(
@@ -70,6 +92,8 @@ public record PresentationSettings(
         Objects.requireNonNull(terminalTypeface);
         Objects.requireNonNull(debuggerTypeface);
         Objects.requireNonNull(iconSet);
+        if (sceneSelectionColor == null || !sceneSelectionColor.matches("#[0-9a-fA-F]{6}"))
+            throw new IllegalArgumentException("Invalid Scene selection color");
         if (!Double.isFinite(scale) || scale < 0.75 || scale > 2.0)
             throw new IllegalArgumentException("Scale must be between 0.75 and 2.0");
     }
@@ -88,7 +112,8 @@ public record PresentationSettings(
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                iconSet);
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withLanguage(StudioLanguage v) {
@@ -100,7 +125,8 @@ public record PresentationSettings(
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                iconSet);
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withTypeface(Typeface v) {
@@ -112,7 +138,8 @@ public record PresentationSettings(
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                iconSet);
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withScale(double v) {
@@ -124,22 +151,47 @@ public record PresentationSettings(
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                iconSet);
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withEditorTypeface(EditorTypeface v) {
         return new PresentationSettings(
-                theme, language, typeface, scale, v, terminalTypeface, debuggerTypeface, iconSet);
+                theme,
+                language,
+                typeface,
+                scale,
+                v,
+                terminalTypeface,
+                debuggerTypeface,
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withTerminalTypeface(Typeface v) {
         return new PresentationSettings(
-                theme, language, typeface, scale, editorTypeface, v, debuggerTypeface, iconSet);
+                theme,
+                language,
+                typeface,
+                scale,
+                editorTypeface,
+                v,
+                debuggerTypeface,
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withDebuggerTypeface(Typeface v) {
         return new PresentationSettings(
-                theme, language, typeface, scale, editorTypeface, terminalTypeface, v, iconSet);
+                theme,
+                language,
+                typeface,
+                scale,
+                editorTypeface,
+                terminalTypeface,
+                v,
+                iconSet,
+                sceneSelectionColor);
     }
 
     public PresentationSettings withIconSet(IconSet v) {
@@ -151,6 +203,20 @@ public record PresentationSettings(
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                v);
+                v,
+                sceneSelectionColor);
+    }
+
+    public PresentationSettings withSceneSelectionColor(String color) {
+        return new PresentationSettings(
+                theme,
+                language,
+                typeface,
+                scale,
+                editorTypeface,
+                terminalTypeface,
+                debuggerTypeface,
+                iconSet,
+                color);
     }
 }

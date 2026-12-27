@@ -92,6 +92,11 @@ public interface GlyphBanks extends BankRemoval {
             java.util.concurrent.Executor writer,
             Runnable checkLoad);
 
+    /** Pixels after the packer's glyph-index and published-palette mapping. */
+    default Tile publishedPixels(Bank bank, String entryId, String paletteId) {
+        throw new UnsupportedOperationException("Published glyph pixels are unavailable");
+    }
+
     record Entry(String id, int index, String path, String sourceId, String cropId, String label) {
         @Override
         public String toString() {

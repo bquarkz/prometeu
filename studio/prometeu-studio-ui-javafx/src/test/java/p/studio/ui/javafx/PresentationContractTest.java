@@ -12,6 +12,27 @@ import p.studio.ui.javafx.preferences.*;
 
 class PresentationContractTest {
     @Test
+    void sceneSelectionColorSurvivesOtherChangesAndInvalidValuesFallBack() {
+        var selected =
+                PresentationSettings.defaults(Locale.ENGLISH)
+                        .withSceneSelectionColor("#123456")
+                        .withDebuggerTypeface(Typeface.ROBOTO)
+                        .withTheme(Theme.LIGHT);
+        assertEquals("#123456", selected.sceneSelectionColor());
+        var encoded = UserSettingsStore.encode(selected);
+        assertEquals(
+                selected,
+                UserSettingsStore.decode(encoded, Locale.ENGLISH, message -> fail(message)));
+        encoded.setProperty("sceneSelectionColor", "bad");
+        var problems = new ArrayList<String>();
+        assertEquals(
+                "#FFD700",
+                UserSettingsStore.decode(encoded, Locale.ENGLISH, problems::add)
+                        .sceneSelectionColor());
+        assertEquals(1, problems.size());
+    }
+
+    @Test
     void preferencesRoundTripAndInvalidValuesRetainOtherChoices() {
         var chosen =
                 new PresentationSettings(

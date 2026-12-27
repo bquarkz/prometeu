@@ -1,0 +1,50 @@
+package p.studio.ui.javafx.arenas;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class SceneViewGeometryTest {
+    @Test
+    void pickingUsesUnattenuatedAlphaOrderingAndOnlyActiveScene() {
+        var bottom = sprite("a", "bottom", 0, 0, new int[] {0xff010203, 0x01000000}, 1, 0, 1);
+        var top = sprite("a", "top", 0, 0, new int[] {0, 0xff010203}, 1, 1, 2);
+        var foreign = sprite("b", "foreign", 0, 0, new int[] {0xff010203, 0xff010203}, 3, 0, 3);
+        var sprites = SceneViewGeometry.ordered(List.of(top, foreign, bottom));
+        assertEquals(
+                List.of("bottom"),
+                SceneViewGeometry.at(sprites, "a", 0, 0).stream()
+                        .map(s -> s.key().object())
+                        .toList());
+        assertEquals(
+                List.of("top", "bottom"),
+                SceneViewGeometry.at(sprites, "a", 1, 0).stream()
+                        .map(s -> s.key().object())
+                        .toList());
+        assertTrue(SceneViewGeometry.at(sprites, "a", 2, 0).isEmpty());
+    }
+
+    @Test
+    void selectionDistinguishesIntersectionFromContainmentAndAvoidsOverflow() {
+        var sprite = sprite("a", "edge", Integer.MAX_VALUE, -2, new int[] {-1, -1}, 0, 0, 0);
+        var bounds =
+                new SceneViewGeometry.Bounds(
+                        (long) Integer.MAX_VALUE + 1, -2, (long) Integer.MAX_VALUE + 2, -1);
+        assertEquals(1, SceneViewGeometry.in(List.of(sprite), "a", bounds, false).size());
+        assertTrue(SceneViewGeometry.in(List.of(sprite), "a", bounds, true).isEmpty());
+    }
+
+    private static SceneViewGeometry.Sprite sprite(
+            String scene,
+            String id,
+            int x,
+            int y,
+            int[] pixels,
+            int layer,
+            int priority,
+            long order) {
+        return new SceneViewGeometry.Sprite(
+                new SceneViewGeometry.Key(scene, id), x, y, 2, 1, pixels, layer, priority, order);
+    }
+}

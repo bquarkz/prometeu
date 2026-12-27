@@ -1,0 +1,360 @@
+package p.studio.ui.javafx.arenas;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import javafx.application.Platform;
+import javafx.scene.control.Label;
+import javafx.scene.control.Slider;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToolBar;
+import javafx.scene.layout.BorderPane;
+import p.studio.api.project.ProjectLocalStudioState.SceneViewEntry;
+import p.studio.api.project.ProjectLocalStudioState.SceneViewState;
+import p.studio.api.session.ProjectSession;
+import p.studio.ui.javafx.appearance.AppearanceContext;
+
+/** Hosts the world view and its project-local presentation state. */
+final class SceneViewPanel extends BorderPane {
+    private final AppearanceContext context;
+    private final ProjectSession project;
+    private final Executor worker;
+    private final Consumer<Throwable> report;
+    private final SceneViewCanvas canvas = new SceneViewCanvas();
+    private final Label empty = new Label();
+    private SceneViewSnapshot snapshot = new SceneViewSnapshot(List.of(), List.of(), List.of());
+    private SceneViewState state;
+    private CompletableFuture<Void> saving = CompletableFuture.completedFuture(null);
+    private int revision;
+    private Runnable rowsChanged = () -> {};
+    private Consumer<List<SceneViewGeometry.Key>> selectionChanged = ignored -> {};
+    private Consumer<Boolean> history = ignored -> {};
+
+    SceneViewPanel(
+            AppearanceContext context,
+            ProjectSession project,
+            Executor worker,
+            Consumer<Throwable> report) {
+        this.context = context;
+        this.project = project;
+        this.worker = worker;
+        this.report = report;
+        state = project.projectLocalStudioState().sceneViewState();
+        setId("scene-view");
+        var objects = new ToggleButton();
+        context.bindText(objects, "sceneView.objects");
+        objects.setSelected(true);
+        objects.setDisable(true);
+        var opacity = new Slider(0, 1, state.inactiveOpacity());
+        opacity.setId("scene-view-inactive-opacity");
+        opacity.setPrefWidth(100);
+        var opacityLabel = new Label();
+        context.bindText(opacityLabel, "sceneView.inactiveOpacity");
+        opacity.valueProperty()
+                .addListener((observable, before, value) ->
+                        update(
+                                new SceneViewState(
+                                        state.activeScene(),
+                                        state.scenes(),
+                                        state.zoom(),
+                                        state.centerX(),
+                                        state.centerY(),
+                                        value.doubleValue())));
+        var undo = new javafx.scene.control.Button();
+        undo.setId("scene-view-undo");
+        context.bindText(undo, "sceneView.undo");
+        undo.setOnAction(event -> history.accept(false));
+        var redo = new javafx.scene.control.Button();
+        redo.setId("scene-view-redo");
+        context.bindText(redo, "sceneView.redo");
+        redo.setOnAction(event -> history.accept(true));
+        setTop(new ToolBar(objects, undo, redo, opacityLabel, opacity));
+        empty.setMouseTransparent(true);
+        empty.getStyleClass().add("scene-view-empty");
+        javafx.scene.layout.StackPane.setAlignment(empty, javafx.geometry.Pos.BOTTOM_LEFT);
+        javafx.scene.layout.StackPane.setMargin(empty, new javafx.geometry.Insets(0, 0, 10, 40));
+        setCenter(new javafx.scene.layout.StackPane(canvas, empty));
+        context.observe(() -> {
+            canvas.setSelectionColor(
+                    javafx.scene.paint.Color.web(context.settings().sceneSelectionColor()));
+            paint();
+        });
+        canvas.setViewport(
+                new SceneViewCanvas.Viewport(state.centerX(), state.centerY(), state.zoom()));
+        canvas.onViewport(viewport ->
+                update(
+                        new SceneViewState(
+                                state.activeScene(),
+                                state.scenes(),
+                                viewport.zoom(),
+                                viewport.centerX(),
+                                viewport.centerY(),
+                                state.inactiveOpacity())));
+        context.onClose(() -> revision++);
+    }
+
+    void onRowsChanged(Runnable listener) {
+        rowsChanged = listener;
+    }
+
+    void onSelection(Consumer<List<SceneViewGeometry.Key>> listener) {
+        selectionChanged = listener;
+        canvas.onSelection(listener);
+    }
+
+    void onMove(Consumer<SceneViewCanvas.Move> listener) {
+        canvas.onMove(listener);
+        canvas.setEditable(true);
+    }
+
+    void onHistory(Consumer<Boolean> listener) {
+        history = listener;
+    }
+
+    void select(List<SceneViewGeometry.Key> selection) {
+        canvas.setSelection(selection);
+    }
+
+    String activeScene() {
+        return state.activeScene();
+    }
+
+    void reload() {
+        int requested = ++revision;
+        CompletableFuture.supplyAsync(() -> SceneViewSnapshot.load(project), worker)
+                .whenCompleteAsync(
+                        (loaded, failure) -> {
+                            if (context.isClosed() || requested != revision) return;
+                            if (failure != null) {
+                                report.accept(
+                                        failure.getCause() == null ? failure : failure.getCause());
+                                return;
+                            }
+                            snapshot = loaded;
+                            var namesByObject =
+                                    new java.util.HashMap<SceneViewGeometry.Key, String>();
+                            var positions = new java.util.HashMap<SceneViewGeometry.Key, long[]>();
+                            var ancestors =
+                                    new java.util.HashMap<
+                                            SceneViewGeometry.Key, Set<SceneViewGeometry.Key>>();
+                            for (var scene : loaded.scenes())
+                                if (scene.composition() != null)
+                                    for (var root : scene.composition().arena().gameObjects())
+                                        collectNames(
+                                                scene.document().name(),
+                                                root,
+                                                0,
+                                                0,
+                                                namesByObject,
+                                                positions,
+                                                ancestors,
+                                                Set.of());
+                            canvas.setObjectNames(namesByObject);
+                            canvas.setWorldPositions(positions);
+                            canvas.setAncestors(ancestors);
+                            var names =
+                                    loaded.scenes().stream()
+                                            .map(scene -> scene.document().name())
+                                            .toList();
+                            String active =
+                                    names.contains(state.activeScene())
+                                            ? state.activeScene()
+                                            : names.stream().findFirst().orElse(null);
+                            var entries = new ArrayList<SceneViewEntry>();
+                            for (String name : names) {
+                                var old = entry(name);
+                                entries.add(
+                                        new SceneViewEntry(
+                                                name,
+                                                old.visible(),
+                                                old.objectsVisible(),
+                                                name.equals(active) ? false : old.locked()));
+                            }
+                            var reconciled =
+                                    new SceneViewState(
+                                            active,
+                                            entries,
+                                            state.zoom(),
+                                            state.centerX(),
+                                            state.centerY(),
+                                            state.inactiveOpacity());
+                            if (!reconciled.equals(state)) update(reconciled);
+                            else {
+                                paint();
+                                rowsChanged.run();
+                            }
+                            if (!loaded.errors().isEmpty())
+                                report.accept(
+                                        new IllegalStateException(
+                                                String.join("\n", loaded.errors())));
+                        },
+                        Platform::runLater);
+    }
+
+    boolean isActive(String name) {
+        return name.equals(state.activeScene());
+    }
+
+    boolean isVisible(String name) {
+        return entry(name).visible();
+    }
+
+    boolean objectsVisible(String name) {
+        return entry(name).objectsVisible();
+    }
+
+    boolean isLocked(String name) {
+        return entry(name).locked();
+    }
+
+    void activate(String name) {
+        if (!isActive(name)) clearSelection();
+        var entries =
+                changed(
+                        name,
+                        old ->
+                                new SceneViewEntry(
+                                        name, old.visible(), old.objectsVisible(), false));
+        update(
+                new SceneViewState(
+                        name,
+                        entries,
+                        state.zoom(),
+                        state.centerX(),
+                        state.centerY(),
+                        state.inactiveOpacity()));
+    }
+
+    void toggleVisible(String name) {
+        if (isActive(name) && isVisible(name)) clearSelection();
+        var entries =
+                changed(
+                        name,
+                        old ->
+                                new SceneViewEntry(
+                                        name, !old.visible(), old.objectsVisible(), old.locked()));
+        update(
+                new SceneViewState(
+                        state.activeScene(),
+                        entries,
+                        state.zoom(),
+                        state.centerX(),
+                        state.centerY(),
+                        state.inactiveOpacity()));
+    }
+
+    void toggleObjectsVisible(String name) {
+        if (isActive(name) && objectsVisible(name)) clearSelection();
+        var entries =
+                changed(
+                        name,
+                        old ->
+                                new SceneViewEntry(
+                                        name, old.visible(), !old.objectsVisible(), old.locked()));
+        update(
+                new SceneViewState(
+                        state.activeScene(),
+                        entries,
+                        state.zoom(),
+                        state.centerX(),
+                        state.centerY(),
+                        state.inactiveOpacity()));
+    }
+
+    void toggleLocked(String name) {
+        if (isActive(name)) return;
+        var entries =
+                changed(
+                        name,
+                        old ->
+                                new SceneViewEntry(
+                                        name, old.visible(), old.objectsVisible(), !old.locked()));
+        update(
+                new SceneViewState(
+                        state.activeScene(),
+                        entries,
+                        state.zoom(),
+                        state.centerX(),
+                        state.centerY(),
+                        state.inactiveOpacity()));
+    }
+
+    private SceneViewEntry entry(String name) {
+        return state.scenes().stream()
+                .filter(entry -> entry.name().equals(name))
+                .findFirst()
+                .orElse(new SceneViewEntry(name, true, true, false));
+    }
+
+    private List<SceneViewEntry> changed(
+            String name, java.util.function.UnaryOperator<SceneViewEntry> change) {
+        var list = new ArrayList<>(state.scenes());
+        list.removeIf(entry -> entry.name().equals(name));
+        list.add(change.apply(entry(name)));
+        return list;
+    }
+
+    private void update(SceneViewState next) {
+        state = next;
+        project.replaceProjectLocalStudioState(
+                project.projectLocalStudioState().withSceneViewState(next));
+        saving =
+                saving.handle((unused, previousFailure) -> null)
+                        .thenRunAsync(project::saveProjectLocalStudioState, worker)
+                        .whenCompleteAsync(
+                                (unused, failure) -> {
+                                    if (failure != null && !context.isClosed())
+                                        report.accept(
+                                                failure.getCause() == null
+                                                        ? failure
+                                                        : failure.getCause());
+                                },
+                                Platform::runLater);
+        paint();
+        rowsChanged.run();
+    }
+
+    private void clearSelection() {
+        canvas.setSelection(List.of());
+        selectionChanged.accept(List.of());
+    }
+
+    private void paint() {
+        Set<String> visible =
+                state.scenes().stream()
+                        .filter(entry -> entry.visible() && entry.objectsVisible())
+                        .map(SceneViewEntry::name)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        canvas.setScene(state.activeScene(), visible, state.inactiveOpacity(), snapshot.sprites());
+        String key = null;
+        if (state.activeScene() == null) key = "sceneView.noScenes";
+        else if (snapshot.sprites().stream()
+                .noneMatch(sprite -> visible.contains(sprite.key().scene())))
+            key = isVisible(state.activeScene()) ? "sceneView.noSprites" : "sceneView.activeHidden";
+        empty.setText(key == null ? "" : context.text(key));
+        empty.setVisible(key != null);
+    }
+
+    private static void collectNames(
+            String scene,
+            p.studio.api.project.EditorScene.GameObject object,
+            long parentX,
+            long parentY,
+            java.util.Map<SceneViewGeometry.Key, String> result,
+            java.util.Map<SceneViewGeometry.Key, long[]> positions,
+            java.util.Map<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>> ancestors,
+            Set<SceneViewGeometry.Key> parents) {
+        var key = new SceneViewGeometry.Key(scene, object.id());
+        long x = parentX + object.transform().x(), y = parentY + object.transform().y();
+        result.put(key, object.name());
+        positions.put(key, new long[] {x, y});
+        ancestors.put(key, parents);
+        var next = new java.util.HashSet<>(parents);
+        next.add(key);
+        for (var child : object.children())
+            collectNames(scene, child, x, y, result, positions, ancestors, Set.copyOf(next));
+    }
+}

@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.stream.Stream;
+import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.Prefab;
@@ -216,10 +217,23 @@ final class ProjectPrefabs {
                 PrefabFieldOverrides.resolveVectors(
                         entry, node.id(), node.vectors(), removals, issues);
         vectors.putAll(schemas.vectors(visible, local));
+        var positions = entry.path("positionOverrides");
+        if (!positions.isMissingNode() && !positions.isObject())
+            throw new IllegalArgumentException(
+                    "Expected positionOverrides object on " + instanceId);
+        var position = positions.path(node.id());
+        if (!position.isMissingNode() && (!position.isObject() || root))
+            throw new IllegalArgumentException("Invalid prefab position override on " + node.id());
+        var transformNode = ProjectSceneFiles.JSON.createObjectNode();
+        if (!position.isMissingNode()) transformNode.set("transform", position);
         return new GameObject(
                 id,
                 root ? entry.path("name").textValue() : node.name(),
-                root ? ProjectSceneFiles.transform(entry) : node.transform(),
+                root
+                        ? ProjectSceneFiles.transform(entry)
+                        : position.isMissingNode()
+                                ? node.transform()
+                                : ProjectSceneFiles.transform(transformNode),
                 active,
                 node.children().stream()
                         .map(child -> instanceNode(source, child, entry, arenaIds, schemas))
@@ -230,7 +244,11 @@ final class ProjectPrefabs {
                 additions,
                 references,
                 vectors,
-                Stream.concat(issues.stream(), schemas.issues(local, visible).stream()).toList());
+                Stream.concat(issues.stream(), schemas.issues(local, visible).stream()).toList(),
+                root
+                        ? null
+                        : new EditorScene.PositionInheritance(
+                                node.transform(), !position.isMissingNode()));
     }
 
     private static String occurrenceId(Source source, JsonNode entry, String sourceId) {

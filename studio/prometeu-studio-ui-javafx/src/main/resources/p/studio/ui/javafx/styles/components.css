@@ -1173,3 +1173,15 @@
 .settings-category:focused { -fx-border-color: -studio-focus; -fx-border-width: 2; -fx-border-radius: 3; }
 .code-editor .text.code-token-comment { -fx-fill: -studio-code-emphasis; }
 .code-editor .text.code-token-asset { -fx-fill: -studio-code-property; }
+.arena-object-tree .arena-scene-view-control {
+    -fx-padding: 0 .22em;
+    -fx-min-width: 1.4em;
+    -fx-background-color: transparent;
+    -fx-text-fill: -studio-text;
+}
+.arena-object-tree .arena-scene-view-control:hover { -fx-background-color: -studio-surface; }
+.scene-view-empty {
+    -fx-text-fill: #d3d5d8;
+    -fx-background-color: rgba(32, 35, 39, 0.8);
+    -fx-padding: 6 10 6 10;
+}

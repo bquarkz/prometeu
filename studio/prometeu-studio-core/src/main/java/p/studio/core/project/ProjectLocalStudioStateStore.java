@@ -45,6 +45,7 @@ public final class ProjectLocalStudioStateStore {
             JsonNode codeDocumentsState = document.remove("codeDocumentsState");
             JsonNode codeEditorState = document.remove("codeEditorState");
             JsonNode logLayout = document.remove("logLayout");
+            JsonNode sceneViewState = document.remove("sceneViewState");
             var loaded = mapper.treeToValue(document, ProjectLocalStudioState.class);
             return loaded.version() == ProjectLocalStudioState.CURRENT_VERSION
                     ? loaded.withCodeLayout(readCodeLayout(codeLayout))
@@ -52,10 +53,39 @@ public final class ProjectLocalStudioStateStore {
                             .withCodeDocumentsState(readCodeDocumentsState(codeDocumentsState))
                             .withCodeEditorState(readCodeEditorState(codeEditorState))
                             .withLogLayout(readLogLayout(logLayout))
+                            .withSceneViewState(readSceneViewState(sceneViewState))
                     : ProjectLocalStudioState.defaults();
         } catch (IOException | RuntimeException ignored) {
             return ProjectLocalStudioState.defaults();
         }
+    }
+
+    private static ProjectLocalStudioState.SceneViewState readSceneViewState(JsonNode node) {
+        if (node == null || !node.isObject()) return ProjectLocalStudioState.SceneViewState.DEFAULT;
+        var entries = new ArrayList<ProjectLocalStudioState.SceneViewEntry>();
+        if (node.path("scenes").isArray()) {
+            for (var entry : node.path("scenes")) {
+                if (!entry.path("name").isTextual() || entry.path("name").asText().isBlank())
+                    continue;
+                entries.add(
+                        new ProjectLocalStudioState.SceneViewEntry(
+                                entry.path("name").textValue(),
+                                !entry.path("visible").isBoolean()
+                                        || entry.path("visible").booleanValue(),
+                                !entry.path("objectsVisible").isBoolean()
+                                        || entry.path("objectsVisible").booleanValue(),
+                                entry.path("locked").isBoolean()
+                                        && entry.path("locked").booleanValue()));
+                if (entries.size() == 4096) break;
+            }
+        }
+        return new ProjectLocalStudioState.SceneViewState(
+                node.path("activeScene").isTextual() ? node.path("activeScene").textValue() : null,
+                entries,
+                number(node, "zoom"),
+                number(node, "centerX"),
+                number(node, "centerY"),
+                number(node, "inactiveOpacity"));
     }
 
     private static ProjectLocalStudioState.LogLayout readLogLayout(JsonNode node) {

@@ -16,7 +16,8 @@ public record ProjectLocalStudioState(
         CodeTreeState codeTreeState,
         CodeDocumentsState codeDocumentsState,
         CodeEditorState codeEditorState,
-        LogLayout logLayout) {
+        LogLayout logLayout,
+        SceneViewState sceneViewState) {
     public static final int CURRENT_VERSION = 1;
 
     public ProjectLocalStudioState(
@@ -121,6 +122,31 @@ public record ProjectLocalStudioState(
                 LogLayout.DEFAULT);
     }
 
+    public ProjectLocalStudioState(
+            int version,
+            ShellLayout shellLayout,
+            OpenShellState openShellState,
+            ArenaLayout arenaLayout,
+            ArenaLayout prefabLayout,
+            CodeLayout codeLayout,
+            CodeTreeState codeTreeState,
+            CodeDocumentsState codeDocumentsState,
+            CodeEditorState codeEditorState,
+            LogLayout logLayout) {
+        this(
+                version,
+                shellLayout,
+                openShellState,
+                arenaLayout,
+                prefabLayout,
+                codeLayout,
+                codeTreeState,
+                codeDocumentsState,
+                codeEditorState,
+                logLayout,
+                SceneViewState.DEFAULT);
+    }
+
     public ProjectLocalStudioState {
         codeLayout = codeLayout == null ? CodeLayout.DEFAULT : codeLayout;
         codeTreeState = codeTreeState == null ? CodeTreeState.DEFAULT : codeTreeState;
@@ -128,6 +154,7 @@ public record ProjectLocalStudioState(
                 codeDocumentsState == null ? CodeDocumentsState.DEFAULT : codeDocumentsState;
         codeEditorState = codeEditorState == null ? CodeEditorState.DEFAULT : codeEditorState;
         logLayout = logLayout == null ? LogLayout.DEFAULT : logLayout;
+        sceneViewState = sceneViewState == null ? SceneViewState.DEFAULT : sceneViewState;
         arenaLayout = arenaLayout == null ? ArenaLayout.DEFAULT : arenaLayout;
         prefabLayout = prefabLayout == null ? ArenaLayout.DEFAULT : prefabLayout;
         version = version <= 0 ? CURRENT_VERSION : version;
@@ -152,7 +179,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withOpenShellState(OpenShellState value) {
@@ -166,7 +194,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withArenaLayout(ArenaLayout value) {
@@ -180,7 +209,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withPrefabLayout(ArenaLayout value) {
@@ -194,7 +224,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withCodeLayout(CodeLayout value) {
@@ -208,7 +239,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withCodeTreeState(CodeTreeState value) {
@@ -222,7 +254,8 @@ public record ProjectLocalStudioState(
                 value,
                 codeDocumentsState,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withCodeDocumentsState(CodeDocumentsState value) {
@@ -236,7 +269,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 value,
                 codeEditorState,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withCodeEditorState(CodeEditorState value) {
@@ -250,7 +284,8 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 value,
-                logLayout);
+                logLayout,
+                sceneViewState);
     }
 
     public ProjectLocalStudioState withLogLayout(LogLayout value) {
@@ -264,7 +299,60 @@ public record ProjectLocalStudioState(
                 codeTreeState,
                 codeDocumentsState,
                 codeEditorState,
+                value,
+                sceneViewState);
+    }
+
+    public ProjectLocalStudioState withSceneViewState(SceneViewState value) {
+        return new ProjectLocalStudioState(
+                version,
+                shellLayout,
+                openShellState,
+                arenaLayout,
+                prefabLayout,
+                codeLayout,
+                codeTreeState,
+                codeDocumentsState,
+                codeEditorState,
+                logLayout,
                 value);
+    }
+
+    /** Local presentation settings, separate from the Play composition. */
+    public record SceneViewState(
+            String activeScene,
+            List<SceneViewEntry> scenes,
+            double zoom,
+            double centerX,
+            double centerY,
+            double inactiveOpacity) {
+        public static final SceneViewState DEFAULT =
+                new SceneViewState(null, List.of(), 1, 0, 0, 0.5);
+
+        public SceneViewState {
+            if (activeScene != null && activeScene.isBlank()) activeScene = null;
+            if (!Double.isFinite(zoom) || zoom < 0.05 || zoom > 64) zoom = 1;
+            if (!Double.isFinite(centerX)) centerX = 0;
+            if (!Double.isFinite(centerY)) centerY = 0;
+            if (!Double.isFinite(inactiveOpacity) || inactiveOpacity < 0 || inactiveOpacity > 1)
+                inactiveOpacity = 0.5;
+            var filtered = new ArrayList<SceneViewEntry>();
+            var names = new HashSet<String>();
+            if (scenes != null)
+                for (var entry : scenes) {
+                    if (entry != null && names.add(entry.name())) filtered.add(entry);
+                    if (filtered.size() == 4096) break;
+                }
+            scenes = List.copyOf(filtered);
+        }
+    }
+
+    public record SceneViewEntry(
+            String name, boolean visible, boolean objectsVisible, boolean locked) {
+        public SceneViewEntry {
+            if (name == null || name.isBlank())
+                throw new IllegalArgumentException("Expected a Scene name");
+        }
     }
 
     /** User-resized metadata columns; the message column fills the remaining width. */

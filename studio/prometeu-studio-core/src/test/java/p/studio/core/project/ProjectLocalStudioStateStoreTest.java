@@ -26,6 +26,39 @@ final class ProjectLocalStudioStateStoreTest {
     @TempDir Path tempDir;
 
     @Test
+    void sceneViewStateIsProjectLocalAndSurvivesOtherLayoutChanges() throws Exception {
+        var store = new ProjectLocalStudioStateStore(new ObjectMapper());
+        var project = project("scene-view");
+        var view =
+                new ProjectLocalStudioState.SceneViewState(
+                        "Arena",
+                        List.of(
+                                new ProjectLocalStudioState.SceneViewEntry(
+                                        "Arena", true, false, false)),
+                        2,
+                        -10,
+                        7,
+                        .4);
+        var state =
+                ProjectLocalStudioState.defaults()
+                        .withSceneViewState(view)
+                        .withArenaLayout(new ProjectLocalStudioState.ArenaLayout(.5, .8));
+        store.save(project, state);
+        assertEquals(state, store.load(project));
+        assertEquals(
+                ProjectLocalStudioState.SceneViewState.DEFAULT,
+                store.load(project("other")).sceneViewState());
+        Files.writeString(
+                ProjectStudioPaths.statePath(project),
+                "{\"version\":1,\"sceneViewState\":{\"zoom\":\"invalid\",\"scenes\":[{\"name\":\"A\"}]}}");
+        var restored = store.load(project).sceneViewState();
+        assertEquals(1, restored.zoom());
+        assertEquals(
+                new ProjectLocalStudioState.SceneViewEntry("A", true, true, false),
+                restored.scenes().getFirst());
+    }
+
+    @Test
     void savesIndependentLogWidthsPerProjectAndHandlesInvalidValues() throws Exception {
         var store = new ProjectLocalStudioStateStore(new ObjectMapper());
         var first = project("log-first");

@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.ArenaBehaviourProvider;
+import p.studio.api.project.DocumentHistory;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.BehaviourReferenceField;
 import p.studio.api.project.EditorScene.BehaviourUI;
@@ -29,10 +30,233 @@ import p.studio.api.project.EditorScene.Placement;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.EditorScene.UIRect;
+import p.studio.api.project.GameObjectDocument.PositionAncestor;
+import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.ScenePlayComposition.Row;
 
 class ProjectArenaFilesTest {
     @TempDir Path project;
+
+    @Test
+    void externalPositionConflictRejectsWholeMoveWithoutHistoryEntry() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "ExternalMove");
+        scene.add(null, "a", "A");
+        scene.add(null, "b", "B");
+        var original = scene.load();
+        var path = project.resolve("scenes/ExternalMove.json");
+        var json = new ObjectMapper();
+        var external = (ObjectNode) json.readTree(path.toFile());
+        ((ObjectNode) external.withArray("gameObjects").get(1))
+                .putObject("transform")
+                .putObject("position")
+                .put("x", 33)
+                .put("y", 44);
+        Files.writeString(path, json.writeValueAsString(external));
+        var externalBytes = Files.readAllBytes(path);
+        var history = new DocumentHistory(scene);
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        history.execute(() ->
+                                scene.movePositions(
+                                        List.of(
+                                                new PositionChange(
+                                                        original.get(0),
+                                                        new Transform(1, 2),
+                                                        false),
+                                                new PositionChange(
+                                                        original.get(1),
+                                                        new Transform(3, 4),
+                                                        false)))));
+        assertArrayEquals(externalBytes, Files.readAllBytes(path));
+        assertFalse(history.canUndo());
+        assertEquals(Transform.IDENTITY, scene.load().getFirst().transform());
+    }
+
+    @Test
+    void unrelatedExternalDataIsPreservedByMove() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "ExternalData");
+        scene.add(null, "a", "A");
+        var original = scene.load().getFirst();
+        var path = project.resolve("scenes/ExternalData.json");
+        var json = new ObjectMapper();
+        var external = (ObjectNode) json.readTree(path.toFile());
+        external.putObject("futureData").put("external", "keep");
+        Files.writeString(path, json.writeValueAsString(external));
+        scene.movePositions(List.of(new PositionChange(original, new Transform(3, 4), false)));
+        assertEquals("keep", json.readTree(path.toFile()).at("/futureData/external").asText());
+        assertEquals(new Transform(3, 4), scene.load().getFirst().transform());
+    }
+
+    @Test
+    void externalInspectorFieldConflictPreservesFileAndHistory() throws Exception {
+        var schemas = Files.createDirectories(project.resolve("behaviours"));
+        Files.writeString(
+                schemas.resolve("Motor.json"),
+                "{\"fields\":[{\"id\":\"power\",\"type\":\"int\",\"min\":0,\"default\":3}]}");
+        var path = Files.createDirectories(project.resolve("scenes")).resolve("Inspector.json");
+        Files.writeString(
+                path,
+                "{\"gameObjects\":[{\"id\":\"a\",\"name\":\"A\",\"behaviours\":[\"Motor\"],\"behaviourProperties\":{\"Motor\":{\"power\":5}}}]}");
+        var scene = ProjectSceneFiles.list(project).getFirst();
+        var original = scene.load().getFirst();
+        var external = (ObjectNode) new ObjectMapper().readTree(path.toFile());
+        ((ObjectNode) external.at("/gameObjects/0/behaviourProperties/Motor")).put("power", 7);
+        Files.writeString(path, external.toString());
+        var externalBytes = Files.readAllBytes(path);
+        var history = new DocumentHistory(scene);
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        history.execute(() ->
+                                scene.edit(
+                                        original,
+                                        original.name(),
+                                        original.transform(),
+                                        Map.of(new PropertyKey("Motor", "power"), 9))));
+        assertArrayEquals(externalBytes, Files.readAllBytes(path));
+        assertFalse(history.canUndo());
+    }
+
+    @Test
+    void externalSceneEditRejectsUndoAndKeepsHistoryAvailable() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "ExternalUndo");
+        scene.add(null, "a", "A");
+        var history = new DocumentHistory(scene);
+        var original = scene.load().getFirst();
+        history.execute(() -> scene.edit(original, "Renamed", original.transform()));
+        var path = project.resolve("scenes/ExternalUndo.json");
+        var json = new ObjectMapper();
+        var external = (ObjectNode) json.readTree(path.toFile());
+        external.put("external", true);
+        Files.writeString(path, external.toString());
+        var externalBytes = Files.readAllBytes(path);
+        assertThrows(IllegalStateException.class, history::undo);
+        assertArrayEquals(externalBytes, Files.readAllBytes(path));
+        assertTrue(history.canUndo());
+        assertFalse(history.canRedo());
+    }
+
+    @Test
+    void movementRejectsChangedAncestryWithoutWriting() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Ancestry");
+        scene.add(null, "parent", "Parent");
+        scene.add("parent", "child", "Child");
+        var parent = scene.load().getFirst();
+        var child = parent.children().getFirst();
+        var change =
+                new PositionChange(
+                        child, new Transform(2, 3), false, List.of(new PositionAncestor(parent)));
+        scene.edit(parent, parent.name(), new Transform(5, 6));
+        var path = project.resolve("scenes/Ancestry.json");
+        var afterExternalEdit = Files.readString(path);
+        assertThrows(IllegalStateException.class, () -> scene.movePositions(List.of(change)));
+        assertEquals(afterExternalEdit, Files.readString(path));
+        assertEquals(Transform.IDENTITY, scene.load().getFirst().children().getFirst().transform());
+    }
+
+    @Test
+    void historyCombinesInspectorAndMovementAndRejectsExternalChanges() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "History");
+        scene.add(null, "root", "Root");
+        var history = new DocumentHistory(scene);
+        var original = scene.load().getFirst();
+        var originalBytes = Files.readString(project.resolve("scenes/History.json"));
+        history.execute(() -> scene.edit(original, "Renamed", original.transform()));
+        var renamed = scene.load().getFirst();
+        history.execute(() ->
+                scene.movePositions(
+                        List.of(new PositionChange(renamed, new Transform(7, 9), false))));
+        assertEquals(new Transform(7, 9), scene.load().getFirst().transform());
+        history.undo();
+        assertEquals(Transform.IDENTITY, scene.load().getFirst().transform());
+        assertEquals("Renamed", scene.load().getFirst().name());
+        history.undo();
+        assertEquals(originalBytes, Files.readString(project.resolve("scenes/History.json")));
+        history.redo();
+        assertEquals("Renamed", scene.load().getFirst().name());
+        var path = project.resolve("scenes/History.json");
+        var externallyEdited = Files.readString(path) + "\n";
+        Files.writeString(path, externallyEdited);
+        assertThrows(IllegalStateException.class, history::redo);
+        assertEquals(externallyEdited, Files.readString(path));
+        assertTrue(history.canRedo());
+    }
+
+    @Test
+    void historyRestoresPrefabPositionInheritanceAndRejectsSourceChanges() {
+        var scene = ProjectSceneFiles.create(project, "PrefabHistory");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var source = instance.prefab().asset();
+        var history = new DocumentHistory(scene);
+        var child = instance.children().getFirst();
+        history.execute(() ->
+                scene.movePositions(
+                        List.of(new PositionChange(child, new Transform(4, 5), false))));
+        assertTrue(
+                scene.load().getFirst().children().getFirst().positionInheritance().overridden());
+        history.undo();
+        assertFalse(
+                scene.load().getFirst().children().getFirst().positionInheritance().overridden());
+        history.redo();
+        assertEquals(
+                new Transform(4, 5), scene.load().getFirst().children().getFirst().transform());
+        var sourceChild = scene.loadPrefab(source).children().getFirst();
+        scene.editPrefab(source, sourceChild, sourceChild.name(), new Transform(10, 11), Map.of());
+        assertThrows(IllegalStateException.class, history::undo);
+        assertEquals(
+                new Transform(4, 5), scene.load().getFirst().children().getFirst().transform());
+    }
+
+    @Test
+    void batchPositionsAreAtomicAndPrefabChildCanOverrideAndReset() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Lab");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var child = instance.children().getFirst();
+        var source = instance.prefab().asset();
+        var moved =
+                scene.movePositions(
+                                List.of(
+                                        new PositionChange(instance, new Transform(7, 8), false),
+                                        new PositionChange(child, new Transform(2, 3), false)))
+                        .getFirst();
+        assertEquals(new Transform(7, 8), moved.transform());
+        assertEquals(new Transform(2, 3), moved.children().getFirst().transform());
+        assertTrue(moved.children().getFirst().positionInheritance().overridden());
+        assertEquals(
+                Transform.IDENTITY, scene.loadPrefab(source).children().getFirst().transform());
+        var sourceChild = scene.loadPrefab(source).children().getFirst();
+        scene.editPrefab(source, sourceChild, sourceChild.name(), new Transform(12, 13), Map.of());
+        var afterSourceEdit = scene.load().getFirst();
+        assertEquals(new Transform(2, 3), afterSourceEdit.children().getFirst().transform());
+        var path = project.resolve("scenes/Lab.json");
+        var before = Files.readString(path);
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        scene.movePositions(
+                                List.of(
+                                        new PositionChange(
+                                                afterSourceEdit, new Transform(9, 9), false),
+                                        new PositionChange(child, new Transform(8, 8), false))));
+        assertEquals(before, Files.readString(path));
+        var reset =
+                scene.movePositions(
+                                List.of(
+                                        new PositionChange(
+                                                afterSourceEdit.children().getFirst(),
+                                                Transform.IDENTITY,
+                                                true)))
+                        .getFirst()
+                        .children()
+                        .getFirst();
+        assertEquals(new Transform(12, 13), reset.transform());
+        assertFalse(reset.positionInheritance().overridden());
+    }
 
     @Test
     void incompatibleSavedFieldsCanBeRepairedWithoutLosingOtherData() throws Exception {

@@ -27,12 +27,18 @@ public final class ArenasTab extends Tab {
         setClosable(false);
         context.observe(() -> setText(context.text("arenas.title")));
 
-        var workArea = workArea("arenas-work-area");
+        var workArea = new SceneViewPanel(context, project, worker, report);
         inspector = new GameObjectInspector(context, dialogContext, worker, report, false);
         project.glyphBanks().ifPresent(inspector::glyphBanks);
         hierarchy =
                 new ArenaHierarchy(
                         context, dialogContext, project, worker, report, inspector, openPrefab);
+        hierarchy.sceneView(workArea);
+        workArea.onRowsChanged(hierarchy::sceneViewChanged);
+        workArea.onSelection(hierarchy::selectFromSceneView);
+        workArea.onMove(hierarchy::moveFromSceneView);
+        workArea.onHistory(hierarchy::history);
+        workArea.disableProperty().bind(hierarchy.writingProperty());
         var split =
                 new ProjectSplit(
                         context,
@@ -45,11 +51,26 @@ public final class ArenasTab extends Tab {
                         panel(context, "arenas.hierarchy", hierarchy, hierarchy.commands()),
                         panel(context, "arenas.inspector", inspector, null));
         setContent(split);
+        split.addEventFilter(
+                javafx.scene.input.KeyEvent.KEY_PRESSED,
+                event -> {
+                    if (!event.isShortcutDown()
+                            || event.getTarget() instanceof javafx.scene.control.TextInputControl)
+                        return;
+                    if (event.getCode() == javafx.scene.input.KeyCode.Z) {
+                        hierarchy.history(event.isShiftDown());
+                        event.consume();
+                    } else if (event.getCode() == javafx.scene.input.KeyCode.Y) {
+                        hierarchy.history(true);
+                        event.consume();
+                    }
+                });
         selectedProperty()
                 .addListener((obs, before, selected) -> {
                     if (selected) {
                         split.restore();
                         hierarchy.discover();
+                        workArea.reload();
                     }
                 });
     }

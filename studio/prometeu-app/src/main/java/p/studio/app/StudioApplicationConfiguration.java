@@ -422,6 +422,11 @@ public class StudioApplicationConfiguration {
                         tests,
                         authoring);
         factory.setEditorLanguages(editorLanguageCatalog);
+        factory.setGlyphBanks(session ->
+                new ProjectGlyphBanks(
+                        session,
+                        authoring,
+                        new PackerGlyphBankLayouts(packer, new ObjectMapper())));
         factory.setProjectData(session -> new FileProjectData(session, packer, access));
         factory.setSoundBanks(session -> new ProjectSoundBanks(session, packer, access, authoring));
         return factory;

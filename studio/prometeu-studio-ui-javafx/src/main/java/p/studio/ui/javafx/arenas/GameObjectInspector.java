@@ -58,6 +58,7 @@ final class GameObjectInspector extends ScrollPane {
     private final VBox spatial;
     private final boolean sourceEditor;
     private final Button openPrefab = new Button();
+    private final Button resetPosition = new Button();
     private final VBox sourceRow;
     private final Button apply = new Button();
     private final StudioText invalid;
@@ -119,7 +120,22 @@ final class GameObjectInspector extends ScrollPane {
                 new VBox(
                         property(
                                 "arenas.position",
-                                vectorPair(x, y, Integer.MIN_VALUE, Integer.MAX_VALUE)));
+                                vectorPair(x, y, Integer.MIN_VALUE, Integer.MAX_VALUE)),
+                        resetPosition);
+        resetPosition.setId("transform-position-reset");
+        resetPosition.getStyleClass().add("arena-field-reset");
+        resetPosition.managedProperty().bind(resetPosition.visibleProperty());
+        resetPosition.disableProperty().bind(apply.visibleProperty());
+        resetPosition.setOnAction(event -> {
+            var object = current;
+            if (object == null || object.positionInheritance() == null) return;
+            var target = document;
+            write.accept(() ->
+                    target.movePositions(
+                            List.of(
+                                    new GameObjectDocument.PositionChange(
+                                            object, object.positionInheritance().source(), true))));
+        });
         spatial.getStyleClass().add("arena-property-group");
         configureAttach(attach);
         attach.setOnAction(event -> chooseBehaviour());
@@ -1337,7 +1353,17 @@ final class GameObjectInspector extends ScrollPane {
         sourceRow.setVisible(link != null);
         boolean placed = link == null || link.root();
         name.setEditable(placed);
-        spatial.setDisable(!placed || sourceEditor && parentId == null);
+        spatial.setDisable(sourceEditor && parentId == null);
+        var positionInheritance = object.positionInheritance();
+        resetPosition.setVisible(positionInheritance != null && positionInheritance.overridden());
+        if (positionInheritance != null) {
+            var source = positionInheritance.source();
+            resetPosition.setText(
+                    context.text(
+                            "arenas.resetField",
+                            link.asset().name(),
+                            source.x() + ", " + source.y()));
+        }
         name.setText(object.name());
         id.setText(object.id());
         arena.setText(arenaId);

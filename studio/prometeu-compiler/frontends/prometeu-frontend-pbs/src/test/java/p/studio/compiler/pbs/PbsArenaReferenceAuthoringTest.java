@@ -26,6 +26,7 @@ import p.studio.api.project.EditorScene.Placement;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.EditorScene.Vector2;
+import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.LegacyLabelMigration;
 import p.studio.api.project.LegacyLabelMigration.Choice;
 import p.studio.compiler.messages.Addressable;
@@ -57,6 +58,31 @@ class PbsArenaReferenceAuthoringTest {
             """;
 
     @TempDir Path project;
+
+    @Test
+    void prefabChildPositionOverrideIsPublishedIntoTheSceneRom() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        var scene = ProjectSceneFiles.create(project, "Lab");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var child = instance.children().getFirst();
+        scene.movePositions(List.of(new PositionChange(child, new Transform(17, -4), false)));
+        var assets = projectArena().assets().asList();
+        var object =
+                assets.stream()
+                        .filter(asset -> "GameObjectDef".equals(asset.romModel()))
+                        .filter(asset -> child.id().equals(asset.romValues().get("id")))
+                        .findFirst()
+                        .orElseThrow();
+        var position = (FESurfaceContext.AssetTarget) object.romValues().get("localPosition");
+        var vector =
+                assets.stream()
+                        .filter(asset -> asset.assetId() == position.assetId())
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(Map.of("x", 17, "y", -4), vector.romValues());
+    }
 
     @Test
     void incompatibleSavedBehaviourFieldBlocksPublicationUntilExplicitlyRepaired()

@@ -11,7 +11,9 @@ import javafx.application.Platform;
 import javafx.geometry.*;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
 import javafx.stage.*;
 import p.studio.api.ai.*;
 import p.studio.api.appearance.AppearanceLibrary;
@@ -134,6 +136,23 @@ final class SettingsDialogs {
         icons.connect(
                 () -> context.settings().iconSet(),
                 value -> context.update(context.settings().withIconSet(value)));
+        var selectionColor = new ColorPicker();
+        selectionColor.setId("scene-selection-color");
+        context.observe(
+                () -> selectionColor.setValue(Color.web(context.settings().sceneSelectionColor())));
+        selectionColor.setOnAction(event -> {
+            var color = selectionColor.getValue();
+            if (color != null) {
+                var value =
+                        String.format(
+                                "#%02X%02X%02X",
+                                (int) Math.round(color.getRed() * 255),
+                                (int) Math.round(color.getGreen() * 255),
+                                (int) Math.round(color.getBlue() * 255));
+                if (!value.equalsIgnoreCase(context.settings().sceneSelectionColor()))
+                    context.update(context.settings().withSceneSelectionColor(value));
+            }
+        });
         var importIcons =
                 importAppearance(
                         context,
@@ -164,6 +183,7 @@ final class SettingsDialogs {
                         MinimalShell.labeled(context, "theme.label", theme),
                         importTheme,
                         MinimalShell.labeled(context, "appearance.icons.label", icons),
+                        MinimalShell.labeled(context, "sceneView.selectionColor", selectionColor),
                         importIcons,
                         MinimalShell.labeled(context, "language.label", language),
                         MinimalShell.labeled(context, "font.label", font),

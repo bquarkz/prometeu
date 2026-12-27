@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.PropertyKey;
@@ -11,6 +12,23 @@ import p.studio.api.project.EditorScene.Transform;
 
 /** GameObject operations shared by Arena and prefab source inspectors. */
 public interface GameObjectDocument {
+    /** Exact authoring bytes and the resolved prefab/schema state at the time of capture. */
+    record Revision(String contents, List<GameObject> resolved) {
+        public Revision {
+            resolved = List.copyOf(resolved);
+        }
+    }
+
+    record RecordedChange(Revision before, Revision after) {}
+
+    default RecordedChange recordChange(Supplier<List<GameObject>> operation) {
+        throw new UnsupportedOperationException();
+    }
+
+    default void restoreRevision(Revision expected, Revision target) {
+        throw new UnsupportedOperationException();
+    }
+
     record BankOption(UUID id, String address, String family, List<MemberOption> members) {
         @Override
         public String toString() {
@@ -30,6 +48,36 @@ public interface GameObjectDocument {
     }
 
     List<GameObject> load();
+
+    /** One position update with the inspected object used for optimistic concurrency. */
+    record PositionAncestor(
+            String id,
+            Transform transform,
+            EditorScene.PrefabLink prefab,
+            EditorScene.PositionInheritance positionInheritance) {
+        public PositionAncestor(GameObject object) {
+            this(object.id(), object.transform(), object.prefab(), object.positionInheritance());
+        }
+    }
+
+    record PositionChange(
+            GameObject previous,
+            Transform position,
+            boolean resetOverride,
+            List<PositionAncestor> ancestors) {
+        public PositionChange(GameObject previous, Transform position, boolean resetOverride) {
+            this(previous, position, resetOverride, null);
+        }
+
+        public PositionChange {
+            if (ancestors != null) ancestors = List.copyOf(ancestors);
+        }
+    }
+
+    /** Apply all position changes to one document as a single transaction. */
+    default List<GameObject> movePositions(List<PositionChange> changes) {
+        throw new UnsupportedOperationException();
+    }
 
     Map<String, ArenaBehaviourProvider.Schema> behaviourCatalog();
 

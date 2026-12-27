@@ -32,7 +32,8 @@ public final class UserSettingsStore implements SettingsStore {
                         "editorTypeface",
                         "terminalTypeface",
                         "debuggerTypeface",
-                        "iconSet"
+                        "iconSet",
+                        "sceneSelectionColor"
                     }) {
                 String value = node.get(key, null);
                 if (value != null) values.setProperty(key, value);
@@ -82,6 +83,12 @@ public final class UserSettingsStore implements SettingsStore {
                         fallback.debuggerTypeface(),
                         diagnostics);
         IconSet iconSet = readIcons(values.getProperty("iconSet"), fallback.iconSet(), diagnostics);
+        String selectionColor =
+                values.getProperty("sceneSelectionColor", fallback.sceneSelectionColor());
+        if (!selectionColor.matches("#[0-9a-fA-F]{6}")) {
+            diagnostics.accept("Invalid Scene selection color; using default");
+            selectionColor = fallback.sceneSelectionColor();
+        }
         double scale = fallback.scale();
         if (values.containsKey("scale"))
             try {
@@ -100,7 +107,8 @@ public final class UserSettingsStore implements SettingsStore {
                 editorTypeface,
                 terminalTypeface,
                 debuggerTypeface,
-                iconSet);
+                iconSet,
+                selectionColor);
     }
 
     public static Properties encode(PresentationSettings settings) {
@@ -113,6 +121,7 @@ public final class UserSettingsStore implements SettingsStore {
         values.setProperty("terminalTypeface", settings.terminalTypeface().name());
         values.setProperty("debuggerTypeface", settings.debuggerTypeface().name());
         values.setProperty("iconSet", settings.iconSet().name());
+        values.setProperty("sceneSelectionColor", settings.sceneSelectionColor());
         return values;
     }
 

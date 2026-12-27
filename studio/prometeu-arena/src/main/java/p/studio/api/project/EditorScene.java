@@ -510,6 +510,9 @@ public interface EditorScene extends GameObjectDocument {
     record FieldIssue(
             PropertyKey key, String savedJson, String expected, String message, boolean override) {}
 
+    /** Source position and whether a prefab descendant has a local position override. */
+    record PositionInheritance(Transform source, boolean overridden) {}
+
     record GameObject(
             String id,
             String name,
@@ -522,7 +525,37 @@ public interface EditorScene extends GameObjectDocument {
             List<String> instanceBehaviours,
             Map<PropertyKey, BehaviourReferenceProperty> references,
             Map<PropertyKey, Vector2Property> vectors,
-            List<FieldIssue> issues) {
+            List<FieldIssue> issues,
+            PositionInheritance positionInheritance) {
+        public GameObject(
+                String id,
+                String name,
+                Transform transform,
+                List<String> behaviours,
+                List<GameObject> children,
+                Map<PropertyKey, IntegerProperty> properties,
+                PrefabLink prefab,
+                List<String> declaredBehaviours,
+                List<String> instanceBehaviours,
+                Map<PropertyKey, BehaviourReferenceProperty> references,
+                Map<PropertyKey, Vector2Property> vectors,
+                List<FieldIssue> issues) {
+            this(
+                    id,
+                    name,
+                    transform,
+                    behaviours,
+                    children,
+                    properties,
+                    prefab,
+                    declaredBehaviours,
+                    instanceBehaviours,
+                    references,
+                    vectors,
+                    issues,
+                    null);
+        }
+
         public GameObject(
                 String id,
                 String name,

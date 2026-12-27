@@ -18,11 +18,89 @@ public final class ProjectGlyphBanks implements GlyphBanks {
     private final Map<AssetReference, Path> knownRoots =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final ProjectBankRemoval removal;
+    private final p.animation.GlyphBankLayoutSource layouts;
 
     public ProjectGlyphBanks(ProjectSession session, AssetAuthoringService authoring) {
+        this(session, authoring, null);
+    }
+
+    public ProjectGlyphBanks(
+            ProjectSession session,
+            AssetAuthoringService authoring,
+            p.animation.GlyphBankLayoutSource layouts) {
         this.session = session;
         this.authoring = authoring;
+        this.layouts = layouts;
         this.removal = new ProjectBankRemoval(session, authoring, AssetFamily.GLYPH_BANK);
+    }
+
+    @Override
+    public Tile publishedPixels(Bank bank, String entryId, String paletteId) {
+        if (layouts == null) throw new IllegalStateException("Published glyph layout unavailable");
+        GlyphBanks.PaletteInventory inventory;
+        try {
+            inventory = LibraryPaletteEdits.inventory(json, bank.root());
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot read published palettes", failure);
+        }
+        var option =
+                inventory.palettes().stream()
+                        .filter(palette -> palette.id().equals(paletteId) && palette.published())
+                        .findFirst()
+                        .orElseThrow(
+                                () -> new IllegalArgumentException("Palette is not published"));
+        var manifest = readPaletteManifest(bank.root());
+        Integer slot = BankPalettePublication.slot(manifest, paletteId);
+        if (slot == null) {
+            for (var row : manifest.path("output").path("pipeline").path("palettes")) {
+                var colors = new ArrayList<Long>();
+                row.path("palette")
+                        .path("rgba8888")
+                        .forEach(value -> colors.add(Integer.toUnsignedLong(value.intValue())));
+                if (colors.equals(option.colors())) {
+                    slot = row.path("index").intValue();
+                    break;
+                }
+            }
+        }
+        if (slot == null) throw new IllegalArgumentException("Published palette slot unavailable");
+        var uuid = UUID.fromString(manifest.path("asset_uuid").asText());
+        return layoutPixels(layouts.resolve(root(), uuid), entryId, slot);
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode readPaletteManifest(Path root) {
+        try {
+            return json.readTree(root.resolve("asset.json").toFile());
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+    }
+
+    static Tile layoutPixels(p.animation.GlyphBankLayout layout, String entryId, int paletteSlot) {
+        var glyph =
+                layout.glyphs().stream()
+                        .filter(item -> item.artifactId().equals(entryId))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("Glyph is not published"));
+        var indices = glyph.indices();
+        var palettes = layout.rgbaPalettes();
+        int base = Math.multiplyExact(paletteSlot, 24 * 4);
+        if (paletteSlot < 0
+                || base > palettes.length - 24 * 4
+                || indices.length != glyph.width() * glyph.height())
+            throw new IllegalArgumentException("Invalid published glyph layout");
+        int[] pixels = new int[indices.length];
+        for (int i = 0; i < indices.length; i++) {
+            int index = Byte.toUnsignedInt(indices[i]);
+            if (index >= 24) throw new IllegalArgumentException("Invalid glyph palette index");
+            int offset = base + index * 4;
+            pixels[i] =
+                    (Byte.toUnsignedInt(palettes[offset + 3]) << 24)
+                            | (Byte.toUnsignedInt(palettes[offset]) << 16)
+                            | (Byte.toUnsignedInt(palettes[offset + 1]) << 8)
+                            | Byte.toUnsignedInt(palettes[offset + 2]);
+        }
+        return new Tile(glyph.width(), glyph.height(), pixels);
     }
 
     private Path root() {
