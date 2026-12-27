@@ -3,13 +3,81 @@ package p.studio.core.execution;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import p.studio.api.execution.*;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 
 class ExecutionDiagnosticsTest {
     private static final String RUN = "1".repeat(32), NEXT = "2".repeat(32), SHA = "a".repeat(64);
     private static final String TEXT = "// á 😀\r\nfn crash() { let value = 1 / 0; }\n";
+
+    @Test
+    void debugSourceCatalogueUsesTheAdmittedImageAndPositionsMatchEditorLineEndings() {
+        String text = "\ufefffirst\rsecond\r\n😀x\nlast";
+        var ref = new CodeDocumentRef(CodeDocumentRef.Kind.GENERATED, "@generated/main.pbs");
+        var source =
+                new ExecutionSources.Source(
+                        7,
+                        0,
+                        "/virtual/source.pbs",
+                        ref.value(),
+                        "generated",
+                        ExecutionSources.digest(text.getBytes(StandardCharsets.UTF_8)),
+                        text,
+                        ref);
+        var capture = new ExecutionSources("build", SHA, Map.of(7, source));
+        try (var session = new DefaultExecutionSession()) {
+            session.beginPreparationCycle();
+            session.prepareSources(RUN, capture);
+            assertNull(session.snapshot().debugSources());
+            session.admitSources(RUN, SHA);
+            assertEquals(
+                    new ExecutionSnapshot.DebugSources(RUN, SHA, List.of(source)),
+                    session.snapshot().debugSources());
+            int offset =
+                    text.substring(0, text.indexOf('x')).getBytes(StandardCharsets.UTF_8).length;
+            var excerpt =
+                    ExecutionExcerpts.resolveDebug(fault(RUN, SHA, offset, offset + 1), capture)
+                            .excerpt();
+            assertEquals(3, excerpt.line());
+            assertEquals(3, excerpt.column());
+            assertEquals(source, excerpt.source());
+            assertEquals("first\nsecond\n😀x\nlast", excerpt.text());
+            var normal = ExecutionExcerpts.resolve(fault(RUN, SHA, offset, offset + 1), capture);
+            assertNull(normal.excerpt().source());
+            session.beginPreparationCycle();
+            assertNull(session.snapshot().debugSources());
+        }
+    }
+
+    @Test
+    void sourceReferencesDoNotReduceExistingCaptureBudget() {
+        String path = "/virtual/generated/source.pbs", logical = "@generated/source.pbs";
+        String full = "a".repeat(ExecutionSources.MAX_FILE_BYTES);
+        int metadata =
+                "build".length() + SHA.length() + 16 + 4 * (path.length() + logical.length() + 128);
+        String last = full.substring(metadata);
+        var sources = new HashMap<Integer, ExecutionSources.Source>();
+        var ref = new CodeDocumentRef(CodeDocumentRef.Kind.GENERATED, logical);
+        for (int i = 0; i < 4; i++) {
+            var text = i == 3 ? last : full;
+            sources.put(
+                    i,
+                    new ExecutionSources.Source(
+                            i,
+                            0,
+                            path,
+                            logical,
+                            "generated",
+                            ExecutionSources.digest(text.getBytes(StandardCharsets.UTF_8)),
+                            text,
+                            ref));
+        }
+        assertEquals(4, new ExecutionSources("build", SHA, sources).sources().size());
+    }
 
     private static ExecutionSources sources() {
         return new ExecutionSources(

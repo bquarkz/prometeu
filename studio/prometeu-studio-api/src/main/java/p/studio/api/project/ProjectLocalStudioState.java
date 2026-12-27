@@ -396,7 +396,8 @@ public record ProjectLocalStudioState(
         public enum Kind {
             FILE,
             SOLUTION,
-            INSTALLED
+            INSTALLED,
+            GENERATED
         }
 
         public CodeDocumentRef {

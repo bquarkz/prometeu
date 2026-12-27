@@ -4,18 +4,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import p.studio.api.automation.ControlDeniedException;
 import p.studio.api.execution.*;
 import p.studio.api.operation.*;
 import p.studio.api.project.*;
+import p.studio.api.runtime.RuntimeLogEntry;
 import p.studio.api.shipper.*;
 import p.studio.core.project.ProjectAccessRegistry;
 import p.studio.core.runtime.*;
@@ -293,6 +301,170 @@ class InteractiveExecutionControllerTest {
         ops.last.finish();
         stopped.toCompletableFuture().join();
         assertTrue(state.snapshot().breakpoints().isEmpty());
+    }
+
+    @Test
+    void installedSourceChangeReconcilesAndRemovesItsRuntimeBreakpoint() throws Exception {
+        var ops = new ControlledOperations();
+        var state = new DefaultExecutionSession();
+        var connection = new Connection();
+        connection.debugSupported = true;
+        connection.programDigest = "ab".repeat(32);
+        var ref =
+                new ProjectLocalStudioState.CodeDocumentRef(
+                        ProjectLocalStudioState.CodeDocumentRef.Kind.INSTALLED, "core-opaque");
+        var revision = ExecutionSources.digest("one\n".getBytes(StandardCharsets.UTF_8));
+        var path = Path.of("/virtual/stdlib/core/test/main.pbs");
+        var source =
+                new ExecutionSources.Source(
+                        3,
+                        0,
+                        path.toString(),
+                        "@stdlib/core/test/main.pbs",
+                        "sdk",
+                        revision,
+                        "one\n",
+                        ref);
+        var capture = new ExecutionSources("build", connection.programDigest, Map.of(3, source));
+        var point = new ProjectLocalStudioState.CodeBreakpoint(ref, revision, 1, true);
+        var observation = new AtomicReference<Runnable>();
+        var current = new AtomicReference<>(revision);
+        var gateway =
+                new RuntimeGateway() {
+                    public RuntimeConnection start(
+                            ProjectReference p,
+                            ProjectLocalStudioSetup s,
+                            Consumer<RuntimeLogEntry> logs) {
+                        return connection;
+                    }
+
+                    public Optional<InstalledSourceIdentity> resolveInstalledSource(
+                            ProjectReference project,
+                            ProjectLocalStudioState.CodeDocumentRef requested,
+                            BooleanSupplier cancelled) {
+                        return Optional.of(new InstalledSourceIdentity(path, current.get()));
+                    }
+
+                    public AutoCloseable observeInstalledSources(
+                            ProjectReference project,
+                            Set<ProjectLocalStudioState.CodeDocumentRef> refs,
+                            Runnable changed) {
+                        assertEquals(Set.of(ref), refs);
+                        observation.set(changed);
+                        return () -> observation.set(null);
+                    }
+                };
+        Shipper build =
+                (p, l) ->
+                        done(
+                                new ShipperPrepareResult(
+                                                ShipperPreparationStatus.SUCCESS,
+                                                List.of(),
+                                                root.resolve("manifest.json"),
+                                                List.of(),
+                                                List.of())
+                                        .withExecutionSources(capture));
+        var controller =
+                new InteractiveExecutionController(
+                        project(),
+                        ProjectLocalStudioSetup.defaults(),
+                        state,
+                        build,
+                        gateway,
+                        ops,
+                        new ProjectAccessRegistry(),
+                        new PlayOptions(false, true, List.of(point)));
+        controller.play();
+        ops.last.finish();
+        assertEquals(Set.of(2L), connection.installed);
+        var reconciled = new CompletableFuture<DebugBreakpointBinding>();
+        try (var subscription =
+                state.subscribe(snapshot ->
+                        snapshot.breakpoints().stream()
+                                .filter(binding ->
+                                        binding.status()
+                                                == DebugBreakpointBinding.Status.SOURCE_CHANGED)
+                                .findFirst()
+                                .ifPresent(reconciled::complete))) {
+            current.set("ee".repeat(32));
+            observation.get().run();
+            assertEquals(point, reconciled.get(5, TimeUnit.SECONDS).intent());
+            assertTrue(connection.installed.isEmpty());
+        } finally {
+            var stopped = controller.stopAsync();
+            ops.last.finish();
+            stopped.toCompletableFuture().join();
+        }
+        assertNull(observation.get());
+    }
+
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    @ParameterizedTest
+    @EnumSource(
+            value = ProjectLocalStudioState.CodeDocumentRef.Kind.class,
+            names = {"FILE", "SOLUTION"})
+    void dependencyRevisionChangeRemovesBreakpointWithoutNewEditorIntent(
+            ProjectLocalStudioState.CodeDocumentRef.Kind origin) throws Exception {
+        var ops = new ControlledOperations();
+        var state = new DefaultExecutionSession();
+        var connection = new Connection();
+        connection.debugSupported = true;
+        connection.programDigest = "ab".repeat(32);
+        String text = "one\n";
+        var path = Files.writeString(root.resolve("dependency.pbs"), text).toRealPath();
+        var ref =
+                new ProjectLocalStudioState.CodeDocumentRef(
+                        ProjectLocalStudioState.CodeDocumentRef.Kind.SOLUTION, path.toString());
+        var revision = ExecutionSources.digest(text.getBytes(StandardCharsets.UTF_8));
+        var source =
+                new ExecutionSources.Source(
+                        3, 1, path.toString(), "@lib:main.pbs", "dependency", revision, text, ref);
+        var capture = new ExecutionSources("build", connection.programDigest, Map.of(3, source));
+        var editorRef =
+                origin == ProjectLocalStudioState.CodeDocumentRef.Kind.FILE
+                        ? new ProjectLocalStudioState.CodeDocumentRef(origin, "dependency.pbs")
+                        : ref;
+        var point = new ProjectLocalStudioState.CodeBreakpoint(editorRef, revision, 1, true);
+        Shipper build =
+                (p, l) ->
+                        done(
+                                new ShipperPrepareResult(
+                                                ShipperPreparationStatus.SUCCESS,
+                                                List.of(),
+                                                root.resolve("manifest.json"),
+                                                List.of(),
+                                                List.of())
+                                        .withExecutionSources(capture));
+        var controller =
+                new InteractiveExecutionController(
+                        project(),
+                        ProjectLocalStudioSetup.defaults(),
+                        state,
+                        build,
+                        gateway(connection),
+                        ops,
+                        new ProjectAccessRegistry(),
+                        new PlayOptions(false, true, List.of(point)));
+        controller.play();
+        ops.last.finish();
+        assertEquals(Set.of(2L), connection.installed);
+        var removed = new CompletableFuture<DebugBreakpointBinding>();
+        try (var subscription =
+                state.subscribe(snapshot ->
+                        snapshot.breakpoints().stream()
+                                .filter(binding ->
+                                        binding.status()
+                                                == DebugBreakpointBinding.Status.SOURCE_CHANGED)
+                                .findFirst()
+                                .ifPresent(removed::complete))) {
+            Files.writeString(path, "two\n");
+            assertEquals(point, removed.get(8, TimeUnit.SECONDS).intent());
+            assertTrue(connection.installed.isEmpty());
+        } finally {
+            var stopped = controller.stopAsync();
+            ops.last.finish();
+            stopped.toCompletableFuture().join();
+        }
     }
 
     @Test

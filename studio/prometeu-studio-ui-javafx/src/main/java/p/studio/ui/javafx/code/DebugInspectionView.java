@@ -42,6 +42,7 @@ final class DebugInspectionView {
             memoryPrevious = new Button(),
             memoryNext = new Button();
     private final Button stepInto = new Button(), stepOver = new Button(), stepOut = new Button();
+    private final Button compiledSources = new Button();
     private final ChoiceBox<Domain> domain = new ChoiceBox<>();
     private final Label memoryRange = new Label();
     private final TextField memoryJump = new TextField();
@@ -87,6 +88,8 @@ final class DebugInspectionView {
         frames.setId("debug-frames");
         values.setId("debug-values");
         source.setId("debug-compiled-source");
+        compiledSources.setId("debug-compiled-sources");
+        compiledSources.setDisable(true);
         values.setEditable(true);
         values.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.F2 && values.getSelectionModel().getSelectedIndex() >= 0) {
@@ -200,7 +203,7 @@ final class DebugInspectionView {
                         stackStatus);
         frameControls.setMinWidth(0);
         frameControls.setAlignment(Pos.CENTER_LEFT);
-        var stackBody = new VBox(4, frameControls, frames, source);
+        var stackBody = new VBox(4, frameControls, compiledSources, frames, source);
         VBox.setVgrow(frames, Priority.ALWAYS);
         stackBody.setPadding(new Insets(5));
         stack.setCenter(stackBody);
@@ -286,6 +289,7 @@ final class DebugInspectionView {
                     if (!updating) select(a);
                 });
         appearance.observe(() -> {
+            compiledSources.setText(appearance.text("code.debug.compiledSources"));
             String fontStyle =
                     "-fx-font-family: '"
                             + appearance.family(appearance.settings().debuggerTypeface())
@@ -310,6 +314,11 @@ final class DebugInspectionView {
             memorySerial++;
         });
         clear();
+    }
+
+    void compiledSources(boolean available, Runnable open) {
+        compiledSources.setDisable(!available);
+        compiledSources.setOnAction(event -> open.run());
     }
 
     BorderPane stack() {

@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 
 /** Bounded immutable input of one compilation, consumed by interactive execution. */
 public record ExecutionSources(
@@ -59,7 +60,19 @@ public record ExecutionSources(
             String logicalPath,
             String kind,
             String sha256,
-            String text) {
+            String text,
+            CodeDocumentRef reference) {
+        public Source(
+                int fileId,
+                int projectId,
+                String path,
+                String logicalPath,
+                String kind,
+                String sha256,
+                String text) {
+            this(fileId, projectId, path, logicalPath, kind, sha256, text, null);
+        }
+
         public Source {
             if (fileId < 0 || projectId < 0)
                 throw new IllegalArgumentException("Invalid source identity");
@@ -70,6 +83,17 @@ public record ExecutionSources(
             Objects.requireNonNull(text);
             if (!Set.of("source", "dependency", "sdk", "generated").contains(kind))
                 throw new IllegalArgumentException("Invalid execution source kind");
+            if (reference != null) {
+                var required =
+                        switch (kind) {
+                            case "sdk" -> CodeDocumentRef.Kind.INSTALLED;
+                            case "generated" -> CodeDocumentRef.Kind.GENERATED;
+                            default -> CodeDocumentRef.Kind.SOLUTION;
+                        };
+                if (reference.kind() != required)
+                    throw new IllegalArgumentException(
+                            "Reference does not identify this source kind");
+            }
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             if (bytes.length > MAX_FILE_BYTES || !digest(bytes).equals(sha256))
                 throw new IllegalArgumentException("Invalid execution source size/revision");
@@ -126,6 +150,8 @@ public record ExecutionSources(
                     s.text().getBytes(StandardCharsets.UTF_8).length
                             + s.path().getBytes(StandardCharsets.UTF_8).length
                             + s.logicalPath().getBytes(StandardCharsets.UTF_8).length
+                            // Optional references have a separate bound: MAX_FILES entries
+                            // of at most 4096 UTF-16 units (CodeDocumentRef).
                             + 128L;
             if (bytes > MAX_CAPTURE_BYTES)
                 throw new IllegalArgumentException("Execution source capture byte limit");

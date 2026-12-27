@@ -96,8 +96,7 @@ final class PbsModuleAssemblyService {
             final var sources = new LinkedHashMap<FileId, SourceHandle>();
             for (final var fileId : ctx.fileTable.getFiles(projectId)) {
                 final var source = ctx.fileTable.get(fileId);
-                if (!source.getRelativePath().startsWith("@generated")
-                        && !InterfaceModuleLoader.isInterfaceSource(source)) {
+                if (source.getProvenance() == SourceHandle.Provenance.SOURCE) {
                     sources.put(fileId, source);
                 }
             }
@@ -140,7 +139,8 @@ final class PbsModuleAssemblyService {
                             descriptor.getRootPath().resolve(relative),
                             bytes.length,
                             0,
-                            ignored -> () -> bytes);
+                            ignored -> () -> bytes,
+                            SourceHandle.Provenance.GENERATED);
             var fileId = writableFileTable.register(handle);
             handle.readBytes().orElseThrow();
             var barrelPath = relative.resolveSibling("mod.barrel");
@@ -151,7 +151,8 @@ final class PbsModuleAssemblyService {
                             descriptor.getRootPath().resolve(barrelPath),
                             0,
                             0,
-                            ignored -> () -> new byte[0]);
+                            ignored -> () -> new byte[0],
+                            SourceHandle.Provenance.GENERATED);
             var barrelId = writableFileTable.register(barrel);
             barrel.readBytes().orElseThrow();
             final var generated = new LinkedHashMap<FileId, SourceHandle>();
@@ -487,7 +488,8 @@ final class PbsModuleAssemblyService {
                                     generated.path(),
                                     utf8.length,
                                     0,
-                                    ignored -> () -> utf8));
+                                    ignored -> () -> utf8,
+                                    SourceHandle.Provenance.GENERATED));
             files.get(file).readBytes().orElseThrow();
             var ast = parseSourceFile(file, generated.source(), diagnostics, SourceKind.PROJECT);
             unit.sources.add(new PbsModuleVisibilityValidator.SourceFile(file, ast));
@@ -504,7 +506,8 @@ final class PbsModuleAssemblyService {
                                     generated.path().resolveSibling("mod.barrel"),
                                     barrel.length,
                                     0,
-                                    ignored -> () -> barrel));
+                                    ignored -> () -> barrel,
+                                    SourceHandle.Provenance.GENERATED));
             files.get(barrelId).readBytes().orElseThrow();
             unit.barrels.add(
                     new PbsModuleVisibilityValidator.BarrelFile(

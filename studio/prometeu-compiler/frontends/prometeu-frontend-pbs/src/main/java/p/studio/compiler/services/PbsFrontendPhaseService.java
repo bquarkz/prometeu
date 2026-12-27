@@ -367,7 +367,7 @@ public class PbsFrontendPhaseService implements FrontendPhaseService {
         final var barrels = barrelDocuments(ctx, assembly);
         for (final var file : barrels.keySet()) {
             final var handle = ctx.fileTable.get(file);
-            if (handle.getRelativePath().startsWith(Path.of("@stdlib"))) {
+            if (InterfaceModuleLoader.isInterfaceSource(handle)) {
                 sourceKindByFile.put(file, SourceKind.SDK_INTERFACE);
                 continue;
             }

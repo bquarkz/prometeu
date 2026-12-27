@@ -13,7 +13,31 @@ public record ExecutionDiagnostic(RuntimeDiagnostic fault, Excerpt excerpt) {
             int column,
             String text,
             boolean truncated,
-            String availability) {}
+            String availability,
+            ExecutionSources.Source source) {
+        public Excerpt(
+                String buildId,
+                String logicalPath,
+                String sourceKind,
+                String revision,
+                int line,
+                int column,
+                String text,
+                boolean truncated,
+                String availability) {
+            this(
+                    buildId,
+                    logicalPath,
+                    sourceKind,
+                    revision,
+                    line,
+                    column,
+                    text,
+                    truncated,
+                    availability,
+                    null);
+        }
+    }
 
     public ExecutionDiagnostic {
         Objects.requireNonNull(fault);

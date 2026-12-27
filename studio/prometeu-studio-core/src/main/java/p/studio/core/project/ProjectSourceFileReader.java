@@ -145,6 +145,36 @@ public final class ProjectSourceFileReader {
         return readRelative(root.path().relativize(canonicalPath), languageId, cancelled);
     }
 
+    /** Re-reads the bytes of a compiler-captured regular file, using a verified descriptor. */
+    public static String readCapturedRevision(Path canonicalPath, BooleanSupplier cancelled)
+            throws IOException {
+        checkCancelled(cancelled);
+        if (!canonicalPath.isAbsolute() || !canonicalPath.equals(canonicalPath.normalize()))
+            throw new SourceText.ReadFailure(Issue.NOT_ADMITTED);
+        var before =
+                Files.readAttributes(
+                        canonicalPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!before.isRegularFile() || before.fileKey() == null)
+            throw new SourceText.ReadFailure(Issue.NOT_ADMITTED);
+        var content =
+                switch (System.getProperty("os.name")) {
+                    case "Linux" ->
+                            LinuxSourceNative.readRegular(
+                                    canonicalPath, before.fileKey(), cancelled);
+                    case "Mac OS X" ->
+                            DarwinSourceNative.readRegular(
+                                    canonicalPath, before.fileKey(), cancelled);
+                    default -> throw new SourceText.ReadFailure(Issue.UNAVAILABLE);
+                };
+        checkCancelled(cancelled);
+        requireSameFile(
+                before,
+                Files.readAttributes(
+                        canonicalPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+        if (content.byteCount() != before.size()) throw new SourceText.ReadFailure(Issue.CHANGED);
+        return content.sha256();
+    }
+
     /** Trusted observation of the exact admitted regular file and its containing directories. */
     public record LocalSource(Snapshot snapshot, Object fileKey, List<Object> directoryKeys) {
         public LocalSource {

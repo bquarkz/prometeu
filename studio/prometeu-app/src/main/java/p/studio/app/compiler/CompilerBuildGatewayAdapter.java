@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import p.studio.api.diagnostic.StudioDiagnostic;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 import p.studio.api.project.ProjectReference;
 import p.studio.compiler.exceptions.BuildException;
 import p.studio.compiler.messages.BuilderPipelineConfig;
@@ -20,6 +21,27 @@ import p.studio.utilities.json.ImmutableJson;
 import p.studio.utilities.logs.LogAggregator;
 
 public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
+    private static CodeDocumentRef executionSourceRef(
+            CompilerProjectBundledSources catalogue,
+            ConsumedSources.Source source,
+            String kind,
+            String logical) {
+        return switch (kind) {
+            case "sdk" ->
+                    debugReference(
+                            CodeDocumentRef.Kind.INSTALLED,
+                            catalogue.debugSourceId(Path.of(source.logicalPath())).orElse(null));
+            case "generated" -> debugReference(CodeDocumentRef.Kind.GENERATED, logical);
+            default -> debugReference(CodeDocumentRef.Kind.SOLUTION, source.path());
+        };
+    }
+
+    private static CodeDocumentRef debugReference(CodeDocumentRef.Kind kind, String identity) {
+        return identity == null || identity.isBlank() || identity.length() > 4096
+                ? null
+                : new CodeDocumentRef(kind, identity);
+    }
+
     private final BuilderPipelineService injectedPipeline;
     private final String injectedBackendIdentity;
     private final p.animation.GlyphBankLayoutSource layouts;
@@ -166,6 +188,7 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
             var captured =
                     new java.util.LinkedHashMap<
                             Integer, p.studio.api.execution.ExecutionSources.Source>();
+            var catalogue = new CompilerProjectBundledSources(project);
             for (var source :
                     ConsumedSources.capture(
                             context.fileTable,
@@ -196,7 +219,8 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
                                 logical,
                                 kind,
                                 source.sha256(),
-                                source.text()));
+                                source.text(),
+                                executionSourceRef(catalogue, source, kind, logical)));
             }
             var symbols =
                     new java.util.ArrayList<
@@ -317,7 +341,7 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
         for (var source : sources.values()) {
             if (source.sha256() == null || source.mixedRevisions()) continue;
             sourceHashes.put(source.canonicalPath(), source.sha256());
-            if (ConsumedSources.kind(Path.of(source.relativePath())).equals("source"))
+            if (source.provenance() == p.studio.compiler.models.SourceHandle.Provenance.SOURCE)
                 diskHashes.put(source.canonicalPath(), source.sha256());
         }
         var limitations = new java.util.ArrayList<Map<String, Object>>();

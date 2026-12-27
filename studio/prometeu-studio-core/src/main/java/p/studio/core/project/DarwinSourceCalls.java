@@ -2,6 +2,7 @@ package p.studio.core.project;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -12,6 +13,7 @@ import java.lang.invoke.VarHandle;
 record DarwinSourceCalls(
         MethodHandle open,
         MethodHandle stat,
+        MethodHandle read,
         MethodHandle rename,
         MethodHandle mkdir,
         MethodHandle close,
@@ -36,6 +38,9 @@ record DarwinSourceCalls(
                             Linker.Option.firstVariadicArg(2)),
                     linker.downcallHandle(
                             fstat, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS)),
+                    linker.downcallHandle(
+                            symbols.find("read").orElseThrow(),
+                            FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG)),
                     linker.downcallHandle(
                             symbols.find("renameatx_np").orElseThrow(),
                             FunctionDescriptor.of(

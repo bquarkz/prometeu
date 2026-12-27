@@ -2110,7 +2110,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                                                                 .equals(reference.value());
                                                 case SOLUTION ->
                                                         solutionIds.contains(reference.value());
-                                                case INSTALLED -> false;
+                                                case INSTALLED, GENERATED -> false;
                                             });
             waiting.keySet().removeIf(request -> previous.test(referenceFor(request)));
             if (active != null && previous.test(active.reference)) active.cancelled.set(true);
@@ -2174,7 +2174,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                                     && switch (reference.kind()) {
                                         case FILE -> path.equals(reference.value());
                                         case SOLUTION -> solutionIds.contains(reference.value());
-                                        case INSTALLED -> false;
+                                        case INSTALLED, GENERATED -> false;
                                     };
             waiting.keySet().removeIf(request -> removed.test(referenceFor(request)));
             if (active != null && removed.test(active.reference)) {
@@ -2260,7 +2260,9 @@ public final class StudioWindowCoordinator implements AutoCloseable {
             final var installed = new HashSet<>(workspace.liveDocumentState().ordered());
             while (restoreCursor < savedOrder.size()) {
                 var reference = savedOrder.get(restoreCursor++);
-                if (desired.ordered().contains(reference) && !installed.contains(reference)) {
+                if (reference.kind() != CodeDocumentRef.Kind.GENERATED
+                        && desired.ordered().contains(reference)
+                        && !installed.contains(reference)) {
                     start(new Read(requestFor(reference), RESTORE_INTENT));
                     return;
                 }
@@ -2563,6 +2565,8 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                 case FILE -> new ProjectSourceReader.FileEntry(reference.value());
                 case SOLUTION -> new ProjectSourceReader.SolutionSource(reference.value());
                 case INSTALLED -> new ProjectSourceReader.InstalledSource(reference.value());
+                case GENERATED ->
+                        throw new IllegalArgumentException("Generated source is execution-owned");
             };
         }
 
@@ -3029,6 +3033,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
                     });
         if (activeCodeWorkspace != null) {
             activeCodeWorkspace.showBreakpointBindings(snapshot.breakpoints());
+            activeCodeWorkspace.showCompiledDebugSources(snapshot.debugSources());
             activeCodeWorkspace.showDebugState(controller, state);
         }
         if (diagnostics != null) diagnostics.show(snapshot.diagnostics());

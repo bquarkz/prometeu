@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -21,6 +22,12 @@ import p.studio.compiler.utilities.SourceProviderFactory;
 
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class SourceHandle {
+    public enum Provenance {
+        SOURCE,
+        INSTALLED,
+        GENERATED
+    }
+
     @Getter private final ProjectId projectId;
     @Getter private final Path relativePath;
     @EqualsAndHashCode.Include @Getter private final Path canonPath;
@@ -28,6 +35,7 @@ public class SourceHandle {
     @Getter private final String extension;
     @Getter private final long size;
     @Getter private final long lastModified;
+    @EqualsAndHashCode.Include @Getter private final Provenance provenance;
     private final SourceProvider provider;
     private volatile String observedSha256;
     private volatile boolean mixedRevisions;
@@ -40,7 +48,19 @@ public class SourceHandle {
             final long size,
             final long lastModified,
             final SourceProviderFactory factory) {
+        this(projectId, relativePath, canonPath, size, lastModified, factory, Provenance.SOURCE);
+    }
+
+    public SourceHandle(
+            final ProjectId projectId,
+            final Path relativePath,
+            final Path canonPath,
+            final long size,
+            final long lastModified,
+            final SourceProviderFactory factory,
+            final Provenance provenance) {
         this.projectId = projectId;
+        this.provenance = Objects.requireNonNull(provenance);
         this.relativePath = relativePath;
         this.canonPath = canonPath;
         this.filename = canonPath.getFileName().toString();

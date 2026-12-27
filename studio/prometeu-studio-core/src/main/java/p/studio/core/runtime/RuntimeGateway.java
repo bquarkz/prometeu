@@ -2,6 +2,7 @@ package p.studio.core.runtime;
 
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import p.studio.api.execution.ExecutionSources;
@@ -18,6 +19,11 @@ public interface RuntimeGateway {
     default Optional<InstalledSourceIdentity> resolveInstalledSource(
             ProjectReference project, CodeDocumentRef reference, BooleanSupplier cancelled) {
         return Optional.empty();
+    }
+
+    default AutoCloseable observeInstalledSources(
+            ProjectReference project, Set<CodeDocumentRef> references, Runnable changed) {
+        return () -> {};
     }
 
     RuntimeConnection start(

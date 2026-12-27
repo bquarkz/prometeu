@@ -31,6 +31,7 @@ public final class DefaultExecutionSession implements ExecutionSession {
     private String operationId = "";
     private p.studio.api.execution.ExecutionDiagnostic lastDiagnostic, attemptDiagnostic;
     private List<DebugBreakpointBinding> breakpointBindings = List.of();
+    private ExecutionSnapshot.DebugSources debugSources;
 
     @Override
     public ExecutionSnapshot snapshot() {
@@ -55,6 +56,7 @@ public final class DefaultExecutionSession implements ExecutionSession {
             retainedAcceptsDiagnostics = false;
             operationId = "";
             breakpointBindings = List.of();
+            debugSources = null;
             candidate = p.studio.api.execution.ExecutionSources.EMPTY;
             candidateRun = "";
             attemptDiagnostic = null;
@@ -95,6 +97,24 @@ public final class DefaultExecutionSession implements ExecutionSession {
             lastDiagnostic = null;
             attemptDiagnostic = null;
             retainedAcceptsDiagnostics = true;
+            if (!retained.programSha256().isEmpty()) {
+                var sources =
+                        retained.sources().values().stream()
+                                .filter(source ->
+                                        source.reference() != null
+                                                && !source.kind().equals("source"))
+                                .sorted(
+                                        java.util.Comparator.comparing(
+                                                        p.studio.api.execution.ExecutionSources
+                                                                        .Source
+                                                                ::logicalPath)
+                                                .thenComparingInt(
+                                                        p.studio.api.execution.ExecutionSources
+                                                                        .Source
+                                                                ::fileId))
+                                .toList();
+                debugSources = new ExecutionSnapshot.DebugSources(runId, programSha256, sources);
+            }
         }
     }
 
@@ -305,6 +325,7 @@ public final class DefaultExecutionSession implements ExecutionSession {
             retainedAcceptsDiagnostics = false;
             retained = candidate = p.studio.api.execution.ExecutionSources.EMPTY;
             retainedRun = candidateRun = "";
+            debugSources = null;
             lastDiagnostic = attemptDiagnostic = null;
         }
     }
@@ -435,7 +456,11 @@ public final class DefaultExecutionSession implements ExecutionSession {
                         || state == ExecutionState.PAUSED
                         || state == ExecutionState.RESUMING;
         return new ExecutionSnapshot(
-                state, logs.entries(), diagnostics, active ? breakpointBindings : List.of());
+                state,
+                logs.entries(),
+                diagnostics,
+                active ? breakpointBindings : List.of(),
+                debugSources);
     }
 
     private static void ensureTransitionAllowed(ExecutionState current, ExecutionState next) {

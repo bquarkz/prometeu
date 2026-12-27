@@ -18,6 +18,7 @@ import p.studio.api.execution.ExecutionSources;
 import p.studio.api.project.ProjectLocalStudioState.CodeBreakpoint;
 import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 import p.studio.api.project.ProjectReference;
+import p.studio.core.project.ProjectSourceFileReader;
 import p.studio.core.runtime.RuntimeConnection;
 import p.studio.core.runtime.RuntimeGateway;
 
@@ -130,19 +131,45 @@ final class BreakpointBinder {
                 var matching =
                         capture.sources().values().stream()
                                 .filter(source ->
-                                        matches(
-                                                project.rootPath(),
-                                                point.source(),
-                                                source,
-                                                identity))
+                                        matches(project.rootPath(), point.source(), source))
                                 .toList();
-                if (matching.isEmpty()) status = DebugBreakpointBinding.Status.SOURCE_UNAVAILABLE;
-                else if (matching.size() != 1) status = DebugBreakpointBinding.Status.AMBIGUOUS;
+                boolean installedSource = point.source().kind() == CodeDocumentRef.Kind.INSTALLED;
+                if (installedSource && identity.isEmpty())
+                    status = DebugBreakpointBinding.Status.SOURCE_UNAVAILABLE;
+                else if (matching.isEmpty())
+                    status = DebugBreakpointBinding.Status.SOURCE_NOT_CONSUMED;
+                else if (matching.size() != 1)
+                    status = DebugBreakpointBinding.Status.SOURCE_AMBIGUOUS;
+                else if (installedSource
+                        && !identity.orElseThrow()
+                                .path()
+                                .toString()
+                                .equals(matching.getFirst().path()))
+                    status = DebugBreakpointBinding.Status.SOURCE_UNAVAILABLE;
+                else if (installedSource
+                        && !identity.orElseThrow().revision().equals(matching.getFirst().sha256()))
+                    status = DebugBreakpointBinding.Status.SOURCE_CHANGED;
                 else {
+                    var source = matching.getFirst();
                     var resolved =
                             BreakpointResolver.resolve(
-                                    matching.getFirst(), point.revision(), point.line(), mappings);
+                                    source, point.revision(), point.line(), mappings);
                     if (resolved.status() == BreakpointResolver.Status.RESOLVED) {
+                        var dependencyIssue =
+                                source.kind().equals("dependency")
+                                        ? dependencyIssue(source, cancelled)
+                                        : null;
+                        if (dependencyIssue != null) {
+                            result.add(
+                                    new DebugBreakpointBinding(
+                                            point,
+                                            runId,
+                                            capture.programSha256(),
+                                            dependencyIssue,
+                                            null));
+                            continue;
+                        }
+                        if (cancelled.getAsBoolean()) throw new CancellationException();
                         var reply = runtime.debugBreakpoint(resolved.pc(), true).join();
                         if (!(reply instanceof RuntimeConnection.Breakpoint ack)
                                 || ack.pc() != resolved.pc()
@@ -157,6 +184,29 @@ final class BreakpointBinder {
                     new DebugBreakpointBinding(point, runId, capture.programSha256(), status, pc));
         }
         return List.copyOf(result);
+    }
+
+    private static DebugBreakpointBinding.Status dependencyIssue(
+            ExecutionSources.Source source, BooleanSupplier cancelled) {
+        var revision = dependencyRevision(source, cancelled);
+        if (revision.isEmpty()) return DebugBreakpointBinding.Status.SOURCE_UNAVAILABLE;
+        return revision.orElseThrow().equals(source.sha256())
+                ? null
+                : DebugBreakpointBinding.Status.SOURCE_CHANGED;
+    }
+
+    static Optional<String> dependencyRevision(
+            ExecutionSources.Source source, BooleanSupplier cancelled) {
+        try {
+            return Optional.of(
+                    ProjectSourceFileReader.readCapturedRevision(
+                            Path.of(source.path()), cancelled));
+        } catch (IOException
+                | InvalidPathException
+                | UnsupportedOperationException
+                | SecurityException unavailable) {
+            return Optional.empty();
+        }
     }
 
     private static List<BreakpointResolver.Mapping> readMappings(
@@ -201,16 +251,16 @@ final class BreakpointBinder {
         throw new IllegalStateException("Debug source mapping limit exceeded");
     }
 
-    private static boolean matches(
-            Path root,
-            CodeDocumentRef reference,
-            ExecutionSources.Source source,
-            Optional<RuntimeGateway.InstalledSourceIdentity> installed) {
+    static boolean matches(Path root, CodeDocumentRef reference, ExecutionSources.Source source) {
         try {
             if (reference.kind() == CodeDocumentRef.Kind.INSTALLED)
-                return installed.isPresent()
-                        && installed.orElseThrow().revision().equals(source.sha256())
-                        && sameFile(installed.orElseThrow().path(), Path.of(source.path()));
+                return source.kind().equals("sdk") && reference.equals(source.reference());
+            if (reference.kind() == CodeDocumentRef.Kind.GENERATED)
+                return source.kind().equals("generated") && reference.equals(source.reference());
+            if (!source.kind().equals("source") && !source.kind().equals("dependency"))
+                return false;
+            if (reference.kind() == CodeDocumentRef.Kind.SOLUTION && source.reference() != null)
+                return reference.equals(source.reference());
             Path base = root.toAbsolutePath().normalize();
             Path wanted =
                     reference.kind() == CodeDocumentRef.Kind.FILE

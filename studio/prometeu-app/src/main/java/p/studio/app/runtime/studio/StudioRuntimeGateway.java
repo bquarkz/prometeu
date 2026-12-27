@@ -39,9 +39,26 @@ public final class StudioRuntimeGateway implements RuntimeGateway {
                         != p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef.Kind
                                 .INSTALLED
                 || cancelled.getAsBoolean()) return Optional.empty();
-        // PLAN-17: restore installed-source breakpoint binding when an independent
-        // compiler source identity resolver replaces the removed LSP bridge.
-        return Optional.empty();
+        try {
+            return new p.studio.app.compiler.CompilerProjectBundledSources(project)
+                    .debugSource(reference.value(), cancelled)
+                    .map(source -> new InstalledSourceIdentity(source.path(), source.revision()));
+        } catch (IOException | IllegalArgumentException unavailable) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public AutoCloseable observeInstalledSources(
+            ProjectReference project,
+            Set<ProjectLocalStudioState.CodeDocumentRef> references,
+            Runnable changed) {
+        var reader = new p.studio.app.compiler.CompilerProjectSourceReader(project);
+        for (var reference : references) {
+            reader.observeInstalled(
+                    new ProjectSourceReader.InstalledSource(reference.value()), changed);
+        }
+        return reader;
     }
 
     @Override

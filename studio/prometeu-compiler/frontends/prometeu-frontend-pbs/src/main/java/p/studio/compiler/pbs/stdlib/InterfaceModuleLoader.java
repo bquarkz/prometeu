@@ -82,7 +82,14 @@ public final class InterfaceModuleLoader {
                         normalizedLogicalPath);
         final var utf8 = source == null ? new byte[0] : source.getBytes(StandardCharsets.UTF_8);
         final var sourceHandle =
-                new InterfaceSourceHandle(syntheticOwnerProjectId, relativePath, canonPath, utf8);
+                new SourceHandle(
+                        syntheticOwnerProjectId,
+                        relativePath,
+                        canonPath,
+                        utf8.length,
+                        0,
+                        ignored -> () -> utf8,
+                        SourceHandle.Provenance.INSTALLED);
         // Synthetic inputs are consumed directly by the parser, so record the
         // same immutable provider bytes before publishing their file identity.
         sourceHandle.readBytes().orElseThrow();
@@ -91,14 +98,7 @@ public final class InterfaceModuleLoader {
 
     /** Identifies inputs created by this provider, independently of their names or paths. */
     public static boolean isInterfaceSource(SourceHandle source) {
-        return source instanceof InterfaceSourceHandle;
-    }
-
-    private static final class InterfaceSourceHandle extends SourceHandle {
-        private InterfaceSourceHandle(
-                ProjectId owner, Path relative, Path canonical, byte[] bytes) {
-            super(owner, relative, canonical, bytes.length, 0, ignored -> () -> bytes);
-        }
+        return source != null && source.getProvenance() == SourceHandle.Provenance.INSTALLED;
     }
 
     public static Path canonicalPath(String project, List<String> segments, String member) {

@@ -17,6 +17,7 @@ import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectReference;
 import p.studio.compiler.FrontendRegistryService;
 import p.studio.compiler.models.FrontendBundledSources;
+import p.studio.core.project.SourceText;
 
 /** Adapts the installed frontend catalogue selected by this project session. */
 public final class CompilerProjectBundledSources implements ProjectBundledSources {
@@ -145,6 +146,55 @@ public final class CompilerProjectBundledSources implements ProjectBundledSource
 
     public record InstalledSelection(
             FrontendBundledSources.Family family, List<String> module, String member) {}
+
+    public record DebugSource(Path path, String revision) {}
+
+    /** Resolves the exact catalogue member and fingerprints its current bytes. */
+    public Optional<DebugSource> debugSource(String sourceId, BooleanSupplier cancelled)
+            throws IOException {
+        var check = cancellationCheck(cancelled);
+        var selected = findSource(sourceId, check);
+        if (selected.isEmpty()) return Optional.empty();
+        var member = selected.orElseThrow();
+        var identity = member.selection();
+        if (member.opener().isEmpty()
+                || !sourceId.equals(
+                        sourceId(member.family(), identity.module(), identity.member())))
+            return Optional.empty();
+        try (var input = member.opener().orElseThrow().open()) {
+            var revision = SourceText.readViewer(input, cancelled).format().sha256();
+            return Optional.of(
+                    new DebugSource(
+                            Path.of("/virtual/stdlib")
+                                    .resolve(
+                                            member.family()
+                                                    .name()
+                                                    .toLowerCase(java.util.Locale.ROOT))
+                                    .resolve(String.join("/", identity.module()))
+                                    .resolve(identity.member()),
+                            revision));
+        }
+    }
+
+    /** Translates a compiler-confirmed installed input to the editor catalogue namespace. */
+    Optional<String> debugSourceId(Path relative) {
+        if (relative.getNameCount() < 3 || !relative.startsWith("@stdlib")) return Optional.empty();
+        var family =
+                switch (relative.getName(1).toString()) {
+                    case "core" -> Family.CORE;
+                    case "sdk" -> Family.SDK;
+                    default -> null;
+                };
+        if (family == null) return Optional.empty();
+        var segments = new ArrayList<String>();
+        for (int i = 2; i < relative.getNameCount() - 1; i++)
+            segments.add(relative.getName(i).toString());
+        return Optional.of(sourceId(family, segments, relative.getFileName().toString()));
+    }
+
+    private String sourceId(Family family, List<String> segments, String member) {
+        return appendId(moduleId(family, segments) + ":source", member);
+    }
 
     record InstalledMember(
             Family family,

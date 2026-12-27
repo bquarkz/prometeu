@@ -12,6 +12,8 @@ public record DebugBreakpointBinding(
         UPDATING,
         DISABLED,
         SOURCE_UNAVAILABLE,
+        SOURCE_NOT_CONSUMED,
+        SOURCE_AMBIGUOUS,
         SOURCE_CHANGED,
         NO_SYMBOLS,
         NO_CODE,

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import p.studio.compiler.models.SourceHandle;
@@ -26,7 +27,8 @@ class ConsumedSourcesTest {
                                 () -> {
                                     reads.incrementAndGet();
                                     return "// á 😀\r\nfn x(){}".getBytes(StandardCharsets.UTF_8);
-                                });
+                                },
+                        SourceHandle.Provenance.INSTALLED);
         files.register(source);
         source.readBytes();
         var capture = ConsumedSources.capture(files, 1024, 10, 4096);
@@ -34,6 +36,39 @@ class ConsumedSourcesTest {
         assertEquals("sdk", capture.getFirst().kind());
         assertEquals("// á 😀\r\nfn x(){}", capture.getFirst().text());
         assertThrows(UnsupportedOperationException.class, () -> capture.clear());
+    }
+
+    @Test
+    void pathPrefixesDoNotOverrideTypedProvenanceOrInternDistinctSources() {
+        var owner = new ProjectId(0);
+        var relative = Path.of("@generated/play/bootstrap.pbs");
+        var canonical = Path.of("/fixture").resolve(relative);
+        var ordinary =
+                new SourceHandle(owner, relative, canonical, 0, 0, ignored -> () -> new byte[0]);
+        var generated =
+                new SourceHandle(
+                        owner,
+                        relative,
+                        canonical,
+                        0,
+                        0,
+                        ignored -> () -> new byte[0],
+                        SourceHandle.Provenance.GENERATED);
+        var files = new FileTable(1);
+        var ordinaryId = files.register(ordinary);
+        var generatedId = files.register(generated);
+        ordinary.readBytes();
+        generated.readBytes();
+
+        assertNotEquals(ordinaryId, generatedId);
+        assertEquals(
+                List.of("source", "generated"),
+                ConsumedSources.capture(files, 100, 2, 1024).stream()
+                        .map(ConsumedSources.Source::kind)
+                        .toList());
+        assertEquals(
+                SourceHandle.Provenance.GENERATED,
+                SourceReference.snapshot(files).get(generatedId.getId()).provenance());
     }
 
     @Test

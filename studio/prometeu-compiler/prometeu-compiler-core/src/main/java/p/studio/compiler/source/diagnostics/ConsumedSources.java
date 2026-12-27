@@ -3,9 +3,9 @@ package p.studio.compiler.source.diagnostics;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import p.studio.compiler.models.SourceHandle;
 import p.studio.compiler.source.tables.FileTableReader;
 
 /** Compilation-owned capture. Callers supply their retention policy, not live paths. */
@@ -21,10 +21,12 @@ public final class ConsumedSources {
             String sha256,
             String text) {}
 
-    public static String kind(Path relativePath) {
-        if (relativePath.startsWith("@stdlib")) return "sdk";
-        if (relativePath.startsWith("@generated")) return "generated";
-        return "source";
+    private static String kind(SourceHandle source) {
+        return switch (source.getProvenance()) {
+            case SOURCE -> "source";
+            case INSTALLED -> "sdk";
+            case GENERATED -> "generated";
+        };
     }
 
     public static List<Source> capture(
@@ -46,7 +48,7 @@ public final class ConsumedSources {
                 throw unavailable("source byte limit: " + file.getRelativePath());
             String path = file.getCanonPath().toString(),
                     logical = file.getRelativePath().toString();
-            String kind = kind(file.getRelativePath());
+            String kind = kind(file);
             // Fixed fields, both paths, hash and origin are included in the budget.
             total +=
                     bytes.length

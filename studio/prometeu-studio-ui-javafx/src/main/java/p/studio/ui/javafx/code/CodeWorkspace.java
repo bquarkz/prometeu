@@ -23,7 +23,11 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressIndicator;
@@ -44,6 +48,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import p.studio.api.execution.ExecutionSnapshot.DebugSources;
+import p.studio.api.execution.ExecutionSources.Source;
 import p.studio.api.project.ProjectBundledSources;
 import p.studio.api.project.ProjectFiles;
 import p.studio.api.project.ProjectLocalStudioSetup.EditorIndentationSetup;
@@ -176,6 +183,9 @@ public final class CodeWorkspace extends BorderPane {
             CodeDocuments.Document document, CodeDocumentRef reference, Navigator navigator) {}
 
     private Consumer<ProjectSourceReader.Request> requestSource;
+    private NavigationOpen executionSourceOpening;
+    private DebugSources compiledSources;
+    private Dialog<Source> compiledSourcePicker;
     private Button backDocument;
     private Button forwardDocument;
     private Button filesRefresh;
@@ -1870,12 +1880,123 @@ public final class CodeWorkspace extends BorderPane {
         canvas.showBreakpointBindings(bindings);
     }
 
+    public void showCompiledDebugSources(DebugSources sources) {
+        if (java.util.Objects.equals(compiledSources, sources)) return;
+        compiledSources = sources;
+        canvas.retainCapturedExecutionSources(sources == null ? List.of() : sources.sources());
+        if (compiledSourcePicker != null) compiledSourcePicker.close();
+        debugInspection.compiledSources(
+                sources != null && sources.sources().stream().anyMatch(s -> s.reference() != null),
+                this::showCompiledSourcePicker);
+    }
+
+    private void showCompiledSourcePicker() {
+        var catalogue = compiledSources;
+        if (compiledSourcePicker != null || catalogue == null || getScene() == null) return;
+        var picker = new Dialog<Source>();
+        var style = appearance.child();
+        compiledSourcePicker = picker;
+        picker.initOwner(getScene().getWindow());
+        picker.initModality(Modality.NONE);
+        picker.setTitle(style.text("code.debug.compiledSources"));
+        var pane = picker.getDialogPane();
+        style.attach(pane);
+        var choices = new ListView<Source>();
+        choices.setId("debug-compiled-source-list");
+        choices.setAccessibleText(picker.getTitle());
+        choices.getItems()
+                .setAll(
+                        catalogue.sources().stream()
+                                .filter(s -> s.reference() != null)
+                                .sorted(
+                                        java.util.Comparator.comparing(Source::logicalPath)
+                                                .thenComparing(Source::kind))
+                                .toList());
+        choices.setCellFactory(ignored ->
+                new ListCell<>() {
+                    @Override
+                    protected void updateItem(Source source, boolean empty) {
+                        super.updateItem(source, empty);
+                        setText(empty || source == null ? null : source.logicalPath());
+                    }
+                });
+        choices.getSelectionModel().selectFirst();
+        pane.setContent(choices);
+        pane.getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+        pane.lookupButton(ButtonType.OK)
+                .disableProperty()
+                .bind(choices.getSelectionModel().selectedItemProperty().isNull());
+        picker.setResultConverter(button ->
+                button == ButtonType.OK ? choices.getSelectionModel().getSelectedItem() : null);
+        picker.setOnHidden(event -> {
+            compiledSourcePicker = null;
+            pane.lookupButton(ButtonType.OK).disableProperty().unbind();
+            style.close();
+            if (picker.getResult() != null) openCompiledSource(catalogue, picker.getResult());
+        });
+        picker.show();
+        choices.requestFocus();
+    }
+
+    private void openCompiledSource(DebugSources catalogue, Source source) {
+        if (compiledSources != catalogue || appearance.isClosed()) return;
+        if (CodeExecutionSource.capturedTab(source)) {
+            canvas.select(canvas.openCapturedExecutionSource(source), true);
+            return;
+        }
+        var request = CodeExecutionSource.openRequest(source);
+        var opener = executionSourceOpening;
+        if (request == null || opener == null) return;
+        var opened = new java.util.concurrent.atomic.AtomicReference<String>();
+        BooleanSupplier current = () -> compiledSources == catalogue && !appearance.isClosed();
+        opener.open(
+                request,
+                current,
+                () -> !current.getAsBoolean(),
+                snapshot -> {
+                    if (!source.sha256().equals(snapshot.format().sha256())) return false;
+                    opened.set(snapshot.id());
+                    return true;
+                },
+                status -> {
+                    if (!current.getAsBoolean()) return;
+                    if (status == DefinitionStatus.FOUND && opened.get() != null)
+                        canvas.select(opened.get(), true);
+                    else if (status == DefinitionStatus.STALE)
+                        showDocumentOpenFailure(ProjectSourceReader.Issue.CHANGED);
+                    else if (status == DefinitionStatus.UNAVAILABLE)
+                        showDocumentOpenFailure(ProjectSourceReader.Issue.UNAVAILABLE);
+                });
+    }
+
     private void showExecutionLocation(
             p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
         if (canvas.showExecutionLocation(location)
                 || location == null
+                || canvas.hasExecutionSource(location)) return;
+        var source = CodeExecutionSource.confirmed(location);
+        if (source != null) {
+            if (CodeExecutionSource.capturedTab(source)) {
+                canvas.openCapturedExecutionSource(source);
+                return;
+            }
+            var request = CodeExecutionSource.openRequest(source);
+            if (request != null && executionSourceOpening != null) {
+                executionSourceOpening.open(
+                        request,
+                        () -> canvas.currentExecutionLocation(location),
+                        () -> !canvas.currentExecutionLocation(location),
+                        snapshot -> source.sha256().equals(snapshot.format().sha256()),
+                        status -> {
+                            if (status == DefinitionStatus.FOUND
+                                    && canvas.currentExecutionLocation(location))
+                                canvas.showExecutionLocation(location);
+                        });
+            }
+            return;
+        }
+        if (location.source() != null
                 || requestSource == null
-                || canvas.hasExecutionSource(location)
                 || !"source".equals(location.sourceKind())
                 || !"available".equals(location.availability())
                 || location.logicalPath().startsWith("@")) return;
@@ -1963,6 +2084,7 @@ public final class CodeWorkspace extends BorderPane {
 
     public void configureDefinitionOpening(NavigationOpen open) {
         canvas.navigation().opener(open);
+        executionSourceOpening = open;
     }
 
     public void cancelDefinitionOpening() {

@@ -13,9 +13,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import p.animation.AnimationDocument;
+import p.animation.AnimationSource;
+import p.animation.GlyphBankLayout;
 import p.studio.AppMode;
 import p.studio.api.project.ScenePlayComposition;
 import p.studio.compiler.messages.Addressable;
@@ -32,6 +36,7 @@ import p.studio.compiler.pbs.stdlib.InterfaceModuleLoader;
 import p.studio.compiler.pbs.stdlib.StdlibEnvironment;
 import p.studio.compiler.pbs.stdlib.StdlibEnvironmentResolver;
 import p.studio.compiler.pbs.stdlib.StdlibModuleSource;
+import p.studio.compiler.source.diagnostics.ConsumedSources;
 import p.studio.compiler.source.diagnostics.DiagnosticPhase;
 import p.studio.compiler.source.diagnostics.DiagnosticSink;
 import p.studio.compiler.source.identifiers.FileId;
@@ -2282,7 +2287,41 @@ class PbsFrontendPhaseServiceTest {
                                             1,
                                             "ScenePlayDef",
                                             Map.of("initial", List.of()))));
-            var surface = new FESurfaceContext(assets, ReadOnlyList.empty(), Map.of(), composition);
+            var bankId = UUID.fromString("12345678-1234-1234-1234-123456789abc");
+            var fingerprint = "a".repeat(64);
+            var animation =
+                    new AnimationSource(
+                            "app",
+                            root,
+                            root.resolve("animation.json"),
+                            fingerprint,
+                            new AnimationDocument(
+                                    1,
+                                    bankId.toString(),
+                                    List.of(new AnimationDocument.Binding("idle", 1, fingerprint)),
+                                    List.of(
+                                            new AnimationDocument.Animator(
+                                                    "hero",
+                                                    "idle",
+                                                    List.of(
+                                                            new AnimationDocument.Clip(
+                                                                    "idle",
+                                                                    "once",
+                                                                    List.of(
+                                                                            new AnimationDocument
+                                                                                    .Frame(
+                                                                                    "idle",
+                                                                                    1))))))),
+                            new GlyphBankLayout(
+                                    bankId,
+                                    fingerprint,
+                                    root,
+                                    List.of(
+                                            new GlyphBankLayout.Glyph(
+                                                    "idle", 1, fingerprint, null))));
+            var surface =
+                    new FESurfaceContext(
+                            assets, ReadOnlyList.from(animation), Map.of(), composition);
             if (mode != 0) surface = surface.withExperimentalNativeScene();
             final var ctx =
                     new FrontendPhaseContext(
@@ -2312,6 +2351,24 @@ class PbsFrontendPhaseServiceTest {
                     ir.getReservedMetadata().hostMethodBindings().stream()
                             .anyMatch(h -> h.abiModule().equals("scene_arena")),
                     "Core scene ABI must be present in mode " + mode);
+            var captured = ConsumedSources.capture(files, 1_000_000, 1024, 16_000_000);
+            var generated =
+                    captured.stream()
+                            .filter(item -> item.kind().equals("generated"))
+                            .collect(
+                                    Collectors.toMap(
+                                            item -> Path.of(item.logicalPath()),
+                                            item -> item.text()));
+            var animationModule =
+                    Path.of("@generated/animations/b_12345678123412341234123456789abc");
+            assertEquals(
+                    Set.of(
+                            Path.of("@generated/play/bootstrap.pbs"),
+                            Path.of("@generated/play/mod.barrel"),
+                            animationModule.resolve("main.pbs"),
+                            animationModule.resolve("mod.barrel")),
+                    generated.keySet());
+            assertTrue(generated.get(animationModule.resolve("main.pbs")).contains("create_hero"));
         }
     }
 

@@ -7,7 +7,26 @@ public record ExecutionSnapshot(
         ExecutionState state,
         List<ExecutionLogEntry> logs,
         List<ExecutionDiagnostic> diagnostics,
-        List<DebugBreakpointBinding> breakpoints) {
+        List<DebugBreakpointBinding> breakpoints,
+        DebugSources debugSources) {
+    /** Captured source catalogue for one admitted program. */
+    public record DebugSources(
+            String runId, String programSha256, List<ExecutionSources.Source> sources) {
+        public DebugSources {
+            Objects.requireNonNull(runId);
+            Objects.requireNonNull(programSha256);
+            sources = List.copyOf(sources);
+        }
+    }
+
+    public ExecutionSnapshot(
+            ExecutionState state,
+            List<ExecutionLogEntry> logs,
+            List<ExecutionDiagnostic> diagnostics,
+            List<DebugBreakpointBinding> breakpoints) {
+        this(state, logs, diagnostics, breakpoints, null);
+    }
+
     public ExecutionSnapshot(ExecutionState state, List<ExecutionLogEntry> logs) {
         this(state, logs, List.of(), List.of());
     }

@@ -10,6 +10,15 @@ final class ExecutionExcerpts {
     private ExecutionExcerpts() {}
 
     static ExecutionDiagnostic resolve(RuntimeDiagnostic fault, ExecutionSources capture) {
+        return resolve(fault, capture, false);
+    }
+
+    static ExecutionDiagnostic resolveDebug(RuntimeDiagnostic fault, ExecutionSources capture) {
+        return resolve(fault, capture, true);
+    }
+
+    private static ExecutionDiagnostic resolve(
+            RuntimeDiagnostic fault, ExecutionSources capture, boolean includeSource) {
         var unavailable =
                 new ExecutionDiagnostic.Excerpt(
                         capture.buildId(), "", "", "", 0, 0, "", false, "no-span");
@@ -33,6 +42,12 @@ final class ExecutionExcerpts {
                                 (int) fault.span().start(),
                                 (int) (fault.span().end() - fault.span().start()));
                         String text = source.text();
+                        if (text.startsWith("\ufeff")) {
+                            text = text.substring(1);
+                            if (!prefix.isEmpty()) prefix = prefix.substring(1);
+                        }
+                        text = normalizeLines(text);
+                        prefix = normalizeLines(prefix);
                         int focus = prefix.length();
                         int line = 1 + (int) prefix.chars().filter(c -> c == '\n').count();
                         int column = focus - prefix.lastIndexOf('\n');
@@ -75,7 +90,8 @@ final class ExecutionExcerpts {
                                         column,
                                         excerpt,
                                         truncated,
-                                        "available"));
+                                        "available",
+                                        includeSource ? source : null));
                     } catch (CharacterCodingException invalidBoundary) {
                         /* Do not fabricate a location. */
                     }
@@ -86,6 +102,10 @@ final class ExecutionExcerpts {
                 fault,
                 new ExecutionDiagnostic.Excerpt(
                         capture.buildId(), "", "", "", 0, 0, "", false, reason));
+    }
+
+    private static String normalizeLines(String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n');
     }
 
     private static String decode(byte[] bytes, int offset, int count)

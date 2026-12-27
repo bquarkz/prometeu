@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /** Linux descriptor-relative operations. Unsupported kernels and filesystems fail closed. */
@@ -23,6 +24,7 @@ final class LinuxSourceNative {
     private static final long SYS_OPENAT2 = 437;
     private static final int AT_FDCWD = -100;
     private static final long OPEN_FLAGS = 0x80000 | 0x800; // O_CLOEXEC | O_NONBLOCK
+    private static final long PIN_PATH_FLAGS = 0x80000 | 0x200000; // O_CLOEXEC | O_PATH
     private static final long RESOLVE_NO_SYMLINKS = 0x04;
     private static final long FS_IOC_GETFLAGS = 0x80086601L;
     private static final long FS_IOC_FSGETXATTR = 0x801c581fL;
@@ -30,6 +32,24 @@ final class LinuxSourceNative {
     private static volatile LinuxSourceCalls calls;
 
     private LinuxSourceNative() {}
+
+    static SourceText.Utf8 readRegular(Path path, Object key, BooleanSupplier cancelled)
+            throws IOException {
+        var content = new AtomicReference<SourceText.Utf8>();
+        withPinned(
+                path,
+                key,
+                PIN_PATH_FLAGS,
+                (arena, fd) -> {
+                    var handle = Path.of("/proc/self/fd/" + fd);
+                    if (!Files.isRegularFile(handle))
+                        throw new IOException("Pinned source is not regular");
+                    try (var input = Files.newInputStream(handle)) {
+                        content.set(SourceText.readUtf8(input, cancelled));
+                    }
+                });
+        return content.get();
+    }
 
     static void requireSupported() {
         var arch = System.getProperty("os.arch");
@@ -161,10 +181,15 @@ final class LinuxSourceNative {
 
     private static void withPinned(Path path, Object key, LinuxSourceOperation operation)
             throws IOException {
+        withPinned(path, key, OPEN_FLAGS, operation);
+    }
+
+    private static void withPinned(
+            Path path, Object key, long flags, LinuxSourceOperation operation) throws IOException {
         requireSupported();
         try (var arena = Arena.ofConfined()) {
             var how = arena.allocate(24, 8);
-            how.set(JAVA_LONG, 0, OPEN_FLAGS);
+            how.set(JAVA_LONG, 0, flags);
             how.set(JAVA_LONG, 16, RESOLVE_NO_SYMLINKS);
             var state = arena.allocate(Linker.Option.captureStateLayout());
             long result =

@@ -2,11 +2,13 @@ package p.studio.app.compiler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,8 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.AppMode;
 import p.studio.api.project.ProjectBundledSources;
+import p.studio.api.project.ProjectLocalStudioState.CodeDocumentRef;
 import p.studio.api.project.ProjectReference;
+import p.studio.api.project.ProjectSourceReader.InstalledSource;
+import p.studio.api.project.ProjectSourceReader.Snapshot;
 import p.studio.api.project.ProjectTarget;
+import p.studio.app.runtime.studio.StudioRuntimeGateway;
 import p.studio.compiler.FrontendRegistryService;
 import p.studio.compiler.models.FrontendBundledSources;
 import p.studio.compiler.models.FrontendSpec;
@@ -26,6 +32,54 @@ import p.studio.compiler.services.FrontendProvider;
 
 class CompilerProjectBundledSourcesTest {
     @TempDir Path root;
+
+    @Test
+    void runtimeGatewayResolvesActualInstalledCoreAndSdkMembersByOpaqueIdentity() {
+        var project = reference("pbs", 1, ProjectTarget.Game);
+        var service = new CompilerProjectBundledSources(project);
+        var gateway = new StudioRuntimeGateway(new ObjectMapper());
+        var snapshot = service.scan(() -> false);
+        for (var family : ProjectBundledSources.Family.values()) {
+            var coordinates = family == ProjectBundledSources.Family.CORE ? "color" : "gfx";
+            var familyName = family.name().toLowerCase(Locale.ROOT);
+            var module =
+                    snapshot.roots().stream()
+                            .filter(item -> item.family() == family)
+                            .findFirst()
+                            .orElseThrow()
+                            .modules()
+                            .stream()
+                            .filter(item -> item.pathSegments().equals(List.of(coordinates)))
+                            .findFirst()
+                            .orElseThrow();
+            var sourceId =
+                    module.sources().stream()
+                            .filter(item -> item.name().equals("main.pbs"))
+                            .findFirst()
+                            .orElseThrow()
+                            .id();
+            assertEquals(
+                    sourceId,
+                    service.debugSourceId(Path.of("@stdlib", familyName, coordinates, "main.pbs"))
+                            .orElseThrow());
+            var ref = new CodeDocumentRef(CodeDocumentRef.Kind.INSTALLED, sourceId);
+            var identity = gateway.resolveInstalledSource(project, ref, () -> false).orElseThrow();
+            assertEquals(
+                    Path.of("/virtual/stdlib", familyName, coordinates, "main.pbs"),
+                    identity.path());
+            try (var reader = new CompilerProjectSourceReader(project)) {
+                var viewer =
+                        assertInstanceOf(
+                                Snapshot.class,
+                                reader.read(new InstalledSource(sourceId), () -> false));
+                assertEquals(viewer.format().sha256(), identity.revision());
+            }
+            assertTrue(
+                    gateway.resolveInstalledSource(
+                                    reference("pbs", 2, ProjectTarget.Game), ref, () -> false)
+                            .isEmpty());
+        }
+    }
 
     @Test
     void installedDocumentationHasOpaqueIdentityAndVersionedVfsContent() throws Exception {

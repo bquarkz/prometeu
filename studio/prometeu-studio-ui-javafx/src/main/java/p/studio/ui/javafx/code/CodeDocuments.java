@@ -625,14 +625,17 @@ final class CodeDocuments extends BorderPane {
         var pinned = new ArrayList<CodeDocumentRef>();
         for (var tab : tabs.getTabs()) {
             var editor = (Editor) tab.getUserData();
-            if (editor.reference != null) {
+            if (editor.reference != null && !editor.capturedExecutionSource) {
                 ordered.add(editor.reference);
                 if (editor.pinned) {
                     pinned.add(editor.reference);
                 }
             }
         }
-        return new CodeDocumentsState(ordered, active == null ? null : active.reference, pinned);
+        return new CodeDocumentsState(
+                ordered,
+                active == null || active.capturedExecutionSource ? null : active.reference,
+                pinned);
     }
 
     void select(String id, boolean focus) {
@@ -1137,10 +1140,13 @@ final class CodeDocuments extends BorderPane {
         var active = activeEditor();
         var ordered =
                 tabs.getTabs().stream()
-                        .map(tab -> ((Editor) tab.getUserData()).recoveryTab())
+                        .map(tab -> (Editor) tab.getUserData())
+                        .filter(editor -> !editor.capturedExecutionSource)
+                        .map(Editor::recoveryTab)
                         .toList();
         return new ProjectDocumentRecovery.Layout(
-                ordered, active == null ? null : active.recoveryId());
+                ordered,
+                active == null || active.capturedExecutionSource ? null : active.recoveryId());
     }
 
     void installRecovered(ProjectDocumentRecovery.Tab saved, ProjectDocuments.Editor binding) {
@@ -1640,7 +1646,8 @@ final class CodeDocuments extends BorderPane {
             editor.pinned = !editor.pinned;
             refreshLabels();
             scheduleTabLayout();
-            documentPinned.accept(editor.reference, editor.pinned);
+            if (!editor.capturedExecutionSource)
+                documentPinned.accept(editor.reference, editor.pinned);
             recoveryChanged.run();
         }
     }
@@ -3270,7 +3277,8 @@ final class CodeDocuments extends BorderPane {
         }
         closed.forEach(editor -> editors.remove(editor.document.id(), editor));
         for (var editor : closed) {
-            if (notifyClosed) documentClosed.accept(editor.document.id(), editor.reference);
+            if (notifyClosed && !editor.capturedExecutionSource)
+                documentClosed.accept(editor.document.id(), editor.reference);
             editor.dispose();
         }
         if (closed.stream().anyMatch(editor -> editor.dirty)) {
@@ -3373,6 +3381,49 @@ final class CodeDocuments extends BorderPane {
         return location != null
                 && editors.values().stream()
                         .anyMatch(editor -> editor.matchesExecutionSource(location));
+    }
+
+    boolean currentExecutionLocation(p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
+        return !disposed.get() && executionLocation == location;
+    }
+
+    String openCapturedExecutionSource(p.studio.api.execution.ExecutionSources.Source source) {
+        String id = CodeExecutionSource.capturedTabId(source);
+        if (editors.containsKey(id)) return id;
+        var document =
+                new Document(
+                        id,
+                        source.logicalPath(),
+                        appearance.text("code.documents.origin." + source.kind()),
+                        source.logicalPath().endsWith(".pbs") ? "pbs" : "text",
+                        CodeExecutionSource.capturedText(source),
+                        true);
+        var editor = new Editor(document, source.reference(), false, null, null, null);
+        editor.breakpointSavedRevision = source.sha256();
+        editor.capturedExecutionSource = true;
+        installEditor(editor, List.of());
+        showOpenDocuments();
+        return id;
+    }
+
+    void retainCapturedExecutionSources(
+            List<p.studio.api.execution.ExecutionSources.Source> sources) {
+        var ids =
+                sources.stream()
+                        .filter(source ->
+                                source.reference() != null
+                                        && CodeExecutionSource.capturedTab(source))
+                        .map(CodeExecutionSource::capturedTabId)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        var current = CodeExecutionSource.confirmed(executionLocation);
+        if (current != null && !sources.contains(current)) showExecutionLocation(null);
+        var obsolete =
+                editors.values().stream()
+                        .filter(editor ->
+                                editor.capturedExecutionSource
+                                        && !ids.contains(editor.document.id()))
+                        .toList();
+        if (!obsolete.isEmpty()) retire(obsolete, false);
     }
 
     void setBreakpointMutationEnabled(boolean enabled) {
@@ -3505,6 +3556,7 @@ final class CodeDocuments extends BorderPane {
         ProjectSourceReader.Format breakpointFormat;
         String breakpointSavedRevision;
         boolean breakpointTextChanged;
+        boolean capturedExecutionSource;
         int executionLine = -1;
 
         Editor(
@@ -3914,10 +3966,12 @@ final class CodeDocuments extends BorderPane {
 
         void updateInstalled(CodeWorkspace.PreparedSource prepared) {
             var source = prepared.snapshot();
-            if (Objects.equals(document.id(), source.id())
-                    && Objects.equals(document.path(), source.path())
-                    && document.sourceOrigin() == source.origin()
-                    && prepared.displayed.equals(area.getText())) return;
+            boolean sameDisplay =
+                    Objects.equals(document.id(), source.id())
+                            && Objects.equals(document.path(), source.path())
+                            && document.sourceOrigin() == source.origin()
+                            && prepared.displayed.equals(area.getText());
+            if (sameDisplay && Objects.equals(breakpointFormat, source.format())) return;
             String previousText = document.text();
             boolean sameSource =
                     Objects.equals(document.id(), source.id())
@@ -3948,6 +4002,16 @@ final class CodeDocuments extends BorderPane {
             } finally {
                 rendering = false;
             }
+            breakpointFormat = source.format();
+            breakpointSavedRevision = source.format().sha256();
+            breakpointRevision = null;
+            breakpointTextChanged = false;
+            if (executionLine >= 0
+                    && (executionLocation == null
+                            || !Objects.equals(
+                                    executionLocation.revision(), breakpointSavedRevision)))
+                clearExecutionHighlight();
+            area.refreshBreakpointGraphics();
             area.selectRange(Math.min(anchor, area.getLength()), Math.min(caret, area.getLength()));
             area.estimatedScrollXProperty().setValue(scrollX);
             area.estimatedScrollYProperty().setValue(scrollY);
@@ -4229,6 +4293,14 @@ final class CodeDocuments extends BorderPane {
 
         private boolean matchesExecutionSource(
                 p.studio.api.execution.ExecutionDiagnostic.Excerpt location) {
+            if (location.source() != null && location.source().reference() != null)
+                return CodeExecutionSource.matches(
+                        location,
+                        reference,
+                        breakpointRevision(),
+                        document.sourceOrigin(),
+                        document.id(),
+                        document.path());
             return document.sourceOrigin() == Origin.PROJECT
                     && "source".equals(location.sourceKind())
                     && Objects.equals(document.path(), location.logicalPath());
@@ -4281,17 +4353,13 @@ final class CodeDocuments extends BorderPane {
         }
 
         private boolean matchesBreakpointSource(CodeDocumentRef source) {
-            if (source.equals(reference)) return true;
-            if (document.sourceOrigin() != Origin.PROJECT) return false;
-            return source.kind() == CodeDocumentRef.Kind.FILE
-                            && Objects.equals(source.value(), document.path())
-                    || source.kind() == CodeDocumentRef.Kind.SOLUTION
-                            && (Objects.equals(source.value(), document.id())
-                                    || Objects.equals("local:" + source.value(), document.id()));
+            return CodeExecutionSource.matchesReference(
+                    source, reference, document.sourceOrigin(), document.id(), document.path());
         }
 
         private void toggleBreakpoint(int line) {
-            if (reference == null
+            if (!contains(this)
+                    || reference == null
                     || !breakpointMutationEnabled
                     || !breakpointMutationAllowed.getAsBoolean()) return;
             var old = breakpointAt(line);
@@ -4415,8 +4483,9 @@ final class CodeDocuments extends BorderPane {
                                                 ? "code.breakpoint.disable"
                                                 : "code.breakpoint.enable"));
                 enable.setOnAction(event -> {
-                    if (!breakpointMutationEnabled || !breakpointMutationAllowed.getAsBoolean())
-                        return;
+                    if (!contains(this)
+                            || !breakpointMutationEnabled
+                            || !breakpointMutationAllowed.getAsBoolean()) return;
                     var points = new ArrayList<>(editorState.breakpoints());
                     if (points.remove(point)) {
                         points.add(

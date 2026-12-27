@@ -1,6 +1,9 @@
 package p.studio.core.execution;
 
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.*;
+import java.util.stream.Collectors;
 import p.studio.api.automation.*;
 import p.studio.api.execution.*;
 import p.studio.api.operation.*;
@@ -46,6 +49,9 @@ final class InteractiveExecutionController implements ExecutionController {
         ExecutionSources capture = ExecutionSources.EMPTY;
         CompletableFuture<Void> breakpointUpdates = CompletableFuture.completedFuture(null);
         long breakpointUpdateVersion;
+        List<ProjectLocalStudioState.CodeBreakpoint> breakpointIntents = List.of();
+        Set<ProjectLocalStudioState.CodeDocumentRef> watchedSources = Set.of();
+        AutoCloseable breakpointObservation;
         final DebugInspectionEpoch inspection = new DebugInspectionEpoch();
         boolean released;
         CompletableFuture<Void> stop;
@@ -194,6 +200,10 @@ final class InteractiveExecutionController implements ExecutionController {
                         a.inspection.paused();
                         session.transitionToPaused();
                     } else session.transitionToRunning();
+                    if (options.debug() && a.breakpointUpdateVersion == 0) {
+                        a.breakpointIntents = options.breakpoints();
+                        observeBreakpointSources(a);
+                    }
                 }
             }
             if (a.pauseOnReady && !paused && !a.stopping) pause();
@@ -289,6 +299,8 @@ final class InteractiveExecutionController implements ExecutionController {
                             && state != ExecutionState.RESUMING))
                 throw new IllegalStateException("Debug session cannot update breakpoints now");
             var connection = a.connection;
+            a.breakpointIntents = desired;
+            observeBreakpointSources(a);
             long version = ++a.breakpointUpdateVersion;
             session.markBreakpointsUpdating(a.runId);
             var next =
@@ -311,6 +323,92 @@ final class InteractiveExecutionController implements ExecutionController {
                             });
             a.breakpointUpdates = next;
             return next;
+        }
+    }
+
+    private void observeBreakpointSources(Attempt a) {
+        var enabled =
+                a.breakpointIntents.stream()
+                        .filter(ProjectLocalStudioState.CodeBreakpoint::enabled)
+                        .map(ProjectLocalStudioState.CodeBreakpoint::source)
+                        .collect(Collectors.toUnmodifiableSet());
+        var installed =
+                enabled.stream()
+                        .filter(ref ->
+                                ref.kind()
+                                        == ProjectLocalStudioState.CodeDocumentRef.Kind.INSTALLED)
+                        .collect(Collectors.toUnmodifiableSet());
+        var files =
+                enabled.stream()
+                        .filter(ref ->
+                                switch (ref.kind()) {
+                                    case FILE, SOLUTION -> true;
+                                    default -> false;
+                                })
+                        .collect(Collectors.toUnmodifiableSet());
+        boolean hasFileIntent =
+                files.stream()
+                        .anyMatch(ref ->
+                                ref.kind() == ProjectLocalStudioState.CodeDocumentRef.Kind.FILE);
+        var dependencies =
+                a.capture.sources().values().stream()
+                        .filter(source ->
+                                source.kind().equals("dependency")
+                                        && (hasFileIntent
+                                                || source.reference() != null
+                                                        && files.contains(source.reference())))
+                        .toList();
+        var watched =
+                java.util.stream.Stream.concat(
+                                installed.stream(),
+                                dependencies.isEmpty()
+                                        ? java.util.stream.Stream.empty()
+                                        : files.stream())
+                        .collect(Collectors.toUnmodifiableSet());
+        if (watched.equals(a.watchedSources)) return;
+        closeBreakpointObservation(a);
+        a.watchedSources = watched;
+        if (watched.isEmpty()) return;
+        Runnable changed =
+                () ->
+                        CompletableFuture.runAsync(() -> {
+                            synchronized (monitor) {
+                                if (attempt != a
+                                        || a.connection == null
+                                        || a.stopping
+                                        || closed
+                                        || a.watchedSources != watched) return;
+                                updateDebugBreakpoints(a.breakpointIntents);
+                            }
+                        });
+        var catalogObservation =
+                installed.isEmpty()
+                        ? (AutoCloseable) () -> {}
+                        : runtime.observeInstalledSources(project, installed, changed);
+        var diskObservation =
+                dependencies.isEmpty()
+                        ? (AutoCloseable) () -> {}
+                        : new DependencyBreakpointObservation(
+                                project.rootPath(), dependencies, files, changed);
+        a.breakpointObservation =
+                () -> {
+                    try {
+                        catalogObservation.close();
+                    } finally {
+                        diskObservation.close();
+                    }
+                };
+    }
+
+    private static void closeBreakpointObservation(Attempt a) {
+        var subscription = a.breakpointObservation;
+        a.breakpointObservation = null;
+        a.watchedSources = Set.of();
+        if (subscription == null) return;
+        try {
+            subscription.close();
+        } catch (Exception ignored) {
+            // The attempt identity invalidates any queued notification.
         }
     }
 
@@ -397,7 +495,8 @@ final class InteractiveExecutionController implements ExecutionController {
                                                             false,
                                                             java.util.Map.of());
                                             var excerpt =
-                                                    ExecutionExcerpts.resolve(diagnostic, a.capture)
+                                                    ExecutionExcerpts.resolveDebug(
+                                                                    diagnostic, a.capture)
                                                             .excerpt();
                                             return new DebugInspection.Frame(
                                                     frame.index(),
@@ -581,12 +680,15 @@ final class InteractiveExecutionController implements ExecutionController {
                                                             false,
                                                             java.util.Map.of());
                                             var location =
-                                                    ExecutionExcerpts.resolve(diagnostic, a.capture)
+                                                    ExecutionExcerpts.resolveDebug(
+                                                                    diagnostic, a.capture)
                                                             .excerpt();
                                             if (location != null
                                                     && "available".equals(location.availability())
-                                                    && location.logicalPath()
-                                                            .equals(a.stepOrigin.logicalPath())
+                                                    && location.source() != null
+                                                    && a.stepOrigin.source() != null
+                                                    && location.source().fileId()
+                                                            == a.stepOrigin.source().fileId()
                                                     && location.line() == a.stepOrigin.line()) {
                                                 connection
                                                         .debugStepSource(a.lineStep)
@@ -881,6 +983,7 @@ final class InteractiveExecutionController implements ExecutionController {
         synchronized (monitor) {
             if (!a.released) {
                 a.released = true;
+                closeBreakpointObservation(a);
                 a.lease.close();
             }
         }

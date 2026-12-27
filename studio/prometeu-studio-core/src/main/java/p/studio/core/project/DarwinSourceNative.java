@@ -2,16 +2,22 @@ package p.studio.core.project;
 
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 
 /** Bridges the exclusive, directory-relative rename absent from SecureDirectoryStream. */
 final class DarwinSourceNative {
@@ -34,6 +40,32 @@ final class DarwinSourceNative {
     private static final long STAT_INODE = 8;
 
     private DarwinSourceNative() {}
+
+    static SourceText.Utf8 readRegular(Path path, Object key, BooleanSupplier cancelled)
+            throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        withPinnedPath(
+                path,
+                key,
+                OPEN_FILE_WITHOUT_SYMLINKS,
+                (calls, memory, fd) -> {
+                    var stat = memory.allocate(STAT_SIZE, JAVA_LONG.byteAlignment());
+                    if ((int) calls.stat().invokeExact(fd, stat) != 0
+                            || (stat.get(JAVA_SHORT, 4) & 0170000) != 0100000)
+                        throw new IOException("Pinned source is not regular");
+                    var buffer = memory.allocate(8192);
+                    for (; ; ) {
+                        if (cancelled.getAsBoolean()) throw new CancellationException();
+                        long count = (long) calls.read().invokeExact(fd, buffer, buffer.byteSize());
+                        if (count < 0) throw new IOException("Pinned source read failed");
+                        if (count == 0) break;
+                        if (count > SourceText.MAX_BYTES - bytes.size())
+                            throw new IOException("Pinned source exceeds the source limit");
+                        bytes.writeBytes(buffer.asSlice(0, count).toArray(ValueLayout.JAVA_BYTE));
+                    }
+                });
+        return SourceText.readUtf8(new ByteArrayInputStream(bytes.toByteArray()), cancelled);
+    }
 
     static void requireSupported() {
         final var arch = System.getProperty("os.arch");

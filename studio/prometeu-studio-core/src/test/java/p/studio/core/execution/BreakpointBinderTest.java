@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -99,10 +100,11 @@ final class BreakpointBinderTest {
     }
 
     @Test
-    void installedSourceRequiresProviderVerifiedIdentityAndMatchingRevision() {
+    void bindsVerifiedInstalledDependenciesAndGeneratedCaptures() throws Exception {
         String program = "ab".repeat(32),
                 text = "one\n",
                 revision = ExecutionSources.digest(text.getBytes(StandardCharsets.UTF_8));
+        var ref = new CodeDocumentRef(CodeDocumentRef.Kind.INSTALLED, "opaque-installed-id");
         var source =
                 new ExecutionSources.Source(
                         3,
@@ -111,9 +113,9 @@ final class BreakpointBinderTest {
                         "@stdlib/sdk/main.pbs",
                         "sdk",
                         revision,
-                        text);
+                        text,
+                        ref);
         var capture = new ExecutionSources("build", program, Map.of(3, source));
-        var ref = new CodeDocumentRef(CodeDocumentRef.Kind.INSTALLED, "opaque-installed-id");
         var point = new CodeBreakpoint(ref, revision, 1, true);
         RuntimeConnection runtime =
                 new RuntimeConnection() {
@@ -186,6 +188,123 @@ final class BreakpointBinderTest {
                                 List.of(point),
                                 runtime,
                                 verified,
+                                () -> false)
+                        .getFirst()
+                        .status());
+        var duplicate =
+                new ExecutionSources.Source(
+                        4,
+                        0,
+                        source.path(),
+                        source.logicalPath(),
+                        source.kind(),
+                        revision,
+                        text,
+                        ref);
+        assertEquals(
+                Status.SOURCE_AMBIGUOUS,
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                new ExecutionSources(
+                                        "build", program, Map.of(3, source, 4, duplicate)),
+                                List.of(point),
+                                runtime,
+                                verified,
+                                () -> false)
+                        .getFirst()
+                        .status());
+        assertEquals(
+                Status.SOURCE_NOT_CONSUMED,
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                new ExecutionSources("build", program, Map.of()),
+                                List.of(point),
+                                runtime,
+                                verified,
+                                () -> false)
+                        .getFirst()
+                        .status());
+        var generatedRef =
+                new CodeDocumentRef(CodeDocumentRef.Kind.GENERATED, "@generated/test.pbs");
+        var generated =
+                new ExecutionSources.Source(
+                        3,
+                        0,
+                        source.path(),
+                        generatedRef.value(),
+                        "generated",
+                        revision,
+                        text,
+                        generatedRef);
+        assertEquals(
+                Status.CONFIRMED,
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                new ExecutionSources("build", program, Map.of(3, generated)),
+                                List.of(new CodeBreakpoint(generatedRef, revision, 1, true)),
+                                runtime,
+                                unavailable,
+                                () -> false)
+                        .getFirst()
+                        .status());
+        var path = Files.writeString(root.resolve("dependency.pbs"), text).toRealPath();
+        var dependencyRef = new CodeDocumentRef(CodeDocumentRef.Kind.SOLUTION, path.toString());
+        var dependency =
+                new ExecutionSources.Source(
+                        3,
+                        1,
+                        path.toString(),
+                        "@lib:main.pbs",
+                        "dependency",
+                        revision,
+                        text,
+                        dependencyRef);
+        var dependencyCapture = new ExecutionSources("build", program, Map.of(3, dependency));
+        var dependencyIntent = List.of(new CodeBreakpoint(dependencyRef, revision, 1, true));
+        var initialStatus =
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                dependencyCapture,
+                                dependencyIntent,
+                                runtime,
+                                unavailable,
+                                () -> false)
+                        .getFirst()
+                        .status();
+        if (!Set.of("Linux", "Mac OS X").contains(System.getProperty("os.name"))) {
+            assertEquals(Status.SOURCE_UNAVAILABLE, initialStatus);
+            return;
+        }
+        assertEquals(Status.CONFIRMED, initialStatus);
+        Files.writeString(path, "replacement\n");
+        assertEquals(
+                Status.SOURCE_CHANGED,
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                dependencyCapture,
+                                dependencyIntent,
+                                runtime,
+                                unavailable,
+                                () -> false)
+                        .getFirst()
+                        .status());
+        var sameBytes = Files.writeString(root.resolve("other.pbs"), text);
+        Files.delete(path);
+        Files.createSymbolicLink(path, sameBytes);
+        assertEquals(
+                Status.SOURCE_UNAVAILABLE,
+                BreakpointBinder.bind(
+                                project,
+                                "run",
+                                dependencyCapture,
+                                dependencyIntent,
+                                runtime,
+                                unavailable,
                                 () -> false)
                         .getFirst()
                         .status());

@@ -2,6 +2,7 @@ package p.studio.compiler.source.diagnostics;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import p.studio.compiler.models.SourceHandle.Provenance;
 import p.studio.compiler.source.tables.FileTableReader;
 
 /** Compilation-local identity only. Paths and timestamps do not establish a content revision. */
@@ -11,7 +12,25 @@ public record SourceReference(
         String canonicalPath,
         String relativePath,
         String sha256,
-        boolean mixedRevisions) {
+        boolean mixedRevisions,
+        Provenance provenance) {
+    public SourceReference(
+            int fileId,
+            int projectId,
+            String canonicalPath,
+            String relativePath,
+            String sha256,
+            boolean mixedRevisions) {
+        this(
+                fileId,
+                projectId,
+                canonicalPath,
+                relativePath,
+                sha256,
+                mixedRevisions,
+                Provenance.SOURCE);
+    }
+
     public SourceReference(int fileId, int projectId, String canonicalPath, String relativePath) {
         this(fileId, projectId, canonicalPath, relativePath, null, false);
     }
@@ -30,7 +49,8 @@ public record SourceReference(
                             file.getCanonPath().toString(),
                             file.getRelativePath().toString(),
                             file.observedSha256(),
-                            file.mixedRevisions()));
+                            file.mixedRevisions(),
+                            file.getProvenance()));
         }
         return Map.copyOf(result);
     }
