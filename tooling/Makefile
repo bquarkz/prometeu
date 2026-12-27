@@ -8,7 +8,7 @@ $(VENV_PYTHON):
 $(RUFF): $(VENV_PYTHON)
 	"$(VENV_PYTHON)" -m pip install ruff
 
-.PHONY: help venv dev studio os build build-runtime build-studio qualify-runtime verify clean nuke unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage format-python format-python-check format format-check
+.PHONY: help venv dev studio os build build-runtime build-studio qualify-runtime verify report clean nuke unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage format-python format-python-check format format-check
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 
@@ -41,7 +41,10 @@ PROMETEU_RUN_DIR := $(shell PYTHONPATH=scripts "$(PYTHON)" -B -c 'from configura
 export PROMETEU_RUN_DIR
 
 help:
-	@printf '%s\n' 'Targets: dev studio os build build-runtime build-studio qualify-runtime verify unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage clean nuke format format-check'
+	@printf '%s\n' 'Targets: dev studio os build build-runtime build-studio qualify-runtime verify report unit-tests-runtime unit-tests-studio unit-tests integration-tests integration-tests-project desktop-tests tests coverage clean nuke format format-check'
+
+report:
+	@"$(PYTHON)" scripts/quality_report.py
 
 dev:
 	@"$(PYTHON)" scripts/dev.py dev

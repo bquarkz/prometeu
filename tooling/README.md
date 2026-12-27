@@ -43,7 +43,12 @@ use `.venv/bin/python` or optionally run `source .venv/bin/activate`.
 `verify` runs the existing runtime and Studio tests, integration checks, and
 coverage reports. It does not impose a required suite list or coverage floor.
 The final quality report shows Runtime and Studio line coverage from the generated
-LLVM and JaCoCo reports, with links to available HTML reports and step logs.
+reports and an overall unit line coverage, calculated by summing covered and
+executable lines across both products. This number does not cover every project
+file or measure integration-test coverage; if either report is missing, it is
+unavailable. On success, `verify` prints `VERIFY: PASSED`, the overall coverage,
+and the paths to the HTML report and manifest. A dry run prints `VERIFY: PLANNED`.
+The HTML report links the LLVM and JaCoCo reports and step logs.
 PBX conformance and qualification require producers that are currently absent.
 
 Development and verification use the checkout's standard Cargo target. Set
@@ -61,6 +66,7 @@ remain under `build/runs`.
 | `make unit-tests-runtime` / `make unit-tests-studio` / `make unit-tests` | Run local producer unit tests, separately or together. |
 | `make integration-tests` / `make tests` | Run native and cross-product integration, or units and integration together. |
 | `make coverage` | Run producer coverage gates. |
+| `make report` | Regenerate the HTML report for the latest completed non-dry-run `verify`, including a failed run, without rerunning tests. |
 | `make clean` | Runs Cargo clean and removes recognized legacy development caches, preserving home and reports.  |
 | `make build-runtime` | Builds the local native distribution and extracts its umbrella ZIP into the current run. |
 | `make build-studio` | Runs `:prometeu-app:installDist`; snapshots the installation with bundled Java. |
