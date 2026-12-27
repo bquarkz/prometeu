@@ -44,3 +44,5 @@
 !/.codex/agents/engineer.toml
 !/.codex/agents/operator.toml
 !/.codex/agents/reviewer.toml
+
+qodana.yaml
