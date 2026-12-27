@@ -2,6 +2,7 @@ package p.studio.ui.javafx.code;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,7 @@ import p.studio.api.session.ProjectHighlightView;
 import p.studio.language.api.DeclarationStatus;
 import p.studio.language.api.DeclarationTarget;
 import p.studio.language.api.DeclarationTargetKind;
+import p.studio.language.api.HighlightSource;
 import p.studio.language.api.LanguageCatalog;
 import p.studio.language.api.LanguageProvider;
 import p.studio.language.api.LexicalLanguage;
@@ -40,8 +42,8 @@ class CodeProjectSymbolsTest {
         var sdk = source("math.pbs", "SDK");
         var inputs = new ArrayList<Path>();
         var providers =
-                catalog((sources, query, complete, cancelled) -> {
-                    inputs.addAll(sources.stream().map(source -> source.path()).toList());
+                catalog((sources, _, _, _) -> {
+                    inputs.addAll(sources.stream().map(HighlightSource::path).toList());
                     return new ProjectSymbolsResult(
                             DeclarationStatus.FOUND, List.of(symbol(dependency), symbol(project)));
                 });
@@ -56,6 +58,7 @@ class CodeProjectSymbolsTest {
                         "find",
                         () -> false);
         assertEquals(List.of(dependency.path()), inputs);
+        assertNotNull(result);
         assertEquals("partial", result.status());
         assertEquals(
                 List.of(dependency),
@@ -67,11 +70,11 @@ class CodeProjectSymbolsTest {
     void distinguishesEmptyProjectFromExpiredCaptureAndCancellation() {
         var providers = new LanguageCatalog(List.of());
         var ready = context(List.of(), true, Set.of(ProjectHighlightScope.PROJECT));
-        assertEquals(
-                "empty",
+        var empty =
                 CodeProjectSymbols.search(
-                                ready, providers, CodeProjectSymbols.Scope.PROJECT, "", () -> false)
-                        .status());
+                        ready, providers, CodeProjectSymbols.Scope.PROJECT, "", () -> false);
+        assertNotNull(empty);
+        assertEquals("empty", empty.status());
         var stale =
                 CodeProjectSymbols.search(
                         context(List.of(), false, Set.of(ProjectHighlightScope.PROJECT)),
@@ -79,6 +82,7 @@ class CodeProjectSymbolsTest {
                         CodeProjectSymbols.Scope.PROJECT,
                         "",
                         () -> false);
+        assertNotNull(stale);
         assertEquals("stale", stale.status());
         assertEquals(List.of(), stale.entries());
         assertNull(

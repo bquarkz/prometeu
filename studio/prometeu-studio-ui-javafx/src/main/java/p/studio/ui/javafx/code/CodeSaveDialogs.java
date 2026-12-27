@@ -55,12 +55,11 @@ final class CodeSaveDialogs implements AutoCloseable {
         cancel.setId("code-document-save-as-cancel");
         cancel.setText(appearance.text("settings.cancel"));
         var child = dialogs == null ? null : dialogs.get();
-        if (child != null) child.attach(pane);
-        availabilityChanged.run();
-        try {
+        try (child) {
+            if (child != null) child.attach(pane);
+            availabilityChanged.run();
             return dialog.showAndWait().filter(value -> !value.isBlank());
         } finally {
-            if (child != null) child.close();
             destinationDialog = null;
             if (!appearance.isClosed()) availabilityChanged.run();
         }
@@ -82,11 +81,9 @@ final class CodeSaveDialogs implements AutoCloseable {
         dialog.setHeaderText(appearance.text("code.documents.lineEndings.prompt"));
         dialog.setContentText(String.join("\n", paths));
         var child = dialogs == null ? null : dialogs.get();
-        if (child != null) child.attach(dialog.getDialogPane());
-        try {
+        try (child) {
+            if (child != null) child.attach(dialog.getDialogPane());
             return dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
-        } finally {
-            if (child != null) child.close();
         }
     }
 

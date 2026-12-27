@@ -36,7 +36,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         synchronized (highlightLifecycleLock) {
             actual = removed.stream().filter(bindings::contains).toList();
             if (actual.isEmpty()) return;
-            changeBindings(() -> bindings.removeAll(actual));
+            changeBindings(() -> bindings.removeAll(java.util.Set.copyOf(actual)));
         }
         for (var binding : actual) {
             var unsubscribe = highlightSubscriptions.remove(binding);
@@ -95,7 +95,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     private volatile java.util.function.Function<
                     java.util.List<String>, java.util.concurrent.CompletionStage<Boolean>>
             handoffConfirmation =
-                    paths -> java.util.concurrent.CompletableFuture.completedFuture(false);
+                    _ -> java.util.concurrent.CompletableFuture.completedFuture(false);
 
     ProjectDocumentAdapter(
             DefaultDocumentSession documents,
@@ -162,7 +162,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         if (cancelled.getAsBoolean()) return new Problem("Opening cancelled");
         Path registered = null;
         boolean submitted = false;
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             DocumentKey key;
             if (request instanceof ProjectSourceReader.InstalledSource source
                     && installed != null) {
@@ -207,7 +207,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                     confirmation) {
         handoffConfirmation =
                 confirmation == null
-                        ? paths -> java.util.concurrent.CompletableFuture.completedFuture(false)
+                        ? _ -> java.util.concurrent.CompletableFuture.completedFuture(false)
                         : confirmation;
     }
 
@@ -271,8 +271,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         var snapshots = new java.util.HashMap<>(documents.sourceSnapshots());
         snapshots.computeIfPresent(
                 "project",
-                (name, snapshot) ->
-                        highlightSourceVersions.project(snapshot, documentationIndices));
+                (_, snapshot) -> highlightSourceVersions.project(snapshot, documentationIndices));
         return java.util.Map.copyOf(snapshots);
     }
 
@@ -328,9 +327,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                     long previous = observedStamp.getAndAccumulate(stamp, Math::max);
                     if (stamp > previous) highlightChanged();
                 }));
-        binding.onClose(() -> {
-            removeBindings(java.util.List.of(binding));
-        });
+        binding.onClose(() -> removeBindings(java.util.List.of(binding)));
         changeBindings(() -> bindings.add(binding));
         highlightChanged();
     }
@@ -549,17 +546,15 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                     ? new ProjectTranslatedMovePreview(this, request, observed, preview)
                     : result;
         }
-        if (!(request instanceof ProjectSourceReader.FileEntry))
+        if (!(request instanceof ProjectSourceReader.FileEntry file))
             return new MoveProblem("Select a writable project source");
-        try (var lease = manual.get()) {
-            if (request instanceof ProjectSourceReader.FileEntry file) {
-                var alias = ProjectDocuments.destinationAliasKey(file.relativePath());
-                for (var binding : bindings) {
-                    var current = binding.snapshot();
-                    if (current.path() != null
-                            && ProjectDocuments.destinationAliasKey(current.path()).equals(alias))
-                        return fileMove.prepareOpen(file, destination, binding, cancelled);
-                }
+        try (var _ = manual.get()) {
+            var alias = ProjectDocuments.destinationAliasKey(file.relativePath());
+            for (var binding : bindings) {
+                var current = binding.snapshot();
+                if (current.path() != null
+                        && ProjectDocuments.destinationAliasKey(current.path()).equals(alias))
+                    return fileMove.prepareOpen(file, destination, binding, cancelled);
             }
             return fileMove.prepare(request, destination, cancelled);
         } catch (RuntimeException failure) {
@@ -582,7 +577,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                                                     sourceReader.read(
                                                             translated.request(), cancelled)));
         }
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             return fileMove.move(preview, cancelled);
         }
     }
@@ -600,46 +595,42 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                     ? new ProjectTranslatedDeletePreview(this, request, observed, preview)
                     : result;
         }
-        if (!(request instanceof ProjectSourceReader.FileEntry))
+        if (!(request instanceof ProjectSourceReader.FileEntry file))
             return new DeleteProblem("Select a writable project source");
-        try (var lease = manual.get()) {
-            if (request instanceof ProjectSourceReader.FileEntry file) {
-                var alias = ProjectDocuments.destinationAliasKey(file.relativePath());
-                for (var binding : bindings) {
-                    var current = binding.snapshot();
-                    if (current.path() != null
-                            && ProjectDocuments.destinationAliasKey(current.path()).equals(alias))
-                        return fileDeletion.prepareOpen(file, binding, cancelled);
+        try (var _ = manual.get()) {
+            var alias = ProjectDocuments.destinationAliasKey(file.relativePath());
+            for (var binding : bindings) {
+                var current = binding.snapshot();
+                if (current.path() != null
+                        && ProjectDocuments.destinationAliasKey(current.path()).equals(alias))
+                    return fileDeletion.prepareOpen(file, binding, cancelled);
+            }
+            p.studio.document.api.TextDocument admitted = null;
+            for (var document : admissions.keySet()) {
+                var state = document.snapshot();
+                if (!state.closed()
+                        && state.key().origin().equals("project")
+                        && ProjectDocuments.destinationAliasKey(state.key().path().toString())
+                                .equals(alias)) {
+                    if (admitted != null && admitted != document)
+                        return new DeleteProblem("Multiple prepared documents refer to the source");
+                    admitted = document;
                 }
-                p.studio.document.api.TextDocument admitted = null;
-                for (var document : admissions.keySet()) {
-                    var state = document.snapshot();
-                    if (!state.closed()
-                            && state.key().origin().equals("project")
-                            && ProjectDocuments.destinationAliasKey(state.key().path().toString())
-                                    .equals(alias)) {
-                        if (admitted != null && admitted != document)
-                            return new DeleteProblem(
-                                    "Multiple prepared documents refer to the source");
-                        admitted = document;
-                    }
-                }
-                if (admitted != null) {
-                    var state = admitted.snapshot();
-                    if (state.dirty() || state.uncertain() || state.unavailable())
-                        return new DeleteProblem("The prepared document cannot be discarded");
-                    try {
-                        var original =
-                                sourceFiles.observeForDelete(
-                                        file.relativePath(), "text", cancelled);
-                        return new ProjectAdmissionDeletePlan(
-                                this,
-                                admitted,
-                                original,
-                                new java.util.concurrent.atomic.AtomicBoolean());
-                    } catch (IOException failure) {
-                        return new DeleteProblem("File could not be verified");
-                    }
+            }
+            if (admitted != null) {
+                var state = admitted.snapshot();
+                if (state.dirty() || state.uncertain() || state.unavailable())
+                    return new DeleteProblem("The prepared document cannot be discarded");
+                try {
+                    var original =
+                            sourceFiles.observeForDelete(file.relativePath(), "text", cancelled);
+                    return new ProjectAdmissionDeletePlan(
+                            this,
+                            admitted,
+                            original,
+                            new java.util.concurrent.atomic.AtomicBoolean());
+                } catch (IOException failure) {
+                    return new DeleteProblem("File could not be verified");
                 }
             }
             return fileDeletion.prepare(request, cancelled);
@@ -664,7 +655,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                                                     sourceReader.read(
                                                             translated.request(), cancelled)));
         }
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             if (preview instanceof ProjectAdmissionDeletePlan admission)
                 return deletePreparedAdmission(admission, cancelled);
             var result = fileDeletion.delete(preview, cancelled);
@@ -724,7 +715,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
             String relativePath, String text, BooleanSupplier cancelled) {
         if (fileCreation == null)
             return ProjectDocuments.super.create(relativePath, text, cancelled);
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             return fileCreation.create(relativePath, text, cancelled);
         }
     }
@@ -732,7 +723,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     @Override
     public synchronized FileResult undo(FileUndo undo, BooleanSupplier cancelled) {
         if (fileCreation == null) return ProjectDocuments.super.undo(undo, cancelled);
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             if ((undo instanceof ProjectFileMoveUndo || undo instanceof ProjectOpenMoveUndo)
                     && fileMove != null) return fileMove.undo(undo, cancelled);
             if (undo instanceof ProjectFileDeletionUndo && fileDeletion != null)
@@ -778,7 +769,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
                 || !(review instanceof ProjectFileIntentReview concrete)
                 || !concrete.operation().equals("move"))
             return ProjectDocuments.super.resolveFileRelocation(review, cancelled);
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             ProjectDocumentBinding selected = null;
             var sourceAlias = ProjectDocuments.destinationAliasKey(review.path());
             var destinationAlias =
@@ -808,7 +799,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
             String previousPath, BooleanSupplier cancelled) {
         if (fileMove == null)
             return ProjectDocuments.super.retryFileRelocation(previousPath, cancelled);
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             return fileMove.retryAdoption(previousPath, cancelled);
         }
     }
@@ -820,7 +811,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
         if (review instanceof ProjectResourceIntentReview resource)
             return resourceTransactions != null
                     && resourceTransactions.resolveReviewed(resource, cancelled);
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             if (!fileCreation.resolve(review, cancelled)) return false;
             if (review.operation().equals("delete")) {
                 var alias = ProjectDocuments.destinationAliasKey(review.path());
@@ -838,7 +829,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
 
     @Override
     public synchronized Editor createDraft() {
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             var document = documents.newDraft("project");
             var id = document.snapshot().key().path().toString();
             var source =
@@ -873,7 +864,7 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
 
     @Override
     public synchronized Editor open(Prepared prepared) {
-        try (var lease = manual.get()) {
+        try (var _ = manual.get()) {
             if (!(prepared instanceof ProjectDocumentAdmission admission)
                     || admission.owner() != this)
                 throw new IllegalArgumentException("Invalid document admission");

@@ -184,7 +184,8 @@ final class CodeDocuments extends BorderPane {
 
     private CodeFoldingAnalysis.Input foldingInput() {
         var editor = activeNavigationEditor();
-        if (!structureReady(editor)
+        if (editor == null
+                || !structureReady(editor)
                 || editor.installedUnavailable
                 || editor.structureInstalledLoading) return null;
         var revision = editor.navigationRevision();
@@ -251,7 +252,8 @@ final class CodeDocuments extends BorderPane {
 
     boolean structuralSelectionShortcut(KeyEvent event, boolean expand) {
         var editor = activeNavigationEditor();
-        if (!structureReady(editor) || event.getTarget() != editor.area) return false;
+        if (editor == null || !structureReady(editor) || event.getTarget() != editor.area)
+            return false;
         if (expand) expandSelection();
         else shrinkSelection();
         return true;
@@ -272,7 +274,8 @@ final class CodeDocuments extends BorderPane {
 
     CodeDocumentSymbols.Input structureInput() {
         var editor = activeNavigationEditor();
-        if (!structureReady(editor)
+        if (editor == null
+                || !structureReady(editor)
                 || editor.installedUnavailable
                 || editor.structureInstalledLoading) return null;
         var revision = editor.navigationRevision();
@@ -312,11 +315,11 @@ final class CodeDocuments extends BorderPane {
                     navigation().cancel();
             };
     private final ChangeListener<Node> outsideNavigationFocus =
-            (observable, before, after) -> {
+            (_, _, after) -> {
                 if (after != null && outsideEditor(after)) navigation().focusLeftEditor(after);
             };
     private final ChangeListener<Scene> navigationScene =
-            (observable, before, after) -> {
+            (_, before, after) -> {
                 observeNavigationScene(before, false);
                 observeNavigationScene(after, true);
             };
@@ -358,9 +361,9 @@ final class CodeDocuments extends BorderPane {
     private final Map<String, Editor> editors = new HashMap<>();
     private Runnable modificationChanged = () -> {};
     private Runnable manualSelection = () -> {};
-    private BiConsumer<String, CodeDocumentRef> documentClosed = (id, ref) -> {};
+    private BiConsumer<String, CodeDocumentRef> documentClosed = (_, _) -> {};
     private Runnable documentReordered = () -> {};
-    private BiConsumer<CodeDocumentRef, Boolean> documentPinned = (ref, pinned) -> {};
+    private BiConsumer<CodeDocumentRef, Boolean> documentPinned = (_, _) -> {};
     private boolean selectingInternally;
     private boolean languageVisible;
     private EditorIndentationSetup indentation = EditorIndentationSetup.defaults();
@@ -413,13 +416,12 @@ final class CodeDocuments extends BorderPane {
             navigation.cancelStale();
             invalidateStructure();
         });
-        navigation.versionLookup(
-                (request, id, path) -> recognition.navigationBackingVersion(request));
+        navigation.versionLookup((request, _, _) -> recognition.navigationBackingVersion(request));
         status = new HBox(access, reviewRecovery, recoveryStatus, position);
         recoveryStatus.setId("code-document-recovery-status");
         reviewRecovery.setId("code-document-recovery-review");
         reviewRecovery.getStyleClass().add("studio-button");
-        reviewRecovery.setOnAction(event -> reviewConflict(activeEditor()));
+        reviewRecovery.setOnAction(_ -> reviewConflict(activeEditor()));
         recoveryStatus.managedProperty().bind(recoveryStatus.visibleProperty());
         reviewRecovery.managedProperty().bind(reviewRecovery.visibleProperty());
         recoveryStatus.setVisible(false);
@@ -431,7 +433,7 @@ final class CodeDocuments extends BorderPane {
         toolbar.getStyleClass().add("code-document-toolbar");
         setTop(toolbar);
         setCenter(notice);
-        centerProperty().addListener((observable, before, after) -> refreshActive());
+        centerProperty().addListener((_, _, _) -> refreshActive());
         sceneProperty().addListener(navigationScene);
 
         tabs.setId("code-document-tabs");
@@ -443,7 +445,7 @@ final class CodeDocuments extends BorderPane {
         tabs.heightProperty().addListener(tabSizeChanged);
         tabs.getSelectionModel()
                 .selectedItemProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, _, _) -> {
                     if (!selectingInternally) {
                         manualSelection.run();
                     }
@@ -1278,7 +1280,7 @@ final class CodeDocuments extends BorderPane {
         pane.setContent(versions);
         pane.lookupButton(save).setId("code-document-recovery-save-copy");
         pane.lookupButton(save).setDisable(!isSavable(editor));
-        dialog.setOnHidden(event -> {
+        dialog.setOnHidden(_ -> {
             recoveryDialog = null;
             if (child != null) child.close();
             if (appearance.isClosed() || !contains(editor)) return;
@@ -1329,7 +1331,7 @@ final class CodeDocuments extends BorderPane {
         versions.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         versions.setPrefSize(680, 340);
         pane.setContent(versions);
-        dialog.setOnHidden(event -> {
+        dialog.setOnHidden(_ -> {
             recoveryDialog = null;
             if (child != null) child.close();
             var decision = dialog.getResult();
@@ -1349,9 +1351,7 @@ final class CodeDocuments extends BorderPane {
             CompletableFuture.supplyAsync(
                             () ->
                                     editor.binding.resolveDiskConflict(
-                                            reviewed.revision(),
-                                            decision == load,
-                                            () -> disposed.get()),
+                                            reviewed.revision(), decision == load, disposed::get),
                             saveExecutor)
                     .whenComplete((resolved, failure) ->
                             Platform.runLater(() -> {
@@ -1398,7 +1398,8 @@ final class CodeDocuments extends BorderPane {
 
     private CodeConsultationInput consultationInput() {
         var editor = activeNavigationEditor();
-        if (!structureReady(editor)
+        if (editor == null
+                || !structureReady(editor)
                 || editor.installedUnavailable
                 || editor.structureInstalledLoading) return null;
         var revision = editor.navigationRevision();
@@ -1516,8 +1517,8 @@ final class CodeDocuments extends BorderPane {
         ((Button) pane.lookupButton(ButtonType.CANCEL)).setText(appearance.text("settings.cancel"));
         var child = navigationDialogs.get();
         child.attach(pane);
-        dialog.setOnShown(event -> dialog.getEditor().selectAll());
-        dialog.setOnHidden(event -> {
+        dialog.setOnShown(_ -> dialog.getEditor().selectAll());
+        dialog.setOnHidden(_ -> {
             lineDialog = null;
             child.close();
             if (dialog.getResult() != null && request.current()) {
@@ -1557,7 +1558,7 @@ final class CodeDocuments extends BorderPane {
                         editor.pinned ? CodeIcon.UNPIN_TAB : CodeIcon.PIN_TAB);
         pin.setId(editor.pinned ? "code-unpin-tab" : "code-pin-tab");
         pin.setDisable(!canChangeTabs(editor));
-        pin.setOnAction(event -> togglePin(editor));
+        pin.setOnAction(_ -> togglePin(editor));
         editor.menu
                 .getItems()
                 .setAll(
@@ -1582,7 +1583,7 @@ final class CodeDocuments extends BorderPane {
                 !manualFileActionsAllowed()
                         || !canChangeTabs(editor)
                         || closeTargets(editor, scope).isEmpty());
-        item.setOnAction(event -> close(editor, scope));
+        item.setOnAction(_ -> close(editor, scope));
         return item;
     }
 
@@ -1606,7 +1607,7 @@ final class CodeDocuments extends BorderPane {
         move.setId("code-move-tab-" + direction);
         int target = tabs.getTabs().indexOf(editor.tab) + offset;
         move.setDisable(!canChangeTabs(editor) || target < 0 || target >= tabs.getTabs().size());
-        move.setOnAction(event -> move(editor, offset));
+        move.setOnAction(_ -> move(editor, offset));
         return move;
     }
 
@@ -1937,6 +1938,7 @@ final class CodeDocuments extends BorderPane {
         var editor = activeEditor();
         return problem != null
                 && workspaceEditRequest == null
+                && editor != null
                 && workspaceEditAvailable(editor)
                 && !editor.composing
                 && problem.metadata() != null
@@ -1976,6 +1978,7 @@ final class CodeDocuments extends BorderPane {
 
     private void requestQuickFix(List<CodeProblems.Problem> targets, boolean fromProblems) {
         var editor = activeEditor();
+        if (editor == null) return;
         var request = new WorkspaceEditRequest(WorkspaceEditKind.QUICK_FIX, editor);
         var publication = recognition.quickFixPublication(editor.languageEditor);
         if (publication == null) return;
@@ -2043,7 +2046,7 @@ final class CodeDocuments extends BorderPane {
         pane.setId("code-quick-fix-choice-dialog");
         var choices = new javafx.scene.control.ListView<QuickFix>();
         choices.getItems().setAll(fixes);
-        choices.setCellFactory(view ->
+        choices.setCellFactory(_ ->
                 new javafx.scene.control.ListCell<>() {
                     @Override
                     protected void updateItem(QuickFix fix, boolean empty) {
@@ -2188,7 +2191,7 @@ final class CodeDocuments extends BorderPane {
     void renameActive() {
         if (workspaceEditRequest != null) return;
         var editor = activeEditor();
-        if (!workspaceEditAvailable(editor)) {
+        if (editor == null || !workspaceEditAvailable(editor)) {
             if (editor != null
                     && editor.documentBinding.state() != null
                     && !editor.documentBinding.state().bound()
@@ -2282,7 +2285,7 @@ final class CodeDocuments extends BorderPane {
         dialog.setHeaderText(appearance.text("code.rename.prompt", candidate.placeholder()));
         dialog.setContentText(appearance.text("code.rename.newName"));
         dialog.getEditor().getStyleClass().add("studio-field");
-        dialog.setOnShown(event -> dialog.getEditor().selectAll());
+        dialog.setOnShown(_ -> dialog.getEditor().selectAll());
         var pane = dialog.getDialogPane();
         pane.setId("code-rename-name-dialog");
         var next = (Button) pane.lookupButton(ButtonType.OK);
@@ -2323,7 +2326,7 @@ final class CodeDocuments extends BorderPane {
         cancel.setId(request.kind.controlId + "-cancel");
         workspaceEditDialog = dialog;
         dialog.initOwner(dialogOwner);
-        dialog.setOnHidden(event -> {
+        dialog.setOnHidden(_ -> {
             workspaceEditDialog = null;
             if (child != null) child.close();
             if (!disposed.get()) hidden.run();
@@ -2695,7 +2698,7 @@ final class CodeDocuments extends BorderPane {
 
     void saveActive() {
         var editor = activeEditor();
-        if (canSave.get() && canSaveEditor(editor)) {
+        if (editor != null && canSave.get() && canSaveEditor(editor)) {
             var requests =
                     chooseDestinations(
                             List.of(
@@ -3220,7 +3223,7 @@ final class CodeDocuments extends BorderPane {
         var cancelButton = (Button) pane.lookupButton(cancel);
         cancelButton.setId(play ? "code-document-play-cancel" : "code-document-close-cancel");
         cancelButton.setDefaultButton(true);
-        dialog.setOnHidden(event -> {
+        dialog.setOnHidden(_ -> {
             closeDialog = null;
             if (child != null) {
                 child.close();
@@ -3688,9 +3691,9 @@ final class CodeDocuments extends BorderPane {
         editorStateChanged = ignored -> {};
         modificationChanged = () -> {};
         manualSelection = () -> {};
-        documentClosed = (id, ref) -> {};
+        documentClosed = (_, _) -> {};
         documentReordered = () -> {};
-        documentPinned = (ref, pinned) -> {};
+        documentPinned = (_, _) -> {};
         editors.values().forEach(Editor::dispose);
         completion.close();
         hover.close();
@@ -3877,12 +3880,12 @@ final class CodeDocuments extends BorderPane {
                         var point = area.offsetToPosition(index, Bias.Forward);
                         var position = new Position(point.getMajor(), point.getMinor());
                         var item = new MenuItem(appearance.text("code.references.find"));
-                        item.setOnAction(action -> findReferences(position));
+                        item.setOnAction(_ -> findReferences(position));
                         var rename = new MenuItem(appearance.text("code.commands.renameSymbol"));
                         rename.setId("code-rename-context");
                         rename.setDisable(!canRename.get());
                         int targetOffset = index;
-                        rename.setOnAction(action -> {
+                        rename.setOnAction(_ -> {
                             if (!event.isKeyboardTrigger()) area.moveTo(targetOffset);
                             renameActive();
                         });
@@ -3891,7 +3894,7 @@ final class CodeDocuments extends BorderPane {
                         fix.setDisable(
                                 problems().atCaret(targetOffset).stream()
                                         .noneMatch(CodeDocuments.this::canQuickFix));
-                        fix.setOnAction(action -> {
+                        fix.setOnAction(_ -> {
                             if (!event.isKeyboardTrigger()) area.moveTo(targetOffset);
                             quickFixAtCaret(this);
                         });
@@ -3919,7 +3922,7 @@ final class CodeDocuments extends BorderPane {
                         completion.dismiss(editorTarget);
                     });
             area.focusedProperty()
-                    .addListener((observable, before, focused) -> {
+                    .addListener((_, _, focused) -> {
                         if (!focused) {
                             composing = false;
                             refreshFormat();
@@ -4051,7 +4054,7 @@ final class CodeDocuments extends BorderPane {
                     },
                     () -> rendering);
             area.caretPositionProperty()
-                    .addListener((observable, before, after) -> {
+                    .addListener((_, _, _) -> {
                         if (applyingWorkspaceEdit) return;
                         refreshActive();
                         recoveryChanged.run();
@@ -4069,8 +4072,8 @@ final class CodeDocuments extends BorderPane {
             viewport.setMinSize(0, 0);
             area.heightProperty().addListener(ignored -> restoreViewport());
             area.totalHeightEstimateProperty().addListener(ignored -> restoreViewport());
-            viewport.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> recoveryViewport = null);
-            viewport.addEventFilter(ScrollEvent.SCROLL, event -> recoveryViewport = null);
+            viewport.addEventFilter(MouseEvent.MOUSE_PRESSED, _ -> recoveryViewport = null);
+            viewport.addEventFilter(ScrollEvent.SCROLL, _ -> recoveryViewport = null);
             viewport.addEventHandler(
                     ScrollEvent.SCROLL,
                     event -> {
@@ -4095,7 +4098,7 @@ final class CodeDocuments extends BorderPane {
             tab.setTooltip(tooltip);
             menu.getStyleClass().add("code-document-context-menu");
             refreshMenu(this);
-            menu.setOnShowing(event -> refreshMenu(this));
+            menu.setOnShowing(_ -> refreshMenu(this));
             tab.setContextMenu(menu);
             mark.getStyleClass().add("code-document-mark");
             dot.getStyleClass().add("code-document-dot");
@@ -4429,7 +4432,7 @@ final class CodeDocuments extends BorderPane {
                     && !reconciling
                     && manualEditingAllowed()
                     && !executionEditingLocked
-                    && (binding == null || !binding.editingBlocked())
+                    && !binding.editingBlocked()
                     && !readOnly()
                     && !composing;
         }
@@ -4694,7 +4697,7 @@ final class CodeDocuments extends BorderPane {
             String label = appearance.text(key, line);
             button.setAccessibleText(label);
             button.setTooltip(new Tooltip(label));
-            button.setOnAction(event -> toggleBreakpoint(line));
+            button.setOnAction(_ -> toggleBreakpoint(line));
             if (point != null) {
                 var enable =
                         new MenuItem(
@@ -4702,7 +4705,7 @@ final class CodeDocuments extends BorderPane {
                                         point.enabled()
                                                 ? "code.breakpoint.disable"
                                                 : "code.breakpoint.enable"));
-                enable.setOnAction(event -> {
+                enable.setOnAction(_ -> {
                     if (!contains(this)
                             || !breakpointMutationEnabled
                             || !breakpointMutationAllowed.getAsBoolean()) return;
@@ -4718,7 +4721,7 @@ final class CodeDocuments extends BorderPane {
                     }
                 });
                 var remove = new MenuItem(appearance.text("code.breakpoint.remove", line));
-                remove.setOnAction(event -> toggleBreakpoint(line));
+                remove.setOnAction(_ -> toggleBreakpoint(line));
                 button.setContextMenu(new ContextMenu(enable, remove));
             }
             return button;

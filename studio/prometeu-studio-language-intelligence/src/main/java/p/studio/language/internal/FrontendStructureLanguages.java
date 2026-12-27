@@ -121,7 +121,6 @@ final class FrontendStructureLanguages {
             int selectionStart = offsets.at(symbol.selectionStart());
             int selectionEnd = offsets.at(symbol.selectionEnd());
             if (start < 0
-                    || end < start
                     || selectionStart < start
                     || selectionEnd < selectionStart
                     || selectionEnd > end) {

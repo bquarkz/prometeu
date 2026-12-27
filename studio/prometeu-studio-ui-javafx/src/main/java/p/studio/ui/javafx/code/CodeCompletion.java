@@ -120,7 +120,7 @@ final class CodeCompletion {
         choices.setId("code-completion");
         choices.getStyleClass().add("code-completion");
         choices.setFocusTraversable(false);
-        choices.setCellFactory(view -> new SuggestionCell());
+        choices.setCellFactory(_ -> new SuggestionCell());
         // Measure with the current CSS insets when the popup lays out its cells.
         choices.prefHeightProperty()
                 .bind(
@@ -146,7 +146,7 @@ final class CodeCompletion {
         popup.setAutoHide(true);
         popup.setHideOnEscape(false);
         popup.setConsumeAutoHidingEvents(false);
-        popup.setOnAutoHide(event -> dismiss());
+        popup.setOnAutoHide(_ -> dismiss());
         appearance.attach(content);
         appearance.observe(() -> {
             choices.setAccessibleText(appearance.text("code.documents.completion"));
@@ -223,19 +223,19 @@ final class CodeCompletion {
         var area = target.area();
         area.addEventFilter(KeyEvent.KEY_PRESSED, event -> keyPressed(target, event));
         area.addEventFilter(KeyEvent.KEY_TYPED, event -> typed(target, event));
-        area.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> dismiss(target));
-        area.addEventFilter(ScrollEvent.SCROLL, event -> dismiss(target));
-        area.caretPositionProperty().addListener((observable, before, after) -> changed(target));
-        area.selectionProperty().addListener((observable, before, after) -> changed(target));
+        area.addEventFilter(MouseEvent.MOUSE_PRESSED, _ -> dismiss(target));
+        area.addEventFilter(ScrollEvent.SCROLL, _ -> dismiss(target));
+        area.caretPositionProperty().addListener((_, _, _) -> changed(target));
+        area.selectionProperty().addListener((_, _, _) -> changed(target));
         area.focusedProperty()
-                .addListener((observable, before, focused) -> {
+                .addListener((_, _, focused) -> {
                     if (!focused) dismiss(target);
                 });
         area.editableProperty()
-                .addListener((observable, before, editable) -> {
+                .addListener((_, _, editable) -> {
                     if (!editable) dismiss(target);
                 });
-        area.sceneProperty().addListener((observable, before, after) -> dismiss(target));
+        area.sceneProperty().addListener((_, _, _) -> dismiss(target));
     }
 
     void changed(CodeEditorTarget target) {

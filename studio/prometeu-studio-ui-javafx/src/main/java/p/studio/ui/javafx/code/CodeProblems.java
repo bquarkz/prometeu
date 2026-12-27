@@ -90,7 +90,7 @@ final class CodeProblems extends BorderPane {
         list.setId("code-problems-list");
         list.setMinSize(0, 0);
         list.setPlaceholder(status);
-        list.setCellFactory(view -> new ProblemCell(navigate));
+        list.setCellFactory(_ -> new ProblemCell(navigate));
         list.setOnKeyPressed(event -> {
             var selected = list.getSelectionModel().getSelectedItem();
             if (event.getCode() == KeyCode.ENTER && selected != null) {
@@ -110,13 +110,13 @@ final class CodeProblems extends BorderPane {
             Predicate<Problem> available, Consumer<Problem> invoke, Runnable contextChanged) {
         canQuickFix = available;
         quickFixContextChanged = contextChanged;
-        quickFix.setOnAction(event -> {
+        quickFix.setOnAction(_ -> {
             var selected = selectedProblem();
             if (canQuickFix.test(selected)) invoke.accept(selected);
         });
         list.getSelectionModel()
                 .selectedItemProperty()
-                .addListener((obs, previous, current) -> {
+                .addListener((_, _, _) -> {
                     updateQuickFix();
                     quickFixContextChanged.run();
                 });

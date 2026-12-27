@@ -16,7 +16,7 @@ import p.studio.language.api.HighlightSource;
 class CodeCompletionTest {
     @Test
     void automaticCompletionFollowsTheLanguagePolicy() {
-        CompletionLanguage explicitOnly = (request, cancelled) -> null;
+        CompletionLanguage explicitOnly = (_, _) -> null;
         for (String input : List.of("a", "9", "_", "é", "𐐀", ".", " "))
             assertFalse(CodeCompletion.isAutomaticTrigger(input, explicitOnly), input);
 

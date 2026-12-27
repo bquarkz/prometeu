@@ -12,7 +12,6 @@ import p.vfs.api.*;
 
 /** Local implementation. It does not claim atomic compare-and-swap against external processes. */
 public final class LocalVfs implements Vfs {
-    private final Path root;
     private final LocalVfsOptions options;
     final Map<Path, ScannedEntry> scanned = new HashMap<>();
     private final LinkedHashMap<Path, byte[]> cache = new LinkedHashMap<>(16, .75f, true);
@@ -53,12 +52,14 @@ public final class LocalVfs implements Vfs {
 
     private LocalVfs(Path root, LocalVfsOptions options, WatchFactory factory) throws IOException {
         Objects.requireNonNull(factory);
-        this.root = root.toAbsolutePath().normalize();
+        var normalizedRoot = root.toAbsolutePath().normalize();
         this.options = Objects.requireNonNull(options);
-        paths = new LocalVfsPaths(this.root, options);
-        scanner = new LocalVfsScanner(this.root, options, paths, scanned, staging, () -> closing);
+        paths = new LocalVfsPaths(normalizedRoot, options);
+        scanner =
+                new LocalVfsScanner(
+                        normalizedRoot, options, paths, scanned, staging, () -> closing);
         refresh();
-        watcher = new LocalVfsWatcher(this, this.root, options, factory);
+        watcher = new LocalVfsWatcher(this, normalizedRoot, options, factory);
         watcher.start();
     }
 
@@ -328,10 +329,6 @@ public final class LocalVfs implements Vfs {
                     }
                 }
             });
-    }
-
-    static long nextSafetyDeadline(long previous, long now, boolean full, long intervalMillis) {
-        return LocalVfsWatcher.nextSafetyDeadline(previous, now, full, intervalMillis);
     }
 
     boolean isClosed() {

@@ -260,7 +260,7 @@ final class PbsFrontendSymbolService {
             PbsEditorialDocumentSymbol child, Optional<Span> span, Runnable check) {
         check.run();
         var spanStart = span.map(Span::getStart).orElse(child.span().getStart());
-        var spanEnd = span.map(Span::getEnd).orElse(spanStart);
+        long spanEnd = span.map(Span::getEnd).orElse(spanStart);
         return new FrontendDocumentSymbol(
                 child.name(),
                 toFrontendSymbolKind(child.kind()),
@@ -316,7 +316,7 @@ final class PbsFrontendSymbolService {
                             label.lexeme(),
                             Optional.of(
                                     new Span(declaration.getFileId(), label.start(), label.end())),
-                            (previous, duplicate) -> Optional.empty());
+                            (_, _) -> Optional.empty());
                 }
                 tokensInCase = 0;
                 label = null;

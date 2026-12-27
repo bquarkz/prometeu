@@ -62,7 +62,7 @@ final class ProjectDocumentSessionFactory {
                             != null)
                 throw new IllegalArgumentException("Installed origin is reserved");
             if (origins.putIfAbsent(
-                            "project", new DocumentOrigin(filesystem, false, publisher, path -> {}))
+                            "project", new DocumentOrigin(filesystem, false, publisher, _ -> {}))
                     != null) throw new IllegalArgumentException("Project origin is reserved");
             var recovery = new TransactionalRecoveryStore(storage.resolve(projectIdentity(root)));
             var drafts = new TransactionalDraftStore(recovery);

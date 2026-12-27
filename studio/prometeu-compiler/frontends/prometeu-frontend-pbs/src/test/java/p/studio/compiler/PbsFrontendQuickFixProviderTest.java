@@ -86,7 +86,7 @@ class PbsFrontendQuickFixProviderTest {
 
     @Test
     void closesUnterminatedBlockAtEndOfFileWithoutExtendingLineComment() {
-        var source = source("fn sample() -> int { return 1; // explain", false);
+        var source = source("fn sample() -> int { return 1; // " + "explain ".repeat(20), false);
         var problem = expectedToken(source, "Expected '}' to end block");
         var result = provider.resolve(source, List.of(problem), () -> false);
         assertEquals(1, result.repairs().size());

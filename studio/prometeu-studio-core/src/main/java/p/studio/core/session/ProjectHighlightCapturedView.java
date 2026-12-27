@@ -55,8 +55,10 @@ record ProjectHighlightCapturedView(
                         source.moduleProject(),
                         source.modulePath());
         var excluded = ownedByDependencies.orElse(Set.of());
-        if (!excluded.containsAll(moduleInventory.sources().getOrDefault(local, Set.of())))
-            return false;
+        for (var request : moduleInventory.sources().getOrDefault(local, Set.of())) {
+            if (!(request instanceof ProjectSourceReader.SolutionSource solutionSource)
+                    || !excluded.contains(solutionSource)) return false;
+        }
         return dependencyMembers.stream()
                         .filter(member ->
                                 member.role() == ProjectHighlightSourceRole.MODULE_SURFACE

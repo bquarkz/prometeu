@@ -77,7 +77,8 @@ class LocalVfsTest {
                             if (attempts.getAndIncrement() == 0) {
                                 firstAttempt.countDown();
                                 try {
-                                    fail.await(5, TimeUnit.SECONDS);
+                                    if (!fail.await(5, TimeUnit.SECONDS))
+                                        throw new IOException("failure signal timed out");
                                 } catch (InterruptedException interrupted) {
                                     Thread.currentThread().interrupt();
                                     throw new IOException(interrupted);
@@ -139,14 +140,15 @@ class LocalVfsTest {
     void partialWatcherEventsDoNotPostponeSafetyDeadline() {
         long deadline = TimeUnit.SECONDS.toNanos(60);
         for (long second = 1; second < 60; second++) {
-            deadline =
-                    LocalVfs.nextSafetyDeadline(
-                            deadline, TimeUnit.SECONDS.toNanos(second), false, 60000);
+            assertEquals(
+                    deadline,
+                    LocalVfsWatcher.nextSafetyDeadline(
+                            deadline, TimeUnit.SECONDS.toNanos(second), false, 60000));
         }
         assertEquals(TimeUnit.SECONDS.toNanos(60), deadline);
         assertEquals(
                 TimeUnit.SECONDS.toNanos(120),
-                LocalVfs.nextSafetyDeadline(deadline, deadline, true, 60000));
+                LocalVfsWatcher.nextSafetyDeadline(deadline, deadline, true, 60000));
     }
 
     @Test
@@ -167,11 +169,11 @@ class LocalVfsTest {
         Files.writeString(root.resolve("a"), "a");
         try (var vfs = LocalVfs.open(root)) {
             CountDownLatch delivered = new CountDownLatch(1);
-            vfs.observe(event -> {
+            vfs.observe(_ -> {
                 throw new AssertionError("subscriber failure");
             });
             var observation =
-                    vfs.observe(event -> {
+                    vfs.observe(_ -> {
                         vfs.snapshot();
                         delivered.countDown();
                     });

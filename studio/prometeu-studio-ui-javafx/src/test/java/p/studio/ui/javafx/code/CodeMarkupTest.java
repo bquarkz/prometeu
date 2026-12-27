@@ -52,7 +52,9 @@ class CodeMarkupTest {
         var source =
                 "{\"😀\": \"an \\\"escaped\\\" value\", \"n\": -12e+3}\n"
                         + "{\"bad\": \"unterminated\n{\"next\": false}\n";
-        var spans = CodeMarkup.scan(source, CodeMarkup.language("events.NDJSON"));
+        var language = CodeMarkup.language("events.NDJSON");
+        assertNotNull(language);
+        var spans = CodeMarkup.scan(source, language);
         assertTrue(match(source, spans, "\"😀\"", "property"));
         assertTrue(match(source, spans, "\"an \\\"escaped\\\" value\"", "string"));
         assertTrue(match(source, spans, "-12e+3", "number"));
@@ -68,7 +70,9 @@ class CodeMarkupTest {
         var text =
                 "# Title\n**bold** and `code` and [link](https://example.test)\n\n"
                         + "~~~text\n# inside a fence\n**still code**";
-        var spans = CodeMarkup.scan(text, CodeMarkup.language("notes.MD"));
+        var language = CodeMarkup.language("notes.MD");
+        assertNotNull(language);
+        var spans = CodeMarkup.scan(text, language);
         assertTrue(match(text, spans, "# Title", "heading"));
         assertTrue(match(text, spans, "**bold**", "emphasis"));
         assertTrue(match(text, spans, "`code`", "string"));

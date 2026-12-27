@@ -1,6 +1,7 @@
 package p.studio.ui.javafx.code;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Path;
@@ -32,14 +33,17 @@ class CodeNavigationTargetsTest {
         var targets = new CodeNavigationTargets();
 
         var first = targets.target(source, 1, 2, "");
+        assertNotNull(first);
         assertEquals(new Position(0, 0), first.start());
         assertEquals(new Position(0, 1), first.end());
 
         var second = targets.target(source, 4, 6, "");
+        assertNotNull(second);
         assertEquals(new Position(1, 0), second.start());
         assertEquals(new Position(1, 2), second.end());
 
         var last = targets.target(source, 7, 9, "");
+        assertNotNull(last);
         assertEquals(new Position(2, 0), last.start());
         assertEquals(new Position(3, 0), last.end());
         assertNull(targets.target(source, 0, 2, ""));

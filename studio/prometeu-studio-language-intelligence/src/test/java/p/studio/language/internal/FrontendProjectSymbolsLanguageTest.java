@@ -19,7 +19,7 @@ class FrontendProjectSymbolsLanguageTest {
         var source =
                 new HighlightSource(Path.of("live.pbs"), "🐧name", "PROJECT", "live", "pbs", false);
         var language =
-                new FrontendProjectSymbolsLanguage((sources, query, cancelled) ->
+                new FrontendProjectSymbolsLanguage((sources, _, _) ->
                         new FrontendStructureResult<>(
                                 FrontendStructureStatus.COMPLETE,
                                 List.of(
@@ -58,7 +58,7 @@ class FrontendProjectSymbolsLanguageTest {
     @Test
     void keepsUnavailableScopeDistinctFromAnEmptySearch() {
         var language =
-                new FrontendProjectSymbolsLanguage((sources, query, cancelled) ->
+                new FrontendProjectSymbolsLanguage((_, _, _) ->
                         new FrontendStructureResult<>(FrontendStructureStatus.COMPLETE, List.of()));
 
         assertEquals(

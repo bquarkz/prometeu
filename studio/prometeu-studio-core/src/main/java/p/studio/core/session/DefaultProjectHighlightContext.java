@@ -85,8 +85,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
                     thread.setDaemon(true);
                     return thread;
                 });
-        sourceObservation =
-                documents.observeHighlightSources((origin, snapshot) -> sourcesChanged());
+        sourceObservation = documents.observeHighlightSources((_, _) -> sourcesChanged());
         worker.scheduleWithFixedDelay(this::refresh, 0, 500, TimeUnit.MILLISECONDS);
     }
 
@@ -644,7 +643,7 @@ final class DefaultProjectHighlightContext implements ProjectHighlightContext {
         });
         var projectVersion = versions.get("project");
         if (projectVersion != null) {
-            sources.replaceAll((key, source) -> {
+            sources.replaceAll((_, source) -> {
                 if (ProjectHighlightView.scopeOf(source) != ProjectHighlightScope.PROJECT
                         || !source.path().startsWith(project.rootPath())) return source;
                 var entry =

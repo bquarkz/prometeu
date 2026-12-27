@@ -74,7 +74,7 @@ final class CodeDocumentLinks implements AutoCloseable {
         this.source = source;
         this.navigation = navigation;
         this.appearance = appearance;
-        debounce.setOnFinished(event -> start());
+        debounce.setOnFinished(_ -> start());
     }
 
     void configure(Executor next) {
@@ -90,10 +90,9 @@ final class CodeDocumentLinks implements AutoCloseable {
     void context(ProjectHighlightContext next) {
         closeContext();
         if (next != null) {
-            var bridge =
+            context =
                     CodeHighlightContext.consultation(
                             next, () -> Platform.runLater(this::invalidate));
-            context = bridge;
         }
         invalidate();
     }
@@ -299,7 +298,7 @@ final class CodeDocumentLinks implements AutoCloseable {
         });
         popup.setResultConverter(choice ->
                 choice == ButtonType.OK ? choices.getSelectionModel().getSelectedItem() : null);
-        popup.setOnHidden(event -> {
+        popup.setOnHidden(_ -> {
             var entry = popup.getResult();
             button.disableProperty().unbind();
             child.close();

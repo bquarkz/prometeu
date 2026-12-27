@@ -114,7 +114,7 @@ final class DefaultProjectHighlightContextTest {
                     }
                 };
         ProjectBundledSources bundle =
-                cancelled ->
+                _ ->
                         new ProjectBundledSources.Snapshot(
                                 new ProjectBundledSources.Selection("pbs", 1, ProjectTarget.Game),
                                 List.of(
@@ -140,7 +140,7 @@ final class DefaultProjectHighlightContextTest {
                                                                                 "i18n/pt.properties")))),
                                                 Optional.empty())));
         ProjectSolution solution =
-                cancelled ->
+                _ ->
                         new ProjectSolution.Snapshot(
                                 Optional.empty(),
                                 "game",
@@ -164,10 +164,10 @@ final class DefaultProjectHighlightContextTest {
                                                                 new Class<?>[] {
                                                                     DocumentPublisher.class
                                                                 },
-                                                                (proxy, method, args) -> {
+                                                                (_, _, _) -> {
                                                                     throw new UnsupportedOperationException();
                                                                 }),
-                                                path -> {})),
+                                                _ -> {})),
                                 new FileDraftStore(temporary.resolve("drafts")));
                 var context =
                         new DefaultProjectHighlightContext(
@@ -219,10 +219,10 @@ final class DefaultProjectHighlightContextTest {
             assertTrue(context.captureHover(library, () -> true).isEmpty());
             var dependencyChanged = new CountDownLatch(1);
             var symbolsChanged = new CountDownLatch(1);
-            try (var observation =
+            try (var _ =
                             context.observeDependencySources(
                                     externalHover, dependencyChanged::countDown);
-                    var symbolsObservation =
+                    var _ =
                             context.observeDependencySources(
                                     projectView, symbolsChanged::countDown)) {
                 dependencyText.set("fn revised() {}");
@@ -234,9 +234,8 @@ final class DefaultProjectHighlightContextTest {
             var consultation = context.captureConsultation(library, () -> false).orElseThrow();
             var resourceChanged = new CountDownLatch(1);
             var consultationChanges = new AtomicInteger();
-            try (var resourceObservation = context.observe(resourceChanged::countDown);
-                    var consultationObservation =
-                            context.observeConsultation(consultationChanges::incrementAndGet)) {
+            try (var _ = context.observe(resourceChanged::countDown);
+                    var _ = context.observeConsultation(consultationChanges::incrementAndGet)) {
                 var updatedIndex = Files.writeString(temporary.resolve("updated-index"), "changed");
                 Files.move(updatedIndex, index, StandardCopyOption.REPLACE_EXISTING);
                 assertTrue(resourceChanged.await(5, TimeUnit.SECONDS));
@@ -279,7 +278,7 @@ final class DefaultProjectHighlightContextTest {
         var unique = new ProjectGroupCoordinates("game", List.of("color"));
         var solution =
                 (ProjectSolution)
-                        cancelled ->
+                        _ ->
                                 new ProjectSolution.Snapshot(
                                         Optional.empty(),
                                         "game",
@@ -296,7 +295,7 @@ final class DefaultProjectHighlightContextTest {
                                         Optional.empty());
         var bundle =
                 (ProjectBundledSources)
-                        cancelled ->
+                        _ ->
                                 new ProjectBundledSources.Snapshot(
                                         new ProjectBundledSources.Selection(
                                                 "pbs", 1, ProjectTarget.Game),
@@ -328,7 +327,7 @@ final class DefaultProjectHighlightContextTest {
                                                         Optional.empty())));
         var reader =
                 (ProjectSourceReader)
-                        (request, cancelled) -> {
+                        (request, _) -> {
                             boolean installed =
                                     request instanceof ProjectSourceReader.InstalledSource;
                             String id =
@@ -373,10 +372,10 @@ final class DefaultProjectHighlightContextTest {
                                                                 new Class<?>[] {
                                                                     DocumentPublisher.class
                                                                 },
-                                                                (proxy, method, args) -> {
+                                                                (_, _, _) -> {
                                                                     throw new UnsupportedOperationException();
                                                                 }),
-                                                path -> {})),
+                                                _ -> {})),
                                 new FileDraftStore(root.resolve(".drafts")));
                 var context =
                         new DefaultProjectHighlightContext(
@@ -493,10 +492,10 @@ final class DefaultProjectHighlightContextTest {
                                                                 new Class<?>[] {
                                                                     DocumentPublisher.class
                                                                 },
-                                                                (proxy, method, args) -> {
+                                                                (_, _, _) -> {
                                                                     throw new UnsupportedOperationException();
                                                                 }),
-                                                path -> {})),
+                                                _ -> {})),
                                 new FileDraftStore(temporary.resolve("drafts")))) {
             var adapter = new ProjectDocumentAdapter(docs, () -> () -> {}, null);
             var sdkText = new AtomicReference<>("sdk one");
@@ -600,7 +599,7 @@ final class DefaultProjectHighlightContextTest {
                             false,
                             Optional.of(ProjectSolution.SourceRole.SOURCE));
             ProjectSolution solution =
-                    cancelled ->
+                    _ ->
                             new ProjectSolution.Snapshot(
                                     Optional.empty(),
                                     "game",
@@ -635,7 +634,7 @@ final class DefaultProjectHighlightContextTest {
                                     new ProjectBundledSources.Selection(
                                             "pbs", 1, ProjectTarget.Game),
                                     List.of()));
-            ProjectBundledSources bundle = cancelled -> catalogue.get();
+            ProjectBundledSources bundle = _ -> catalogue.get();
             var source =
                     (ProjectSourceReader.Snapshot)
                             reader.read(
@@ -876,7 +875,7 @@ final class DefaultProjectHighlightContextTest {
                 finishAnalysis.countDown();
                 assertFalse(staleResult.get(5, TimeUnit.SECONDS));
                 var changed = new CountDownLatch(1);
-                try (var observation = context.observe(changed::countDown)) {
+                try (var _ = context.observe(changed::countDown)) {
                     catalogue.set(
                             new ProjectBundledSources.Snapshot(
                                     catalogue.get().selection(),
@@ -1018,7 +1017,7 @@ final class DefaultProjectHighlightContextTest {
                 assertTrue(reactivated.isPresent());
                 assertNotNull(sdkListener.get());
                 var invalidations = new AtomicInteger();
-                try (var observation = context.observe(invalidations::incrementAndGet)) {
+                try (var _ = context.observe(invalidations::incrementAndGet)) {
                     sdkListener.get().run();
                     sdkListener.get().run();
                     assertEquals(1, invalidations.get());
@@ -1053,7 +1052,7 @@ final class DefaultProjectHighlightContextTest {
                 assertTrue(scanEntered.await(5, TimeUnit.SECONDS));
                 var editedDuringScan = editor.replace(editor.snapshot().revision(), 0, 0, "x");
                 var scanPublished = new CountDownLatch(1);
-                try (var observation = context.observe(scanPublished::countDown)) {
+                try (var _ = context.observe(scanPublished::countDown)) {
                     releaseScan.countDown();
                     assertTrue(scanPublished.await(5, TimeUnit.SECONDS));
                     assertEquals(1, blockedScanReads.get());
@@ -1141,7 +1140,7 @@ final class DefaultProjectHighlightContextTest {
                 Files.setLastModifiedTime(assetPath, timestamp);
                 assertFalse(context.isCurrentOnDisk(rebound, () -> false));
                 var removed = new CountDownLatch(1);
-                try (var observation = context.observe(removed::countDown)) {
+                try (var _ = context.observe(removed::countDown)) {
                     adapter.forgetBindings(Set.of(prepared.document()));
                     assertTrue(removed.await(1, TimeUnit.SECONDS));
                 }

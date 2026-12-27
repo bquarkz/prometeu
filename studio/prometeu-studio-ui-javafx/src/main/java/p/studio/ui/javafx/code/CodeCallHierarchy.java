@@ -98,9 +98,8 @@ final class CodeCallHierarchy implements AutoCloseable {
     void context(ProjectHighlightContext next) {
         closeContext();
         if (next != null) {
-            var bridge =
+            context =
                     CodeHighlightContext.consultation(next, () -> Platform.runLater(this::refresh));
-            context = bridge;
         }
         invalidate();
     }
@@ -148,7 +147,7 @@ final class CodeCallHierarchy implements AutoCloseable {
         roots.setAccessibleText(child.text("code.callHierarchy.target"));
         roots.setMaxWidth(Double.MAX_VALUE);
         roots.setDisable(true);
-        roots.valueProperty().addListener((observable, before, after) -> selectRoot(after));
+        roots.valueProperty().addListener((_, _, after) -> selectRoot(after));
         status = new Label();
         status.setWrapText(true);
         incoming = tree("incoming");
@@ -163,7 +162,7 @@ final class CodeCallHierarchy implements AutoCloseable {
         pane.setContent(content);
         popup.setResizable(true);
         dialog = popup;
-        popup.setOnHidden(event -> {
+        popup.setOnHidden(_ -> {
             if (dialog == popup) {
                 dialog = null;
                 invalidate();
@@ -423,7 +422,7 @@ final class CodeCallHierarchy implements AutoCloseable {
         if (sites.isEmpty() && children.isEmpty()) return item;
         item.getChildren().add(new TreeItem<>());
         item.expandedProperty()
-                .addListener((observable, before, expanded) -> {
+                .addListener((_, _, expanded) -> {
                     if (!expanded
                             || item.getChildren().getFirst().getValue() != null
                             || published != result) return;

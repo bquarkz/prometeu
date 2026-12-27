@@ -1309,7 +1309,9 @@ class PbsFrontendHighlightProviderTest {
 
     @Test
     void highlightsRealCoreAndSdkImports() throws Exception {
-        var root = Path.of(getClass().getResource("/game/stdlib/1").toURI());
+        var resource = getClass().getResource("/game/stdlib/1");
+        assertNotNull(resource);
+        var root = Path.of(resource.toURI());
         var context = new FrontendEditorialContext(null, null, null);
         var docs = new ArrayList<FrontendSourceDocument>();
         for (var family : List.of("core", "sdk")) {
@@ -1390,7 +1392,9 @@ class PbsFrontendHighlightProviderTest {
 
     @Test
     void highlightsRealCoreColorImport() throws Exception {
-        var root = Path.of(getClass().getResource("/game/stdlib/1/core/color").toURI());
+        var resource = getClass().getResource("/game/stdlib/1/core/color");
+        assertNotNull(resource);
+        var root = Path.of(resource.toURI());
         var context = new FrontendEditorialContext(null, null, null);
         var docs = new ArrayList<FrontendSourceDocument>();
         try (var files = Files.list(root)) {

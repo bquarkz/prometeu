@@ -57,8 +57,8 @@ public final class PbsFrontendCompletionProvider implements FrontendCompletionPr
                             : PbsParser.ParseMode.ORDINARY;
             var parsed = PbsParser.parseForPresentation(tokens, id, mode, check);
             var holder = new PbsDeclarationContext[1];
-            PbsHighlightImports.resolve(
-                    request.sources(), parsed.file(), check, context -> holder[0] = context, true);
+            PbsHighlightImports.captureCompletion(
+                    request.sources(), parsed.file(), check, context -> holder[0] = context);
             if (holder[0] == null) return empty(FrontendCompletionStatus.UNAVAILABLE, caret);
             var context = holder[0];
             var importResult =

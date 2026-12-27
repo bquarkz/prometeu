@@ -49,7 +49,8 @@ final class DependencyIndexInventory implements AutoCloseable {
         admitted = currentRoots();
         if (admitted.isEmpty()) throw new IOException("Dependency roots unavailable");
         for (var root : admitted.orElseThrow()) {
-            try (var ignored = open(root)) {
+            try {
+                open(root).close();
             } catch (NoSuchFileException absent) {
                 continue;
             }

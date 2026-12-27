@@ -552,7 +552,7 @@ public class StudioApplicationConfiguration {
                 new DefaultExecutionControllerFactory(
                         shipper, new StudioRuntimeGateway(mapper), operations, access),
                 (project, setup) -> {
-                    try (var lease = access.enterManual(project.rootPath())) {
+                    try (var _ = access.enterManual(project.rootPath())) {
                         setupStore.save(project, setup);
                     }
                 });

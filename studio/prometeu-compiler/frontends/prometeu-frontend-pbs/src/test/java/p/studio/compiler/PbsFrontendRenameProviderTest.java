@@ -557,7 +557,7 @@ class PbsFrontendRenameProviderTest {
         var language =
                 FrontendLanguages.provider(
                                 new PbsFrontendProvider(),
-                                (provider, input, diagnosticSnapshot, cancelled) -> {
+                                (_, _, _, _) -> {
                                     throw new AssertionError("Unexpected diagnostics");
                                 })
                         .rename()

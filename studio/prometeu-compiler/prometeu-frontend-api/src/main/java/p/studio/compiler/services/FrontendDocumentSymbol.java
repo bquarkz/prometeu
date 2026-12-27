@@ -61,8 +61,9 @@ public record FrontendDocumentSymbol(
 
     public FrontendDocumentSymbol {
         Objects.requireNonNull(presentation);
-        name = requireText(name, "name");
-        kind = Objects.requireNonNull(kind, "kind");
+        name = Objects.requireNonNull(name, "name").trim();
+        if (name.isEmpty()) throw new IllegalArgumentException("name must not be blank");
+        Objects.requireNonNull(kind, "kind");
         detail = detail == null ? "" : detail.trim();
         if (rangeStart < 0) {
             throw new IllegalArgumentException("rangeStart must not be negative");
@@ -77,13 +78,5 @@ public record FrontendDocumentSymbol(
             throw new IllegalArgumentException("selectionEnd must not be before selectionStart");
         }
         children = children == null ? List.of() : List.copyOf(children);
-    }
-
-    private static String requireText(final String value, final String field) {
-        final String candidate = Objects.requireNonNull(value, field).trim();
-        if (candidate.isEmpty()) {
-            throw new IllegalArgumentException(field + " must not be blank");
-        }
-        return candidate;
     }
 }

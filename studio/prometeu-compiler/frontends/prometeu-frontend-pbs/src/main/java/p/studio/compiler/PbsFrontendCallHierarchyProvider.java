@@ -137,7 +137,7 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
                                     constructorIncomplete,
                                     constructorRange);
                 } else {
-                    var found = confirmed.apply((int) site.name().start());
+                    var found = confirmed.apply(site.name().start());
                     span = found.size() == 1 ? found.getFirst().span() : null;
                 }
                 var key =
@@ -194,7 +194,7 @@ final class PbsFrontendCallHierarchyProvider implements FrontendCallHierarchyPro
         incomplete[0] = false;
         range[0] = -1;
         range[1] = -1;
-        var help = resolver.apply((int) close.start());
+        var help = resolver.apply(close.start());
         if (incomplete[0] || help.isEmpty() || range[1] != close.start()) return null;
         var exact =
                 help.orElseThrow().signatures().stream()

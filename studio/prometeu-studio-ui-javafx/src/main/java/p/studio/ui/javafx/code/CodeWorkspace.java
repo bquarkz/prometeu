@@ -288,18 +288,18 @@ public final class CodeWorkspace extends BorderPane {
         projectSymbols = new CodeProjectSymbols(canvas.navigation());
         appearance.onClose(projectSymbols::close);
         backDocument.disableProperty().bind(canvas.navigation().canBackProperty().not());
-        backDocument.setOnAction(event -> canvas.navigation().back());
+        backDocument.setOnAction(_ -> canvas.navigation().back());
         forwardDocument.disableProperty().bind(canvas.navigation().canForwardProperty().not());
-        forwardDocument.setOnAction(event -> canvas.navigation().forward());
+        forwardDocument.setOnAction(_ -> canvas.navigation().forward());
         newDocument.disableProperty().bind(canvas.canNewProperty().not());
-        newDocument.setOnAction(event -> canvas.newDraft());
-        quickOpenDocument.setOnAction(event -> quickOpen());
+        newDocument.setOnAction(_ -> canvas.newDraft());
+        quickOpenDocument.setOnAction(_ -> quickOpen());
         saveDocument.disableProperty().bind(canvas.canSaveProperty().not());
-        saveDocument.setOnAction(event -> canvas.saveActive());
+        saveDocument.setOnAction(_ -> canvas.saveActive());
         saveAllDocuments.disableProperty().bind(canvas.canSaveAllProperty().not());
-        saveAllDocuments.setOnAction(event -> canvas.saveAll());
+        saveAllDocuments.setOnAction(_ -> canvas.saveAll());
         renameSymbol.disableProperty().bind(canvas.canRenameProperty().not());
-        renameSymbol.setOnAction(event -> canvas.renameActive());
+        renameSymbol.setOnAction(_ -> canvas.renameActive());
         configureStructureMenu();
         appearance.onClose(() -> {
             backDocument.disableProperty().unbind();
@@ -368,17 +368,17 @@ public final class CodeWorkspace extends BorderPane {
         files.setSelected(true);
         dependencies.setSelected(true);
 
-        reveal.setOnAction(event -> revealActiveDocument());
+        reveal.setOnAction(_ -> revealActiveDocument());
         sourceTree.onFilterChanged(this::cancelPendingReveal);
         solutionTree.onFilterChanged(this::cancelPendingReveal);
         canvas.activeDocumentProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, _, _) -> {
                     cancelPendingReveal();
                     refreshReveal();
                     refreshFooter();
                 });
         disabledProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, _, after) -> {
                     if (after) {
                         cancelPendingReveal();
                     }
@@ -505,7 +505,7 @@ public final class CodeWorkspace extends BorderPane {
 
         sourceViews
                 .selectedToggleProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, before, after) -> {
                     cancelPendingReveal();
                     dependencyFooter = false;
                     refreshSourceTitle();
@@ -514,7 +514,7 @@ public final class CodeWorkspace extends BorderPane {
                 });
         dependencies
                 .selectedProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, _, after) -> {
                     cancelPendingReveal();
                     if (!after) {
                         useDependencyFooter(false);
@@ -522,22 +522,16 @@ public final class CodeWorkspace extends BorderPane {
                     refreshSideViews(dependencies);
                 });
         rightTop.selectedProperty()
-                .addListener((observable, before, after) -> {
+                .addListener((_, _, _) -> {
                     canvas.cancelDocumentationRequests();
                     refreshSideViews(rightTop);
                 });
-        rightBottom
-                .selectedProperty()
-                .addListener((observable, before, after) -> refreshSideViews(rightBottom));
-        analysis.selectedProperty()
-                .addListener((observable, before, after) -> refreshDebugViews(analysis));
-        logs.selectedProperty().addListener((observable, before, after) -> refreshDebugViews(logs));
-        problems.selectedProperty()
-                .addListener((observable, before, after) -> refreshDebugViews(problems));
+        rightBottom.selectedProperty().addListener((_, _, _) -> refreshSideViews(rightBottom));
+        analysis.selectedProperty().addListener((_, _, _) -> refreshDebugViews(analysis));
+        logs.selectedProperty().addListener((_, _, _) -> refreshDebugViews(logs));
+        problems.selectedProperty().addListener((_, _, _) -> refreshDebugViews(problems));
 
-        references
-                .selectedProperty()
-                .addListener((observable, before, after) -> refreshDebugViews(references));
+        references.selectedProperty().addListener((_, _, _) -> refreshDebugViews(references));
 
         addEventFilter(KeyEvent.KEY_PRESSED, this::focusAcrossPanes);
         final InvalidationListener contextChanged = ignored -> refreshFooter();
@@ -576,7 +570,7 @@ public final class CodeWorkspace extends BorderPane {
                 "code.files.refresh.hint",
                 CodeIcon.REFRESH,
                 false);
-        filesRefresh.setOnAction(event -> refresh.run());
+        filesRefresh.setOnAction(_ -> refresh.run());
         ((HBox) sourcesPanel.getTop()).getChildren().add(filesRefresh);
         appearance.onClose(() -> filesRefresh.setOnAction(null));
         refreshSourceView();
@@ -667,7 +661,7 @@ public final class CodeWorkspace extends BorderPane {
                                             .toList());
                     matches.getSelectionModel().selectFirst();
                 };
-        field.textProperty().addListener((o, before, after) -> filter.run());
+        field.textProperty().addListener((_, _, _) -> filter.run());
         field.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.DOWN && !matches.getItems().isEmpty()) {
                 matches.requestFocus();
@@ -689,8 +683,8 @@ public final class CodeWorkspace extends BorderPane {
         });
         dialog.setResultConverter(
                 button -> button == open ? matches.getSelectionModel().getSelectedItem() : null);
-        dialog.setOnShown(event -> field.requestFocus());
-        dialog.setOnHidden(event -> {
+        dialog.setOnShown(_ -> field.requestFocus());
+        dialog.setOnHidden(_ -> {
             quickOpenDialog = null;
             child.close();
             String result = dialog.getResult();
@@ -734,7 +728,7 @@ public final class CodeWorkspace extends BorderPane {
                 "code.solution.refresh.hint",
                 CodeIcon.REFRESH,
                 false);
-        solutionRefresh.setOnAction(event -> refresh.run());
+        solutionRefresh.setOnAction(_ -> refresh.run());
         ((HBox) sourcesPanel.getTop()).getChildren().add(solutionRefresh);
         appearance.onClose(() -> solutionRefresh.setOnAction(null));
         solution.setSelected(true);
@@ -882,13 +876,13 @@ public final class CodeWorkspace extends BorderPane {
 
     private void observeSourceDocumentFocus() {
         final ChangeListener<Node> focused =
-                (observable, before, after) -> {
+                (_, before, after) -> {
                     if (inside(before, canvas) || inside(after, canvas)) {
                         refreshFooter();
                     }
                 };
         final ChangeListener<Scene> sceneChanged =
-                (observable, before, after) -> {
+                (_, before, after) -> {
                     if (before != null) {
                         before.focusOwnerProperty().removeListener(focused);
                     }
@@ -908,7 +902,7 @@ public final class CodeWorkspace extends BorderPane {
 
     private void observeBundledFocus() {
         final ChangeListener<Node> focused =
-                (observable, before, after) -> {
+                (_, _, after) -> {
                     if (inside(after, bundledSources)) {
                         useDependencyFooter(true);
                     } else if (inside(after, sourcesPanel)) {
@@ -916,7 +910,7 @@ public final class CodeWorkspace extends BorderPane {
                     }
                 };
         final ChangeListener<Scene> sceneChanged =
-                (observable, before, after) -> {
+                (_, before, after) -> {
                     if (before != null) {
                         before.focusOwnerProperty().removeListener(focused);
                     }
@@ -933,8 +927,8 @@ public final class CodeWorkspace extends BorderPane {
                     }
                 };
         bundledSources.selectedItemProperty().addListener(contextChanged);
-        final EventHandler<MouseEvent> dependencyClicked = event -> useDependencyFooter(true);
-        final EventHandler<MouseEvent> sourcesClicked = event -> useDependencyFooter(false);
+        final EventHandler<MouseEvent> dependencyClicked = _ -> useDependencyFooter(true);
+        final EventHandler<MouseEvent> sourcesClicked = _ -> useDependencyFooter(false);
         bundledSources.addEventFilter(MouseEvent.MOUSE_PRESSED, dependencyClicked);
         sourcesPanel.addEventFilter(MouseEvent.MOUSE_PRESSED, sourcesClicked);
         appearance.onClose(() -> {
@@ -1179,7 +1173,7 @@ public final class CodeWorkspace extends BorderPane {
             item.setText(shortcut == null ? label : label + "  " + shortcut.getDisplayText());
             item.setStyle(appearance.interfaceFontStyle());
         });
-        item.setOnAction(event -> action.run());
+        item.setOnAction(_ -> action.run());
         return item;
     }
 
@@ -1490,7 +1484,7 @@ public final class CodeWorkspace extends BorderPane {
                         columns.getItems(),
                         files.fontProperty());
         ChangeListener<p.studio.ui.javafx.appearance.PresentationSettings> restoreScale =
-                (value, before, after) -> {
+                (_, before, after) -> {
                     if (before.scale() != after.scale()) columns.restorePositions();
                 };
         appearance.settingsProperty().addListener(restoreScale);
@@ -1962,7 +1956,7 @@ public final class CodeWorkspace extends BorderPane {
                 .bind(choices.getSelectionModel().selectedItemProperty().isNull());
         picker.setResultConverter(button ->
                 button == ButtonType.OK ? choices.getSelectionModel().getSelectedItem() : null);
-        picker.setOnHidden(event -> {
+        picker.setOnHidden(_ -> {
             compiledSourcePicker = null;
             pane.lookupButton(ButtonType.OK).disableProperty().unbind();
             style.close();
@@ -2191,7 +2185,6 @@ public final class CodeWorkspace extends BorderPane {
         return new PreparedSource(source, displayed, markup, paint);
     }
 
-    /** Save feedback receives a message key or null to clear the previous document notice. */
     /** Transitional handoff prompt; remove when automation confirmation is owned by the editor. */
     public java.util.concurrent.CompletionStage<Boolean> confirmHandoffLineEndings(
             java.util.List<String> paths) {

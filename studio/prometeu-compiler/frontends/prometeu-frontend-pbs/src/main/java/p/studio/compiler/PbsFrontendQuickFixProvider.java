@@ -75,7 +75,7 @@ final class PbsFrontendQuickFixProvider implements FrontendQuickFixProvider {
                         titleKey = "quickFix.insertSemicolon";
                         replacement = ";";
                     } else if (start == text.length()
-                            && end == start
+                            && end.equals(start)
                             && diagnostic.getMessage().startsWith("Expected '}' to end block")) {
                         insertion = start;
                         title = "Close block";

@@ -97,8 +97,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                             .orElse(null);
             if (token == null || isImportPath(initial, token.start()))
                 return result(FrontendUsagesStatus.NO_SYMBOL);
-            int originStart = utf16(source.text(), token.start());
-            int originEnd = utf16(source.text(), token.end());
+            int originStart = PbsFrontendCompletionProvider.utf16(source.text(), token.start());
+            int originEnd = PbsFrontendCompletionProvider.utf16(source.text(), token.end());
             var origin =
                     originStart >= 0 && originEnd > originStart
                             ? Optional.of(
@@ -176,7 +176,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                                 .toList();
                 if (candidates.size() != 1) continue;
                 var name = candidates.getFirst();
-                int start = utf16(doc.text(), name.start()), end = utf16(doc.text(), name.end());
+                int start = PbsFrontendCompletionProvider.utf16(doc.text(), name.start()),
+                        end = PbsFrontendCompletionProvider.utf16(doc.text(), name.end());
                 if (start < 0 || end < start) continue;
                 var target =
                         new FrontendDeclarationTarget(
@@ -228,8 +229,13 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                     if (sink.hasErrors()) partial = true;
                     var boundNames = new java.util.HashSet<String>();
                     for (var entry : barrel.nameSpans().values()) {
-                        int start = utf16(doc.text(), (int) entry.getStart()),
-                                end = utf16(doc.text(), (int) entry.getEnd());
+                        int
+                                start =
+                                        PbsFrontendCompletionProvider.utf16(
+                                                doc.text(), (int) entry.getStart()),
+                                end =
+                                        PbsFrontendCompletionProvider.utf16(
+                                                doc.text(), (int) entry.getEnd());
                         if (start < 0 || end < start) {
                             partial = true;
                             continue;
@@ -349,8 +355,13 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                             continue;
                         }
                         if (!defs.contains(identity)) continue;
-                        int start = utf16(doc.text(), candidate.start()),
-                                end = utf16(doc.text(), candidate.end());
+                        int
+                                start =
+                                        PbsFrontendCompletionProvider.utf16(
+                                                doc.text(), candidate.start()),
+                                end =
+                                        PbsFrontendCompletionProvider.utf16(
+                                                doc.text(), candidate.end());
                         if (start < 0 || end < start) {
                             partial = true;
                             continue;
@@ -390,8 +401,8 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
                 if (token.kind() == PbsTokenKind.IDENTIFIER
                         && token.lexeme().equals(type.name())
                         && token.start() == type.span().getStart()) {
-                    int start = utf16(doc.text(), token.start()),
-                            end = utf16(doc.text(), token.end());
+                    int start = PbsFrontendCompletionProvider.utf16(doc.text(), token.start()),
+                            end = PbsFrontendCompletionProvider.utf16(doc.text(), token.end());
                     if (start >= 0 && end >= start)
                         usages.add(new FrontendUsageLocation(doc.path(), start, end));
                 }
@@ -421,17 +432,6 @@ public final class PbsFrontendUsagesProvider implements FrontendUsagesProvider {
             if (imp.moduleRef() != null && imp.moduleRef().span().contains(offset)) return true;
         }
         return false;
-    }
-
-    private static int utf16(String text, int bytes) {
-        int count = 0;
-        for (int i = 0; i < text.length(); ) {
-            if (count == bytes) return i;
-            int cp = text.codePointAt(i);
-            count += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
-            i += Character.charCount(cp);
-        }
-        return count == bytes ? text.length() : -1;
     }
 
     private static FrontendUsagesResult result(

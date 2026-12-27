@@ -25,7 +25,7 @@ import p.studio.language.spi.FrontendDiagnosticRunner;
 
 public final class FrontendLanguageProvider implements LanguageProvider {
     private java.util.function.BiFunction<java.util.Locale, String, Optional<String>>
-            editorialMessages = (locale, key) -> Optional.empty();
+            editorialMessages = (_, _) -> Optional.empty();
 
     @Override
     public Optional<String> editorialMessage(java.util.Locale locale, String key) {
@@ -97,7 +97,7 @@ public final class FrontendLanguageProvider implements LanguageProvider {
             Optional.empty();
     private Optional<p.studio.compiler.services.FrontendRenameProvider> rename = Optional.empty();
     private FrontendDiagnosticRunner runner =
-            (provider, input, snapshot, cancelled) -> provider.analyze(input, cancelled);
+            (provider, input, _, cancelled) -> provider.analyze(input, cancelled);
 
     @Override
     public Optional<p.studio.language.api.CompletionLanguage> completion() {

@@ -10,7 +10,7 @@ import p.studio.language.api.LanguageCatalog;
 import p.studio.language.api.QuickFix;
 
 final class CodeEditorialMessages {
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)\\}");
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)}");
 
     private CodeEditorialMessages() {}
 

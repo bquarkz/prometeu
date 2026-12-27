@@ -33,7 +33,7 @@ class CodeIndentationTest {
     @Test
     void providerFailureLeavesThePlainEnterFallbackAndUsableLexicalResult() {
         IndentationLanguage failing =
-                (source, cancelled) -> {
+                (_, _) -> {
                     throw new IllegalStateException("layout unavailable");
                 };
         assertNull(CodeLanguagePresentation.prepareIndentation(failing, "", () -> false));
@@ -50,7 +50,7 @@ class CodeIndentationTest {
                 CodeLanguagePresentation.scanMarkup(
                         text,
                         "json",
-                        (source, cancelled) -> {
+                        (source, _) -> {
                             assertEquals(text, source);
                             return layout;
                         },
@@ -62,7 +62,7 @@ class CodeIndentationTest {
                 CodeLanguagePresentation.scanMarkup(
                         text,
                         "json",
-                        (source, cancelled) -> {
+                        (_, _) -> {
                             throw new IllegalStateException("layout unavailable");
                         },
                         () -> false);

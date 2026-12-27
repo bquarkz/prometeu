@@ -55,7 +55,6 @@ final class CodeDocumentSymbols implements AutoCloseable {
 
     private record Response(HighlightSnapshot snapshot, StructureResult<DocumentSymbol> result) {}
 
-    private final AppearanceContext appearance;
     private final CodeDocuments documents;
     private final View panel;
     private LanguageCatalog catalog = new LanguageCatalog(List.of());
@@ -68,7 +67,6 @@ final class CodeDocumentSymbols implements AutoCloseable {
     private boolean panelVisible;
 
     CodeDocumentSymbols(AppearanceContext appearance, CodeDocuments documents) {
-        this.appearance = appearance;
         this.documents = documents;
         panel = new View("code-document-symbols-panel", appearance);
         documents.onStructureChanged(this::refresh);
@@ -171,8 +169,8 @@ final class CodeDocumentSymbols implements AutoCloseable {
                     view.visitSelection();
                 });
         ((Button) pane.lookupButton(ButtonType.CANCEL)).setText(child.text("settings.cancel"));
-        popup.setOnShown(event -> view.query.requestFocus());
-        popup.setOnHidden(event -> {
+        popup.setOnShown(_ -> view.query.requestFocus());
+        popup.setOnHidden(_ -> {
             picker = null;
             dialog = null;
             view.clear();
@@ -250,7 +248,7 @@ final class CodeDocumentSymbols implements AutoCloseable {
                 tree.refresh();
                 renderStatus();
             });
-            query.textProperty().addListener((o, before, after) -> render());
+            query.textProperty().addListener((_, _, _) -> render());
             query.setOnKeyPressed(event -> {
                 if (event.getCode() == KeyCode.DOWN && tree.getExpandedItemCount() > 0) {
                     if (tree.getSelectionModel().isEmpty()) tree.getSelectionModel().selectFirst();
@@ -385,7 +383,7 @@ final class CodeDocumentSymbols implements AutoCloseable {
             delay.setOnFinished(null);
             var result = response == null ? null : response.result();
             var snapshot = response == null ? null : response.snapshot();
-            if (snapshot != null && !bridge.isCurrent(snapshot)) {
+            if (snapshot != null && (bridge == null || !bridge.isCurrent(snapshot))) {
                 result = null;
                 snapshot = null;
             }

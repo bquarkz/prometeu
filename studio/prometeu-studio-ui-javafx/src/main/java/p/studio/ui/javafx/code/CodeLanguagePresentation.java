@@ -256,7 +256,7 @@ final class CodeLanguagePresentation {
             List<LexicalSegment> segments) {}
 
     private Function<Editor, Function<BooleanSupplier, Optional<HighlightSnapshot>>>
-            highlightSnapshot = ignored -> cancelled -> Optional.empty();
+            highlightSnapshot = ignored -> _ -> Optional.empty();
     private Predicate<HighlightSnapshot> highlightCurrent = ignored -> false;
     private final ExecutorService highlightWorker =
             Executors.newSingleThreadExecutor(
@@ -848,15 +848,15 @@ final class CodeLanguagePresentation {
     private EditorIndentationSetup indentation = EditorIndentationSetup.defaults();
     private Runnable layoutChanged = () -> {};
     private BiConsumer<ProjectSourceReader.Snapshot, ViewPresentation> diagnosticsCompleted =
-            (source, result) -> {};
-    private Consumer<ProjectSourceReader.Snapshot> diagnosticsRetired = source -> {};
+            (_, _) -> {};
+    private Consumer<ProjectSourceReader.Snapshot> diagnosticsRetired = _ -> {};
 
     CodeLanguagePresentation(AppearanceContext appearance, Runnable requestTabLayout) {
         this.requestTabLayout = requestTabLayout;
         highlightSnapshot =
                 target -> {
                     if (target.snapshot == null || target.displayed == null)
-                        return cancelled -> Optional.empty();
+                        return _ -> Optional.empty();
                     var source =
                             new HighlightSource(
                                     Path.of("/", "__studio_local__", "source"),
@@ -866,13 +866,13 @@ final class CodeLanguagePresentation {
                                     languageId(target),
                                     target.snapshot.origin() == ProjectSourceReader.Origin.SDK);
                     var snapshot = new HighlightSnapshot(source, List.of(), "local-only");
-                    return cancelled -> Optional.of(snapshot);
+                    return _ -> Optional.of(snapshot);
                 };
         highlightCurrent = snapshot -> snapshot.contextIdentity().equals("local-only");
         this.appearance = appearance;
         problems = new CodeProblems(appearance, this::navigate);
         appearance.observe(this::styleActive);
-        refresh.setOnFinished(event -> open());
+        refresh.setOnFinished(_ -> open());
     }
 
     CodeProblems problems() {

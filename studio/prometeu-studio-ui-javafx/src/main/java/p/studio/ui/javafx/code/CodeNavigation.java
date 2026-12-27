@@ -46,8 +46,6 @@ import p.studio.ui.javafx.appearance.AppearanceContext;
 
 final class CodeNavigation {
     private static final int HISTORY_LIMIT = 32;
-    private static final boolean MAC =
-            System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac");
 
     interface Document {
         String id();
@@ -189,7 +187,7 @@ final class CodeNavigation {
     private CodeReferences referencesPanel;
     private ReferenceRequest referencesRequest;
     private Runnable referencesShown = () -> {};
-    private BiConsumer<Document, Position> referencesRefresh = (document, position) -> {};
+    private BiConsumer<Document, Position> referencesRefresh = (_, _) -> {};
     private ContextMenu referenceChoices;
 
     CodeReferences referencesPanel() {
@@ -291,7 +289,7 @@ final class CodeNavigation {
         }
         var menu = new ContextMenu();
         referenceChoices = menu;
-        menu.setOnHidden(event -> {
+        menu.setOnHidden(_ -> {
             if (referenceChoices == menu) {
                 referenceChoices = null;
                 if (referencesRequest == request
@@ -305,7 +303,7 @@ final class CodeNavigation {
             var item =
                     new MenuItem(
                             referenceChoiceLabel(target.path(), target.text(), target.start()));
-            item.setOnAction(event -> {
+            item.setOnAction(_ -> {
                 if (referencesRequest != request) return;
                 referenceChoices = null;
                 if (request.current()) searchReferences(request, Optional.of(choice));
@@ -458,7 +456,7 @@ final class CodeNavigation {
                                 + (relocated.line() + 1)
                                 + ":"
                                 + (relocated.character() + 1));
-        item.setOnAction(event -> {
+        item.setOnAction(_ -> {
             referenceChoices = null;
             if (referencesRequest == request
                     && lookup.apply(request.origin.id()) == request.origin
@@ -568,7 +566,7 @@ final class CodeNavigation {
     private Executor executor;
     private long generation;
     private boolean visible;
-    private CodeNavigationVersionLookup versionLookup = (request, id, path) -> Optional.empty();
+    private CodeNavigationVersionLookup versionLookup = (_, _, _) -> Optional.empty();
 
     void versionLookup(CodeNavigationVersionLookup lookup) {
         versionLookup = Objects.requireNonNull(lookup);
@@ -609,7 +607,7 @@ final class CodeNavigation {
         this.show = show;
         chooser.setId("code-definition-targets");
         chooser.getStyleClass().add("code-document-context-menu");
-        chooser.setOnHidden(event -> {
+        chooser.setOnHidden(_ -> {
             chooser.getItems().clear();
             final var dismissed = pending;
             if (dismissed != null && dismissed.choosing) {
@@ -684,7 +682,7 @@ final class CodeNavigation {
                 });
         area.addEventFilter(
                 MouseEvent.ANY,
-                new EventHandler<MouseEvent>() {
+                new EventHandler<>() {
                     private MouseButton gesture;
                     private boolean suppressMenu;
 
@@ -763,10 +761,8 @@ final class CodeNavigation {
                         area.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, this::menu);
                     }
                 });
-        area.caretPositionProperty()
-                .addListener((observable, before, after) -> invalidateOrigin(document));
-        area.anchorProperty()
-                .addListener((observable, before, after) -> invalidateOrigin(document));
+        area.caretPositionProperty().addListener((_, _, _) -> invalidateOrigin(document));
+        area.anchorProperty().addListener((_, _, _) -> invalidateOrigin(document));
     }
 
     void invalidateOrigin(Document document) {
@@ -881,7 +877,7 @@ final class CodeNavigation {
                                     : location);
             item.setMnemonicParsing(false);
             item.getStyleClass().add("code-document-menu-item");
-            item.setOnAction(event -> {
+            item.setOnAction(_ -> {
                 // Keep the intent alive when clicking a choice closes the menu.
                 if (current(next)) {
                     next.choosing = false;
@@ -1328,7 +1324,6 @@ final class CodeNavigation {
                             () ->
                                     pending == next
                                             && referencesRequest == request
-                                            && request != null
                                             && !request.lifecycle.cancelled()
                                             && visible
                                             && allowed.getAsBoolean(),

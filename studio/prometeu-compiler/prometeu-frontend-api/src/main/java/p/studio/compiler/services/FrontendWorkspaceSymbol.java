@@ -34,8 +34,9 @@ public record FrontendWorkspaceSymbol(
 
     public FrontendWorkspaceSymbol {
         Objects.requireNonNull(presentation);
-        name = requireText(name, "name");
-        kind = Objects.requireNonNull(kind, "kind");
+        name = Objects.requireNonNull(name, "name").trim();
+        if (name.isEmpty()) throw new IllegalArgumentException("name must not be blank");
+        Objects.requireNonNull(kind, "kind");
         detail = detail == null ? "" : detail.trim();
         containerName = containerName == null ? "" : containerName.trim();
         path = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();
@@ -45,13 +46,5 @@ public record FrontendWorkspaceSymbol(
         if (endOffset < startOffset) {
             throw new IllegalArgumentException("endOffset must not be before startOffset");
         }
-    }
-
-    private static String requireText(final String value, final String field) {
-        final String candidate = Objects.requireNonNull(value, field).trim();
-        if (candidate.isEmpty()) {
-            throw new IllegalArgumentException(field + " must not be blank");
-        }
-        return candidate;
     }
 }

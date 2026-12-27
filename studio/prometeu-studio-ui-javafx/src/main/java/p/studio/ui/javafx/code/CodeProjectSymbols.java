@@ -146,14 +146,14 @@ final class CodeProjectSymbols implements AutoCloseable {
             scope.setId("code-project-symbols-scope");
             scope.setAccessibleText(appearance.text("code.projectSymbols.scope"));
             scope.getItems().setAll(Scope.values());
-            scope.setCellFactory(view -> scopeCell(appearance));
+            scope.setCellFactory(_ -> scopeCell(appearance));
             scope.setButtonCell(scopeCell(appearance));
             scope.setValue(Scope.PROJECT);
             choices.setId("code-project-symbols-results");
             choices.setAccessibleText(dialog.getTitle());
             choices.getStyleClass().addAll("code-navigation", "code-project-symbols-list");
             choices.setPrefSize(650, 330);
-            choices.setCellFactory(view ->
+            choices.setCellFactory(_ ->
                     new ListCell<>() {
                         @Override
                         protected void updateItem(Entry entry, boolean empty) {
@@ -169,22 +169,22 @@ final class CodeProjectSymbols implements AutoCloseable {
                     .bind(choices.getSelectionModel().selectedItemProperty().isNull());
             dialog.setResultConverter(
                     type -> type == visit ? choices.getSelectionModel().getSelectedItem() : null);
-            query.textProperty().addListener((observation, previous, next) -> refresh());
-            scope.valueProperty().addListener((observation, previous, next) -> refresh());
+            query.textProperty().addListener((_, _, _) -> refresh());
+            scope.valueProperty().addListener((_, _, _) -> refresh());
             query.setOnKeyPressed(event -> {
                 if (event.getCode() == KeyCode.DOWN && !choices.getItems().isEmpty()) {
                     choices.requestFocus();
                     event.consume();
                 }
             });
-            query.setOnAction(event -> {
+            query.setOnAction(_ -> {
                 if (!button.isDisabled()) button.fire();
             });
             choices.setOnMouseClicked(event -> {
                 if (event.getClickCount() == 2 && !button.isDisabled()) button.fire();
             });
-            debounce.setOnFinished(event -> start(appearance));
-            dialog.setOnHidden(event -> {
+            debounce.setOnFinished(_ -> start(appearance));
+            dialog.setOnHidden(_ -> {
                 sourceObservation.close();
                 debounce.stop();
                 cancelled.set(true);
@@ -207,7 +207,7 @@ final class CodeProjectSymbols implements AutoCloseable {
                         captured.view(),
                         () -> context == bridge && visible && generation == intent);
             });
-            appearance.observe(() -> refresh());
+            appearance.observe(this::refresh);
         }
 
         void sourcesChanged(ProjectHighlightContext bridge) {

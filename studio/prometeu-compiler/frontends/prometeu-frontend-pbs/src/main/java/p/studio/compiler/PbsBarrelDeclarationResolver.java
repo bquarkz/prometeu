@@ -55,7 +55,7 @@ final class PbsBarrelDeclarationResolver {
             var tokens = PbsLexer.lex(doc.text(), id, sink, Integer.MAX_VALUE, check);
             if (doc.sourceRole() == FrontendSourceRole.MODULE_SURFACE) {
                 var barrel = PbsBarrelParser.parse(tokens, id, sink, check);
-                barrels.computeIfAbsent(key, k -> new ArrayList<>())
+                barrels.computeIfAbsent(key, _ -> new ArrayList<>())
                         .add(new PbsModuleVisibilityValidator.BarrelFile(id, barrel));
                 if (doc.path().equals(current.path())) {
                     target = barrel;
@@ -77,7 +77,7 @@ final class PbsBarrelDeclarationResolver {
                     dependency.addAll(imp.moduleRef().pathSegments().asList());
                     dependencies.computeIfAbsent(key, ignored -> new HashSet<>()).add(dependency);
                 }
-                sources.computeIfAbsent(key, k -> new ArrayList<>())
+                sources.computeIfAbsent(key, _ -> new ArrayList<>())
                         .add(new PbsModuleVisibilityValidator.SourceFile(id, ast));
             }
             if (sink.hasErrors()) invalid.add(key);
@@ -113,7 +113,7 @@ final class PbsBarrelDeclarationResolver {
                     request.contextComplete()
                             ? FrontendDeclarationStatus.NO_RESULT
                             : FrontendDeclarationStatus.PARTIAL);
-        var keys = new LinkedHashSet<List<String>>(sources.keySet());
+        var keys = new LinkedHashSet<>(sources.keySet());
         keys.addAll(barrels.keySet());
         var units = new ArrayList<PbsModuleVisibilityValidator.ModuleUnit>();
         for (var key : keys) {
@@ -173,7 +173,8 @@ final class PbsBarrelDeclarationResolver {
                         .toList();
         if (candidates.size() != 1) return result(FrontendDeclarationStatus.PARTIAL, origin);
         var token = candidates.getFirst();
-        int start = utf16(dest.text(), token.start()), end = utf16(dest.text(), token.end());
+        int start = PbsFrontendCompletionProvider.utf16(dest.text(), token.start()),
+                end = PbsFrontendCompletionProvider.utf16(dest.text(), token.end());
         if (start < 0 || end < start) return result(FrontendDeclarationStatus.UNAVAILABLE, origin);
         return new Resolution(
                 new FrontendDeclarationResult(
@@ -192,8 +193,8 @@ final class PbsBarrelDeclarationResolver {
 
     private static Optional<FrontendUsageLocation> origin(
             FrontendSourceDocument source, Span span) {
-        int start = utf16(source.text(), (int) span.getStart());
-        int end = utf16(source.text(), (int) span.getEnd());
+        int start = PbsFrontendCompletionProvider.utf16(source.text(), (int) span.getStart());
+        int end = PbsFrontendCompletionProvider.utf16(source.text(), (int) span.getEnd());
         return start >= 0 && end > start
                 ? Optional.of(new FrontendUsageLocation(source.path(), start, end))
                 : Optional.empty();
@@ -214,17 +215,6 @@ final class PbsBarrelDeclarationResolver {
             case PbsAst.ConstDecl ignored -> PbsSemanticKind.CONST;
             default -> null;
         };
-    }
-
-    private static int utf16(String text, int bytes) {
-        int count = 0;
-        for (int i = 0; i < text.length(); ) {
-            if (count == bytes) return i;
-            int cp = text.codePointAt(i);
-            count += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
-            i += Character.charCount(cp);
-        }
-        return count == bytes ? text.length() : -1;
     }
 
     private static Resolution result(FrontendDeclarationStatus status) {

@@ -330,6 +330,7 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
             String analysisId,
             Map<Integer, SourceReference> sources) {
         var workspace = context.resolvedWorkspace;
+        var frontendSpec = workspace == null ? null : workspace.frontendSpec();
         var sourceHashes = new java.util.TreeMap<String, String>();
         var diskHashes = new java.util.TreeMap<String, String>();
         var configurationHashes = new java.util.TreeMap<String, String>();
@@ -395,9 +396,7 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
                 "configuration",
                 ImmutableJson.fields(
                         "languageId",
-                        workspace == null || workspace.frontendSpec() == null
-                                ? null
-                                : workspace.frontendSpec().getLanguageId(),
+                        frontendSpec == null ? null : frontendSpec.getLanguageId(),
                         "sdkVersion",
                         workspace == null ? null : workspace.stdlib(),
                         "target",

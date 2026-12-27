@@ -10,7 +10,7 @@ public record LocalVfsOptions(
         long safetyScanMillis,
         Predicate<Path> excludedPath) {
     public LocalVfsOptions(long cacheBytes, long reconciliationMillis, long safetyScanMillis) {
-        this(cacheBytes, reconciliationMillis, safetyScanMillis, path -> false);
+        this(cacheBytes, reconciliationMillis, safetyScanMillis, _ -> false);
     }
 
     public LocalVfsOptions(long cacheBytes, long reconciliationMillis) {

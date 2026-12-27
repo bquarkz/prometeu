@@ -95,7 +95,7 @@ final class CodeIndentation {
     private static int adjustedPosition(int position, List<RemovedIndent> removed) {
         int result = position;
         for (var indent : removed)
-            result -= Math.min(indent.length(), Math.max(0, position - indent.offset()));
+            result -= Math.clamp(position - indent.offset(), 0, indent.length());
         return result;
     }
 

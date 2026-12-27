@@ -50,10 +50,9 @@ class FrontendCompletionLanguageTest {
     @Test
     void delegatesRemainFunctionalInterfacesWithoutAdditionalTriggers() {
         CompletionLanguage language =
-                (request, cancelled) ->
-                        new CompletionResult(CompletionStatus.COMPLETE, 0, 0, List.of());
+                (_, _) -> new CompletionResult(CompletionStatus.COMPLETE, 0, 0, List.of());
         var frontend =
-                new FrontendCompletionLanguage((request, cancelled) ->
+                new FrontendCompletionLanguage((_, _) ->
                         new FrontendCompletionResult(
                                 FrontendCompletionStatus.COMPLETE, 0, 0, List.of()));
         assertEquals(Set.of(), language.triggerCharacters());
@@ -80,15 +79,15 @@ class FrontendCompletionLanguageTest {
     @Test
     void convertsFailuresAndCancellationWithoutHidingErrors() {
         var failed =
-                new FrontendCompletionLanguage((request, cancelled) -> {
+                new FrontendCompletionLanguage((_, _) -> {
                     throw new IllegalStateException();
                 });
         var cancelled =
-                new FrontendCompletionLanguage((request, stop) -> {
+                new FrontendCompletionLanguage((_, _) -> {
                     throw new CancellationException();
                 });
         var fatal =
-                new FrontendCompletionLanguage((request, stop) -> {
+                new FrontendCompletionLanguage((_, _) -> {
                     throw new AssertionError();
                 });
         assertEquals(CompletionStatus.FAILED, failed.complete(request(), () -> false).status());

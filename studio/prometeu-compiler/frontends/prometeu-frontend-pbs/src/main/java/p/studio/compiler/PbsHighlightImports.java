@@ -43,26 +43,20 @@ final class PbsHighlightImports {
         return resolve(snapshot, current, check, ignored -> {}, Purpose.HIGHLIGHT);
     }
 
-    static Map<Integer, PbsSemanticKind> resolve(
+    static void resolve(
             FrontendHighlightSnapshot snapshot,
             PbsAst.File current,
             Runnable check,
             Consumer<PbsDeclarationContext> capture) {
-        return resolve(snapshot, current, check, capture, Purpose.STRICT);
+        resolve(snapshot, current, check, capture, Purpose.STRICT);
     }
 
-    static Map<Integer, PbsSemanticKind> resolve(
+    static void captureCompletion(
             FrontendHighlightSnapshot snapshot,
             PbsAst.File current,
             Runnable check,
-            Consumer<PbsDeclarationContext> capture,
-            boolean completion) {
-        return resolve(
-                snapshot,
-                current,
-                check,
-                capture,
-                completion ? Purpose.COMPLETION : Purpose.STRICT);
+            Consumer<PbsDeclarationContext> capture) {
+        resolve(snapshot, current, check, capture, Purpose.COMPLETION);
     }
 
     static void captureSignatureHelp(
@@ -574,8 +568,7 @@ final class PbsHighlightImports {
                             },
                             check);
                 }
-        var supplemental = new ArrayList<PbsAst.TopDecl>();
-        supplemental.addAll(dependencyDeclarations.values());
+        var supplemental = new ArrayList<PbsAst.TopDecl>(dependencyDeclarations.values());
         dependencyBindings.forEach((name, declaration) ->
                 supplemental.add(
                         new PbsAst.TypeBindingDecl(name, declaration, declaration.span(), false)));
@@ -790,7 +783,6 @@ final class PbsHighlightImports {
             case PbsAst.BarrelServiceItem ignored -> PbsSemanticKind.SERVICE;
             case PbsAst.BarrelGlobalItem ignored -> PbsSemanticKind.GLOBAL;
             case PbsAst.BarrelConstItem ignored -> PbsSemanticKind.CONST;
-            default -> null;
         };
     }
 }

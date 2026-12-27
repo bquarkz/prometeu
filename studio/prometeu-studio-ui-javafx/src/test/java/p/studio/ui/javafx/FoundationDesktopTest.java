@@ -57,6 +57,7 @@ import org.fxmisc.flowless.VirtualizedScrollPane;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.StyleClassedTextArea;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import p.studio.api.execution.ExecutionDiagnostic;
 import p.studio.api.execution.ExecutionDiagnostic.Excerpt;
@@ -93,8 +94,8 @@ class FoundationDesktopTest {
         Platform.startup(ready::countDown);
         assertTrue(ready.await(15, TimeUnit.SECONDS));
         Platform.setImplicitExit(false);
-        fonts = fx(() -> FontResources.load(s -> fail(s)));
-        messages = Messages.load(s -> fail(s));
+        fonts = fx(() -> FontResources.load(Assertions::fail));
+        messages = Messages.load(Assertions::fail);
         captures = Path.of(System.getProperty("studio.ui.captureDir"));
         Files.createDirectories(captures);
     }
@@ -122,7 +123,7 @@ class FoundationDesktopTest {
                                 PresentationSettings.defaults(Locale.ENGLISH),
                                 messages,
                                 fonts,
-                                value -> {}));
+                                _ -> {}));
         var panel = fx(() -> new RuntimeDiagnosticsPane(context));
         var fault =
                 new RuntimeDiagnostic(
@@ -154,7 +155,7 @@ class FoundationDesktopTest {
                     var root = new VBox(panel);
                     context.attach(root);
                     stage.setScene(new Scene(root, 800, 440));
-                    stage.setOnHidden(e -> context.close());
+                    stage.setOnHidden(_ -> context.close());
                     stage.show();
                     panel.show(List.of(value));
                     return new Window(stage, context, null, null);
@@ -1106,7 +1107,7 @@ class FoundationDesktopTest {
                             PresentationSettings.defaults(Locale.ENGLISH),
                             messages,
                             fonts,
-                            value -> {})) {
+                            _ -> {})) {
                 CodeTreeExpansionFixture.verify(appearance);
             }
             return null;
@@ -1121,7 +1122,7 @@ class FoundationDesktopTest {
                             PresentationSettings.defaults(Locale.ENGLISH),
                             messages,
                             fonts,
-                            value -> {})) {
+                            _ -> {})) {
                 CodeTreeCellFixture.verify(appearance);
             }
             return null;
@@ -1477,7 +1478,12 @@ class FoundationDesktopTest {
         var root = Files.createTempDirectory("studio-font-desktop");
         var library = new FileAppearanceLibrary(root.resolve("library"));
         var archive = root.resolve("font.zip");
-        try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+        try (var font =
+                        getClass()
+                                .getResourceAsStream(
+                                        "/p/studio/ui/javafx/fonts/CozetteVector.ttf");
+                var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+            assertNotNull(font);
             for (var entry :
                     Map.of(
                                     "appearance.properties",
@@ -1486,10 +1492,7 @@ class FoundationDesktopTest {
                                     "LICENSE.txt",
                                     "license".getBytes(StandardCharsets.UTF_8),
                                     "font.ttf",
-                                    getClass()
-                                            .getResourceAsStream(
-                                                    "/p/studio/ui/javafx/fonts/CozetteVector.ttf")
-                                            .readAllBytes())
+                                    font.readAllBytes())
                             .entrySet()) {
                 zip.putNextEntry(new ZipEntry(entry.getKey()));
                 zip.write(entry.getValue());
@@ -1497,14 +1500,14 @@ class FoundationDesktopTest {
             }
         }
         library.importArchive(archive);
-        var installedFonts = fx(() -> FontResources.load(library, message -> fail(message)));
+        var installedFonts = fx(() -> FontResources.load(library, Assertions::fail));
         var context =
                 fx(() ->
                         new AppearanceContext(
                                 PresentationSettings.defaults(Locale.ENGLISH),
                                 messages,
                                 installedFonts,
-                                value -> {}));
+                                _ -> {}));
         var stage =
                 fx(() -> {
                     var preview = new CodeWorkspacePreview(context);
@@ -1544,8 +1547,7 @@ class FoundationDesktopTest {
             });
             fx(() ->
                     FontResources.load(
-                            new FileAppearanceLibrary(root.resolve("empty")),
-                            message -> fail(message)));
+                            new FileAppearanceLibrary(root.resolve("empty")), Assertions::fail));
         }
     }
 
@@ -1589,8 +1591,8 @@ class FoundationDesktopTest {
         }
         library.importArchive(themeZip);
         library.importArchive(iconsZip);
-        Theme.loadInstalled(library, message -> fail(message));
-        IconSet.loadInstalled(library, message -> fail(message));
+        Theme.loadInstalled(library, Assertions::fail);
+        IconSet.loadInstalled(library, Assertions::fail);
         Window window = fx(FoundationDesktopTest::openCodePreview);
         try {
             fx(() -> {
@@ -1624,10 +1626,9 @@ class FoundationDesktopTest {
                 window.stage.close();
                 return null;
             });
-            Theme.loadInstalled(
-                    new FileAppearanceLibrary(root.resolve("empty")), message -> fail(message));
+            Theme.loadInstalled(new FileAppearanceLibrary(root.resolve("empty")), Assertions::fail);
             IconSet.loadInstalled(
-                    new FileAppearanceLibrary(root.resolve("empty")), message -> fail(message));
+                    new FileAppearanceLibrary(root.resolve("empty")), Assertions::fail);
         }
     }
 
@@ -1667,7 +1668,7 @@ class FoundationDesktopTest {
                                 PresentationSettings.defaults(Locale.ENGLISH),
                                 messages,
                                 fonts,
-                                value -> {}));
+                                _ -> {}));
         try {
             var result = fx(() -> SettingsDialogsDesktopFixture.verify(context));
             result.get(15, TimeUnit.SECONDS);
@@ -2373,15 +2374,12 @@ class FoundationDesktopTest {
     private static Window openCodePreview() {
         var context =
                 new AppearanceContext(
-                        PresentationSettings.defaults(Locale.ENGLISH),
-                        messages,
-                        fonts,
-                        value -> {});
+                        PresentationSettings.defaults(Locale.ENGLISH), messages, fonts, _ -> {});
         var preview = new CodeWorkspacePreview(context);
         context.attach(preview);
         var stage = new Stage();
         stage.setScene(new Scene(preview, 1060, 660));
-        stage.setOnHidden(event -> context.close());
+        stage.setOnHidden(_ -> context.close());
         stage.show();
         ((ComboBox<?>) preview.lookup("#code-preview-state")).getSelectionModel().selectLast();
         return new Window(stage, context, null, null);
@@ -2583,7 +2581,7 @@ class FoundationDesktopTest {
                                 PresentationSettings.defaults(Locale.ENGLISH),
                                 messages,
                                 fonts,
-                                value -> {}));
+                                _ -> {}));
         var model = new Conversation();
         model.begin("Please inspect the project");
         model.delivered();
@@ -2599,7 +2597,7 @@ class FoundationDesktopTest {
                     var stage = new Stage();
                     context.attach(component);
                     stage.setScene(new Scene(component, 900, 760));
-                    stage.setOnHidden(e -> context.close());
+                    stage.setOnHidden(_ -> context.close());
                     stage.show();
                     component.show(model);
                     return new Window(stage, context, null, null);
@@ -2782,10 +2780,7 @@ class FoundationDesktopTest {
     private static Window open(boolean gallery) {
         var context =
                 new AppearanceContext(
-                        PresentationSettings.defaults(Locale.ENGLISH),
-                        messages,
-                        fonts,
-                        value -> {});
+                        PresentationSettings.defaults(Locale.ENGLISH), messages, fonts, _ -> {});
         var shell = new MinimalShell(context);
         ComponentGallery specimens = gallery ? new ComponentGallery(context) : null;
         Stage stage = new Stage();
@@ -2805,7 +2800,7 @@ class FoundationDesktopTest {
         stage.setMinWidth(680);
         stage.setMinHeight(480);
         stage.setTitle("Prometeu Studio — desktop qualification");
-        stage.setOnHidden(event -> context.close());
+        stage.setOnHidden(_ -> context.close());
         stage.show();
         root.applyCss();
         root.layout();

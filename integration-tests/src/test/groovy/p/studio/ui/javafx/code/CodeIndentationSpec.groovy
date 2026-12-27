@@ -53,7 +53,8 @@ class CodeIndentationSpec extends Specification {
 		def ui = fx {
 			def appearance = new AppearanceContext(PresentationSettings.defaults(Locale.ENGLISH), Messages.load({}), FontResources.load({}), {})
 			def canvas = new CodeDocuments(appearance, new Label(), new Label(), {})
-			def stage = new Stage(scene: new Scene(canvas, 800, 600))
+			def stage = new Stage()
+			stage.setScene(new Scene(canvas, 800, 600))
 			stage.show()
 			canvas.configureEditing(executor, stage, { null }, {})
 			canvas.configureLanguagePresentation(executor)

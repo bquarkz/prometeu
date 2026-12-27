@@ -93,7 +93,7 @@ public final class PbsLexer {
     /** Lex a suffix beginning at a known default-state token boundary. */
     public static LayoutLexing layoutTokensFrom(
             String source, int offset, Runnable checkCancelled) {
-        return layoutTokensUntil(source, offset, checkCancelled, token -> false);
+        return layoutTokensUntil(source, offset, checkCancelled, _ -> false);
     }
 
     public static LayoutLexing layoutTokensUntil(
