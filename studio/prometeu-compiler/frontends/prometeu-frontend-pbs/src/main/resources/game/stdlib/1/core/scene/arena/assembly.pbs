@@ -1,9 +1,24 @@
 import { Scene, SceneRef } from @sdk:scene;
-declare const LOADING_INACTIVE: int = 0; declare const LOADING_ATTACH: int = 1; declare const LOADING_LINK: int = 2; declare const LOADING_RETIRING: int = 3; declare const LOADING_RESERVED: int = 4; declare const LOADING_CANCELLED: int = 5; declare const LOADING_VALIDATED: int = 6;
 import { LiveScene, ScenePhase } from @core:scene;
 import { Composer } from @sdk:composer;
 import { mathf } from @sdk:mathf;
-[StoragePrimitive(name = "fail")] fn __native_scene_failure() {}
+import { Updatable, Blitable, LifecycleStage, LifecycleDiagnostic, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+import { Vec2 } from @core:math;
+
+declare const LOADING_INACTIVE: int = 0;
+declare const LOADING_ATTACH: int = 1;
+declare const LOADING_LINK: int = 2;
+declare const LOADING_RETIRING: int = 3;
+declare const LOADING_RESERVED: int = 4;
+declare const LOADING_CANCELLED: int = 5;
+declare const LOADING_VALIDATED: int = 6;
+
+declare const DYNAMIC_PENDING: int = 0;
+declare const DYNAMIC_ACTIVE: int = 1;
+declare const DYNAMIC_DESTROYING: int = 2;
+declare const DYNAMIC_DESTROYED: int = 3;
+declare const DYNAMIC_FAILED: int = 4;
+
 declare host NativeResidentPaint {
     [Host(module = "scene_arena", name = "paint", version = 1)] [Capability(name = "scene")] [Capability(name = "composer")]
     fn paint(arena: SceneRef) -> int;
@@ -21,8 +36,6 @@ declare host NativeSceneTransaction {
     [Host(module = "scene_arena", name = "publish_managed", version = 1)] [Capability(name = "scene")]
     fn publish(arena: SceneRef) -> int;
 }
-import { Updatable, Blitable, LifecycleStage, LifecycleDiagnostic, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
-import { Vec2 } from @core:math;
 
 declare global paintTracking: int = 0;
 
@@ -34,12 +47,6 @@ declare global paintTracking: int = 0;
     The code, behaviour, and field identify what could not be bound.
 """)]
 declare struct BindingIssue(pub code: int, pub behaviour: str, pub field: str);
-
-declare const DYNAMIC_PENDING: int = 0;
-declare const DYNAMIC_ACTIVE: int = 1;
-declare const DYNAMIC_DESTROYING: int = 2;
-declare const DYNAMIC_DESTROYED: int = 3;
-declare const DYNAMIC_FAILED: int = 4;
 
 declare contract DynamicFactory {
     fn claim() -> bool;
@@ -155,12 +162,6 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
     }
 }
 
-[Doc(markdown = """Low-level access to objects and behaviours while an arena is being assembled.""")]
-declare service ArenaLow {
-    fn find_object(arena: Arena, id: str) -> optional GameObject { return arena.__find_object(id); }
-    fn find_behaviour(arena: Arena, id: str, name: str) -> optional LiveBehaviour { return arena.__find_behaviour(id, name); }
-}
-
 [Doc(markdown = """
     A live behaviour and its optional lifecycle, update, and drawing hooks.
 
@@ -246,15 +247,6 @@ declare service ArenaLow {
         if this.cleaned { this.disable_paint_tracking(); }
         return status;
     }
-}
-
-[Doc(markdown = """Creates the lifecycle slot for a native sprite renderer.""")]
-fn create_renderer_behaviour(name: str, actor: SpriteRenderer, updater: optional Updatable, painter: optional Blitable, initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) -> LiveBehaviour {
-    let instance: BehaviourRef = actor;
-    let slot = new LiveBehaviour.make(name, instance, updater, painter, initializer, preparer, cleaner);
-    let seal = new ArenaStructureSeal();
-    if !actor.__claim_behaviour(seal) { __native_scene_failure(); }
-    slot.set_native_painter(seal, actor); return slot;
 }
 
 declare struct PreparedUpdate(slot: LiveBehaviour, updater: Updatable) {
@@ -1145,4 +1137,21 @@ this.nativeOwners = new array<GameObject>(0);
         this.world = none;
         return STAGE_COMPLETE;
     }
+}
+
+[Doc(markdown = """Low-level access to objects and behaviours while an arena is being assembled.""")]
+declare service ArenaLow {
+    fn find_object(arena: Arena, id: str) -> optional GameObject { return arena.__find_object(id); }
+    fn find_behaviour(arena: Arena, id: str, name: str) -> optional LiveBehaviour { return arena.__find_behaviour(id, name); }
+}
+
+[StoragePrimitive(name = "fail")] fn __native_scene_failure() {}
+
+[Doc(markdown = """Creates the lifecycle slot for a native sprite renderer.""")]
+fn create_renderer_behaviour(name: str, actor: SpriteRenderer, updater: optional Updatable, painter: optional Blitable, initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) -> LiveBehaviour {
+    let instance: BehaviourRef = actor;
+    let slot = new LiveBehaviour.make(name, instance, updater, painter, initializer, preparer, cleaner);
+    let seal = new ArenaStructureSeal();
+    if !actor.__claim_behaviour(seal) { __native_scene_failure(); }
+    slot.set_native_painter(seal, actor); return slot;
 }

@@ -1,3 +1,4 @@
 pub enum Button;
-pub service Pad;
 pub struct Touch;
+
+pub service Pad;

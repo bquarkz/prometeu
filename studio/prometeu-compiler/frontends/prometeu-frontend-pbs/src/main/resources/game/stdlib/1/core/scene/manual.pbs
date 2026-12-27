@@ -1,5 +1,12 @@
 import { Assets } from @sdk:asset;
 
+declare const BANK_PENDING: int = 0;
+declare const BANK_LOADING: int = 1;
+declare const BANK_READY: int = 2;
+declare const BANK_COMMITTED: int = 3;
+declare const BANK_QUEUED: int = 7;
+declare const BANK_ACTIVE: int = 8;
+
 [Doc(markdown = """
     Defines the gameplay hooks used by a manually driven scene.
 
@@ -12,13 +19,6 @@ declare contract ArenaGameplay {
     [Doc(markdown = """Run one gameplay frame. Return whether gameplay can continue.""")]
     fn play_frame() -> bool;
 }
-
-declare const BANK_PENDING: int = 0;
-declare const BANK_LOADING: int = 1;
-declare const BANK_READY: int = 2;
-declare const BANK_COMMITTED: int = 3;
-declare const BANK_QUEUED: int = 7;
-declare const BANK_ACTIVE: int = 8;
 
 [Doc(markdown = """
     Drives a scene and its bank explicitly, one platform frame at a time.

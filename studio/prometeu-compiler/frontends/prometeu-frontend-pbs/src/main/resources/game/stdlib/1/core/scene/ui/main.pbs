@@ -10,13 +10,6 @@ rom GlyphUIDef { bank: int; glyph: int; palette: int; size: int }
 rom BehaviourUIDef { id: str; kind: str; configs: rom_table }
 rom GameObjectUIDef { id: str; name: str; parent: int; x: int; y: int; width: int; height: int; anchor: int; pivot: int; behaviours: rom_array<BehaviourUIDef> }
 
-// Coordinates use exclusive final edges and floor for the midpoint.
-fn ui_axis(point: int, length: int) -> int {
-    if point == 0 { return 0; }
-    if point == 1 { return length / 2; }
-    return length;
-}
-
 declare struct UIKey();
 declare global uiKey: UIKey = new UIKey();
 declare struct UIFrameStatus(pub mut value: int);
@@ -262,4 +255,11 @@ declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cl
         }
         this.components = new array<GameObjectUI>(0);
     }
+}
+
+// Coordinates use exclusive final edges and floor for the midpoint.
+fn ui_axis(point: int, length: int) -> int {
+    if point == 0 { return 0; }
+    if point == 1 { return length / 2; }
+    return length;
 }

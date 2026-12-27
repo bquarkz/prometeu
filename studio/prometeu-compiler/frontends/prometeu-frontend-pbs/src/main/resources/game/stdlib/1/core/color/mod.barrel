@@ -1,4 +1,3 @@
-pub struct Color;
 pub const BLACK;
 pub const WHITE;
 pub const RED;
@@ -11,3 +10,5 @@ pub const GRAY;
 pub const CYAN;
 pub const MAGENTA;
 pub const TRANSPARENT;
+
+pub struct Color;

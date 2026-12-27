@@ -1,38 +1,3 @@
-// Source algorithms own state, ranges, capacity policy and snapshot topology.
-// Only these private, origin-checked helpers bind generic storage instructions.
-[StoragePrimitive(name = "fail")]
-fn _fail() {}
-
-[StoragePrimitive(name = "fail_collection_modified")]
-fn _fail_collection_modified() {}
-
-fn _bounds(index: long, limit: long) {
-    if index < (0 as long) || index >= limit { _fail(); }
-}
-
-fn _insertionBounds(index: long, length: long) {
-    if index < (0 as long) || index > length { _fail(); }
-}
-
-fn _checkLength(length: long) {
-    let maximum: long = 4294967295;
-    if length < (0 as long) || length > maximum { _fail(); }
-}
-
-[StoragePrimitive(name = "copy")]
-fn _copy<T>(source: array<T>, sourceStart: long, target: array<T>, targetStart: long, count: long) {}
-
-fn _grownCapacity(capacity: long, required: long) -> long {
-    _checkLength(required);
-    let maximum: long = 4294967295;
-    let increment: long = capacity / 2 + capacity % 2;
-    if increment < (1 as long) { increment = 1; }
-    let candidate: long = capacity + increment;
-    if candidate < required { candidate = required; }
-    if candidate > maximum { candidate = maximum; }
-    return candidate;
-}
-
 [Doc(markdown = """
     A growable ordered collection.
 
@@ -310,14 +275,6 @@ declare struct stack<T>(storage: array<T>, length: long, version: long) {
     }
 }
 
-// Valid only for nonempty backing, start < capacity and offset <= capacity.
-// The checked u32 capacity bounds make start + offset fit long without narrowing.
-fn _ringIndex(start: long, offset: long, capacity: long) -> long {
-    let index: long = start + offset;
-    if index >= capacity { index = index - capacity; }
-    return index;
-}
-
 [Doc(markdown = """
     A first-in, first-out collection.
 
@@ -484,13 +441,6 @@ implements<T> Cursor<T> for _SnapshotCursor<T> using snapshot {
     fn hasNext() -> bool { return snapshot.hasNext(); }
     fn next() { snapshot.next(); }
     fn current() -> optional T { return snapshot.current(); }
-}
-
-fn _linkedNextSize(length: long) -> long {
-    // Check before adding; Linked does not inherit Array's u32 structural bound.
-    let maximum: long = 9223372036854775807;
-    _bounds(length, maximum);
-    return length + 1;
 }
 
 declare struct _LinkedNode<T>(pub mut value: T, pub mut previous: optional _LinkedNode<T>, pub mut next: optional _LinkedNode<T>) {
@@ -704,35 +654,6 @@ declare contract Identity<T> {
         Returns whether `left` and `right` represent the same value for this identity.
     """)]
     fn equals(left: T, right: T) -> bool;
-}
-
-[IdentityPrimitive(name = "defaultHash")]
-fn _collectionHash<T>(value: T) -> long { return 0; }
-
-[IdentityPrimitive(name = "defaultEquals")]
-fn _collectionEquals<T>(left: T, right: T) -> bool { return false; }
-
-fn _hashBucket(hash: long, capacity: long) -> long {
-    let bucket: long = hash % capacity;
-    if bucket < (0 as long) { bucket = bucket + capacity; }
-    return bucket;
-}
-
-fn _hashNextSize(length: long) -> long {
-    let maximum: long = 9223372036854775807;
-    _bounds(length, maximum);
-    return length + 1;
-}
-
-fn _hashCapacity(capacity: long, required: long) -> long {
-    let maximum: long = 4294967295;
-    if capacity == (0 as long) { return 8; }
-    if capacity < maximum && required > capacity * (3 as long) / (4 as long) {
-        let candidate: long = capacity * (2 as long);
-        if candidate > maximum { return maximum; }
-        return candidate;
-    }
-    return capacity;
 }
 
 declare struct _SetNode<T>(pub hash: long, pub value: T, pub mut next: optional _SetNode<T>) {
@@ -1239,4 +1160,83 @@ declare struct _MapIteration<K, V>(source: map<K, V>, buckets: optional array<_M
         if let node = this.node { if let successor = node.next { this.node = some(successor); return; } }
         this.bucket += 1; this._seek();
     }
+}
+
+// Source algorithms own state, ranges, capacity policy and snapshot topology.
+// Only these private, origin-checked helpers bind generic storage instructions.
+[StoragePrimitive(name = "fail")]
+fn _fail() {}
+
+[StoragePrimitive(name = "fail_collection_modified")]
+fn _fail_collection_modified() {}
+
+fn _bounds(index: long, limit: long) {
+    if index < (0 as long) || index >= limit { _fail(); }
+}
+
+fn _insertionBounds(index: long, length: long) {
+    if index < (0 as long) || index > length { _fail(); }
+}
+
+fn _checkLength(length: long) {
+    let maximum: long = 4294967295;
+    if length < (0 as long) || length > maximum { _fail(); }
+}
+
+[StoragePrimitive(name = "copy")]
+fn _copy<T>(source: array<T>, sourceStart: long, target: array<T>, targetStart: long, count: long) {}
+
+fn _grownCapacity(capacity: long, required: long) -> long {
+    _checkLength(required);
+    let maximum: long = 4294967295;
+    let increment: long = capacity / 2 + capacity % 2;
+    if increment < (1 as long) { increment = 1; }
+    let candidate: long = capacity + increment;
+    if candidate < required { candidate = required; }
+    if candidate > maximum { candidate = maximum; }
+    return candidate;
+}
+
+// Valid only for nonempty backing, start < capacity and offset <= capacity.
+// The checked u32 capacity bounds make start + offset fit long without narrowing.
+fn _ringIndex(start: long, offset: long, capacity: long) -> long {
+    let index: long = start + offset;
+    if index >= capacity { index = index - capacity; }
+    return index;
+}
+
+fn _linkedNextSize(length: long) -> long {
+    // Check before adding; Linked does not inherit Array's u32 structural bound.
+    let maximum: long = 9223372036854775807;
+    _bounds(length, maximum);
+    return length + 1;
+}
+
+[IdentityPrimitive(name = "defaultHash")]
+fn _collectionHash<T>(value: T) -> long { return 0; }
+
+[IdentityPrimitive(name = "defaultEquals")]
+fn _collectionEquals<T>(left: T, right: T) -> bool { return false; }
+
+fn _hashBucket(hash: long, capacity: long) -> long {
+    let bucket: long = hash % capacity;
+    if bucket < (0 as long) { bucket = bucket + capacity; }
+    return bucket;
+}
+
+fn _hashNextSize(length: long) -> long {
+    let maximum: long = 9223372036854775807;
+    _bounds(length, maximum);
+    return length + 1;
+}
+
+fn _hashCapacity(capacity: long, required: long) -> long {
+    let maximum: long = 4294967295;
+    if capacity == (0 as long) { return 8; }
+    if capacity < maximum && required > capacity * (3 as long) / (4 as long) {
+        let candidate: long = capacity * (2 as long);
+        if candidate > maximum { return maximum; }
+        return candidate;
+    }
+    return capacity;
 }

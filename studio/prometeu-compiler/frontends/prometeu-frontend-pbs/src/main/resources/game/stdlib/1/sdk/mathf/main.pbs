@@ -4,6 +4,11 @@
     Use this service for rounding, bounds, roots, trigonometry, and explicit conversions. The `pi` and `tau` constants are also provided.
 """)]
 declare service mathf {
+    [BuiltinConst(target = "mathf", name = "pi", version = 1)]
+    declare const pi: float;
+    [BuiltinConst(target = "mathf", name = "tau", version = 1)]
+    declare const tau: float;
+
     [Doc(markdown = """
         Returns the smaller of `a` and `b`.
     """)]
@@ -74,8 +79,4 @@ declare service mathf {
     """)]
     [IntrinsicCall(name = "mathf.to_i64", version = 1)]
     fn to_i64(value: float) -> long;
-    [BuiltinConst(target = "mathf", name = "pi", version = 1)]
-    declare const pi: float;
-    [BuiltinConst(target = "mathf", name = "tau", version = 1)]
-    declare const tau: float;
 }

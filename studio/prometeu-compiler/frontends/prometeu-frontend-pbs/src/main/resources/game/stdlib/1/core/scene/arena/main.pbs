@@ -1,5 +1,6 @@
 import { SceneRef } from @sdk:scene;
-[StoragePrimitive(name = "fail")] fn __native_transform_failure() {}
+import { Vec2, Vec2Def } from @core:math;
+
 declare host NativeTransform {
     [Host(module = "scene_arena", name = "transform_read", version = 1)] [Capability(name = "scene")]
     fn read(reference: SceneRef) -> (status: int, x: float, y: float);
@@ -18,7 +19,6 @@ declare host NativeTransform {
     [Host(module = "scene_arena", name = "entity_retire", version = 1)] [Capability(name = "scene")]
     fn retire(reference: SceneRef) -> int;
 }
-import { Vec2, Vec2Def } from @core:math;
 
 rom GameObjectDef { id: str; name: str; parent: int; behaviours: rom_map<str, int>; configs: rom_table; localPosition: Vec2Def; behaviourCount: int = 0 }
 
@@ -114,3 +114,5 @@ declare mixin Behaviour;
 """)]
 declare contract BehaviourRef {}
 sealed implements BehaviourRef for Behaviour using instance {}
+
+[StoragePrimitive(name = "fail")] fn __native_transform_failure() {}

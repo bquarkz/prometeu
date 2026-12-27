@@ -248,6 +248,43 @@ declare builtin type LowPad() {
 }
 
 [Doc(markdown = """
+    Queries the current touch contact and coordinates.
+""")]
+[BuiltinType(name = "input.touch", version = 1)]
+declare builtin type Touch() {
+    [Doc(markdown = """
+        Checks the touch pressed transition.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.pressed", version = 1)]
+    fn pressed() -> bool;
+    [Doc(markdown = """
+        Checks the touch released transition.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.released", version = 1)]
+    fn released() -> bool;
+    [Doc(markdown = """
+        Checks whether touch contact is down.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.down", version = 1)]
+    fn down() -> bool;
+    [Doc(markdown = """
+        Reads the touch hold value.
+    """)]
+    [IntrinsicCall(name = "input.touch.button.hold", version = 1)]
+    fn hold() -> long;
+    [Doc(markdown = """
+        Reads the current touch x coordinate.
+    """)]
+    [IntrinsicCall(name = "x", version = 1)]
+    fn x() -> long;
+    [Doc(markdown = """
+        Reads the current touch y coordinate.
+    """)]
+    [IntrinsicCall(name = "y", version = 1)]
+    fn y() -> long;
+}
+
+[Doc(markdown = """
     Read a typed gamepad button at the time of the call.
 
     - `pressed()` and `released()` query the corresponding button transitions.
@@ -345,41 +382,4 @@ declare service Pad {
             Button.Select: { LowPad.select_hold() },
         };
     }
-}
-
-[Doc(markdown = """
-    Queries the current touch contact and coordinates.
-""")]
-[BuiltinType(name = "input.touch", version = 1)]
-declare builtin type Touch() {
-    [Doc(markdown = """
-        Checks the touch pressed transition.
-    """)]
-    [IntrinsicCall(name = "input.touch.button.pressed", version = 1)]
-    fn pressed() -> bool;
-    [Doc(markdown = """
-        Checks the touch released transition.
-    """)]
-    [IntrinsicCall(name = "input.touch.button.released", version = 1)]
-    fn released() -> bool;
-    [Doc(markdown = """
-        Checks whether touch contact is down.
-    """)]
-    [IntrinsicCall(name = "input.touch.button.down", version = 1)]
-    fn down() -> bool;
-    [Doc(markdown = """
-        Reads the touch hold value.
-    """)]
-    [IntrinsicCall(name = "input.touch.button.hold", version = 1)]
-    fn hold() -> long;
-    [Doc(markdown = """
-        Reads the current touch x coordinate.
-    """)]
-    [IntrinsicCall(name = "x", version = 1)]
-    fn x() -> long;
-    [Doc(markdown = """
-        Reads the current touch y coordinate.
-    """)]
-    [IntrinsicCall(name = "y", version = 1)]
-    fn y() -> long;
 }

@@ -2,7 +2,6 @@ import { SceneRef } from @sdk:scene;
 import { TileRef, PaletteRef } from @core:assets;
 import { Vec2, Vec2Def } from @core:math;
 
-[StoragePrimitive(name = "fail")] fn __native_renderer_failure() {}
 declare host NativeSpriteRenderer {
     [Host(module = "scene_arena", name = "renderer_create", version = 1)] [Capability(name = "scene")]
     fn create(owner: SceneRef, px: float, py: float, ox: float, oy: float, layer: int, priority: int, glyph: int, palette: int, bank: int) -> (status: int, renderer: SceneRef);
@@ -67,6 +66,8 @@ rom SpriteRendererDef {
         if status != 0 && status != 1 { __native_renderer_failure(); }
     }
 }
+
+[StoragePrimitive(name = "fail")] fn __native_renderer_failure() {}
 
 [Doc(markdown="""Create a native renderer for authored settings.""")]
 fn create_sprite_renderer(owner: GameObject, settings: SpriteRendererDef) -> (status: int, renderer: optional SpriteRenderer) {

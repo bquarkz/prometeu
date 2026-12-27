@@ -1,4 +1,7 @@
 import { BehaviourUIDef, BehaviourUISlot } from @core:scene/ui;
+import { Arena, ArenaAssembly } from @core:scene/arena;
+import { GameObjectUI, UIRoot, UIAssembly, ui_slot_count, validate_ui, attach_ui, unlink_ui } from @core:scene/ui;
+
 declare struct LoadingUI(pub scene: LiveScene, pub inner: UIAssembly);
 implements UIAssembly for LoadingUI using loading {
     fn validate(record: BehaviourUIDef) -> bool {
@@ -16,8 +19,6 @@ implements UIAssembly for LoadingUI using loading {
     fn unlink(slot: int) { loading.inner.unlink(slot); }
 }
 declare host NativeLoadingFrame { [Host(module = "scene_arena", name = "loading_epoch", version = 1)] [Capability(name = "scene")] fn epoch() -> long; }
-import { Arena, ArenaAssembly } from @core:scene/arena;
-import { GameObjectUI, UIRoot, UIAssembly, ui_slot_count, validate_ui, attach_ui, unlink_ui } from @core:scene/ui;
 
 declare contract SceneBinder {
     fn assemblies(arenaCount: long, uiCount: long, uiSlots: long) -> (arena: ArenaAssembly, ui: UIAssembly);

@@ -94,26 +94,7 @@ declare host LowComposer {
     fn emit_hud_glyph(bank_id: int, glyph_id: int, palette_id: int, x: int, y: int) -> long;
 }
 
-fn emit_referenced_world_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
-    flip_x: bool, flip_y: bool, priority: int) -> int {
-    if tile.slot != palette.slot { return 3; }
-    return LowComposer.emit_world_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
-}
-
-fn emit_referenced_screen_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
-    flip_x: bool, flip_y: bool, priority: int) -> int {
-    if tile.slot != palette.slot { return 3; }
-    return LowComposer.emit_screen_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
-}
-
 declare global tilemapBinding: int = 0;
-
-fn record_tilemap_binding(status: int) -> int {
-    if status == 0 { tilemapBinding = 1; }
-    // A missing bank unbinds the compositor. An invalid argument preserves the binding.
-    if status == 1 { tilemapBinding = 0; }
-    return status;
-}
 
 [Doc(markdown = """
     Game-frame composition commands.
@@ -236,4 +217,23 @@ declare service Composer
     {
         return LowComposer.emit_screen_sprite(glyph_id, palette_id, x, y, layer, bank_id, flip_x, flip_y, priority) as int;
     }
+}
+
+fn emit_referenced_world_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+    flip_x: bool, flip_y: bool, priority: int) -> int {
+    if tile.slot != palette.slot { return 3; }
+    return LowComposer.emit_world_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
+}
+
+fn emit_referenced_screen_sprite(tile: TileRef, palette: PaletteRef, x: int, y: int, layer: int,
+    flip_x: bool, flip_y: bool, priority: int) -> int {
+    if tile.slot != palette.slot { return 3; }
+    return LowComposer.emit_screen_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
+}
+
+fn record_tilemap_binding(status: int) -> int {
+    if status == 0 { tilemapBinding = 1; }
+    // A missing bank unbinds the compositor. An invalid argument preserves the binding.
+    if status == 1 { tilemapBinding = 0; }
+    return status;
 }

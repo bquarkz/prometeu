@@ -2,6 +2,8 @@ import { GameObject, GameObjectDef, ArenaAssembly, BindingIssue, ObjectBehaviour
 import { GameObjectUI, BehaviourUIDef, BehaviourUISlot, UIAssembly } from @core:scene/ui;
 import { PlayLifecycle } from @sdk:play_lifecycle;
 
+declare const PLAY_ALREADY_STARTED: int = -1;
+
 declare struct EmptyBinder();
 implements SceneBinder for EmptyBinder using binder {
     fn assemblies(arenaCount: long, uiCount: long, uiSlots: long) -> (arena: ArenaAssembly, ui: UIAssembly) {
@@ -22,8 +24,6 @@ implements ArenaAssembly for EmptyBinder using binder {
     fn link(record: GameObjectDef, index: long) -> optional BindingIssue { return none; }
     fn unlink(index: long) {}
 }
-
-declare const PLAY_ALREADY_STARTED: int = -1;
 
 [Doc(markdown = """
     Coordinates live scenes during a play session.
