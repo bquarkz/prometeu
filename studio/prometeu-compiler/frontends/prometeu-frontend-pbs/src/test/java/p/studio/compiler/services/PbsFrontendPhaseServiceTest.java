@@ -1879,6 +1879,91 @@ class PbsFrontendPhaseServiceTest {
     }
 
     @Test
+    void shouldLowerSharedVec2IntrinsicMethods() throws IOException {
+        var root = tempDir.resolve("vec2-intrinsics");
+        var src = root.resolve("src");
+        var module = src.resolve("app");
+        Files.createDirectories(module);
+        var source = module.resolve("main.pbs");
+        var barrel = module.resolve("mod.barrel");
+        Files.writeString(
+                source,
+                """
+                import { Vec2 } from @core:math;
+                [Frame] fn frame() -> void {
+                    let a: Vec2 = new Vec2(3.0, 4.0);
+                    let b = new Vec2(1.0, 2.0);
+                    a = new Vec2(3.0, 4.0);
+                    let d = a.dot(b);
+                    let n = a.length();
+                }
+                """);
+        Files.writeString(barrel, "pub fn frame() -> void;");
+        var projects = new ProjectTable();
+        var files = new FileTable(1);
+        var project =
+                projects.register(
+                        ProjectDescriptor.builder()
+                                .rootPath(root)
+                                .name("app")
+                                .version("1.0.0")
+                                .sourceRoots(ReadOnlyList.wrap(List.of(src)))
+                                .build());
+        for (var path : List.of(source, barrel)) registerFile(project, root, path, files);
+        var diagnostics = DiagnosticSink.empty();
+        var ir =
+                new PbsFrontendPhaseService()
+                        .compile(
+                                new FrontendPhaseContext(
+                                        projects,
+                                        files,
+                                        new BuildStack(ReadOnlyList.wrap(List.of(project))),
+                                        1,
+                                        AppMode.Game),
+                                diagnostics,
+                                LogAggregator.empty(),
+                                BuildingIssueSink.empty());
+        assertFalse(
+                diagnostics.hasErrors(),
+                () ->
+                        diagnostics.stream()
+                                .map(d -> d.getCode() + ":" + d.getMessage())
+                                .toList()
+                                .toString());
+        var names =
+                ir.getExecutableFunctions().stream()
+                        .flatMap(fn -> fn.instructions().stream())
+                        .filter(ins ->
+                                ins.kind()
+                                        == IRBackendExecutableFunction.InstructionKind
+                                                .CALL_INTRINSIC)
+                        .map(ins -> ins.intrinsicCall().canonicalName())
+                        .toList();
+        assertTrue(names.contains("vec2.dot"), names.toString());
+        assertTrue(names.contains("vec2.length"), names.toString());
+        var calls =
+                ir.getExecutableFunctions().stream()
+                        .flatMap(fn -> fn.instructions().stream())
+                        .filter(ins ->
+                                ins.kind()
+                                        == IRBackendExecutableFunction.InstructionKind
+                                                .CALL_INTRINSIC)
+                        .toList();
+        assertTrue(
+                calls.stream()
+                        .anyMatch(ins ->
+                                ins.intrinsicCall().canonicalName().equals("vec2.dot")
+                                        && ins.expectedArgSlots() == 4
+                                        && ins.expectedRetSlots() == 1));
+        assertTrue(
+                calls.stream()
+                        .anyMatch(ins ->
+                                ins.intrinsicCall().canonicalName().equals("vec2.length")
+                                        && ins.expectedArgSlots() == 2
+                                        && ins.expectedRetSlots() == 1));
+    }
+
+    @Test
     void shouldLowerCoreColorConstructorsAndConstantsFromBootstrapStdlib() throws IOException {
         final var projectRoot = tempDir.resolve("project-bootstrap-core-color-rgba");
         final var sourceRoot = projectRoot.resolve("src");

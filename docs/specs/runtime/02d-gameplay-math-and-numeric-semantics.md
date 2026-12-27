@@ -159,6 +159,25 @@ x=y=0 fault NUMERIC_DOMAIN. Other axes are fixed:
 | atan2(y>0,+/-0) | +pi/2 |
 | atan2(y<0,+/-0) | -pi/2 |
 
+## Shared runtime implementation
+
+`prometeu-math` owns the deterministic scalar operations and the `Vec2` type
+used by runtime consumers. The VM adapts intrinsic arguments and results to this
+library and translates its numeric errors to the traps specified below. The
+bytecode representation of `vec2` remains two Float slots. Collision geometry
+provides direct geometry queries and operations, alongside `checked_*` variants
+that propagate numeric errors. Direct operations use ordinary floating-point
+fallbacks when a checked result is unavailable; they may produce non-finite
+values. Normalizing a zero or non-finite `Vec2` directly returns zero, while
+`checked_normalized()` reports the error.
+The Rust `Vec2.length()` convenience method returns a Float directly; its
+`checked_length()` counterpart implements this VM contract. The convenience
+method uses the same deterministic sequence for finite representable results,
+returns positive infinity on range overflow, and follows `f64::hypot` for
+non-finite inputs. Likewise, `Vec2.dot()` returns a Float directly and
+`checked_dot()` preserves the VM's validated sequence and intermediate overflow
+traps. On error, the direct method falls back to IEEE floating-point arithmetic.
+
 ## Vector sequences
 
 Validate every carrier and then every Float input before calculating.

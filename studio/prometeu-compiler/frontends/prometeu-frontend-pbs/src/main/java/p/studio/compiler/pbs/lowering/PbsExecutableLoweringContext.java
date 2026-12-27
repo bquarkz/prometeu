@@ -110,6 +110,10 @@ final class PbsExecutableLoweringContext {
         return metadataIndex.addressableByAddress();
     }
 
+    PbsExecutableMetadataIndex metadataIndex() {
+        return metadataIndex;
+    }
+
     Map<String, String> builtinCanonicalBySourceType() {
         return metadataIndex.builtinCanonicalBySourceType();
     }

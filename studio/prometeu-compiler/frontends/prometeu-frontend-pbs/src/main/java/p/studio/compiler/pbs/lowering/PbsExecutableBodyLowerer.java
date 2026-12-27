@@ -327,7 +327,7 @@ final class PbsExecutableBodyLowerer {
 
     private boolean lowerLetStatement(
             final PbsAst.LetStatement letStatement, final PbsExecutableLoweringContext context) {
-        final var localOwner =
+        final var inferredOwner =
                 callsiteEmitter.resolveExpressionOwnerForLowering(
                         letStatement.initializer(), context);
         final var tupleProjection = tupleProjectionOf(letStatement.initializer(), context);
@@ -358,6 +358,10 @@ final class PbsExecutableBodyLowerer {
                             letStatement.span().getEnd(),
                             "end",
                             context.debugScopeEnds.peek()));
+        final var localOwner =
+                inferredOwner.isBlank()
+                        ? resolveBuiltinOwnerCanonical(localType, context.metadataIndex())
+                        : inferredOwner;
         context.bindLocalOwner(letStatement.name(), localOwner);
         context.bindLocalTupleProjection(letStatement.name(), tupleProjection);
         emitStoreLocalSlots(localSlot, valueSlots, letStatement.span(), context);
@@ -406,7 +410,13 @@ final class PbsExecutableBodyLowerer {
                             target.rootName(), context.types().values.get(target.rootName())),
                     context);
             if (targetLocalSlot != null) {
-                context.bindLocalOwner(target.rootName(), localOwner);
+                context.bindLocalOwner(
+                        target.rootName(),
+                        localOwner.isBlank()
+                                ? resolveBuiltinOwnerCanonical(
+                                        context.localTypes.get(target.rootName()),
+                                        context.metadataIndex())
+                                : localOwner);
                 context.bindLocalTupleProjection(target.rootName(), tupleProjection);
                 emitStoreLocalSlots(targetLocalSlot, valueSlots, assignStatement.span(), context);
             } else {

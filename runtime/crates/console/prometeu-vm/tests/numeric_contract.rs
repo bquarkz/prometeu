@@ -197,6 +197,31 @@ fn vector_sequences_keep_stage_rounding_and_scaled_extremes() {
     );
 }
 #[test]
+fn vector_intrinsics_execute_through_vm_and_preserve_range_traps() {
+    let mut machine = vm(
+        "PUSH_F64 f64:0x4008000000000000\nPUSH_F64 f64:0x4010000000000000\nINTRINSIC 0x1001\nHALT",
+        Default::default(),
+    );
+    let report = run(&mut machine, 1000);
+    assert_eq!(report.reason, End::Halted);
+    assert_eq!(machine.operand_stack_top(1)[0], Value::Float(5.0));
+
+    let mut machine = vm(
+        "PUSH_F64 f64:0x7fefffffffffffff\nPUSH_F64 f64:0x7fefffffffffffff\nINTRINSIC 0x1001\nHALT",
+        Default::default(),
+    );
+    let report = run(&mut machine, 1000);
+    assert_eq!(trap(&report).code, RANGE);
+
+    let mut machine = vm(
+        "PUSH_F64 f64:0x7fefffffffffffff\nPUSH_F64 f64:0x7fefffffffffffff\nPUSH_F64 f64:0x4000000000000000\nPUSH_F64 f64:0xc000000000000000\nINTRINSIC 0x1000\nHALT",
+        Default::default(),
+    );
+    let report = run(&mut machine, 1000);
+    assert_eq!(trap(&report).code, RANGE);
+}
+
+#[test]
 fn math_attempts_charge_before_failure_and_positive_budget_overshoots() {
     for (bits, expected) in [(0x4010000000000000u64, None), (0xbff0000000000000, Some(DOMAIN))] {
         let mut v =

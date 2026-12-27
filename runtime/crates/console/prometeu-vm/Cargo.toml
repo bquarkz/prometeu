@@ -10,7 +10,7 @@ resource-diagnostics = []
 [dependencies]
 prometeu-bytecode = { path = "../prometeu-bytecode" }
 prometeu-hal = { path = "../prometeu-hal" }
-fpmath = { version = "=0.1.1", features = ["soft-float"] }
+prometeu-math = { path = "../prometeu-math" }
 
 [dev-dependencies]
 prometeu-test-support = { path = "../../dev/prometeu-test-support" }

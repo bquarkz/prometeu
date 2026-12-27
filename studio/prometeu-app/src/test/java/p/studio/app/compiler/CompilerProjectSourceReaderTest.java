@@ -17,6 +17,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.ProjectBundledSources;
@@ -216,14 +217,14 @@ class CompilerProjectSourceReaderTest {
         assertTrue(sdkSource.text().startsWith("import { Color } from @core:color;"));
         assertTrue(sdkBarrel.text().startsWith("mod host LowGfx;"));
         assertTrue(coreSource.text().contains("Represents a packed RGBA color."));
-        assertTrue(coreBarrel.text().startsWith("pub struct Color;"));
+        assertTrue(coreBarrel.text().lines().anyMatch("pub struct Color;"::equals));
         assertTrue(sdkMain.initial().isEmpty());
         assertTrue(sdkExports.initial().isEmpty());
         assertTrue(coreMain.initial().isEmpty());
         assertTrue(coreExports.initial().isEmpty());
         assertEquals(
                 4L,
-                List.of(sdkSource, sdkBarrel, coreSource, coreBarrel).stream()
+                Stream.of(sdkSource, sdkBarrel, coreSource, coreBarrel)
                         .map(Snapshot::id)
                         .distinct()
                         .count());

@@ -143,6 +143,21 @@ trees = [
 }
 
 #[test]
+fn shared_math_and_collision_sources_have_distinct_owners() {
+    success(repository_policy(
+        r#"
+for stem, expected in [("crates/console/prometeu-math/src/", "vm/core"), ("crates/console/prometeu-collision/src/", "collision")]:
+    files = sorted((root / stem).rglob("*.rs"))
+    assert files, stem
+    names = [path.relative_to(root).as_posix() for path in files]
+    names += [stem + "future.rs", stem + "future/nested.rs"]
+    for name in names:
+        assert auditor.owners(name, domains) == [expected], name
+"#,
+    ));
+}
+
+#[test]
 fn specialized_entry_files_and_all_descendants_have_the_expected_owner() {
     success(repository_policy(
         r#"
@@ -197,7 +212,7 @@ with tempfile.TemporaryDirectory(prefix="prometeu-domain-trees-") as directory:
     report_path.write_text(json.dumps({"data": [{"files": records}]}))
     before = auditor.audit(root, root / "files/config/runtime-edge-coverage-domains.json")
     result = auditor.audit(fixture, config_path, report_path)
-    assert len(result["domains"]) == 15
+    assert len(result["domains"]) == 16
     assert all(domain["gate_passed"] for domain in result["domains"].values())
     for stem, expected, residual in trees:
         domain = result["domains"][expected]

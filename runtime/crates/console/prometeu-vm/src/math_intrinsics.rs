@@ -2,7 +2,7 @@
 use crate::IntrinsicResults;
 use crate::builtins::{AbiType, BuiltinScalarType, IntrinsicExecutionError as E, IntrinsicMeta};
 use crate::numeric::{self, NumericError};
-use prometeu_bytecode::{TRAP_NUMERIC_DOMAIN, TRAP_NUMERIC_RANGE, Value};
+use prometeu_bytecode::Value;
 const I32: AbiType = AbiType::Scalar(BuiltinScalarType::Int32);
 const I64: AbiType = AbiType::Scalar(BuiltinScalarType::Int64);
 const FLOAT: AbiType = AbiType::Scalar(BuiltinScalarType::Float);
@@ -89,19 +89,15 @@ fn integer(args: &[Value], offset: u32, narrow: bool) -> Result<Value, E> {
         };
     }
     let result = match offset {
-        0 => a[0].min(a[1]),
-        1 => a[0].max(a[1]),
-        2 => {
-            if a[1] > a[2] {
-                return Err(NumericError::new(TRAP_NUMERIC_DOMAIN).into());
-            }
-            a[0].clamp(a[1], a[2])
-        }
+        0 => prometeu_math::numeric::min_i64(a[0], a[1]),
+        1 => prometeu_math::numeric::max_i64(a[0], a[1]),
+        2 => prometeu_math::numeric::clamp_i64(a[0], a[1], a[2]).map_err(NumericError::from)?,
         3 => {
-            if (narrow && a[0] == i64::from(i32::MIN)) || a[0] == i64::MIN {
-                return Err(NumericError::new(TRAP_NUMERIC_RANGE).into());
+            if narrow {
+                i64::from(prometeu_math::numeric::abs_i32(a[0] as i32).map_err(NumericError::from)?)
+            } else {
+                prometeu_math::numeric::abs_i64(a[0]).map_err(NumericError::from)?
             }
-            a[0].abs()
         }
         _ => unreachable!("private integer operation"),
     };
@@ -124,10 +120,10 @@ fn execute<const ID: u32>(args: &[Value], out: &mut IntrinsicResults) -> Result<
     }
     let x = floats[0];
     let value = match ID {
-        0x3008 => Value::Float(numeric::min(x, floats[1])),
-        0x3009 => Value::Float(numeric::max(x, floats[1])),
+        0x3008 => Value::Float(numeric::min(x, floats[1])?),
+        0x3009 => Value::Float(numeric::max(x, floats[1])?),
         0x300a => Value::Float(numeric::clamp(x, floats[1], floats[2])?),
-        0x300b => Value::Float(numeric::abs(x)),
+        0x300b => Value::Float(numeric::abs(x)?),
         0x300c => Value::Float(numeric::floor(x)?),
         0x300d => Value::Float(numeric::ceil(x)?),
         0x300e => Value::Float(numeric::trunc(x)?),
@@ -142,7 +138,7 @@ fn execute<const ID: u32>(args: &[Value], out: &mut IntrinsicResults) -> Result<
         }
         0x3015 => {
             let Value::Int64(v) = args[0] else { unreachable!() };
-            Value::Int32(i32::try_from(v).map_err(|_| NumericError::new(TRAP_NUMERIC_RANGE))?)
+            Value::Int32(prometeu_math::numeric::i64_to_i32(v).map_err(NumericError::from)?)
         }
         0x3016 => {
             let Value::Int32(v) = args[0] else { unreachable!() };
@@ -152,7 +148,7 @@ fn execute<const ID: u32>(args: &[Value], out: &mut IntrinsicResults) -> Result<
             let Value::Int64(v) = args[0] else { unreachable!() };
             Value::Float(numeric::from_i64(v))
         }
-        0x3018 => Value::Int32(numeric::to_i64(x, 32)? as i32),
+        0x3018 => Value::Int32(numeric::to_i32(x)?),
         0x3019 => Value::Int64(numeric::to_i64(x, 64)?),
         _ => unreachable!("static scalar identity"),
     };

@@ -52,15 +52,18 @@ final class PbsExecutableMetadataIndexFactory {
                 new HashMap<
                         PbsIntrinsicOwnerMethodKey, List<IRReservedMetadata.IntrinsicSurface>>();
         final var intrinsicReturnOwnerByCanonical = new HashMap<PbsIntrinsicCanonicalKey, String>();
+        final var runtimeTypes =
+                new PbsRuntimeTypes(ast, supplementalTopDecls, builtinCanonicalBySourceType);
         indexIntrinsicMetadata(
                 reservedMetadata,
+                runtimeTypes,
                 builtinCanonicalBySourceType,
                 builtinSignatureByOwnerAndMethod,
                 intrinsicByOwnerAndMethod,
                 intrinsicReturnOwnerByCanonical,
                 diagnostics);
         return new PbsExecutableMetadataIndex(
-                new PbsRuntimeTypes(ast, supplementalTopDecls, builtinCanonicalBySourceType),
+                runtimeTypes,
                 hostByMethodName,
                 builtinCanonicalBySourceType,
                 builtinConstOwnerByNameId,
@@ -207,6 +210,7 @@ final class PbsExecutableMetadataIndexFactory {
 
     private void indexIntrinsicMetadata(
             final IRReservedMetadata reservedMetadata,
+            final PbsRuntimeTypes runtimeTypes,
             final Map<String, String> builtinCanonicalBySourceType,
             final Map<PbsIntrinsicOwnerMethodKey, PbsAst.FunctionSignature>
                     builtinSignatureByOwnerAndMethod,
@@ -217,17 +221,29 @@ final class PbsExecutableMetadataIndexFactory {
         for (final var builtinType : reservedMetadata.builtinTypeSurfaces()) {
             final var ownerCanonical = builtinType.canonicalTypeName();
             for (final var intrinsicSurface : builtinType.intrinsics()) {
+                final var signature =
+                        builtinSignatureByOwnerAndMethod.get(
+                                new PbsIntrinsicOwnerMethodKey(
+                                        ownerCanonical, intrinsicSurface.sourceMethodName()));
+                final var indexedSurface =
+                        signature == null
+                                ? intrinsicSurface
+                                : new IRReservedMetadata.IntrinsicSurface(
+                                        intrinsicSurface.sourceMethodName(),
+                                        intrinsicSurface.canonicalName(),
+                                        intrinsicSurface.canonicalVersion(),
+                                        signature.parameters().stream()
+                                                .mapToInt(p -> runtimeTypes.slots(p.typeRef()))
+                                                .sum(),
+                                        runtimeTypes.returnSlots(
+                                                signature.returnKind(), signature.returnType()),
+                                        intrinsicSurface.span());
                 intrinsicByOwnerAndMethod
                         .computeIfAbsent(
                                 new PbsIntrinsicOwnerMethodKey(
                                         ownerCanonical, intrinsicSurface.sourceMethodName()),
                                 ignored -> new ArrayList<>())
-                        .add(intrinsicSurface);
-
-                final var signature =
-                        builtinSignatureByOwnerAndMethod.get(
-                                new PbsIntrinsicOwnerMethodKey(
-                                        ownerCanonical, intrinsicSurface.sourceMethodName()));
+                        .add(indexedSurface);
                 if (signature == null) {
                     continue;
                 }

@@ -1,6 +1,9 @@
 use super::Polygon;
 use crate::geometry::{Aabb, Convex, Geometry};
-use prometeu_math::Vec2;
+use prometeu_math::{
+    Vec2,
+    numeric::{self, Result},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Triangle {
@@ -8,19 +11,18 @@ pub struct Triangle {
 }
 
 impl Triangle {
-    pub fn new(a: Vec2, b: Vec2, c: Vec2) -> Self {
+    pub fn new(a: Vec2, b: Vec2, c: Vec2) -> Result<Self> {
         let vertices = [a, b, c];
 
-        for vertex in &vertices {
-            assert!(vertex.x.is_finite());
-            assert!(vertex.y.is_finite());
+        numeric::check_inputs(&[a.x, a.y, b.x, b.y, c.x, c.y])?;
+
+        let cross = b.checked_sub(a)?.checked_cross(c.checked_sub(a)?)?;
+
+        if cross <= 0.0 {
+            return Err(numeric::NumericError::new(numeric::NumericErrorKind::Domain));
         }
 
-        let cross = (b - a).cross(c - a);
-
-        assert!(cross.is_finite() && cross > 0.0, "Triangle must be non-degenerate and clockwise");
-
-        Self { vertices }
+        Ok(Self { vertices })
     }
 
     pub fn a(&self) -> Vec2 {
@@ -41,14 +43,21 @@ impl Polygon for Triangle {
         &self.vertices
     }
 
-    fn signed_area(&self) -> f64 {
-        (self.b() - self.a()).cross(self.c() - self.a()) * 0.5
+    fn checked_signed_area(&self) -> Result<f64> {
+        numeric::mul(
+            self.b().checked_sub(self.a())?.checked_cross(self.c().checked_sub(self.a())?)?,
+            0.5,
+        )
     }
 
-    fn centroid(&self) -> Vec2 {
+    fn checked_centroid(&self) -> Result<Vec2> {
         let origin = self.a();
-
-        origin + ((self.b() - origin) + (self.c() - origin)) / 3.0
+        origin.checked_add(
+            self.b()
+                .checked_sub(origin)?
+                .checked_add(self.c().checked_sub(origin)?)?
+                .checked_div(3.0)?,
+        )
     }
 }
 
@@ -56,9 +65,23 @@ impl Geometry for Triangle {
     fn bounds(&self) -> Aabb {
         self.vertex_bounds()
     }
-
     fn translated(&self, delta: Vec2) -> Self {
-        Self::new(self.a() + delta, self.b() + delta, self.c() + delta)
+        Self { vertices: self.vertices.map(|v| v + delta) }
+    }
+
+    fn checked_bounds(&self) -> Result<Aabb> {
+        for vertex in self.vertices() {
+            numeric::check_inputs(&[vertex.x, vertex.y])?;
+        }
+        Ok(self.vertex_bounds())
+    }
+
+    fn checked_translated(&self, delta: Vec2) -> Result<Self> {
+        Self::new(
+            self.a().checked_add(delta)?,
+            self.b().checked_add(delta)?,
+            self.c().checked_add(delta)?,
+        )
     }
 }
 
@@ -81,11 +104,21 @@ mod tests {
     }
 
     fn triangle() -> Triangle {
-        Triangle::new(Vec2::new(0.0, 0.0), Vec2::new(12.0, 0.0), Vec2::new(0.0, 6.0))
+        Triangle::new(Vec2::new(0.0, 0.0), Vec2::new(12.0, 0.0), Vec2::new(0.0, 6.0)).unwrap()
     }
 
     fn ramp() -> Triangle {
-        Triangle::new(Vec2::new(0.0, 10.0), Vec2::new(20.0, 0.0), Vec2::new(20.0, 10.0))
+        Triangle::new(Vec2::new(0.0, 10.0), Vec2::new(20.0, 0.0), Vec2::new(20.0, 10.0)).unwrap()
+    }
+
+    #[test]
+    fn direct_polygon_queries_and_checked_extremes() {
+        let triangle = triangle();
+        assert_eq!(triangle.area(), 36.0);
+        assert!(triangle.contains(triangle.centroid()));
+        assert_eq!(triangle.normals().count(), 3);
+        let moved = triangle.translated(Vec2::new(f64::MAX, 0.0));
+        assert!(moved.checked_translated(Vec2::new(f64::MAX, 0.0)).is_err());
     }
 
     #[test]
@@ -121,18 +154,18 @@ mod tests {
     #[test]
     fn outward_normals() {
         let triangle = triangle();
-        let centroid = triangle.centroid();
+        let centroid = triangle.checked_centroid().unwrap();
 
         for edge in triangle.edges() {
-            let relative = centroid - edge.start();
+            let relative = centroid.checked_sub(edge.start()).unwrap();
 
-            assert!(edge.normal().dot(relative) < 0.0);
+            assert!(edge.checked_normal().unwrap().dot(relative) < 0.0);
         }
     }
 
     #[test]
     fn normals_are_unit_vectors() {
-        for normal in triangle().normals() {
+        for normal in triangle().checked_normals().map(Result::unwrap) {
             assert_scalar_eq(normal.length(), 1.0);
         }
     }
@@ -140,31 +173,34 @@ mod tests {
     #[test]
     fn normals_are_perpendicular_to_edges() {
         for edge in triangle().edges() {
-            assert_scalar_eq(edge.normal().dot(edge.tangent()), 0.0);
+            assert_scalar_eq(
+                edge.checked_normal().unwrap().dot(edge.checked_tangent().unwrap()),
+                0.0,
+            );
         }
     }
 
     #[test]
     fn area() {
-        assert_scalar_eq(triangle().area(), 36.0);
-        assert_scalar_eq(ramp().area(), 100.0);
+        assert_scalar_eq(triangle().checked_area().unwrap(), 36.0);
+        assert_scalar_eq(ramp().checked_area().unwrap(), 100.0);
     }
 
     #[test]
     fn signed_area_is_positive() {
-        assert!(triangle().signed_area() > 0.0);
-        assert!(ramp().signed_area() > 0.0);
+        assert!(triangle().checked_signed_area().unwrap() > 0.0);
+        assert!(ramp().checked_signed_area().unwrap() > 0.0);
     }
 
     #[test]
     fn centroid() {
-        assert_vec2_eq(triangle().centroid(), Vec2::new(4.0, 2.0));
+        assert_vec2_eq(triangle().checked_centroid().unwrap(), Vec2::new(4.0, 2.0));
     }
 
     #[test]
     fn centroid_is_inside_triangle() {
         for triangle in [triangle(), ramp()] {
-            assert!(triangle.contains(triangle.centroid()));
+            assert!(triangle.checked_contains(triangle.checked_centroid().unwrap()).unwrap());
         }
     }
 
@@ -172,8 +208,8 @@ mod tests {
     fn contains_interior() {
         let triangle = triangle();
 
-        assert!(triangle.contains(Vec2::new(2.0, 2.0)));
-        assert!(triangle.contains(Vec2::new(1.0, 1.0)));
+        assert!(triangle.checked_contains(Vec2::new(2.0, 2.0)).unwrap());
+        assert!(triangle.checked_contains(Vec2::new(1.0, 1.0)).unwrap());
     }
 
     #[test]
@@ -181,7 +217,7 @@ mod tests {
         let triangle = triangle();
 
         for vertex in triangle.vertices() {
-            assert!(triangle.contains(*vertex));
+            assert!(triangle.checked_contains(*vertex).unwrap());
         }
     }
 
@@ -190,7 +226,7 @@ mod tests {
         let triangle = triangle();
 
         for edge in triangle.edges() {
-            assert!(triangle.contains(edge.point_at(0.5)));
+            assert!(triangle.checked_contains(edge.checked_point_at(0.5).unwrap()).unwrap());
         }
     }
 
@@ -206,13 +242,13 @@ mod tests {
         ];
 
         for point in points {
-            assert!(!triangle.contains(point));
+            assert!(!triangle.checked_contains(point).unwrap());
         }
     }
 
     #[test]
     fn bounds() {
-        let bounds = triangle().bounds();
+        let bounds = triangle().checked_bounds().unwrap();
 
         assert_eq!(bounds.min(), Vec2::ZERO);
         assert_eq!(bounds.max(), Vec2::new(12.0, 6.0));
@@ -223,18 +259,21 @@ mod tests {
         let triangle = triangle();
         let point = Vec2::new(10.0, 5.0);
 
-        assert!(triangle.bounds().contains(point));
-        assert!(!triangle.contains(point));
+        assert!(triangle.checked_bounds().unwrap().contains(point));
+        assert!(!triangle.checked_contains(point).unwrap());
     }
 
     #[test]
     fn translation() {
         let triangle = triangle();
         let delta = Vec2::new(-10.0, 20.0);
-        let translated = triangle.translated(delta);
+        let translated = triangle.checked_translated(delta).unwrap();
 
         for index in 0..triangle.vertex_count() {
-            assert_eq!(translated.vertex(index), triangle.vertex(index) + delta,);
+            assert_eq!(
+                translated.vertex(index),
+                triangle.vertex(index).checked_add(delta).unwrap(),
+            );
         }
     }
 
@@ -242,16 +281,25 @@ mod tests {
     fn translation_preserves_geometry() {
         let triangle = triangle();
         let delta = Vec2::new(-10.0, 20.0);
-        let translated = triangle.translated(delta);
+        let translated = triangle.checked_translated(delta).unwrap();
 
-        assert_scalar_eq(translated.area(), triangle.area());
+        assert_scalar_eq(translated.checked_area().unwrap(), triangle.checked_area().unwrap());
 
-        assert_vec2_eq(translated.centroid(), triangle.centroid() + delta);
+        assert_vec2_eq(
+            translated.checked_centroid().unwrap(),
+            triangle.checked_centroid().unwrap().checked_add(delta).unwrap(),
+        );
 
-        assert_eq!(translated.bounds(), triangle.bounds().translated(delta),);
+        assert_eq!(
+            translated.checked_bounds().unwrap(),
+            triangle.checked_bounds().unwrap().checked_translated(delta).unwrap(),
+        );
 
         for index in 0..triangle.edge_count() {
-            assert_vec2_eq(translated.normal(index), triangle.normal(index));
+            assert_vec2_eq(
+                translated.checked_normal(index).unwrap(),
+                triangle.checked_normal(index).unwrap(),
+            );
         }
     }
 
@@ -259,71 +307,83 @@ mod tests {
     fn zero_translation_preserves_triangle() {
         let triangle = triangle();
 
-        assert_eq!(triangle.translated(Vec2::ZERO), triangle,);
+        assert_eq!(triangle.checked_translated(Vec2::ZERO).unwrap(), triangle,);
     }
 
     #[test]
     fn large_translation_preserves_area() {
         let triangle = triangle();
 
-        let translated = triangle.translated(Vec2::new(1e9, -1e9));
+        let translated = triangle.checked_translated(Vec2::new(1e9, -1e9)).unwrap();
 
-        assert_scalar_eq(translated.area(), triangle.area());
+        assert_scalar_eq(translated.checked_area().unwrap(), triangle.checked_area().unwrap());
     }
 
     #[test]
     fn swept_bounds() {
-        let bounds = triangle().swept_bounds(Vec2::new(10.0, -5.0));
+        let bounds = triangle().checked_swept_bounds(Vec2::new(10.0, -5.0)).unwrap();
 
         assert_eq!(bounds.min(), Vec2::new(0.0, -5.0));
         assert_eq!(bounds.max(), Vec2::new(22.0, 6.0));
     }
 
     #[test]
-    #[should_panic(expected = "Triangle must be non-degenerate")]
     fn rejects_collinear_vertices() {
-        Triangle::new(Vec2::ZERO, Vec2::new(5.0, 5.0), Vec2::new(10.0, 10.0));
+        assert_eq!(
+            Triangle::new(Vec2::ZERO, Vec2::new(5.0, 5.0), Vec2::new(10.0, 10.0)).unwrap_err().kind,
+            numeric::NumericErrorKind::Domain
+        );
     }
 
     #[test]
-    #[should_panic(expected = "Triangle must be non-degenerate")]
     fn rejects_duplicate_vertices() {
-        Triangle::new(Vec2::ZERO, Vec2::ZERO, Vec2::new(10.0, 10.0));
+        assert_eq!(
+            Triangle::new(Vec2::ZERO, Vec2::ZERO, Vec2::new(10.0, 10.0)).unwrap_err().kind,
+            numeric::NumericErrorKind::Domain
+        );
     }
 
     #[test]
-    #[should_panic(expected = "Triangle must be non-degenerate")]
     fn rejects_counterclockwise_winding() {
-        Triangle::new(Vec2::ZERO, Vec2::new(0.0, 6.0), Vec2::new(12.0, 0.0));
+        assert_eq!(
+            Triangle::new(Vec2::ZERO, Vec2::new(0.0, 6.0), Vec2::new(12.0, 0.0)).unwrap_err().kind,
+            numeric::NumericErrorKind::Domain
+        );
     }
 
     #[test]
     #[should_panic]
     fn rejects_nan_coordinates() {
-        Triangle::new(Vec2::ZERO, Vec2::new(f64::NAN, 0.0), Vec2::new(0.0, 6.0));
+        Triangle::new(Vec2::ZERO, Vec2::new(f64::NAN, 0.0), Vec2::new(0.0, 6.0)).unwrap();
     }
 
     #[test]
     #[should_panic]
     fn rejects_infinite_coordinates() {
-        Triangle::new(Vec2::ZERO, Vec2::new(f64::INFINITY, 0.0), Vec2::new(0.0, 6.0));
+        Triangle::new(Vec2::ZERO, Vec2::new(f64::INFINITY, 0.0), Vec2::new(0.0, 6.0)).unwrap();
     }
 
     #[test]
     fn equivalent_to_convex_polygon() {
         for triangle in [triangle(), ramp()] {
-            let polygon = ConvexPolygon::new(triangle.vertices());
+            let polygon = ConvexPolygon::new(triangle.vertices()).unwrap();
 
-            assert_eq!(triangle.bounds(), polygon.bounds());
+            assert_eq!(triangle.checked_bounds().unwrap(), polygon.checked_bounds().unwrap());
 
-            assert_scalar_eq(triangle.area(), polygon.area());
+            assert_scalar_eq(triangle.checked_area().unwrap(), polygon.checked_area().unwrap());
 
-            assert_vec2_eq(triangle.centroid(), polygon.centroid());
+            assert_vec2_eq(
+                triangle.checked_centroid().unwrap(),
+                polygon.checked_centroid().unwrap(),
+            );
 
             for index in 0..triangle.edge_count() {
                 assert_eq!(triangle.edge(index), polygon.edge(index),);
 
-                assert_vec2_eq(triangle.normal(index), polygon.normal(index));
+                assert_vec2_eq(
+                    triangle.checked_normal(index).unwrap(),
+                    polygon.checked_normal(index).unwrap(),
+                );
             }
 
             for x in -5..=25 {
@@ -331,8 +391,8 @@ mod tests {
                     let point = Vec2::new(f64::from(x), f64::from(y));
 
                     assert_eq!(
-                        triangle.contains(point),
-                        polygon.contains(point),
+                        triangle.checked_contains(point).unwrap(),
+                        polygon.checked_contains(point).unwrap(),
                         "Mismatch at {point:?}",
                     );
                 }

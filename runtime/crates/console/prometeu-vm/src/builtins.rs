@@ -1135,7 +1135,11 @@ fn vec2_dot(
     let ay = expect_float_arg(args, 1)?;
     let bx = expect_float_arg(args, 2)?;
     let by = expect_float_arg(args, 3)?;
-    Ok(vec![Value::Float(crate::numeric::dot([ax, ay, bx, by])?)])
+    Ok(vec![Value::Float(
+        prometeu_math::Vec2::new(ax, ay)
+            .checked_dot(prometeu_math::Vec2::new(bx, by))
+            .map_err(crate::numeric::NumericError::from)?,
+    )])
 }
 
 fn vec2_length(
@@ -1148,7 +1152,11 @@ fn vec2_length(
     lookup_intrinsic_by_id(0x1001).unwrap().validate_argument_values(args)?;
     let x = expect_float_arg(args, 0)?;
     let y = expect_float_arg(args, 1)?;
-    Ok(vec![Value::Float(crate::numeric::length(x, y)?)])
+    Ok(vec![Value::Float(
+        prometeu_math::Vec2::new(x, y)
+            .checked_length()
+            .map_err(crate::numeric::NumericError::from)?,
+    )])
 }
 
 fn color_value(color: Color) -> Vec<Value> {

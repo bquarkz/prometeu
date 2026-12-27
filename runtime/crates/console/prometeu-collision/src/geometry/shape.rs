@@ -1,5 +1,5 @@
 use super::{Aabb, Circle, ConvexPolygon, Geometry, HCapsule, Segment, Triangle, VCapsule};
-use prometeu_math::Vec2;
+use prometeu_math::{Vec2, numeric::Result};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -15,26 +15,52 @@ pub enum Shape {
 impl Geometry for Shape {
     fn bounds(&self) -> Aabb {
         match self {
-            Self::Aabb(shape) => *shape,
-            Self::VCapsule(shape) => shape.bounds(),
-            Self::HCapsule(shape) => shape.bounds(),
-            Self::Circle(shape) => shape.bounds(),
-            Self::Segment(shape) => shape.bounds(),
-            Self::Triangle(shape) => shape.bounds(),
-            Self::ConvexPolygon(shape) => shape.bounds(),
+            Self::Aabb(s) => *s,
+            Self::VCapsule(s) => s.bounds(),
+            Self::HCapsule(s) => s.bounds(),
+            Self::Circle(s) => s.bounds(),
+            Self::Segment(s) => s.bounds(),
+            Self::Triangle(s) => s.bounds(),
+            Self::ConvexPolygon(s) => s.bounds(),
+        }
+    }
+    fn translated(&self, delta: Vec2) -> Self {
+        match self {
+            Self::Aabb(s) => Self::Aabb(s.translated(delta)),
+            Self::VCapsule(s) => Self::VCapsule(s.translated(delta)),
+            Self::HCapsule(s) => Self::HCapsule(s.translated(delta)),
+            Self::Circle(s) => Self::Circle(s.translated(delta)),
+            Self::Segment(s) => Self::Segment(s.translated(delta)),
+            Self::Triangle(s) => Self::Triangle(s.translated(delta)),
+            Self::ConvexPolygon(s) => Self::ConvexPolygon(s.translated(delta)),
         }
     }
 
-    fn translated(&self, delta: Vec2) -> Self {
+    fn checked_bounds(&self) -> Result<Aabb> {
         match self {
-            Self::Aabb(shape) => Self::Aabb(shape.translated(delta)),
-            Self::VCapsule(shape) => Self::VCapsule(shape.translated(delta)),
-            Self::HCapsule(shape) => Self::HCapsule(shape.translated(delta)),
-            Self::Circle(shape) => Self::Circle(shape.translated(delta)),
-            Self::Segment(shape) => Self::Segment(shape.translated(delta)),
-            Self::Triangle(shape) => Self::Triangle(shape.translated(delta)),
-            Self::ConvexPolygon(shape) => Self::ConvexPolygon(shape.translated(delta)),
+            Self::Aabb(shape) => {
+                shape.validate()?;
+                Ok(*shape)
+            }
+            Self::VCapsule(shape) => shape.checked_bounds(),
+            Self::HCapsule(shape) => shape.checked_bounds(),
+            Self::Circle(shape) => shape.checked_bounds(),
+            Self::Segment(shape) => shape.checked_bounds(),
+            Self::Triangle(shape) => shape.checked_bounds(),
+            Self::ConvexPolygon(shape) => shape.checked_bounds(),
         }
+    }
+
+    fn checked_translated(&self, delta: Vec2) -> Result<Self> {
+        Ok(match self {
+            Self::Aabb(shape) => Self::Aabb(shape.checked_translated(delta)?),
+            Self::VCapsule(shape) => Self::VCapsule(shape.checked_translated(delta)?),
+            Self::HCapsule(shape) => Self::HCapsule(shape.checked_translated(delta)?),
+            Self::Circle(shape) => Self::Circle(shape.checked_translated(delta)?),
+            Self::Segment(shape) => Self::Segment(shape.checked_translated(delta)?),
+            Self::Triangle(shape) => Self::Triangle(shape.checked_translated(delta)?),
+            Self::ConvexPolygon(shape) => Self::ConvexPolygon(shape.checked_translated(delta)?),
+        })
     }
 }
 
@@ -105,7 +131,7 @@ mod tests {
     }
 
     fn triangle() -> Triangle {
-        Triangle::new(Vec2::new(-10.0, 10.0), Vec2::new(20.0, -5.0), Vec2::new(20.0, 10.0))
+        Triangle::new(Vec2::new(-10.0, 10.0), Vec2::new(20.0, -5.0), Vec2::new(20.0, 10.0)).unwrap()
     }
 
     fn convex_polygon() -> ConvexPolygon {
@@ -116,6 +142,7 @@ mod tests {
             Vec2::new(5.0, 20.0),
             Vec2::new(-5.0, 10.0),
         ])
+        .unwrap()
     }
 
     fn shapes() -> [Shape; 7] {
@@ -135,6 +162,28 @@ mod tests {
         G: Into<Shape>,
     {
         assert_eq!(geometry.into(), expected);
+    }
+
+    #[test]
+    fn direct_and_checked_geometry_agree_on_finite_inputs() {
+        let delta = Vec2::new(4.0, -2.0);
+        for shape in shapes() {
+            assert_eq!(shape.bounds(), shape.checked_bounds().unwrap());
+            assert_eq!(shape.translated(delta), shape.checked_translated(delta).unwrap());
+            assert_eq!(shape.swept_bounds(delta), shape.checked_swept_bounds(delta).unwrap());
+        }
+    }
+
+    #[test]
+    fn checked_bounds_reject_nonfinite_direct_aabb() {
+        let bounds = Aabb::from_position_size(Vec2::new(f64::MAX, 0.0), Vec2::new(f64::MAX, 0.0));
+        let shape = Shape::Aabb(bounds);
+        assert_eq!(
+            shape.checked_bounds().unwrap_err().kind,
+            prometeu_math::numeric::NumericErrorKind::NonFinite
+        );
+        assert!(shape.checked_swept_bounds(Vec2::ZERO).is_err());
+        assert_eq!(Shape::Aabb(aabb()).checked_bounds(), Ok(aabb()));
     }
 
     #[test]
@@ -172,7 +221,7 @@ mod tests {
         assert_eq!(shapes.len(), expected.len());
 
         for (shape, expected) in shapes.into_iter().zip(expected) {
-            assert_eq!(shape.bounds(), expected, "Invalid bounds for {shape:?}",);
+            assert_eq!(shape.checked_bounds().unwrap(), expected, "Invalid bounds for {shape:?}",);
         }
     }
 
@@ -181,7 +230,7 @@ mod tests {
         let delta = Vec2::new(5.0, -10.0);
 
         for shape in shapes() {
-            let translated = shape.translated(delta);
+            let translated = shape.checked_translated(delta).unwrap();
 
             assert_eq!(
                 std::mem::discriminant(&shape),
@@ -197,16 +246,20 @@ mod tests {
 
         for shape in shapes() {
             let expected: Shape = match shape {
-                Shape::Aabb(value) => value.translated(delta).into(),
-                Shape::VCapsule(value) => value.translated(delta).into(),
-                Shape::HCapsule(value) => value.translated(delta).into(),
-                Shape::Circle(value) => value.translated(delta).into(),
-                Shape::Segment(value) => value.translated(delta).into(),
-                Shape::Triangle(value) => value.translated(delta).into(),
-                Shape::ConvexPolygon(value) => value.translated(delta).into(),
+                Shape::Aabb(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::VCapsule(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::HCapsule(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::Circle(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::Segment(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::Triangle(value) => value.checked_translated(delta).unwrap().into(),
+                Shape::ConvexPolygon(value) => value.checked_translated(delta).unwrap().into(),
             };
 
-            assert_eq!(shape.translated(delta), expected, "Invalid translation for {shape:?}",);
+            assert_eq!(
+                shape.checked_translated(delta).unwrap(),
+                expected,
+                "Invalid translation for {shape:?}",
+            );
         }
     }
 
@@ -223,8 +276,8 @@ mod tests {
         for shape in shapes() {
             for delta in deltas {
                 assert_eq!(
-                    shape.translated(delta).bounds(),
-                    shape.bounds().translated(delta),
+                    shape.checked_translated(delta).unwrap().checked_bounds().unwrap(),
+                    shape.checked_bounds().unwrap().checked_translated(delta).unwrap(),
                     "Shape: {shape:?}, delta: {delta:?}",
                 );
             }
@@ -237,8 +290,14 @@ mod tests {
 
         for shape in shapes() {
             assert_eq!(
-                shape.translated(delta).bounds().size(),
-                shape.bounds().size(),
+                shape
+                    .checked_translated(delta)
+                    .unwrap()
+                    .checked_bounds()
+                    .unwrap()
+                    .checked_size()
+                    .unwrap(),
+                shape.checked_bounds().unwrap().checked_size().unwrap(),
                 "Translation changed size: {shape:?}",
             );
         }
@@ -247,17 +306,20 @@ mod tests {
     #[test]
     fn zero_translation_preserves_shape() {
         for shape in shapes() {
-            assert_eq!(shape.translated(Vec2::ZERO), shape,);
+            assert_eq!(shape.checked_translated(Vec2::ZERO).unwrap(), shape,);
         }
     }
 
     #[test]
     fn translation_is_reversible() {
         let delta = Vec2::new(20.0, -10.0);
-        let inverse = delta * -1.0;
+        let inverse = delta.checked_scale(-1.0).unwrap();
 
         for shape in shapes() {
-            assert_eq!(shape.translated(delta).translated(inverse), shape,);
+            assert_eq!(
+                shape.checked_translated(delta).unwrap().checked_translated(inverse).unwrap(),
+                shape,
+            );
         }
     }
 
@@ -268,8 +330,8 @@ mod tests {
 
         for shape in shapes() {
             assert_eq!(
-                shape.translated(first).translated(second),
-                shape.translated(first + second),
+                shape.checked_translated(first).unwrap().checked_translated(second).unwrap(),
+                shape.checked_translated(first.checked_add(second).unwrap()).unwrap(),
             );
         }
     }
@@ -288,10 +350,13 @@ mod tests {
 
         for shape in shapes() {
             for delta in deltas {
-                let expected = shape.bounds().union(&shape.translated(delta).bounds());
+                let expected = shape
+                    .checked_bounds()
+                    .unwrap()
+                    .union(&shape.checked_translated(delta).unwrap().checked_bounds().unwrap());
 
                 assert_eq!(
-                    shape.swept_bounds(delta),
+                    shape.checked_swept_bounds(delta).unwrap(),
                     expected,
                     "Shape: {shape:?}, delta: {delta:?}",
                 );
@@ -304,11 +369,15 @@ mod tests {
         let delta = Vec2::new(20.0, -15.0);
 
         for shape in shapes() {
-            let swept = shape.swept_bounds(delta);
+            let swept = shape.checked_swept_bounds(delta).unwrap();
 
             for step in 0..=20 {
                 let t = f64::from(step) / 20.0;
-                let current = shape.translated(delta * t).bounds();
+                let current = shape
+                    .checked_translated(delta.checked_scale(t).unwrap())
+                    .unwrap()
+                    .checked_bounds()
+                    .unwrap();
 
                 assert!(swept.contains(current.min()), "Missing min: {shape:?}, t: {t}",);
 
@@ -320,7 +389,10 @@ mod tests {
     #[test]
     fn zero_motion_preserves_bounds() {
         for shape in shapes() {
-            assert_eq!(shape.swept_bounds(Vec2::ZERO), shape.bounds(),);
+            assert_eq!(
+                shape.checked_swept_bounds(Vec2::ZERO).unwrap(),
+                shape.checked_bounds().unwrap(),
+            );
         }
     }
 
@@ -330,7 +402,7 @@ mod tests {
 
         for shape in shapes() {
             let original = shape;
-            let translated = shape.translated(delta);
+            let translated = shape.checked_translated(delta).unwrap();
 
             assert_eq!(shape, original);
             assert_ne!(translated, original);

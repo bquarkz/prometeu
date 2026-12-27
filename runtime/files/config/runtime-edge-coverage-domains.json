@@ -65,7 +65,14 @@
     "vm/core": {
       "baseline_percent": 84.29,
       "paths": [
-        "crates/console/prometeu-vm/src/"
+        "crates/console/prometeu-vm/src/",
+        "crates/console/prometeu-math/src/"
+      ]
+    },
+    "collision": {
+      "baseline_percent": 91.13,
+      "paths": [
+        "crates/console/prometeu-collision/src/"
       ]
     },
     "bytecode": {

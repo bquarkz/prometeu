@@ -34,7 +34,8 @@ LLVM lines still need an owner.
 | firmware | Firmware state and transitions |
 | host-dependent | Desktop host and shared host raster acceleration |
 | host/headless | Headless host and automation implementation |
-| vm/core | VM execution, values, heap, verifier, admission, intrinsics and math |
+| vm/core | VM execution, values, heap, verifier, admission, intrinsics and shared math |
+| collision | Collision geometry and spatial operations |
 | bytecode | PBX/Registry encodings, ISA, assembler, decoder and binary admission |
 | hal/core | HAL contracts and helpers, excluding existing asset/bank ownership |
 | drivers/core | Peripheral/render implementations, excluding the asset driver |
@@ -122,7 +123,10 @@ and preserves every other floor.
 Floors remain fixed during CI. A failing run does not automatically lower them.
 An intentional scope or floor revision requires explicit review with fresh
 measured evidence. New domains also require an explicit floor supported by a
-fresh measurement.
+fresh measurement. The `collision` floor is 91.13%, based on 96.13%
+(1,592 of 1,656 instrumented lines) in the unit-only runtime report from
+`tooling/build/runs/c8b1c758dd0841c4bc3309aa7583f700`, with the historical
+five-percentage-point margin.
 
 ## Commands and CI
 

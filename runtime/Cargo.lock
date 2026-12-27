@@ -2259,6 +2259,9 @@ dependencies = [
 [[package]]
 name = "prometeu-math"
 version = "0.1.0"
+dependencies = [
+ "fpmath",
+]
 
 [[package]]
 name = "prometeu-packer"
@@ -2302,9 +2305,9 @@ dependencies = [
 name = "prometeu-vm"
 version = "0.1.0"
 dependencies = [
- "fpmath",
  "prometeu-bytecode",
  "prometeu-hal",
+ "prometeu-math",
  "prometeu-test-support",
 ]
 

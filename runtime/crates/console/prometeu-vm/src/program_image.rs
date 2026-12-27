@@ -383,7 +383,7 @@ impl ValidatedProgramImage {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT_IMAGE: AtomicU64 = AtomicU64::new(1);
         let image_id = NEXT_IMAGE
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .map_err(|_| E::new(C::ResourceLimit, R::Overflow))?;
         Ok(Arc::new(Self {
             image_id,
