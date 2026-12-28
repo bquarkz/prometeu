@@ -59,6 +59,37 @@ final class ProjectLocalStudioStateStoreTest {
     }
 
     @Test
+    void prefabViewportsAndVisibilitySurviveAlongsideSceneState() throws Exception {
+        var store = new ProjectLocalStudioStateStore(new ObjectMapper());
+        var project = project("prefab-view");
+        var entries =
+                List.of(
+                        new ProjectLocalStudioState.PrefabViewEntry(
+                                "6bff1d27-b339-406a-a8dd-1a1b40e95e13",
+                                3,
+                                10,
+                                -20,
+                                true,
+                                List.of("child")));
+        var original = ProjectLocalStudioState.defaults();
+        var state = original.withSceneViewState(original.sceneViewState().withPrefabViews(entries));
+        store.save(project, state);
+        assertEquals(entries, store.load(project).sceneViewState().prefabViews());
+        assertEquals(
+                original.sceneViewState().scenes(), store.load(project).sceneViewState().scenes());
+        Files.writeString(
+                ProjectStudioPaths.statePath(project),
+                """
+                {"version":1,"sceneViewState":{"activeScene":"Arena","prefabViews":[
+                 {"id":"invalid","zoom":2},{"id":"6bff1d27-b339-406a-a8dd-1a1b40e95e13",
+                  "zoom":3,"centerX":10,"centerY":-20,"framed":true,"hiddenObjects":["child"]}]}}
+                """);
+        var restored = store.load(project).sceneViewState();
+        assertEquals("Arena", restored.activeScene());
+        assertEquals(entries, restored.prefabViews());
+    }
+
+    @Test
     void savesIndependentLogWidthsPerProjectAndHandlesInvalidValues() throws Exception {
         var store = new ProjectLocalStudioStateStore(new ObjectMapper());
         var first = project("log-first");

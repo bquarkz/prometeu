@@ -729,6 +729,70 @@ class ProjectArenaFilesTest {
     }
 
     @Test
+    void prefabRootPositionIsAuthoredButDoesNotDisplaceInstances() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "PrefabSource");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var original = scene.createPrefab("root", "Rig").getFirst();
+        var asset = original.prefab().asset();
+        scene.movePositions(List.of(new PositionChange(original, new Transform(40, 50), false)));
+        var other = scene.instantiatePrefab(null, "second", asset).getLast();
+        scene.movePositions(List.of(new PositionChange(other, new Transform(90, 100), false)));
+        var source = new ProjectPrefabFiles(project).open(asset);
+        var path = project.resolve("scenes/PrefabSource.json");
+        var sceneBytes = Files.readAllBytes(path);
+        var history = new DocumentHistory(source);
+        var root = source.load().getFirst();
+        history.execute(() ->
+                source.movePositions(
+                        List.of(new PositionChange(root, new Transform(7, 8), false))));
+        assertEquals(new Transform(7, 8), source.load().getFirst().transform());
+        assertArrayEquals(sceneBytes, Files.readAllBytes(path));
+        assertEquals(new Transform(40, 50), scene.load().getFirst().transform());
+        assertEquals(new Transform(90, 100), scene.load().getLast().transform());
+        history.undo();
+        assertEquals(Transform.IDENTITY, source.load().getFirst().transform());
+        history.redo();
+        assertEquals(new Transform(7, 8), source.load().getFirst().transform());
+        var current = source.load().getFirst();
+        source.edit(current, current.name(), new Transform(11, 12), Map.of(), Set.of());
+        assertEquals(new Transform(11, 12), source.load().getFirst().transform());
+        assertArrayEquals(sceneBytes, Files.readAllBytes(path));
+        assertEquals(new Transform(40, 50), scene.load().getFirst().transform());
+        assertEquals(new Transform(90, 100), scene.load().getLast().transform());
+        var firstChild = scene.load().getFirst().children().getFirst();
+        scene.movePositions(List.of(new PositionChange(firstChild, new Transform(3, 4), false)));
+        var child = source.load().getFirst().children().getFirst();
+        source.movePositions(List.of(new PositionChange(child, new Transform(5, 6), false)));
+        assertEquals(
+                new Transform(3, 4), scene.load().getFirst().children().getFirst().transform());
+        assertTrue(
+                scene.load().getFirst().children().getFirst().positionInheritance().overridden());
+        assertEquals(new Transform(5, 6), scene.load().getLast().children().getFirst().transform());
+    }
+
+    @Test
+    void prefabHistoryRejectsAnExternalChangeWithoutOverwritingIt() throws Exception {
+        var library = new ProjectPrefabFiles(project);
+        var asset = library.create("Rig");
+        var source = library.open(asset);
+        var root = source.load().getFirst();
+        var history = new DocumentHistory(source);
+        history.execute(() ->
+                source.movePositions(
+                        List.of(new PositionChange(root, new Transform(2, 3), false))));
+        var path = project.resolve("prefabs").resolve(asset.id() + ".json");
+        var json = new ObjectMapper();
+        var external = (ObjectNode) json.readTree(path.toFile());
+        external.put("future", "external");
+        Files.writeString(path, json.writeValueAsString(external));
+        var bytes = Files.readAllBytes(path);
+        assertThrows(IllegalStateException.class, history::undo);
+        assertArrayEquals(bytes, Files.readAllBytes(path));
+        assertTrue(history.canUndo());
+    }
+
+    @Test
     void extractsOneSourceAndResolvesStableObjectsInEachInstance() throws Exception {
         var arena = ProjectSceneFiles.create(project, "Lab");
         arena.add(null, "wall", "Wall");

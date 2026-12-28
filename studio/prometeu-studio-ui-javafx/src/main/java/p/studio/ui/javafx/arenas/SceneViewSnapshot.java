@@ -68,6 +68,21 @@ record SceneViewSnapshot(
         return new SceneViewSnapshot(scenes, SceneViewGeometry.ordered(sprites), errors);
     }
 
+    record PrefabProjection(List<SceneViewGeometry.Sprite> sprites, List<String> errors) {
+        PrefabProjection {
+            sprites = List.copyOf(sprites);
+            errors = List.copyOf(errors);
+        }
+    }
+
+    static PrefabProjection prefab(
+            String id, GameObject root, List<BankOption> options, GlyphBanks glyphs) {
+        var sprites = new ArrayList<SceneViewGeometry.Sprite>();
+        var errors = new ArrayList<String>();
+        append(id, root, 0, 0, options, glyphs, new HashMap<>(), sprites, errors);
+        return new PrefabProjection(SceneViewGeometry.ordered(sprites), errors);
+    }
+
     private static void append(
             String scene,
             GameObject object,

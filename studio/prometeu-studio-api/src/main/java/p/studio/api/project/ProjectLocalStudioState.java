@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 public record ProjectLocalStudioState(
         int version,
@@ -325,7 +326,23 @@ public record ProjectLocalStudioState(
             double zoom,
             double centerX,
             double centerY,
-            double inactiveOpacity) {
+            double inactiveOpacity,
+            List<PrefabViewEntry> prefabViews) {
+        public SceneViewState(
+                String activeScene,
+                List<SceneViewEntry> scenes,
+                double zoom,
+                double centerX,
+                double centerY,
+                double inactiveOpacity) {
+            this(activeScene, scenes, zoom, centerX, centerY, inactiveOpacity, List.of());
+        }
+
+        public SceneViewState withPrefabViews(List<PrefabViewEntry> views) {
+            return new SceneViewState(
+                    activeScene, scenes, zoom, centerX, centerY, inactiveOpacity, views);
+        }
+
         public static final SceneViewState DEFAULT =
                 new SceneViewState(null, List.of(), 1, 0, 0, 0.5);
 
@@ -344,6 +361,39 @@ public record ProjectLocalStudioState(
                     if (filtered.size() == 4096) break;
                 }
             scenes = List.copyOf(filtered);
+            var views = new ArrayList<PrefabViewEntry>();
+            var ids = new HashSet<String>();
+            if (prefabViews != null)
+                for (var entry : prefabViews) {
+                    if (entry != null && ids.add(entry.id())) views.add(entry);
+                    if (views.size() == 4096) break;
+                }
+            prefabViews = List.copyOf(views);
+        }
+    }
+
+    public record PrefabViewEntry(
+            String id,
+            double zoom,
+            double centerX,
+            double centerY,
+            boolean framed,
+            List<String> hiddenObjects) {
+        public PrefabViewEntry {
+            if (id == null || id.isBlank())
+                throw new IllegalArgumentException("Expected a prefab id");
+            id = UUID.fromString(id).toString();
+            if (!Double.isFinite(zoom) || zoom < .05 || zoom > 64) zoom = 1;
+            if (!Double.isFinite(centerX)) centerX = 0;
+            if (!Double.isFinite(centerY)) centerY = 0;
+            hiddenObjects =
+                    hiddenObjects == null
+                            ? List.of()
+                            : hiddenObjects.stream()
+                                    .filter(value -> value != null && !value.isBlank())
+                                    .distinct()
+                                    .limit(4096)
+                                    .toList();
         }
     }
 

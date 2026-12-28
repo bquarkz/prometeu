@@ -306,6 +306,13 @@ final class ArenaHierarchy extends TreeView<String> {
                 .selectedItemProperty()
                 .addListener((obs, previous, selected) -> {
                     var selectedOwner = owner(selected);
+                    var previousOwner = owner(previous);
+                    if (previous != selected
+                            && previousOwner != null
+                            && previousOwner.sourceRefreshPending) {
+                        previousOwner.sourceRefreshPending = false;
+                        Platform.runLater(this::refreshInstances);
+                    }
                     if (!syncingViewSelection
                             && selected instanceof ObjectItem
                             && selectedOwner != null) {
@@ -893,6 +900,7 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private void rebuild(ArenaItem arena, List<GameObject> objects, String focusId, boolean focus) {
+        arena.sourceRefreshPending = false;
         arena.revision++;
         arena.requested = true;
         var expanded = new HashSet<String>();
@@ -912,13 +920,23 @@ final class ArenaHierarchy extends TreeView<String> {
                     saved -> {
                         if (revision != arena.revision) return;
                         var row = selected();
+                        if (owner(row) == arena && inspector.hasPendingEdits()) {
+                            arena.sourceRefreshPending = true;
+                            return;
+                        }
                         arena.behaviours = saved.catalog();
                         arena.ui = saved.ui();
+                        boolean focused = owner(row) == arena;
+                        String uiId = row instanceof UIItem item ? item.component.id() : null;
                         rebuild(
                                 arena,
                                 saved.arena().gameObjects(),
                                 row instanceof ObjectItem item ? item.object.id() : null,
-                                owner(row) == arena);
+                                focused && uiId == null);
+                        if (focused && uiId != null) {
+                            var restored = findUIRow(arena.uiBranch, uiId);
+                            select(restored == null ? arena : restored);
+                        }
                     },
                     report);
         }
@@ -955,6 +973,7 @@ final class ArenaHierarchy extends TreeView<String> {
         final SimpleBooleanProperty empty = new SimpleBooleanProperty();
         boolean requested;
         boolean loaded;
+        boolean sourceRefreshPending;
 
         int revision;
 

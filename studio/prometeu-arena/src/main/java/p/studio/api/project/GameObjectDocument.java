@@ -49,6 +49,16 @@ public interface GameObjectDocument {
 
     List<GameObject> load();
 
+    /** Add an authored object under the selected parent. */
+    default List<GameObject> add(String parentId, String id, String name) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Remove an authored object and its descendants. */
+    default List<GameObject> remove(String id) {
+        throw new UnsupportedOperationException();
+    }
+
     /** One position update with the inspected object used for optimistic concurrency. */
     record PositionAncestor(
             String id,

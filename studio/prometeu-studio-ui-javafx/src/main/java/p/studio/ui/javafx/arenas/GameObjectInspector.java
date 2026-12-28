@@ -58,6 +58,7 @@ final class GameObjectInspector extends ScrollPane {
     private final VBox spatial;
     private final boolean sourceEditor;
     private final Button openPrefab = new Button();
+    private Button uiCommit;
     private final Button resetPosition = new Button();
     private final VBox sourceRow;
     private final Button apply = new Button();
@@ -631,6 +632,7 @@ final class GameObjectInspector extends ScrollPane {
                     List.of(info));
         }
         var commit = new Button();
+        uiCommit = commit;
         context.bindText(commit, "arenas.apply");
         commit.setId("inspector-apply");
         commit.getStyleClass().add("arena-apply");
@@ -1329,6 +1331,7 @@ final class GameObjectInspector extends ScrollPane {
             Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> catalog,
             Consumer<Supplier<List<GameObject>>> write) {
         if (picker != null) picker.hide();
+        uiCommit = null;
         this.document = document;
         this.write = write;
         this.composition = composition;
@@ -1353,7 +1356,14 @@ final class GameObjectInspector extends ScrollPane {
         sourceRow.setVisible(link != null);
         boolean placed = link == null || link.root();
         name.setEditable(placed);
-        spatial.setDisable(sourceEditor && parentId == null);
+        spatial.setDisable(false);
+        var rootHint =
+                sourceEditor && parentId == null
+                        ? new Tooltip(context.text("prefabs.rootPositionHint"))
+                        : null;
+        x.setTooltip(rootHint);
+        y.setTooltip(
+                rootHint == null ? null : new Tooltip(context.text("prefabs.rootPositionHint")));
         var positionInheritance = object.positionInheritance();
         resetPosition.setVisible(positionInheritance != null && positionInheritance.overridden());
         if (positionInheritance != null) {
@@ -2457,6 +2467,10 @@ final class GameObjectInspector extends ScrollPane {
         valid &= bankEditors.values().stream().noneMatch(BankMemberPicker::incomplete);
         apply.setVisible(changed || !valid);
         apply.setDisable(!valid || !changed);
+    }
+
+    boolean hasPendingEdits() {
+        return current != null ? apply.isVisible() : uiCommit != null && uiCommit.isVisible();
     }
 
     private void submit() {

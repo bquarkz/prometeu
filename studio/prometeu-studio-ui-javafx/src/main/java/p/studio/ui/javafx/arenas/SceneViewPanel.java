@@ -334,6 +334,9 @@ final class SceneViewPanel extends BorderPane {
     }
 
     private void update(SceneViewState next) {
+        next =
+                next.withPrefabViews(
+                        project.projectLocalStudioState().sceneViewState().prefabViews());
         state = next;
         project.replaceProjectLocalStudioState(
                 project.projectLocalStudioState().withSceneViewState(next));
@@ -378,7 +381,7 @@ final class SceneViewPanel extends BorderPane {
         empty.setVisible(key != null);
     }
 
-    private static void collectNames(
+    static void collectNames(
             String scene,
             p.studio.api.project.EditorScene.GameObject object,
             long parentX,

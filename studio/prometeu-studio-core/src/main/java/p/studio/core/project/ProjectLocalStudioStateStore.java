@@ -80,13 +80,33 @@ public final class ProjectLocalStudioStateStore {
                 if (entries.size() == 4096) break;
             }
         }
+        var prefabViews = new ArrayList<ProjectLocalStudioState.PrefabViewEntry>();
+        if (node.path("prefabViews").isArray()) {
+            for (var item : node.path("prefabViews")) {
+                if (!item.path("id").isTextual() || item.path("id").asText().isBlank()) continue;
+                try {
+                    prefabViews.add(
+                            new ProjectLocalStudioState.PrefabViewEntry(
+                                    item.path("id").textValue(),
+                                    number(item, "zoom"),
+                                    number(item, "centerX"),
+                                    number(item, "centerY"),
+                                    item.path("framed").asBoolean(false),
+                                    readBranchIds(item.path("hiddenObjects"))));
+                } catch (IllegalArgumentException ignored) {
+                    // A malformed local preference must not reset other editor state.
+                }
+                if (prefabViews.size() == 4096) break;
+            }
+        }
         return new ProjectLocalStudioState.SceneViewState(
                 node.path("activeScene").isTextual() ? node.path("activeScene").textValue() : null,
                 entries,
                 number(node, "zoom"),
                 number(node, "centerX"),
                 number(node, "centerY"),
-                number(node, "inactiveOpacity"));
+                number(node, "inactiveOpacity"),
+                prefabViews);
     }
 
     private static ProjectLocalStudioState.LogLayout readLogLayout(JsonNode node) {

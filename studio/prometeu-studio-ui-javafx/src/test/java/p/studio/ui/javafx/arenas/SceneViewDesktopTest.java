@@ -2,37 +2,51 @@ package p.studio.ui.javafx.arenas;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.Slider;
+import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TreeView;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -40,8 +54,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.Transform;
+import p.studio.api.project.GameObjectDocument;
 import p.studio.api.project.ProjectLocalStudioState;
+import p.studio.api.project.ProjectPrefabLibrary;
 import p.studio.api.session.ProjectSession;
+import p.studio.core.project.ProjectPrefabFiles;
 import p.studio.core.project.ProjectSceneFiles;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.FontResources;
@@ -644,6 +661,801 @@ class SceneViewDesktopTest {
                 window.close();
                 return null;
             });
+        }
+    }
+
+    @Test
+    void prefabHierarchyAddsChildAndSharesUndoHistory() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        var asset = scene.createPrefab("root", "Rig").getFirst().prefab().asset();
+        var library = new ProjectPrefabFiles(project);
+        var source = library.open(asset);
+        var sceneBytes = Files.readAllBytes(project.resolve("scenes/Arena.json"));
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var pane =
+                            new TabPane(
+                                    new PrefabsTab(
+                                            context,
+                                            context::child,
+                                            session,
+                                            Runnable::run,
+                                            failure::set));
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                        return tree != null && tree.getRoot() != null;
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                tree.getSelectionModel().clearAndSelect(0);
+                var menu = (MenuButton) window.getScene().lookup("#prefab-commands");
+                menu.show();
+                var action =
+                        menu.getItems().stream()
+                                .filter(item -> "arena-newObject".equals(item.getId()))
+                                .findFirst()
+                                .orElseThrow();
+                assertFalse(action.isDisable());
+                action.fire();
+                return null;
+            });
+            fx(() -> {
+                var pane =
+                        Window.getWindows().stream()
+                                .filter(Window::isShowing)
+                                .map(Window::getScene)
+                                .filter(Objects::nonNull)
+                                .map(Scene::getRoot)
+                                .filter(DialogPane.class::isInstance)
+                                .map(DialogPane.class::cast)
+                                .findFirst()
+                                .orElseThrow();
+                ((TextField) pane.lookup("#arena-new-name")).setText("Sensor");
+                ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+            assertEquals("Sensor", source.load().getFirst().children().getFirst().name());
+            assertEquals("Sensor", scene.load().getFirst().children().getFirst().name());
+            assertArrayEquals(sceneBytes, Files.readAllBytes(project.resolve("scenes/Arena.json")));
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-undo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertTrue(source.load().getFirst().children().isEmpty());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-redo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Sensor", source.load().getFirst().children().getFirst().name());
+            assertThrows(IllegalArgumentException.class, () -> source.remove("root"));
+            fx(() -> {
+                var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                tree.getSelectionModel().clearAndSelect(0);
+                var menu = (MenuButton) window.getScene().lookup("#prefab-commands");
+                menu.show();
+                assertTrue(
+                        menu.getItems().stream()
+                                .filter(item -> "arena-delete".equals(item.getId()))
+                                .findFirst()
+                                .orElseThrow()
+                                .isDisable());
+                menu.hide();
+                tree.getSelectionModel().clearAndSelect(1);
+                Event.fireEvent(
+                        tree,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.DELETE,
+                                false,
+                                false,
+                                false,
+                                false));
+                return null;
+            });
+            fx(() -> {
+                var pane =
+                        Window.getWindows().stream()
+                                .filter(Window::isShowing)
+                                .map(Window::getScene)
+                                .filter(Objects::nonNull)
+                                .map(Scene::getRoot)
+                                .filter(DialogPane.class::isInstance)
+                                .map(DialogPane.class::cast)
+                                .findFirst()
+                                .orElseThrow();
+                ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
+                return null;
+            });
+            assertEquals("Sensor", source.load().getFirst().children().getFirst().name());
+            fx(() -> {
+                var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                Event.fireEvent(
+                        tree,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.DELETE,
+                                false,
+                                false,
+                                false,
+                                false));
+                return null;
+            });
+            fx(() -> {
+                var pane =
+                        Window.getWindows().stream()
+                                .filter(Window::isShowing)
+                                .map(Window::getScene)
+                                .filter(Objects::nonNull)
+                                .map(Scene::getRoot)
+                                .filter(DialogPane.class::isInstance)
+                                .map(DialogPane.class::cast)
+                                .findFirst()
+                                .orElseThrow();
+                ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertTrue(source.load().getFirst().children().isEmpty());
+            assertTrue(scene.load().getFirst().children().isEmpty());
+            assertArrayEquals(sceneBytes, Files.readAllBytes(project.resolve("scenes/Arena.json")));
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-undo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Sensor", source.load().getFirst().children().getFirst().name());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-redo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertTrue(source.load().getFirst().children().isEmpty());
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void prefabCanvasMovesSourceAndSharesInspectorHistory() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var library = new ProjectPrefabFiles(project);
+        var source = library.open(instance.prefab().asset());
+        var otherAsset = library.create("ZZZ");
+        var initialScene = Files.readAllBytes(project.resolve("scenes/Arena.json"));
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var changes = new AtomicInteger();
+        var savedZoom = new AtomicReference<Double>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var tab =
+                            new PrefabsTab(
+                                    context, context::child, session, Runnable::run, failure::set);
+                    tab.onSourceChanged(changes::incrementAndGet);
+                    var pane = new TabPane(tab);
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                        return tree != null && tree.getRoot() != null;
+                    })) Thread.sleep(25);
+            fx(() -> {
+                @SuppressWarnings("unchecked")
+                var tree =
+                        (TreeView<EditorScene.GameObject>)
+                                window.getScene().lookup("#prefab-source-tree");
+                assertNotNull(tree.getRoot());
+                tree.getSelectionModel().clearSelection();
+                tree.getSelectionModel().select(tree.getRoot());
+                tree.getSelectionModel().select(tree.getRoot().getChildren().getFirst());
+                var view = (PrefabView) window.getScene().lookup("#prefab-view");
+                var canvas = (SceneViewCanvas) view.getCenter();
+                canvas.setViewport(new SceneViewCanvas.Viewport(0, 0, 1));
+                var point = canvas.localToScene(canvas.getWidth() / 2, canvas.getHeight() / 2);
+                double x = point.getX(), y = point.getY();
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, x, y, true));
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_DRAGGED, x + 7, y + 9, true));
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, x + 7, y + 9, false));
+                return null;
+            });
+            fx(() -> null);
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+            assertEquals(new Transform(7, 9), source.load().getFirst().transform());
+            assertEquals(
+                    Transform.IDENTITY, source.load().getFirst().children().getFirst().transform());
+            assertArrayEquals(
+                    initialScene, Files.readAllBytes(project.resolve("scenes/Arena.json")));
+            assertEquals(Transform.IDENTITY, scene.load().getFirst().transform());
+            fx(() -> {
+                @SuppressWarnings("unchecked")
+                var tree =
+                        (TreeView<EditorScene.GameObject>)
+                                window.getScene().lookup("#prefab-source-tree");
+                tree.getSelectionModel().clearSelection();
+                tree.getSelectionModel().select(tree.getRoot());
+                var name = (TextField) window.getScene().lookup("#inspected-name");
+                name.setText("Renamed");
+                ((Button) window.getScene().lookup("#inspector-apply")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Renamed", source.load().getFirst().name());
+            fx(() -> {
+                var canvas =
+                        (SceneViewCanvas)
+                                ((PrefabView) window.getScene().lookup("#prefab-view")).getCenter();
+                var point = canvas.localToScene(canvas.getWidth() / 2, canvas.getHeight() / 2);
+                Event.fireEvent(
+                        canvas,
+                        new ScrollEvent(
+                                ScrollEvent.SCROLL,
+                                point.getX(),
+                                point.getY(),
+                                point.getX(),
+                                point.getY(),
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                0,
+                                400,
+                                0,
+                                400,
+                                ScrollEvent.HorizontalTextScrollUnits.NONE,
+                                0,
+                                ScrollEvent.VerticalTextScrollUnits.NONE,
+                                0,
+                                0,
+                                null));
+                return null;
+            });
+            var savedView =
+                    state.get().sceneViewState().prefabViews().stream()
+                            .filter(entry ->
+                                    entry.id().equals(instance.prefab().asset().id().toString()))
+                            .findFirst()
+                            .orElseThrow();
+            savedZoom.set(savedView.zoom());
+            assertNotEquals(1, savedZoom.get());
+            assertEquals(1, state.get().sceneViewState().zoom());
+            fx(() -> {
+                @SuppressWarnings("unchecked")
+                var list = (ListView<EditorScene.Prefab>) window.getScene().lookup("#prefab-list");
+                list.getSelectionModel().select(otherAsset);
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                @SuppressWarnings("unchecked")
+                var tree =
+                        (TreeView<EditorScene.GameObject>)
+                                window.getScene().lookup("#prefab-source-tree");
+                assertEquals("ZZZ", tree.getRoot().getValue().name());
+                @SuppressWarnings("unchecked")
+                var list = (ListView<EditorScene.Prefab>) window.getScene().lookup("#prefab-list");
+                list.getSelectionModel().select(instance.prefab().asset());
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Renamed", source.load().getFirst().name());
+            fx(() -> {
+                var canvas =
+                        (SceneViewCanvas)
+                                ((PrefabView) window.getScene().lookup("#prefab-view")).getCenter();
+                var zoom = SceneViewCanvas.class.getDeclaredField("zoom");
+                zoom.setAccessible(true);
+                assertEquals(savedZoom.get(), zoom.getDouble(canvas), .00001);
+                return null;
+            });
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-undo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Rig", source.load().getFirst().name());
+            assertEquals(new Transform(7, 9), source.load().getFirst().transform());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-undo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(Transform.IDENTITY, source.load().getFirst().transform());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-view-redo")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(new Transform(7, 9), source.load().getFirst().transform());
+            assertTrue(changes.get() >= 3);
+            fx(() -> {
+                var eye = (Button) window.getScene().lookup("#prefab-object-visible-child");
+                assertNotNull(eye);
+                eye.fire();
+                return null;
+            });
+            fx(() -> {
+                var eye = (Button) window.getScene().lookup("#prefab-object-visible-root");
+                assertNotNull(eye);
+                eye.fire();
+                return null;
+            });
+            fx(() -> {
+                var view = (PrefabView) window.getScene().lookup("#prefab-view");
+                var parent =
+                        new SceneViewGeometry.Key(
+                                instance.prefab().asset().id().toString(), "root");
+                var child =
+                        new SceneViewGeometry.Key(
+                                instance.prefab().asset().id().toString(), "child");
+                assertFalse(view.effectivelyVisible(parent));
+                assertFalse(view.effectivelyVisible(child));
+                ((Button) window.getScene().lookup("#prefab-object-visible-root")).fire();
+                return null;
+            });
+            fx(() -> {
+                var view = (PrefabView) window.getScene().lookup("#prefab-view");
+                var parent =
+                        new SceneViewGeometry.Key(
+                                instance.prefab().asset().id().toString(), "root");
+                var child =
+                        new SceneViewGeometry.Key(
+                                instance.prefab().asset().id().toString(), "child");
+                assertTrue(view.effectivelyVisible(parent));
+                assertFalse(view.effectivelyVisible(child));
+                ((Button) window.getScene().lookup("#prefab-object-visible-child")).fire();
+                return null;
+            });
+            fx(() -> {
+                var view = (PrefabView) window.getScene().lookup("#prefab-view");
+                assertTrue(
+                        view.effectivelyVisible(
+                                new SceneViewGeometry.Key(
+                                        instance.prefab().asset().id().toString(), "child")));
+                return null;
+            });
+            assertArrayEquals(
+                    initialScene, Files.readAllBytes(project.resolve("scenes/Arena.json")));
+            fx(() -> {
+                var tabs = (TabPane) window.getScene().getRoot();
+                tabs.getTabs().add(new Tab("Other"));
+                tabs.getSelectionModel().select(1);
+                return null;
+            });
+            var beforeExternal = source.load().getFirst();
+            source.edit(
+                    beforeExternal,
+                    beforeExternal.name(),
+                    new Transform(17, 19),
+                    Map.of(),
+                    Set.of());
+            fx(() -> {
+                ((TabPane) window.getScene().getRoot()).getSelectionModel().select(0);
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                @SuppressWarnings("unchecked")
+                var tree =
+                        (TreeView<EditorScene.GameObject>)
+                                window.getScene().lookup("#prefab-source-tree");
+                assertEquals(new Transform(17, 19), tree.getRoot().getValue().transform());
+                return null;
+            });
+            assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void updatingPrefabDoesNotDiscardSceneInspectorDraft() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        scene.createPrefab("root", "Rig");
+        var library = new ProjectPrefabFiles(project);
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var sceneName = new AtomicReference<TextField>();
+        var tabs = new AtomicReference<TabPane>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "listScenes" -> List.of(scene);
+                                            case "configuredScenePlay", "glyphBanks" ->
+                                                    Optional.empty();
+                                            case "prefabs" -> library;
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var arenas =
+                            new ArenasTab(
+                                    context,
+                                    context::child,
+                                    session,
+                                    Runnable::run,
+                                    failure::set,
+                                    ignored -> {});
+                    var prefabs =
+                            new PrefabsTab(
+                                    context, context::child, session, Runnable::run, failure::set);
+                    prefabs.onSourceChanged(arenas::refreshInstances);
+                    var pane = new TabPane(arenas, prefabs);
+                    tabs.set(pane);
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
+                        return tree != null
+                                && !tree.getRoot().getChildren().isEmpty()
+                                && tree.getRoot().getChildren().getFirst().getChildren().size()
+                                        >= 2;
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
+                tree.selectFromSceneView(List.of(new SceneViewGeometry.Key("Arena", "root")));
+                var name = (TextField) window.getScene().lookup("#inspected-name");
+                sceneName.set(name);
+                name.setText("Draft name");
+                assertTrue(((Button) window.getScene().lookup("#inspector-apply")).isVisible());
+                tabs.get().getSelectionModel().select(1);
+                return null;
+            });
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                        return tree != null && tree.getRoot() != null;
+                    })) Thread.sleep(25);
+            fx(() -> {
+                ((TextField) window.getScene().lookup("#transform-x")).setText("12");
+                ((Button) window.getScene().lookup("#inspector-apply")).fire();
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> null);
+            assertEquals(
+                    12, library.open(library.list().getFirst()).load().getFirst().transform().x());
+            assertEquals("Draft name", fx(() -> sceneName.get().getText()));
+            assertEquals("Root", scene.load().getFirst().name());
+            fx(() -> {
+                tabs.get().getSelectionModel().select(0);
+                return null;
+            });
+            fx(() -> null);
+            assertEquals("Draft name", fx(() -> sceneName.get().getText()));
+            assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void prefabReloadDoesNotRestoreStaleSelectionOrOverwriteANewerMove() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var actual = new ProjectPrefabFiles(project);
+        var asset = instance.prefab().asset();
+        var target = actual.open(asset);
+        var entered = new AtomicReference<CountDownLatch>();
+        var release = new AtomicReference<CountDownLatch>();
+        var block = new AtomicBoolean();
+        var wrapped =
+                (GameObjectDocument)
+                        Proxy.newProxyInstance(
+                                GameObjectDocument.class.getClassLoader(),
+                                new Class<?>[] {GameObjectDocument.class},
+                                (proxy, method, args) -> {
+                                    if (method.getName().equals("bankOptions")
+                                            && block.compareAndSet(true, false)) {
+                                        entered.get().countDown();
+                                        assertTrue(release.get().await(10, TimeUnit.SECONDS));
+                                    }
+                                    try {
+                                        return method.invoke(target, args);
+                                    } catch (InvocationTargetException failure) {
+                                        throw failure.getCause();
+                                    }
+                                });
+        var library =
+                new ProjectPrefabLibrary() {
+                    public List<EditorScene.Prefab> list() {
+                        return actual.list();
+                    }
+
+                    public GameObjectDocument open(EditorScene.Prefab prefab) {
+                        return wrapped;
+                    }
+
+                    public EditorScene.Prefab create(String name) {
+                        return actual.create(name);
+                    }
+
+                    public List<String> remove(EditorScene.Prefab prefab) {
+                        return actual.remove(prefab);
+                    }
+                };
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var worker = Executors.newCachedThreadPool();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var prefab =
+                            new PrefabsTab(context, context::child, session, worker, failure::set);
+                    var pane = new TabPane(prefab, new Tab("Other"));
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                        return tree != null && tree.getRoot() != null;
+                    })) Thread.sleep(25);
+            Thread.sleep(150);
+            for (int phase = 0; phase < 2; phase++) {
+                var before =
+                        fx(() ->
+                                ((TreeView<?>) window.getScene().lookup("#prefab-source-tree"))
+                                        .getRoot());
+                entered.set(new CountDownLatch(1));
+                release.set(new CountDownLatch(1));
+                fx(() -> {
+                    var tabs = (TabPane) window.getScene().getRoot();
+                    tabs.getSelectionModel().select(1);
+                    block.set(true);
+                    tabs.getSelectionModel().select(0);
+                    return null;
+                });
+                assertTrue(entered.get().await(10, TimeUnit.SECONDS), "reload did not start");
+                if (phase == 0) {
+                    fx(() -> {
+                        @SuppressWarnings("unchecked")
+                        var tree =
+                                (TreeView<EditorScene.GameObject>)
+                                        window.getScene().lookup("#prefab-source-tree");
+                        tree.getSelectionModel()
+                                .clearAndSelect(
+                                        tree.getRow(tree.getRoot().getChildren().getFirst()));
+                        return null;
+                    });
+                } else {
+                    fx(() -> {
+                        @SuppressWarnings("unchecked")
+                        var tree =
+                                (TreeView<EditorScene.GameObject>)
+                                        window.getScene().lookup("#prefab-source-tree");
+                        tree.getSelectionModel().clearAndSelect(tree.getRow(tree.getRoot()));
+                        var view = (PrefabView) window.getScene().lookup("#prefab-view");
+                        var canvas = (SceneViewCanvas) view.getCenter();
+                        canvas.setViewport(new SceneViewCanvas.Viewport(0, 0, 1));
+                        var point =
+                                canvas.localToScene(canvas.getWidth() / 2, canvas.getHeight() / 2);
+                        Event.fireEvent(
+                                canvas,
+                                mouse(MouseEvent.MOUSE_PRESSED, point.getX(), point.getY(), true));
+                        Event.fireEvent(
+                                canvas,
+                                mouse(
+                                        MouseEvent.MOUSE_DRAGGED,
+                                        point.getX() + 7,
+                                        point.getY() + 9,
+                                        true));
+                        Event.fireEvent(
+                                canvas,
+                                mouse(
+                                        MouseEvent.MOUSE_RELEASED,
+                                        point.getX() + 7,
+                                        point.getY() + 9,
+                                        false));
+                        return null;
+                    });
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    while (System.nanoTime() < deadline
+                            && target.load().getFirst().transform().equals(Transform.IDENTITY))
+                        Thread.sleep(25);
+                    assertEquals(new Transform(7, 9), target.load().getFirst().transform());
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    while (System.nanoTime() < deadline
+                            && !fx(() ->
+                                    ((TreeView<EditorScene.GameObject>)
+                                                    window.getScene().lookup("#prefab-source-tree"))
+                                            .getRoot()
+                                            .getValue()
+                                            .transform()
+                                            .equals(new Transform(7, 9)))) Thread.sleep(25);
+                }
+                release.get().countDown();
+                if (phase == 0) {
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    while (System.nanoTime() < deadline
+                            && fx(() ->
+                                    ((TreeView<?>) window.getScene().lookup("#prefab-source-tree"))
+                                                    .getRoot()
+                                            == before)) Thread.sleep(25);
+                    assertNotSame(
+                            before,
+                            fx(() ->
+                                    ((TreeView<?>) window.getScene().lookup("#prefab-source-tree"))
+                                            .getRoot()));
+                    fx(() -> {
+                        @SuppressWarnings("unchecked")
+                        var tree =
+                                (TreeView<EditorScene.GameObject>)
+                                        window.getScene().lookup("#prefab-source-tree");
+                        assertEquals(
+                                "child",
+                                tree.getSelectionModel().getSelectedItem().getValue().id());
+                        return null;
+                    });
+                } else {
+                    Thread.sleep(150);
+                    fx(() -> {
+                        @SuppressWarnings("unchecked")
+                        var tree =
+                                (TreeView<EditorScene.GameObject>)
+                                        window.getScene().lookup("#prefab-source-tree");
+                        assertEquals(new Transform(7, 9), tree.getRoot().getValue().transform());
+                        return null;
+                    });
+                }
+                assertNull(failure.get());
+            }
+        } finally {
+            if (release.get() != null) release.get().countDown();
+            fx(() -> {
+                window.close();
+                return null;
+            });
+            worker.shutdownNow();
         }
     }
 

@@ -640,6 +640,8 @@ public final class ProjectSceneFiles {
                     this,
                     (roots, schemas, before) -> {
                         var object = locate(roots, id);
+                        if (path.getParent().endsWith("prefabs") && object.siblings() == roots)
+                            throw new IllegalArgumentException("Cannot remove the prefab root");
                         object.siblings().remove(object.index());
                     });
         }
@@ -859,11 +861,6 @@ public final class ProjectSceneFiles {
                                             before, current.id(), change.ancestors(), List.of()))
                                 throw new IllegalStateException(
                                         "GameObject ancestry has changed on disk");
-                            if (path.getParent().endsWith("prefabs")
-                                    && current.id().equals(before.getFirst().id())
-                                    && !Transform.IDENTITY.equals(change.position()))
-                                throw new IllegalArgumentException(
-                                        "Place the prefab root in the Arena");
                             if (change.resetOverride()
                                     && (current.positionInheritance() == null
                                             || !current.positionInheritance().overridden()))
@@ -932,11 +929,6 @@ public final class ProjectSceneFiles {
             return mutate(
                     this,
                     (roots, schemas, before) -> {
-                        if (path.getParent().endsWith("prefabs")
-                                && before.getFirst().id().equals(previous.id())
-                                && !Transform.IDENTITY.equals(transform))
-                            throw new IllegalArgumentException(
-                                    "Place the prefab root in the Arena");
                         var current = findObject(before, previous.id());
                         if (current == null
                                 || !Objects.equals(current.prefab(), previous.prefab())

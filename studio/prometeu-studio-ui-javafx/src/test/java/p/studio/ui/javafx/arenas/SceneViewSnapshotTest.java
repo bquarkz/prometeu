@@ -105,6 +105,14 @@ class SceneViewSnapshotTest {
                                             case "glyphBanks" -> Optional.of(glyphs);
                                             default -> throw new AssertionError(method.getName());
                                         });
+        var prefab = SceneViewSnapshot.prefab("prefab-id", parent, first.bankOptions(), glyphs);
+        assertTrue(prefab.errors().isEmpty(), prefab.errors().toString());
+        assertEquals(1, prefab.sprites().size());
+        assertEquals(
+                new SceneViewGeometry.Key("prefab-id", "sprite"),
+                prefab.sprites().getFirst().key());
+        assertEquals(11, prefab.sprites().getFirst().x());
+        assertEquals(0, prefab.sprites().getFirst().y());
         var result = SceneViewSnapshot.load(session);
         assertTrue(result.errors().isEmpty(), result.errors().toString());
         assertEquals(
