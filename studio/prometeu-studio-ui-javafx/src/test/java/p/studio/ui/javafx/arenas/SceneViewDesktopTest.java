@@ -28,6 +28,10 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.SVGPath;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -42,6 +46,8 @@ import p.studio.core.project.ProjectSceneFiles;
 import p.studio.ui.javafx.appearance.AppearanceContext;
 import p.studio.ui.javafx.appearance.FontResources;
 import p.studio.ui.javafx.appearance.PresentationSettings;
+import p.studio.ui.javafx.appearance.Theme;
+import p.studio.ui.javafx.components.PixelIcons;
 import p.studio.ui.javafx.i18n.Messages;
 
 @Tag("integration")
@@ -394,6 +400,7 @@ class SceneViewDesktopTest {
         var sceneB = Files.readAllBytes(project.resolve("scenes/B.json"));
         var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
         var failure = new AtomicReference<Throwable>();
+        var appearance = new AtomicReference<AppearanceContext>();
         var session =
                 (ProjectSession)
                         Proxy.newProxyInstance(
@@ -432,6 +439,8 @@ class SceneViewDesktopTest {
                                     failure::set,
                                     ignored -> {});
                     var pane = new TabPane(tab);
+                    context.attach(pane);
+                    appearance.set(context);
                     var result = new Stage();
                     result.setScene(new Scene(pane, 1000, 700));
                     result.show();
@@ -448,10 +457,58 @@ class SceneViewDesktopTest {
                 var empty = window.getScene().lookup(".scene-view-empty");
                 assertNotNull(empty);
                 assertTrue(empty.localToScene(empty.getBoundsInLocal()).getMinY() > 350);
-                button.fire();
+                for (var theme : List.of(Theme.DARK, Theme.LIGHT)) {
+                    appearance.get().update(appearance.get().settings().withTheme(theme));
+                    window.getScene().getRoot().applyCss();
+                    var first = (Button) window.getScene().lookup("#scene-active-A");
+                    var activeIcon = (Region) first.getGraphic();
+                    var inactiveIcon = (Region) button.getGraphic();
+                    assertEquals(
+                            Color.web(theme == Theme.DARK ? "#edce62" : "#926500"),
+                            activeIcon.getBackground().getFills().getFirst().getFill());
+                    assertEquals(
+                            Color.web(theme == Theme.DARK ? "#a9c8ff" : "#4942a6"),
+                            inactiveIcon.getBackground().getFills().getFirst().getFill());
+                    var visibility = (Button) window.getScene().lookup("#scene-visible-B");
+                    var holder = (StackPane) visibility.getGraphic();
+                    var eye = (SVGPath) holder.getChildren().getFirst();
+                    assertEquals(
+                            Color.web(theme == Theme.DARK ? "#f5efdf" : "#302a3b"), eye.getFill());
+                }
+                var lock = (Button) window.getScene().lookup("#scene-locked-B");
+                assertNotNull(lock);
+                assertEquals("", lock.getText());
+                var eye = (Button) window.getScene().lookup("#scene-visible-B");
+                assertNotNull(eye);
+                assertEquals(
+                        lock.localToScene(lock.getBoundsInLocal()).getMaxX(),
+                        eye.localToScene(eye.getBoundsInLocal()).getMinX(),
+                        1.0);
+                var icon = (StackPane) lock.getGraphic();
+                var glyph = (SVGPath) icon.getChildren().getFirst();
+                assertEquals(
+                        PixelIcons.path("UNLOCK", appearance.get().settings().iconSet()),
+                        glyph.getContent());
+                lock.fire();
+                return null;
+            });
+            fx(() -> {
+                var lock = (Button) window.getScene().lookup("#scene-locked-B");
+                var icon = (StackPane) lock.getGraphic();
+                var glyph = (SVGPath) icon.getChildren().getFirst();
+                assertEquals(
+                        PixelIcons.path("LOCK", appearance.get().settings().iconSet()),
+                        glyph.getContent());
+                ((Button) window.getScene().lookup("#scene-active-B")).fire();
                 return null;
             });
             assertEquals("B", state.get().sceneViewState().activeScene());
+            assertFalse(
+                    state.get().sceneViewState().scenes().stream()
+                            .filter(entry -> entry.name().equals("B"))
+                            .findFirst()
+                            .orElseThrow()
+                            .locked());
             fx(() -> {
                 var opacity = (Slider) window.getScene().lookup("#scene-view-inactive-opacity");
                 assertNotNull(opacity);
@@ -461,6 +518,126 @@ class SceneViewDesktopTest {
             assertEquals(.25, state.get().sceneViewState().inactiveOpacity());
             assertArrayEquals(sceneA, Files.readAllBytes(project.resolve("scenes/A.json")));
             assertArrayEquals(sceneB, Files.readAllBytes(project.resolve("scenes/B.json")));
+            assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void objectVisibilityIsInheritedAndLocalPreferencesSurvive() throws Exception {
+        var document = ProjectSceneFiles.create(project, "A");
+        document.add(null, "parent", "Parent");
+        document.add("parent", "child", "Child");
+        var before = Files.readAllBytes(project.resolve("scenes/A.json"));
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "listScenes" -> ProjectSceneFiles.list(project);
+                                            case "configuredScenePlay", "glyphBanks" ->
+                                                    Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var tab =
+                            new ArenasTab(
+                                    context,
+                                    context::child,
+                                    session,
+                                    Runnable::run,
+                                    failure::set,
+                                    ignored -> {});
+                    var result = new Stage();
+                    result.setScene(new Scene(new TabPane(tab), 1000, 700));
+                    result.show();
+                    return result;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && fx(() -> window.getScene().lookup("#scene-active-A") == null))
+                Thread.sleep(25);
+            fx(() -> {
+                var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
+                tree.selectFromSceneView(List.of(new SceneViewGeometry.Key("A", "child")));
+                tree.applyCss();
+                tree.layout();
+                return null;
+            });
+            fx(() -> {
+                var sceneEye = (Button) window.getScene().lookup("#scene-visible-A");
+                var parentEye = (Button) window.getScene().lookup("#object-visible-A-parent");
+                var childEye = (Button) window.getScene().lookup("#object-visible-A-child");
+                assertNotNull(sceneEye);
+                assertNotNull(parentEye);
+                assertNotNull(childEye);
+                var icon = (StackPane) childEye.getGraphic();
+                var glyph = (SVGPath) icon.getChildren().getFirst();
+                var buttonBounds = childEye.localToScene(childEye.getBoundsInLocal());
+                var glyphBounds = glyph.localToScene(glyph.getBoundsInLocal());
+                assertTrue(glyphBounds.getWidth() >= 16);
+                assertEquals(
+                        (buttonBounds.getMinX() + buttonBounds.getMaxX()) / 2,
+                        (glyphBounds.getMinX() + glyphBounds.getMaxX()) / 2,
+                        1.0);
+                assertEquals(
+                        (buttonBounds.getMinY() + buttonBounds.getMaxY()) / 2,
+                        (glyphBounds.getMinY() + glyphBounds.getMaxY()) / 2,
+                        1.0);
+                assertEquals(
+                        sceneEye.localToScene(sceneEye.getBoundsInLocal()).getMinX(),
+                        parentEye.localToScene(parentEye.getBoundsInLocal()).getMinX(),
+                        1.0);
+                assertEquals(
+                        sceneEye.localToScene(sceneEye.getBoundsInLocal()).getMinX(),
+                        childEye.localToScene(childEye.getBoundsInLocal()).getMinX(),
+                        1.0);
+                childEye.fire();
+                return null;
+            });
+            fx(() -> {
+                var panel = (SceneViewPanel) window.getScene().lookup("#scene-view");
+                var parent = new SceneViewGeometry.Key("A", "parent");
+                var child = new SceneViewGeometry.Key("A", "child");
+                assertFalse(panel.isObjectEffectivelyVisible(child));
+                panel.toggleObjectVisible("A", "parent");
+                assertFalse(panel.isObjectEffectivelyVisible(parent));
+                assertFalse(panel.isObjectEffectivelyVisible(child));
+                panel.toggleObjectVisible("A", "parent");
+                assertTrue(panel.isObjectEffectivelyVisible(parent));
+                assertFalse(panel.isObjectEffectivelyVisible(child));
+                assertFalse(panel.isObjectVisible("A", "child"));
+                panel.toggleObjectVisible("A", "child");
+                assertTrue(panel.isObjectEffectivelyVisible(child));
+                return null;
+            });
+            assertEquals(
+                    List.of(), state.get().sceneViewState().scenes().getFirst().hiddenObjects());
+            assertArrayEquals(before, Files.readAllBytes(project.resolve("scenes/A.json")));
             assertNull(failure.get());
         } finally {
             fx(() -> {

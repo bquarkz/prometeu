@@ -75,7 +75,8 @@ public final class ProjectLocalStudioStateStore {
                                 !entry.path("objectsVisible").isBoolean()
                                         || entry.path("objectsVisible").booleanValue(),
                                 entry.path("locked").isBoolean()
-                                        && entry.path("locked").booleanValue()));
+                                        && entry.path("locked").booleanValue(),
+                                readBranchIds(entry.path("hiddenObjects"))));
                 if (entries.size() == 4096) break;
             }
         }

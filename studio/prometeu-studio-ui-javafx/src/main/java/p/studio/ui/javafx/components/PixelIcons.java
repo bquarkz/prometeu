@@ -20,6 +20,10 @@ public final class PixelIcons {
 
     private static String builtinPath(String name) {
         return switch (name) {
+            case "EYE" ->
+                    "M2 10h2V8h2V6h12v2h2v2h2v4h-2v2h-2v2H6v-2H4v-2H2zm4 0v4h2v2h8v-2h2v-4h-2V8H8v2zm4 0h4v4h-4z";
+            case "EYE_OFF" ->
+                    "M2 4h2v2h2v2h2v2h2v2h2v2h2v2h2v2h2v2h-2v-2h-2v-2h-2v-2h-2v-2H8v-2H6V8H4V6H2zM2 10h2v4h2v2h4v2H6v-2H4v-2H2zm6-4h10v2h2v2h2v4h-2v-4h-2V8h-8z";
             case "MOVE_UP" ->
                     "M11 20h2V4h-2zm2-12h2V6h-2zm2 2h2V8h-2zm2 2h2v-2h-2zm-6-4H9V6h2z M15 10H7V8h8zm2 2H5v-2h12z";
             case "MOVE_DOWN" -> "M13 12h6v2h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-2h6V4h2v8Z";
@@ -76,7 +80,7 @@ public final class PixelIcons {
             case "LOCK", "LOCK_BADGE" ->
                     "M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z";
             case "UNLOCK" ->
-                    "M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v2h-2z";
+                    "M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 2h2v6H7zm2-2h6v2H9zm6 2h2v2h-2z";
             case "MINIMAP" ->
                     "M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM4 8h16v2H4zm0 6h16v2H4z M8 4h2v16H8zm6 0h2v16h-2z";
             case "PASTE", "CLIPBOARD" ->

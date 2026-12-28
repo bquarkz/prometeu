@@ -1185,3 +1185,26 @@
     -fx-background-color: rgba(32, 35, 39, 0.8);
     -fx-padding: 6 10 6 10;
 }
+
+/* A fixed right-hand visibility column shared by Scenes and GameObjects. */
+.arena-object-tree .arena-visibility-control {
+    -fx-padding: 2; -fx-min-width: 28; -fx-pref-width: 28; -fx-max-width: 28;
+    -fx-min-height: 26; -fx-pref-height: 26; -fx-max-height: 26;
+    -fx-alignment: center; -fx-background-color: -studio-field; -fx-cursor: hand;
+}
+.arena-object-tree .tree-cell:arena-row .arena-visibility-control { -fx-background-color: -studio-surface; }
+.arena-object-tree .tree-cell:filled:selected .arena-visibility-control { -fx-background-color: -studio-accent; }
+.arena-object-tree .arena-visibility-icon { -fx-fill: -studio-text; }
+.arena-object-tree .tree-cell:filled:selected .arena-visibility-icon { -fx-fill: -studio-on-accent; }
+.arena-object-tree .arena-scene-view-control { -fx-padding: .1em; -fx-background-color: transparent; -fx-cursor: hand; }
+.arena-object-tree .arena-scene-inactive { -fx-background-color: -studio-focus; }
+.arena-object-tree .arena-scene-active { -fx-background-color: -studio-scene-active; }
+.arena-object-tree .tree-cell:filled:selected .arena-scene-activate { -fx-background-color: -studio-surface; }
+.arena-object-tree .arena-visibility-control:focused, .arena-object-tree .arena-scene-activate:focused { -fx-border-color: -studio-focus; -fx-border-width: 1; }
+
+.arena-object-tree .arena-lock-control {
+    -fx-padding: 2; -fx-min-width: 28; -fx-pref-width: 28; -fx-max-width: 28;
+    -fx-min-height: 26; -fx-pref-height: 26; -fx-max-height: 26;
+    -fx-alignment: center; -fx-background-color: -studio-surface;
+}
+.arena-object-tree .tree-cell:filled:selected .arena-lock-control { -fx-background-color: -studio-accent; }

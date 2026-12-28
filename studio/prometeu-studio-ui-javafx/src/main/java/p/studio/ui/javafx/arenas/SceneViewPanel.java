@@ -28,7 +28,10 @@ final class SceneViewPanel extends BorderPane {
     private SceneViewSnapshot snapshot = new SceneViewSnapshot(List.of(), List.of(), List.of());
     private SceneViewState state;
     private CompletableFuture<Void> saving = CompletableFuture.completedFuture(null);
+    private List<SceneViewGeometry.Key> selection = List.of();
     private int revision;
+    private java.util.Map<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>> ancestors =
+            java.util.Map.of();
     private Runnable rowsChanged = () -> {};
     private Consumer<List<SceneViewGeometry.Key>> selectionChanged = ignored -> {};
     private Consumer<Boolean> history = ignored -> {};
@@ -102,7 +105,10 @@ final class SceneViewPanel extends BorderPane {
 
     void onSelection(Consumer<List<SceneViewGeometry.Key>> listener) {
         selectionChanged = listener;
-        canvas.onSelection(listener);
+        canvas.onSelection(value -> {
+            selection = List.copyOf(value);
+            listener.accept(value);
+        });
     }
 
     void onMove(Consumer<SceneViewCanvas.Move> listener) {
@@ -114,7 +120,8 @@ final class SceneViewPanel extends BorderPane {
         history = listener;
     }
 
-    void select(List<SceneViewGeometry.Key> selection) {
+    void select(List<SceneViewGeometry.Key> selected) {
+        selection = selected.stream().filter(this::isObjectEffectivelyVisible).toList();
         canvas.setSelection(selection);
     }
 
@@ -152,6 +159,7 @@ final class SceneViewPanel extends BorderPane {
                                                 positions,
                                                 ancestors,
                                                 Set.of());
+                            this.ancestors = java.util.Map.copyOf(ancestors);
                             canvas.setObjectNames(namesByObject);
                             canvas.setWorldPositions(positions);
                             canvas.setAncestors(ancestors);
@@ -169,9 +177,10 @@ final class SceneViewPanel extends BorderPane {
                                 entries.add(
                                         new SceneViewEntry(
                                                 name,
-                                                old.visible(),
-                                                old.objectsVisible(),
-                                                name.equals(active) ? false : old.locked()));
+                                                old.visible() && old.objectsVisible(),
+                                                true,
+                                                name.equals(active) ? false : old.locked(),
+                                                old.hiddenObjects()));
                             }
                             var reconciled =
                                     new SceneViewState(
@@ -202,10 +211,6 @@ final class SceneViewPanel extends BorderPane {
         return entry(name).visible();
     }
 
-    boolean objectsVisible(String name) {
-        return entry(name).objectsVisible();
-    }
-
     boolean isLocked(String name) {
         return entry(name).locked();
     }
@@ -217,7 +222,11 @@ final class SceneViewPanel extends BorderPane {
                         name,
                         old ->
                                 new SceneViewEntry(
-                                        name, old.visible(), old.objectsVisible(), false));
+                                        name,
+                                        old.visible(),
+                                        old.objectsVisible(),
+                                        false,
+                                        old.hiddenObjects()));
         update(
                 new SceneViewState(
                         name,
@@ -235,7 +244,11 @@ final class SceneViewPanel extends BorderPane {
                         name,
                         old ->
                                 new SceneViewEntry(
-                                        name, !old.visible(), old.objectsVisible(), old.locked()));
+                                        name,
+                                        !old.visible(),
+                                        old.objectsVisible(),
+                                        old.locked(),
+                                        old.hiddenObjects()));
         update(
                 new SceneViewState(
                         state.activeScene(),
@@ -246,14 +259,27 @@ final class SceneViewPanel extends BorderPane {
                         state.inactiveOpacity()));
     }
 
-    void toggleObjectsVisible(String name) {
-        if (isActive(name) && objectsVisible(name)) clearSelection();
+    boolean isObjectVisible(String scene, String id) {
+        return !entry(scene).hiddenObjects().contains(id);
+    }
+
+    boolean isObjectEffectivelyVisible(SceneViewGeometry.Key key) {
+        if (!isObjectVisible(key.scene(), key.object())) return false;
+        return ancestors.getOrDefault(key, Set.of()).stream()
+                .allMatch(parent -> isObjectVisible(parent.scene(), parent.object()));
+    }
+
+    void toggleObjectVisible(String scene, String id) {
+        var hidden = new ArrayList<>(entry(scene).hiddenObjects());
+        if (!hidden.remove(id)) {
+            hidden.add(id);
+        }
         var entries =
                 changed(
-                        name,
+                        scene,
                         old ->
                                 new SceneViewEntry(
-                                        name, old.visible(), !old.objectsVisible(), old.locked()));
+                                        scene, old.visible(), true, old.locked(), hidden));
         update(
                 new SceneViewState(
                         state.activeScene(),
@@ -262,6 +288,12 @@ final class SceneViewPanel extends BorderPane {
                         state.centerX(),
                         state.centerY(),
                         state.inactiveOpacity()));
+        var retained = selection.stream().filter(this::isObjectEffectivelyVisible).toList();
+        if (!retained.equals(selection)) {
+            selection = retained;
+            canvas.setSelection(retained);
+            selectionChanged.accept(retained);
+        }
     }
 
     void toggleLocked(String name) {
@@ -271,7 +303,11 @@ final class SceneViewPanel extends BorderPane {
                         name,
                         old ->
                                 new SceneViewEntry(
-                                        name, old.visible(), old.objectsVisible(), !old.locked()));
+                                        name,
+                                        old.visible(),
+                                        old.objectsVisible(),
+                                        !old.locked(),
+                                        old.hiddenObjects()));
         update(
                 new SceneViewState(
                         state.activeScene(),
@@ -318,6 +354,7 @@ final class SceneViewPanel extends BorderPane {
     }
 
     private void clearSelection() {
+        selection = List.of();
         canvas.setSelection(List.of());
         selectionChanged.accept(List.of());
     }
@@ -328,11 +365,14 @@ final class SceneViewPanel extends BorderPane {
                         .filter(entry -> entry.visible() && entry.objectsVisible())
                         .map(SceneViewEntry::name)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        canvas.setScene(state.activeScene(), visible, state.inactiveOpacity(), snapshot.sprites());
+        var sprites =
+                snapshot.sprites().stream()
+                        .filter(sprite -> isObjectEffectivelyVisible(sprite.key()))
+                        .toList();
+        canvas.setScene(state.activeScene(), visible, state.inactiveOpacity(), sprites);
         String key = null;
         if (state.activeScene() == null) key = "sceneView.noScenes";
-        else if (snapshot.sprites().stream()
-                .noneMatch(sprite -> visible.contains(sprite.key().scene())))
+        else if (sprites.stream().noneMatch(sprite -> visible.contains(sprite.key().scene())))
             key = isVisible(state.activeScene()) ? "sceneView.noSprites" : "sceneView.activeHidden";
         empty.setText(key == null ? "" : context.text(key));
         empty.setVisible(key != null);

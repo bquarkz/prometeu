@@ -1489,8 +1489,17 @@ final class ArenaHierarchy extends TreeView<String> {
         private final StackPane marker = new StackPane(modeIcon);
         private Region viewport;
         private boolean showMarker;
+        private final Button visibility = new Button();
+        private final Button lockControl = new Button();
+        private boolean showVisibility;
+        private boolean showLock;
 
         HierarchyCell() {
+            lockControl.setManaged(false);
+            lockControl.getStyleClass().addAll("arena-scene-view-control", "arena-lock-control");
+            visibility.setManaged(false);
+            visibility.setFocusTraversable(true);
+            visibility.getStyleClass().add("arena-visibility-control");
             marker.setManaged(false);
             marker.setMouseTransparent(true);
             marker.getStyleClass().add("arena-mode-marker");
@@ -1567,10 +1576,22 @@ final class ArenaHierarchy extends TreeView<String> {
         @Override
         protected void layoutChildren() {
             super.layoutChildren();
-            if (!showMarker) return;
-            if (marker.getParent() != this) getChildren().add(marker);
-            marker.autosize();
-            marker.setLayoutY(snapPositionY((getHeight() - marker.getHeight()) / 2));
+            if (!showMarker && !showVisibility && !showLock) return;
+            if (showMarker && marker.getParent() != this) getChildren().add(marker);
+            if (showMarker) {
+                marker.autosize();
+                marker.setLayoutY(snapPositionY((getHeight() - marker.getHeight()) / 2));
+            }
+            if (showVisibility && visibility.getParent() != this) getChildren().add(visibility);
+            if (showVisibility) {
+                visibility.autosize();
+                visibility.setLayoutY(snapPositionY((getHeight() - visibility.getHeight()) / 2));
+            }
+            if (showLock && lockControl.getParent() != this) getChildren().add(lockControl);
+            if (showLock) {
+                lockControl.autosize();
+                lockControl.setLayoutY(snapPositionY((getHeight() - lockControl.getHeight()) / 2));
+            }
             // VirtualFlow cells can be as wide as the longest name in the tree.
             // Anchor to the clipped viewport, including its horizontal scroll offset.
             if (viewport == null) {
@@ -1583,11 +1604,31 @@ final class ArenaHierarchy extends TreeView<String> {
                                         region.widthProperty()
                                                 .subtract(region.layoutXProperty())
                                                 .subtract(marker.widthProperty()));
+                        visibility
+                                .layoutXProperty()
+                                .bind(
+                                        region.widthProperty()
+                                                .subtract(region.layoutXProperty())
+                                                .subtract(visibility.widthProperty())
+                                                .subtract(24));
+                        lockControl
+                                .layoutXProperty()
+                                .bind(
+                                        region.widthProperty()
+                                                .subtract(region.layoutXProperty())
+                                                .subtract(lockControl.widthProperty())
+                                                .subtract(visibility.widthProperty())
+                                                .subtract(24));
                         break;
                     }
                 }
             }
-            if (viewport == null) marker.setLayoutX(getWidth() - marker.getWidth());
+            if (viewport == null) {
+                marker.setLayoutX(getWidth() - marker.getWidth());
+                visibility.setLayoutX(getWidth() - visibility.getWidth() - 24);
+                lockControl.setLayoutX(
+                        getWidth() - visibility.getWidth() - lockControl.getWidth() - 24);
+            }
         }
 
         private Placement destination(double y) {
@@ -1617,13 +1658,24 @@ final class ArenaHierarchy extends TreeView<String> {
             showMarker = row instanceof ArenaItem arena && arena.loaded;
             pseudoClassStateChanged(LOADED, showMarker);
             if (!showMarker) getChildren().remove(marker);
+            showVisibility = false;
+            showLock = false;
+            getChildren().removeAll(visibility, lockControl);
             String description = null;
             if (row instanceof ArenaItem arena) {
-                var icons = new HBox(ArenaIcon.of(arena.loaded ? "loaded" : "unloaded", context));
+                var icons = new HBox();
                 icons.getStyleClass().add("arena-row-icons");
                 if (arena.loaded && sceneView != null) {
                     var sceneName = arena.file.name();
-                    var active = new Button(sceneView.isActive(sceneName) ? "●" : "○");
+                    var sceneIcon = ArenaIcon.of("loaded", context);
+                    sceneIcon
+                            .getStyleClass()
+                            .add(
+                                    sceneView.isActive(sceneName)
+                                            ? "arena-scene-active"
+                                            : "arena-scene-inactive");
+                    var active = new Button("", sceneIcon);
+                    active.getStyleClass().add("arena-scene-activate");
                     active.setId("scene-active-" + sceneName);
                     active.setAccessibleText(context.text("sceneView.activate"));
                     active.setTooltip(new Tooltip(context.text("sceneView.activate")));
@@ -1631,36 +1683,28 @@ final class ArenaHierarchy extends TreeView<String> {
                         if (!sceneView.isActive(sceneName)) getSelectionModel().clearSelection();
                         sceneView.activate(sceneName);
                     });
-                    var visible = new Button(sceneView.isVisible(sceneName) ? "◉" : "○");
-                    visible.setId("scene-visible-" + sceneName);
-                    visible.setAccessibleText(context.text("sceneView.visibility"));
-                    visible.setTooltip(new Tooltip(context.text("sceneView.visibility")));
-                    visible.setOnAction(event -> {
-                        if (sceneView.isVisible(sceneName) && owner(selected()) == arena)
-                            getSelectionModel().clearSelection();
-                        sceneView.toggleVisible(sceneName);
-                    });
-                    var objects = new Button(sceneView.objectsVisible(sceneName) ? "G" : "–");
-                    objects.setId("scene-objects-visible-" + sceneName);
-                    objects.setAccessibleText(context.text("sceneView.objectVisibility"));
-                    objects.setTooltip(new Tooltip(context.text("sceneView.objectVisibility")));
-                    objects.setOnAction(event -> {
-                        if (sceneView.objectsVisible(sceneName) && owner(selected()) == arena)
-                            getSelectionModel().clearSelection();
-                        sceneView.toggleObjectsVisible(sceneName);
-                    });
-                    var lock = new Button(sceneView.isLocked(sceneName) ? "L" : "U");
-                    lock.setId("scene-locked-" + sceneName);
-                    lock.setAccessibleText(context.text("sceneView.lock"));
-                    lock.setTooltip(new Tooltip(context.text("sceneView.lock")));
-                    lock.setDisable(sceneView.isActive(sceneName));
-                    lock.setOnAction(event -> sceneView.toggleLocked(sceneName));
-                    for (var button : List.of(active, visible, objects, lock)) {
-                        button.setFocusTraversable(false);
-                        button.getStyleClass().add("arena-scene-view-control");
-                    }
-                    icons.getChildren().addAll(active, visible, objects, lock);
-                }
+                    showLock = true;
+                    lockControl.setGraphic(
+                            hierarchyIcon(sceneView.isLocked(sceneName) ? "LOCK" : "UNLOCK"));
+                    lockControl.setId("scene-locked-" + sceneName);
+                    lockControl.setAccessibleText(context.text("sceneView.lock"));
+                    lockControl.setTooltip(new Tooltip(context.text("sceneView.lock")));
+                    lockControl.setDisable(sceneView.isActive(sceneName));
+                    lockControl.setOnAction(event -> sceneView.toggleLocked(sceneName));
+                    active.getStyleClass().add("arena-scene-view-control");
+                    icons.getChildren().add(active);
+                    configureVisibility(
+                            "scene-visible-" + sceneName,
+                            sceneView.isVisible(sceneName),
+                            false,
+                            () -> {
+                                if (sceneView.isVisible(sceneName) && owner(selected()) == arena)
+                                    getSelectionModel().clearSelection();
+                                sceneView.toggleVisible(sceneName);
+                            });
+                } else
+                    icons.getChildren()
+                            .add(ArenaIcon.of(arena.loaded ? "loaded" : "unloaded", context));
                 String state = "unloaded";
                 if (arena.loaded) {
                     state =
@@ -1680,6 +1724,18 @@ final class ArenaHierarchy extends TreeView<String> {
                 setGraphic(ArenaIcon.of("object", context));
                 description = text;
             } else if (row instanceof ObjectItem item) {
+                var arena = owner(item);
+                if (sceneView != null && arena != null && arena.loaded) {
+                    String name = arena.file.name();
+                    var key = new SceneViewGeometry.Key(name, item.object.id());
+                    boolean local = sceneView.isObjectVisible(name, item.object.id());
+                    boolean inherited = local && !sceneView.isObjectEffectivelyVisible(key);
+                    configureVisibility(
+                            "object-visible-" + name + "-" + item.object.id(),
+                            local,
+                            inherited,
+                            () -> sceneView.toggleObjectVisible(name, item.object.id()));
+                }
                 var link = item.object.prefab();
                 setGraphic(
                         ArenaIcon.of(link != null && link.root() ? "prefab" : "object", context));
@@ -1697,6 +1753,42 @@ final class ArenaHierarchy extends TreeView<String> {
             fullName.setText(description);
             setTooltip(description == null ? null : fullName);
             setAccessibleText(description);
+        }
+
+        private void configureVisibility(
+                String id, boolean visible, boolean inherited, Runnable action) {
+            showVisibility = true;
+            visibility.setId(id);
+            String label =
+                    context.text(
+                            inherited
+                                    ? "sceneView.inheritedHidden"
+                                    : visible ? "sceneView.hide" : "sceneView.show");
+            visibility.setAccessibleText(label);
+            visibility.setTooltip(new Tooltip(label));
+            String semantic = visible && !inherited ? "EYE" : "EYE_OFF";
+            visibility.setGraphic(hierarchyIcon(semantic));
+            visibility.setOnAction(event -> action.run());
+            requestLayout();
+        }
+
+        private StackPane hierarchyIcon(String semantic) {
+            var icon = new javafx.scene.shape.SVGPath();
+            icon.contentProperty()
+                    .bind(
+                            javafx.beans.binding.Bindings.createStringBinding(
+                                    () ->
+                                            p.studio.ui.javafx.components.PixelIcons.path(
+                                                    semantic, context.settings().iconSet()),
+                                    context.settingsProperty()));
+            icon.setScaleX(.85);
+            icon.setScaleY(.85);
+            icon.getStyleClass().add("arena-visibility-icon");
+            var holder = new StackPane(icon);
+            holder.setMinSize(22, 22);
+            holder.setPrefSize(22, 22);
+            holder.setMaxSize(22, 22);
+            return holder;
         }
     }
 

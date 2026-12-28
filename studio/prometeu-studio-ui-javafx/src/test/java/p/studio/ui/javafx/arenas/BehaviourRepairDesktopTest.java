@@ -17,7 +17,12 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
@@ -157,6 +162,78 @@ class BehaviourRepairDesktopTest {
                             .properties()
                             .get(new PropertyKey("Motor", "power"))
                             .value());
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void previewKeepsItsSpaceWhenTheInspectorIsReadOnlyAndResized() throws Exception {
+        var stage =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var image = new ImageView();
+                    image.setPreserveRatio(true);
+                    image.setSmooth(false);
+                    var preview = GameObjectInspector.spritePreviewButton(image, "");
+                    preview.setId("preview");
+                    var before = new Label("Priority");
+                    before.setId("before");
+                    var after = new Label("Pivot");
+                    after.setId("after");
+                    var fields = new VBox(6, before, new StackPane(preview), after);
+                    fields.setDisable(true);
+                    context.attach(fields);
+                    var window = new Stage();
+                    window.setScene(new Scene(fields, 400, 400));
+                    window.show();
+                    return window;
+                });
+        try {
+            fx(() -> {
+                var button = (Button) stage.getScene().lookup("#preview");
+                ((ImageView) button.getGraphic()).setImage(new WritableImage(32, 32));
+                return null;
+            });
+            for (double width : new double[] {400, 150, 320}) {
+                fx(() -> {
+                    stage.setWidth(width);
+                    return null;
+                });
+                Thread.sleep(100);
+                fx(() -> {
+                    var root = stage.getScene().getRoot();
+                    root.applyCss();
+                    root.layout();
+                    var button = (Button) stage.getScene().lookup("#preview");
+                    var image = (ImageView) button.getGraphic();
+                    var before = stage.getScene().lookup("#before");
+                    var after = stage.getScene().lookup("#after");
+                    var bounds = button.localToScene(button.getBoundsInLocal());
+                    var pixels = image.localToScene(image.getBoundsInLocal());
+                    assertTrue(button.isDisabled());
+                    assertTrue(bounds.getHeight() > 0);
+                    assertTrue(pixels.getMinY() >= bounds.getMinY() - 0.1);
+                    assertTrue(pixels.getMaxY() <= bounds.getMaxY() + 0.1);
+                    assertTrue(pixels.getMinX() >= bounds.getMinX() - 0.1);
+                    assertTrue(pixels.getMaxX() <= bounds.getMaxX() + 0.1);
+                    assertTrue(
+                            before.localToScene(before.getBoundsInLocal()).getMaxY()
+                                    <= bounds.getMinY());
+                    assertTrue(
+                            after.localToScene(after.getBoundsInLocal()).getMinY()
+                                    >= bounds.getMaxY());
+                    return null;
+                });
+            }
         } finally {
             fx(() -> {
                 stage.close();

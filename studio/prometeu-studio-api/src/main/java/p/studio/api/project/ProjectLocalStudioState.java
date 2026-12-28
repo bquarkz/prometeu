@@ -348,10 +348,27 @@ public record ProjectLocalStudioState(
     }
 
     public record SceneViewEntry(
-            String name, boolean visible, boolean objectsVisible, boolean locked) {
+            String name,
+            boolean visible,
+            boolean objectsVisible,
+            boolean locked,
+            List<String> hiddenObjects) {
+        public SceneViewEntry(
+                String name, boolean visible, boolean objectsVisible, boolean locked) {
+            this(name, visible, objectsVisible, locked, List.of());
+        }
+
         public SceneViewEntry {
             if (name == null || name.isBlank())
                 throw new IllegalArgumentException("Expected a Scene name");
+            hiddenObjects =
+                    hiddenObjects == null
+                            ? List.of()
+                            : hiddenObjects.stream()
+                                    .filter(id -> id != null && !id.isBlank())
+                                    .distinct()
+                                    .limit(4096)
+                                    .toList();
         }
     }
 

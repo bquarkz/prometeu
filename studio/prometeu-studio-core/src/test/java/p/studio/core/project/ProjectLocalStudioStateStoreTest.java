@@ -34,7 +34,7 @@ final class ProjectLocalStudioStateStoreTest {
                         "Arena",
                         List.of(
                                 new ProjectLocalStudioState.SceneViewEntry(
-                                        "Arena", true, false, false)),
+                                        "Arena", true, false, false, List.of("parent", "child"))),
                         2,
                         -10,
                         7,

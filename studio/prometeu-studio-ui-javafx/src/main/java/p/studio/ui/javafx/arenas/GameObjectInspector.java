@@ -1823,6 +1823,19 @@ final class GameObjectInspector extends ScrollPane {
         return "";
     }
 
+    /** Reserves preview height before image loading and while the Inspector is disabled. */
+    static Button spritePreviewButton(javafx.scene.image.ImageView image, String text) {
+        var choose = new Button(text, image);
+        choose.setMinSize(0, 184);
+        choose.setPrefSize(184, 184);
+        choose.setMaxSize(184, 184);
+        choose.getStyleClass().add("sprite-sample");
+        image.fitWidthProperty().bind(Bindings.max(0, choose.widthProperty().subtract(20)));
+        image.fitHeightProperty().bind(Bindings.max(0, choose.heightProperty().subtract(20)));
+        choose.setContentDisplay(ContentDisplay.TOP);
+        return choose;
+    }
+
     private void addSpritePreview(GameObject object, String type, boolean inherited) {
         var tile = bankEditors.get(new PropertyKey(type, "tile"));
         var palette = bankEditors.get(new PropertyKey(type, "palette"));
@@ -1832,16 +1845,9 @@ final class GameObjectInspector extends ScrollPane {
         var image = new javafx.scene.image.ImageView();
         image.setSmooth(false);
         image.setPreserveRatio(true);
-        var choose = new Button(context.text("arenas.spriteChooseEmpty"), image);
+        var choose = spritePreviewButton(image, context.text("arenas.spriteChooseEmpty"));
         choose.setId("sprite-choose");
         choose.setDisable(true);
-        choose.setMinSize(0, 0);
-        choose.setMaxWidth(184);
-        choose.getStyleClass().add("sprite-sample");
-        choose.prefHeightProperty().bind(choose.widthProperty());
-        image.fitWidthProperty().bind(Bindings.max(0, choose.widthProperty().subtract(20)));
-        image.fitHeightProperty().bind(Bindings.max(0, choose.heightProperty().subtract(20)));
-        choose.setContentDisplay(ContentDisplay.TOP);
         choose.setAccessibleText(context.text("arenas.spriteChooseTitle"));
         choose.setOnAction(event ->
                 SpriteSelectionDialog.show(
