@@ -30,6 +30,7 @@ import p.studio.api.project.EditorScene.Placement;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.EditorScene.UIRect;
+import p.studio.api.project.GameObjectDocument.InvalidDocument;
 import p.studio.api.project.GameObjectDocument.PositionAncestor;
 import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.ScenePlayComposition.Row;
@@ -138,6 +139,33 @@ class ProjectArenaFilesTest {
         assertEquals(beforeGood, Files.readString(goodPath));
         assertEquals("{invalid", Files.readString(badPath));
         assertFalse(history.canUndo());
+    }
+
+    @Test
+    void invalidPrefabRemainsReachableWithoutHidingOtherSources() throws Exception {
+        var library = new ProjectPrefabFiles(project);
+        var good = library.create("Good");
+        var invalidId = UUID.randomUUID();
+        var invalidPath = project.resolve("prefabs").resolve(invalidId + ".json");
+        Files.writeString(invalidPath, "{invalid");
+        var listed = library.list();
+        assertTrue(listed.contains(good));
+        var invalid =
+                listed.stream()
+                        .filter(item -> item.id().equals(invalidId))
+                        .findFirst()
+                        .orElseThrow();
+        var firstInvalid = invalid;
+        assertThrows(InvalidDocument.class, () -> library.open(firstInvalid));
+        Files.writeString(invalidPath, "{\"name\":\"Broken\",\"gameObjects\":[]}");
+        invalid =
+                library.list().stream()
+                        .filter(item -> item.id().equals(invalidId))
+                        .findFirst()
+                        .orElseThrow();
+        var source = invalid;
+        assertEquals("Broken", source.name());
+        assertThrows(InvalidDocument.class, () -> library.open(source));
     }
 
     @Test

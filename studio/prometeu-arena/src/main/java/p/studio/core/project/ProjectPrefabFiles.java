@@ -40,7 +40,9 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
 
     @Override
     public GameObjectDocument open(Prefab prefab) {
-        return new ProjectSceneFiles.SceneFile(library.path(prefab.id()), schemaSource);
+        var path = library.path(prefab.id());
+        ProjectPrefabs.descriptor(prefab.id(), ProjectSceneFiles.readDocument(path));
+        return new ProjectSceneFiles.SceneFile(path, schemaSource);
     }
 
     @Override

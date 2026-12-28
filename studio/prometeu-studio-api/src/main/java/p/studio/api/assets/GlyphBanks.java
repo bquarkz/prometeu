@@ -84,6 +84,25 @@ public interface GlyphBanks extends BankRemoval {
 
     record Tile(int width, int height, int[] argb) {}
 
+    /** A requested published member is absent; infrastructure failures use other exceptions. */
+    final class PublishedResourceMissing extends IllegalArgumentException {
+        public enum Route {
+            TILE,
+            PALETTE
+        }
+
+        private final Route route;
+
+        public PublishedResourceMissing(Route route, String message) {
+            super(message);
+            this.route = route;
+        }
+
+        public Route route() {
+            return route;
+        }
+    }
+
     record Point(int x, int y) {}
 
     Map<String, Tile> pixels(

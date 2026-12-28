@@ -2,6 +2,8 @@ package p.studio.ui.javafx.arenas;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -28,12 +30,15 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeView;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
@@ -410,6 +415,162 @@ class SceneViewDesktopTest {
     }
 
     @Test
+    void authoringLogNavigatesToHiddenLockedSceneWithoutChangingItsState() throws Exception {
+        ProjectSceneFiles.create(project, "A");
+        var b = ProjectSceneFiles.create(project, "B");
+        b.add(null, "object", "Problem");
+        var path = project.resolve("scenes/B.json");
+        var mapper = new ObjectMapper();
+        var json = (ObjectNode) mapper.readTree(path.toFile());
+        ((ObjectNode) json.withArray("gameObjects").get(0))
+                .putArray("behaviours")
+                .add("MissingBehaviour");
+        Files.writeString(path, json.toString());
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "listScenes" -> ProjectSceneFiles.list(project);
+                                            case "configuredScenePlay", "glyphBanks" ->
+                                                    Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var tab =
+                            new ArenasTab(
+                                    context,
+                                    context::child,
+                                    session,
+                                    Runnable::run,
+                                    failure::set,
+                                    ignored -> {});
+                    var pane = new TabPane(tab);
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var list =
+                                (ListView<?>) window.getScene().lookup("#scene-authoring-problems");
+                        return list != null
+                                && !list.getItems().isEmpty()
+                                && window.getScene().lookup("#scene-locked-B") != null;
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var toggle = (ToggleButton) window.getScene().lookup("#scene-authoring-toggle");
+                var toolbar = (ToolBar) window.getScene().lookup("#scene-view-toolbar");
+                var refresh = (Button) window.getScene().lookup("#scene-authoring-refresh");
+                var undo = (Button) window.getScene().lookup("#scene-view-undo");
+                var redo = (Button) window.getScene().lookup("#scene-view-redo");
+                var objects = (ToggleButton) window.getScene().lookup("#scene-view-objects");
+                var label = (Label) window.getScene().lookup("#scene-view-opacity-label");
+                assertTrue(toolbar.getItems().containsAll(List.of(toggle, refresh, undo, redo)));
+                assertTrue(
+                        toolbar.getItems().indexOf(refresh) < toolbar.getItems().indexOf(objects));
+                assertEquals(
+                        toolbar.getItems().indexOf(objects) + 1, toolbar.getItems().indexOf(label));
+                assertNotNull(toggle.getGraphic());
+                assertNotNull(refresh.getGraphic());
+                assertNotNull(undo.getGraphic());
+                assertNotNull(redo.getGraphic());
+                assertEquals("Authoring log", toggle.getAccessibleText());
+                assertEquals("Undo", undo.getAccessibleText());
+                assertEquals("Redo", redo.getAccessibleText());
+                assertEquals(
+                        "Opacity",
+                        ((Label) window.getScene().lookup("#scene-view-opacity-label")).getText());
+                window.getScene().getRoot().applyCss();
+                window.getScene().getRoot().layout();
+                var opacity = window.getScene().lookup("#scene-view-inactive-opacity");
+                assertTrue(
+                        opacity.localToScene(opacity.getBoundsInLocal()).getMinX()
+                                > undo.localToScene(undo.getBoundsInLocal()).getMaxX());
+                toggle.fire();
+                assertFalse(state.get().sceneViewState().sceneLog().visible());
+                toggle.fire();
+                assertTrue(state.get().sceneViewState().sceneLog().visible());
+                ((Button) window.getScene().lookup("#scene-visible-B")).fire();
+                ((Button) window.getScene().lookup("#scene-locked-B")).fire();
+                var list = (ListView<?>) window.getScene().lookup("#scene-authoring-problems");
+                assertEquals(1, list.getItems().size());
+                list.getSelectionModel().select(0);
+                Event.fireEvent(
+                        list,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.ENTER,
+                                false,
+                                false,
+                                false,
+                                false));
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                var tree = (TreeView<?>) window.getScene().lookup("#arena-hierarchy");
+                assertEquals("Problem", tree.getSelectionModel().getSelectedItem().getValue());
+                var saved = state.get().sceneViewState();
+                assertEquals("A", saved.activeScene());
+                var entry =
+                        saved.scenes().stream()
+                                .filter(item -> item.name().equals("B"))
+                                .findFirst()
+                                .orElseThrow();
+                assertFalse(entry.visible());
+                assertTrue(entry.locked());
+                return null;
+            });
+            ((ObjectNode) json.withArray("gameObjects").get(0)).remove("behaviours");
+            Files.writeString(path, json.toString());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#scene-authoring-refresh")).fire();
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                assertTrue(
+                        ((ListView<?>) window.getScene().lookup("#scene-authoring-problems"))
+                                .getItems()
+                                .isEmpty());
+                return null;
+            });
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
     void hierarchyControlsChangeOnlyLocalSceneViewState() throws Exception {
         ProjectSceneFiles.create(project, "A");
         ProjectSceneFiles.create(project, "B");
@@ -656,6 +817,251 @@ class SceneViewDesktopTest {
                     List.of(), state.get().sceneViewState().scenes().getFirst().hiddenObjects());
             assertArrayEquals(before, Files.readAllBytes(project.resolve("scenes/A.json")));
             assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void malformedPrefabAppearsInAuthoringLogAndCanBeRefreshedAfterRepair() throws Exception {
+        var library = new ProjectPrefabFiles(project);
+        var asset = library.create("Rig");
+        var path = project.resolve("prefabs").resolve(asset.id() + ".json");
+        var valid = Files.readString(path);
+        Files.writeString(path, "{invalid");
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var pane =
+                            new TabPane(
+                                    new PrefabsTab(
+                                            context,
+                                            context::child,
+                                            session,
+                                            Runnable::run,
+                                            failure::set));
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var list =
+                                (ListView<?>)
+                                        window.getScene().lookup("#prefab-authoring-problems");
+                        return list != null && !list.getItems().isEmpty();
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var list =
+                        (ListView<AuthoringIssue>)
+                                window.getScene().lookup("#prefab-authoring-problems");
+                assertEquals("documentInvalid", list.getItems().getFirst().code());
+                return null;
+            });
+            assertNull(failure.get());
+            Files.writeString(path, valid);
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-authoring-refresh")).fire();
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                assertTrue(
+                        ((ListView<?>) window.getScene().lookup("#prefab-authoring-problems"))
+                                .getItems()
+                                .isEmpty());
+                assertNotNull(
+                        ((TreeView<?>) window.getScene().lookup("#prefab-source-tree")).getRoot());
+                return null;
+            });
+            assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void prefabAuthoringLogRevalidatesAndDoesNotReportExpectedProblemsAsFailures()
+            throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var asset = scene.createPrefab("root", "Rig").getFirst().prefab().asset();
+        var path = project.resolve("prefabs").resolve(asset.id() + ".json");
+        var mapper = new ObjectMapper();
+        var json = (ObjectNode) mapper.readTree(path.toFile());
+        var root = (ObjectNode) json.withArray("gameObjects").get(0);
+        ((ObjectNode) root.withArray("children").get(0))
+                .putArray("behaviours")
+                .add("MissingBehaviour");
+        Files.writeString(path, json.toString());
+        var library = new ProjectPrefabFiles(project);
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var pane =
+                            new TabPane(
+                                    new PrefabsTab(
+                                            context,
+                                            context::child,
+                                            session,
+                                            Runnable::run,
+                                            failure::set));
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var list =
+                                (ListView<?>)
+                                        window.getScene().lookup("#prefab-authoring-problems");
+                        return list != null && !list.getItems().isEmpty();
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var list = (ListView<?>) window.getScene().lookup("#prefab-authoring-problems");
+                assertEquals(1, list.getItems().size());
+                var dock = (AuthoringLog) window.getScene().lookup("#prefab-authoring-dock");
+                assertNull(dock.getTop());
+                var toolbar = (ToolBar) window.getScene().lookup("#prefab-view-toolbar");
+                assertEquals(
+                        List.of(
+                                "#prefab-view-undo",
+                                "#prefab-view-redo",
+                                "#prefab-authoring-toggle",
+                                "#prefab-authoring-refresh"),
+                        toolbar.getItems().stream().map(node -> "#" + node.getId()).toList());
+                assertNotNull(
+                        ((ToggleButton) window.getScene().lookup("#prefab-authoring-toggle"))
+                                .getGraphic());
+                assertNotNull(
+                        ((Button) window.getScene().lookup("#prefab-authoring-refresh"))
+                                .getGraphic());
+                assertNotNull(
+                        ((Button) window.getScene().lookup("#prefab-view-undo")).getGraphic());
+                assertNotNull(
+                        ((Button) window.getScene().lookup("#prefab-view-redo")).getGraphic());
+                var name = (TextField) window.getScene().lookup("#inspected-name");
+                name.setText("Draft");
+                list.getSelectionModel().select(0);
+                Event.fireEvent(
+                        list,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.ENTER,
+                                false,
+                                false,
+                                false,
+                                false));
+                var tree = (TreeView<?>) window.getScene().lookup("#prefab-source-tree");
+                assertEquals(
+                        "root",
+                        ((EditorScene.GameObject)
+                                        tree.getSelectionModel().getSelectedItem().getValue())
+                                .id());
+                assertEquals("Draft", name.getText());
+                name.setText("Rig");
+                Event.fireEvent(
+                        list,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.ENTER,
+                                false,
+                                false,
+                                false,
+                                false));
+                assertEquals(
+                        "child",
+                        ((EditorScene.GameObject)
+                                        tree.getSelectionModel().getSelectedItem().getValue())
+                                .id());
+                return null;
+            });
+            ((ObjectNode) root.withArray("children").get(0)).remove("behaviours");
+            Files.writeString(path, json.toString());
+            fx(() -> {
+                ((Button) window.getScene().lookup("#prefab-authoring-refresh")).fire();
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                assertTrue(
+                        ((ListView<?>) window.getScene().lookup("#prefab-authoring-problems"))
+                                .getItems()
+                                .isEmpty());
+                return null;
+            });
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
         } finally {
             fx(() -> {
                 window.close();
@@ -1053,6 +1459,10 @@ class SceneViewDesktopTest {
             fx(() -> null);
             assertEquals(new Transform(7, 9), source.load().getFirst().transform());
             assertTrue(changes.get() >= 3);
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && fx(() -> window.getScene().lookup("#prefab-object-visible-child") == null))
+                Thread.sleep(25);
             fx(() -> {
                 var eye = (Button) window.getScene().lookup("#prefab-object-visible-child");
                 assertNotNull(eye);

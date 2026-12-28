@@ -12,10 +12,15 @@ import javafx.scene.control.Slider;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import p.studio.api.project.ProjectLocalStudioState.SceneViewEntry;
 import p.studio.api.project.ProjectLocalStudioState.SceneViewState;
 import p.studio.api.session.ProjectSession;
 import p.studio.ui.javafx.appearance.AppearanceContext;
+import p.studio.ui.javafx.code.CodeIcon;
+import p.studio.ui.javafx.components.StudioIconButton;
 
 /** Hosts the world view and its project-local presentation state. */
 final class SceneViewPanel extends BorderPane {
@@ -25,6 +30,7 @@ final class SceneViewPanel extends BorderPane {
     private final Consumer<Throwable> report;
     private final SceneViewCanvas canvas = new SceneViewCanvas();
     private final Label empty = new Label();
+    private final ToolBar toolbar = new ToolBar();
     private SceneViewSnapshot snapshot = new SceneViewSnapshot(List.of(), List.of(), List.of());
     private SceneViewState state;
     private CompletableFuture<Void> saving = CompletableFuture.completedFuture(null);
@@ -35,6 +41,9 @@ final class SceneViewPanel extends BorderPane {
     private Runnable rowsChanged = () -> {};
     private Consumer<List<SceneViewGeometry.Key>> selectionChanged = ignored -> {};
     private Consumer<Boolean> history = ignored -> {};
+    private Consumer<SceneViewSnapshot> diagnostics = ignored -> {};
+    private Runnable diagnosticsUpdating = () -> {};
+    private Runnable diagnosticsUnavailable = () -> {};
 
     SceneViewPanel(
             AppearanceContext context,
@@ -48,6 +57,7 @@ final class SceneViewPanel extends BorderPane {
         state = project.projectLocalStudioState().sceneViewState();
         setId("scene-view");
         var objects = new ToggleButton();
+        objects.setId("scene-view-objects");
         context.bindText(objects, "sceneView.objects");
         objects.setSelected(true);
         objects.setDisable(true);
@@ -56,6 +66,15 @@ final class SceneViewPanel extends BorderPane {
         opacity.setPrefWidth(100);
         var opacityLabel = new Label();
         context.bindText(opacityLabel, "sceneView.inactiveOpacity");
+        opacityLabel.setId("scene-view-opacity-label");
+        var opacityTip = new javafx.scene.control.Tooltip();
+        opacityTip
+                .textProperty()
+                .bind(
+                        context.settingsProperty()
+                                .map(s -> context.text("sceneView.inactiveOpacityHint")));
+        opacity.setTooltip(opacityTip);
+        opacity.accessibleTextProperty().bind(opacityTip.textProperty());
         opacity.valueProperty()
                 .addListener((observable, before, value) ->
                         update(
@@ -68,13 +87,19 @@ final class SceneViewPanel extends BorderPane {
                                         value.doubleValue())));
         var undo = new javafx.scene.control.Button();
         undo.setId("scene-view-undo");
-        context.bindText(undo, "sceneView.undo");
+        StudioIconButton.configure(undo, CodeIcon.UNDO, context, "sceneView.undo");
         undo.setOnAction(event -> history.accept(false));
         var redo = new javafx.scene.control.Button();
         redo.setId("scene-view-redo");
-        context.bindText(redo, "sceneView.redo");
+        StudioIconButton.configure(redo, CodeIcon.REDO, context, "sceneView.redo");
         redo.setOnAction(event -> history.accept(true));
-        setTop(new ToolBar(objects, undo, redo, opacityLabel, opacity));
+        var spacer = new Region();
+        spacer.setMinWidth(0);
+        spacer.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        toolbar.setId("scene-view-toolbar");
+        toolbar.getItems().addAll(undo, redo, spacer, objects, opacityLabel, opacity);
+        setTop(toolbar);
         empty.setMouseTransparent(true);
         empty.getStyleClass().add("scene-view-empty");
         javafx.scene.layout.StackPane.setAlignment(empty, javafx.geometry.Pos.BOTTOM_LEFT);
@@ -99,6 +124,10 @@ final class SceneViewPanel extends BorderPane {
         context.onClose(() -> revision++);
     }
 
+    void addAuthoringControls(ToggleButton toggle, javafx.scene.control.Button refresh) {
+        toolbar.getItems().addAll(2, List.of(toggle, refresh));
+    }
+
     void onRowsChanged(Runnable listener) {
         rowsChanged = listener;
     }
@@ -120,6 +149,13 @@ final class SceneViewPanel extends BorderPane {
         history = listener;
     }
 
+    void onDiagnostics(
+            Consumer<SceneViewSnapshot> listener, Runnable updating, Runnable unavailable) {
+        diagnostics = listener;
+        diagnosticsUpdating = updating;
+        diagnosticsUnavailable = unavailable;
+    }
+
     void select(List<SceneViewGeometry.Key> selected) {
         selection = selected.stream().filter(this::isObjectEffectivelyVisible).toList();
         canvas.setSelection(selection);
@@ -131,11 +167,13 @@ final class SceneViewPanel extends BorderPane {
 
     void reload() {
         int requested = ++revision;
+        diagnosticsUpdating.run();
         CompletableFuture.supplyAsync(() -> SceneViewSnapshot.load(project), worker)
                 .whenCompleteAsync(
                         (loaded, failure) -> {
                             if (context.isClosed() || requested != revision) return;
                             if (failure != null) {
+                                diagnosticsUnavailable.run();
                                 report.accept(
                                         failure.getCause() == null ? failure : failure.getCause());
                                 return;
@@ -195,10 +233,8 @@ final class SceneViewPanel extends BorderPane {
                                 paint();
                                 rowsChanged.run();
                             }
-                            if (!loaded.errors().isEmpty())
-                                report.accept(
-                                        new IllegalStateException(
-                                                String.join("\n", loaded.errors())));
+                            diagnostics.accept(loaded);
+                            loaded.failures().values().forEach(report);
                         },
                         Platform::runLater);
     }
@@ -336,7 +372,10 @@ final class SceneViewPanel extends BorderPane {
     private void update(SceneViewState next) {
         next =
                 next.withPrefabViews(
-                        project.projectLocalStudioState().sceneViewState().prefabViews());
+                                project.projectLocalStudioState().sceneViewState().prefabViews())
+                        .withAuthoringLogs(
+                                project.projectLocalStudioState().sceneViewState().sceneLog(),
+                                project.projectLocalStudioState().sceneViewState().prefabLog());
         state = next;
         project.replaceProjectLocalStudioState(
                 project.projectLocalStudioState().withSceneViewState(next));

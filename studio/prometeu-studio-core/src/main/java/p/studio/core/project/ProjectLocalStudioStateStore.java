@@ -106,7 +106,16 @@ public final class ProjectLocalStudioStateStore {
                 number(node, "centerX"),
                 number(node, "centerY"),
                 number(node, "inactiveOpacity"),
-                prefabViews);
+                prefabViews,
+                readAuthoringLog(node.path("sceneLog")),
+                readAuthoringLog(node.path("prefabLog")));
+    }
+
+    private static ProjectLocalStudioState.AuthoringLogLayout readAuthoringLog(JsonNode node) {
+        if (!node.isObject()) return ProjectLocalStudioState.AuthoringLogLayout.DEFAULT;
+        return new ProjectLocalStudioState.AuthoringLogLayout(
+                !node.path("visible").isBoolean() || node.path("visible").booleanValue(),
+                number(node, "divider"));
     }
 
     private static ProjectLocalStudioState.LogLayout readLogLayout(JsonNode node) {

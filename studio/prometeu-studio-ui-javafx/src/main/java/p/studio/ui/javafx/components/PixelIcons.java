@@ -33,6 +33,8 @@ public final class PixelIcons {
             case "STOP" -> "M20 20H4V4H20V20ZM6 18H18V6H6V18ZM14 14H10V10H14V14Z";
             case "LOOP", "REFRESH" ->
                     "M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2z M4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2z M20 18H4v-2h16z";
+            case "REFRESH_CIRCLE" ->
+                    "M8 3h8v2H8zM6 5h2v2H6zM4 7h2v8H4zM6 15h2v2H6zM8 17h8v2H8zM16 15h2v2h-2zM18 12h2v3h-2zM16 1h2v4h-2zM18 3h2v4h-2zM14 7h8v2h-8zM16 9h4v2h-4zM18 11h2v2h-2z";
             case "SELECT_ALL" ->
                     "M7 18H5v-2h2v2Zm6 0h-2v-2h2v2Zm-8-2H3v-2h2v2Zm4 0H7v-2h2v2Zm6-2v2h-2v-2h2ZM3 14H1v-2h2v2Zm8 0H9v-2h2v2Zm6 0h-2v-2h2v2Zm-4-2h-2v-2h2v2Zm6 0h-2v-2h2v2Zm-4-2h-2V8h2v2Zm6 0h-2V8h2v2Zm-4-2h-2V6h2v2Zm6 0h-2V6h2v2Z";
             case "SELECT_NONE" -> "M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2z";
@@ -75,6 +77,8 @@ public final class PixelIcons {
                     "M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z";
             case "UNDO" ->
                     "M18 20h-6v-2h6v2Zm2-2h-2v-8h2v8Zm-10-4H8v-2H6v-2H4V8h2V6h2V4h2v4h8v2h-8v4Z";
+            case "REDO" ->
+                    "M6 20h6v-2H6v2Zm-2-2h2v-8H4v8Zm10-4h2v-2h2v-2h2V8h-2V6h-2V4h-2v4H6v2h8v4Z";
             case "MOVE" ->
                     "M13 2h2v2h2v2h-4v5h5V7h2v2h2v2h2v2h-2v2h-2v2h-2v-4h-5v5h4v2h-2v2h-2v2h-2v-2H9v-2H7v-2h4v-5H6v4H4v-2H2v-2H0v-2h2V9h2V7h2v4h5V6H7V4h2V2h2V0h2v2Z";
             case "LOCK", "LOCK_BADGE" ->

@@ -49,6 +49,8 @@ final class ArenaHierarchy extends TreeView<String> {
     private SceneViewPanel sceneView;
     private boolean syncingViewSelection;
     private List<SceneViewGeometry.Key> pendingViewSelection = List.of();
+    private AuthoringIssue pendingDiagnostic;
+    private Runnable diagnosticBlocked = () -> {};
     private boolean discovered;
     private ObjectItem dragged;
     private ArenaItem draggedArena;
@@ -193,6 +195,46 @@ final class ArenaHierarchy extends TreeView<String> {
         }
     }
 
+    void selectDiagnostic(AuthoringIssue issue) {
+        pendingDiagnostic = null;
+        var row =
+                getRoot().getChildren().stream()
+                        .filter(item ->
+                                item instanceof ArenaItem arena
+                                        && arena.file.name().equals(issue.context()))
+                        .map(item -> (ArenaItem) item)
+                        .findFirst()
+                        .orElse(null);
+        if (row == null) {
+            if (sceneView != null) sceneView.reload();
+            return;
+        }
+        if (issue.objectId() == null) {
+            select(row);
+            return;
+        }
+        var item = findObjectRow(row, issue.objectId());
+        if (item == null) {
+            if (row.loaded && !row.getChildren().contains(row.branch)) {
+                pendingDiagnostic = issue;
+                row.loadIfNeeded();
+            } else {
+                select(row);
+                if (sceneView != null) sceneView.reload();
+            }
+            return;
+        }
+        for (var parent = item.getParent(); parent != null; parent = parent.getParent())
+            parent.setExpanded(true);
+        getSelectionModel().clearSelection();
+        getSelectionModel().select(item);
+        scrollTo(getRow(item));
+    }
+
+    void onDiagnosticBlocked(Runnable action) {
+        diagnosticBlocked = action;
+    }
+
     private static ObjectItem findObjectRow(TreeItem<String> parent, String id) {
         for (var child : parent.getChildren()) {
             if (child instanceof ObjectItem item && item.object.id().equals(id)) return item;
@@ -305,6 +347,7 @@ final class ArenaHierarchy extends TreeView<String> {
         getSelectionModel()
                 .selectedItemProperty()
                 .addListener((obs, previous, selected) -> {
+                    if (previous != selected) pendingDiagnostic = null;
                     var selectedOwner = owner(selected);
                     var previousOwner = owner(previous);
                     if (previous != selected
@@ -1027,6 +1070,16 @@ final class ArenaHierarchy extends TreeView<String> {
             if (!pendingViewSelection.isEmpty()
                     && pendingViewSelection.getFirst().scene().equals(file.name()))
                 Platform.runLater(() -> selectFromSceneView(pendingViewSelection));
+            if (pendingDiagnostic != null && pendingDiagnostic.context().equals(file.name())) {
+                var issue = pendingDiagnostic;
+                var previous = selected();
+                pendingDiagnostic = null;
+                Platform.runLater(() -> {
+                    if (selected() != previous) return;
+                    if (inspector.hasPendingEdits()) diagnosticBlocked.run();
+                    else selectDiagnostic(issue);
+                });
+            }
         }
 
         void walkVisible(TreeItem<String> parent, Set<String> expanded) {

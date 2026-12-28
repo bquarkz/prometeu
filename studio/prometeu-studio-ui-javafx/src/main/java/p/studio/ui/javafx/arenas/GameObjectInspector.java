@@ -72,6 +72,7 @@ final class GameObjectInspector extends ScrollPane {
     private Consumer<Supplier<List<GameObject>>> write;
     private BehaviourPicker picker;
     private boolean filling;
+    private boolean draftChanged;
     private BiConsumer<String, String> openBehaviourSource = (module, type) -> {};
 
     private record ExpansionKey(
@@ -2405,6 +2406,7 @@ final class GameObjectInspector extends ScrollPane {
             changed |= !draft().equals(current.transform());
         } catch (IllegalArgumentException badNumber) {
             valid = false;
+            changed = true;
         }
         invalid.setVisible(!valid);
         for (var entry : propertyEditors.entrySet()) {
@@ -2413,6 +2415,7 @@ final class GameObjectInspector extends ScrollPane {
                 changed |= editor.changed();
                 editor.error().setVisible(false);
             } catch (IllegalArgumentException badInteger) {
+                changed = true;
                 editor.error().setVisible(true);
                 valid = false;
                 invalidBehaviours.add(entry.getKey().behaviour());
@@ -2424,6 +2427,7 @@ final class GameObjectInspector extends ScrollPane {
                 changed |= editor.changed();
                 editor.error().setVisible(false);
             } catch (IllegalArgumentException badVector) {
+                changed = true;
                 editor.error().setVisible(true);
                 valid = false;
                 invalidBehaviours.add(entry.getKey().behaviour());
@@ -2465,12 +2469,13 @@ final class GameObjectInspector extends ScrollPane {
         changed |= referenceEditors.values().stream().anyMatch(ReferenceEditor::changed);
         changed |= bankEditors.values().stream().anyMatch(BankMemberPicker::changed);
         valid &= bankEditors.values().stream().noneMatch(BankMemberPicker::incomplete);
+        draftChanged = changed;
         apply.setVisible(changed || !valid);
         apply.setDisable(!valid || !changed);
     }
 
     boolean hasPendingEdits() {
-        return current != null ? apply.isVisible() : uiCommit != null && uiCommit.isVisible();
+        return current != null ? draftChanged : uiCommit != null && uiCommit.isVisible();
     }
 
     private void submit() {

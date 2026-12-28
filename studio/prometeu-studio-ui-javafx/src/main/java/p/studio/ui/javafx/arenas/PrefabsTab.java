@@ -32,6 +32,7 @@ public final class PrefabsTab extends Tab {
     private final PrefabCatalogue catalogue;
     private final GameObjectInspector inspector;
     private final PrefabView view;
+    private final AuthoringLog authoring;
     private final java.util.Map<UUID, DocumentHistory> histories = new HashMap<>();
     private boolean syncingSelection;
     private Runnable sourceChanged = () -> {};
@@ -62,6 +63,34 @@ public final class PrefabsTab extends Tab {
         inspector = new GameObjectInspector(context, dialogs, worker, report, true);
         project.glyphBanks().ifPresent(inspector::glyphBanks);
         view = new PrefabView(context, project, worker, report);
+        authoring = new AuthoringLog(context, project, worker, report, true, view);
+        view.onDiagnostics(authoring::setPrefab);
+        authoring.onRefresh(() -> {
+            if (document == null && current != null) open(current, null);
+            else refreshCurrent();
+        });
+        authoring.onNavigate(issue -> {
+            if (inspector.hasPendingEdits()) {
+                authoring.draft();
+                return;
+            }
+            if (current == null
+                    || !current.id().toString().equals(issue.context())
+                    || tree.getRoot() == null) return;
+            var item =
+                    issue.objectId() == null
+                            ? tree.getRoot()
+                            : find(tree.getRoot(), issue.objectId());
+            if (item == null) {
+                item = tree.getRoot();
+                refreshCurrent();
+            }
+            for (var parent = item.getParent(); parent != null; parent = parent.getParent())
+                parent.setExpanded(true);
+            tree.getSelectionModel().clearSelection();
+            tree.getSelectionModel().select(item);
+            tree.scrollTo(tree.getRow(item));
+        });
         view.onMove(this::moveFromView);
         view.onSelection(this::selectFromView);
         view.onHistory(this::history);
@@ -135,7 +164,7 @@ public final class PrefabsTab extends Tab {
                         report,
                         ProjectLocalStudioState::prefabLayout,
                         ProjectLocalStudioState::withPrefabLayout,
-                        view,
+                        authoring,
                         navigation,
                         ArenasTab.panel(context, "arenas.inspector", inspector, null));
         split.setId("prefab-workspace");
@@ -192,22 +221,23 @@ public final class PrefabsTab extends Tab {
     }
 
     private void refreshCurrent() {
-        if (writing || document == null || current == null || inspector.hasPendingEdits()) return;
+        if (writing || document == null || current == null) return;
         var target = document;
         var asset = current;
         int revision = ++loadRevision;
+        authoring.updating();
         readPrefab(
                 revision,
                 () -> readUpdated(target, asset),
                 updated -> {
                     if (updated.failure() != null) {
-                        report.accept(updated.failure());
+                        reportReadFailure(updated.failure());
                         return;
                     }
                     var selected = selectedIds();
                     behaviours = updated.behaviours();
                     view.show(asset.id().toString(), updated.root(), updated.projection());
-                    populate(updated.root(), selected);
+                    if (!inspector.hasPendingEdits()) populate(updated.root(), selected);
                 });
     }
 
@@ -219,11 +249,14 @@ public final class PrefabsTab extends Tab {
         }
         int revision = ++loadRevision;
         current = asset;
+        authoring.setPrefabName(asset.name());
         document = null;
         catalogue.select(asset, true);
         tree.setRoot(null);
         inspector.clear();
         view.clear();
+        authoring.clear();
+        authoring.updating();
         record LoadedPrefab(
                 GameObjectDocument document,
                 GameObject root,
@@ -234,14 +267,16 @@ public final class PrefabsTab extends Tab {
                 revision,
                 () -> {
                     var target = project.prefabs().open(asset);
-                    var root = target.load().getFirst();
+                    var root = readRoot(target);
+                    var catalog = target.behaviourCatalog();
                     var projection =
                             SceneViewSnapshot.prefab(
                                     asset.id().toString(),
                                     root,
                                     target.bankOptions(),
-                                    project.glyphBanks().orElse(null));
-                    return new LoadedPrefab(target, root, projection, target.behaviourCatalog());
+                                    project.glyphBanks().orElse(null),
+                                    catalog);
+                    return new LoadedPrefab(target, root, projection, catalog);
                 },
                 loaded -> {
                     if (revision != loadRevision) return;
@@ -256,10 +291,12 @@ public final class PrefabsTab extends Tab {
     private void clear() {
         loadRevision++;
         current = null;
+        authoring.setPrefabName(null);
         document = null;
         tree.setRoot(null);
         inspector.clear();
         view.clear();
+        authoring.clear();
         catalogue.select(null, false);
     }
 
@@ -374,17 +411,64 @@ public final class PrefabsTab extends Tab {
             java.util.Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviours,
             RuntimeException failure) {}
 
+    private static final class SourceProblem extends RuntimeException {
+        final String code;
+
+        SourceProblem(String code, RuntimeException cause) {
+            super(cause);
+            this.code = code;
+        }
+    }
+
+    private static GameObject readRoot(GameObjectDocument target) {
+        try {
+            var roots = target.load();
+            if (roots.size() != 1)
+                throw new GameObjectDocument.InvalidDocument("Expected exactly one prefab root");
+            return roots.getFirst();
+        } catch (RuntimeException failure) {
+            var code = AuthoringIssue.documentFailure(failure);
+            if (code != null) throw new SourceProblem(code, failure);
+            throw failure;
+        }
+    }
+
+    private void reportReadFailure(Throwable failure) {
+        var code =
+                failure instanceof SourceProblem problem
+                        ? problem.code
+                        : AuthoringIssue.documentFailure(failure);
+        if (code != null && current != null) {
+            authoring.setPrefab(
+                    List.of(
+                            new AuthoringIssue(
+                                    current.id().toString(),
+                                    null,
+                                    null,
+                                    code,
+                                    null,
+                                    null,
+                                    null,
+                                    "")));
+        } else {
+            authoring.unavailable();
+            report.accept(failure);
+        }
+    }
+
     private UpdatedPrefab readUpdated(GameObjectDocument target, Prefab asset) {
         try {
-            var root = target.load().getFirst();
+            var root = readRoot(target);
+            var catalog = target.behaviourCatalog();
             return new UpdatedPrefab(
                     root,
                     SceneViewSnapshot.prefab(
                             asset.id().toString(),
                             root,
                             target.bankOptions(),
-                            project.glyphBanks().orElse(null)),
-                    target.behaviourCatalog(),
+                            project.glyphBanks().orElse(null),
+                            catalog),
+                    catalog,
                     null);
         } catch (RuntimeException failure) {
             return new UpdatedPrefab(null, null, null, failure);
@@ -397,7 +481,7 @@ public final class PrefabsTab extends Tab {
         sourceChanged.run();
         if (revision != loadRevision) return;
         if (updated.failure() != null) {
-            report.accept(updated.failure());
+            reportReadFailure(updated.failure());
             return;
         }
         behaviours = updated.behaviours();
@@ -410,6 +494,7 @@ public final class PrefabsTab extends Tab {
         var asset = current;
         if (target == null || asset == null) return;
         int revision = ++loadRevision;
+        authoring.updating();
         var history = histories.get(asset.id());
         write(
                 () -> {
@@ -426,6 +511,7 @@ public final class PrefabsTab extends Tab {
         var history = histories.get(asset.id());
         var selected = selectedIds();
         int revision = ++loadRevision;
+        authoring.updating();
         write(
                 () -> {
                     if (redo) history.redo();
@@ -593,7 +679,10 @@ public final class PrefabsTab extends Tab {
                             writing = false;
                             getContent().setDisable(false);
                             if (error == null) success.accept(value);
-                            else report.accept(error.getCause());
+                            else {
+                                authoring.unavailable();
+                                report.accept(error.getCause() == null ? error : error.getCause());
+                            }
                             if (pendingAsset != null) {
                                 var asset = pendingAsset;
                                 var node = pendingNode;
@@ -611,7 +700,10 @@ public final class PrefabsTab extends Tab {
                         (value, error) -> {
                             if (context.isClosed() || revision != loadRevision) return;
                             if (error == null) success.accept(value);
-                            else report.accept(error.getCause() == null ? error : error.getCause());
+                            else {
+                                reportReadFailure(
+                                        error.getCause() == null ? error : error.getCause());
+                            }
                         },
                         Platform::runLater);
     }

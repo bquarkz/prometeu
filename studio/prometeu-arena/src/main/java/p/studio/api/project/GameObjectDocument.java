@@ -12,6 +12,17 @@ import p.studio.api.project.EditorScene.Transform;
 
 /** GameObject operations shared by Arena and prefab source inspectors. */
 public interface GameObjectDocument {
+    /** A saved authoring document cannot be interpreted as a GameObject document. */
+    final class InvalidDocument extends IllegalArgumentException {
+        public InvalidDocument(String message, Throwable cause) {
+            super(message, cause);
+        }
+
+        public InvalidDocument(String message) {
+            super(message);
+        }
+    }
+
     /** Exact authoring bytes and the resolved prefab/schema state at the time of capture. */
     record Revision(String contents, List<GameObject> resolved) {
         public Revision {

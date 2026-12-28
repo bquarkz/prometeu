@@ -13,6 +13,7 @@ import p.studio.api.project.EditorScene.BehaviourReferenceTarget;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.Prefab;
 import p.studio.api.project.EditorScene.PrefabLink;
+import p.studio.api.project.GameObjectDocument.InvalidDocument;
 
 /** Project-owned source trees. A single Arena read resolves each referenced source once. */
 final class ProjectPrefabs {
@@ -38,7 +39,16 @@ final class ProjectPrefabs {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
                 var name = file.getFileName().toString();
                 var id = UUID.fromString(name.substring(0, name.length() - 5));
-                result.add(descriptor(id, ProjectSceneFiles.readDocument(file)));
+                try {
+                    var document = ProjectSceneFiles.readDocument(file);
+                    var label = document.path("name").textValue();
+                    result.add(
+                            new Prefab(
+                                    id, label == null || label.isBlank() ? id.toString() : label));
+                } catch (InvalidDocument invalid) {
+                    // Keep the source reachable so its authoring diagnostic can be inspected.
+                    result.add(new Prefab(id, id.toString()));
+                }
             }
             result.sort(Comparator.comparing(Prefab::name, String.CASE_INSENSITIVE_ORDER));
             return List.copyOf(result);
@@ -49,10 +59,10 @@ final class ProjectPrefabs {
         }
     }
 
-    private static Prefab descriptor(UUID id, ObjectNode document) {
+    static Prefab descriptor(UUID id, ObjectNode document) {
         String name = document.path("name").textValue();
         if (name == null || name.isBlank() || document.withArray("gameObjects").size() != 1)
-            throw new IllegalArgumentException("Expected one root and a prefab name for " + id);
+            throw new InvalidDocument("Expected one root and a prefab name for " + id);
         return new Prefab(id, name);
     }
 

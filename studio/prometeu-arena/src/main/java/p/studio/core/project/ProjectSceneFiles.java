@@ -1,5 +1,6 @@
 package p.studio.core.project;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -1193,7 +1194,10 @@ public final class ProjectSceneFiles {
         try (var input = Files.newInputStream(path)) {
             if (JSON.readTree(input) instanceof ObjectNode root
                     && root.path("gameObjects").isArray()) return root;
-            throw new IllegalArgumentException("Expected a gameObjects array in " + path);
+            throw new GameObjectDocument.InvalidDocument("Expected a gameObjects array in " + path);
+        } catch (JsonProcessingException failure) {
+            throw new GameObjectDocument.InvalidDocument(
+                    "Invalid authoring document " + path, failure);
         } catch (IOException failure) {
             throw new UncheckedIOException("Reading " + path, failure);
         }

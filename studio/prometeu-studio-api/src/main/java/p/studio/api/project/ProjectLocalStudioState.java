@@ -327,7 +327,29 @@ public record ProjectLocalStudioState(
             double centerX,
             double centerY,
             double inactiveOpacity,
-            List<PrefabViewEntry> prefabViews) {
+            List<PrefabViewEntry> prefabViews,
+            AuthoringLogLayout sceneLog,
+            AuthoringLogLayout prefabLog) {
+        public SceneViewState(
+                String activeScene,
+                List<SceneViewEntry> scenes,
+                double zoom,
+                double centerX,
+                double centerY,
+                double inactiveOpacity,
+                List<PrefabViewEntry> prefabViews) {
+            this(
+                    activeScene,
+                    scenes,
+                    zoom,
+                    centerX,
+                    centerY,
+                    inactiveOpacity,
+                    prefabViews,
+                    null,
+                    null);
+        }
+
         public SceneViewState(
                 String activeScene,
                 List<SceneViewEntry> scenes,
@@ -340,13 +362,37 @@ public record ProjectLocalStudioState(
 
         public SceneViewState withPrefabViews(List<PrefabViewEntry> views) {
             return new SceneViewState(
-                    activeScene, scenes, zoom, centerX, centerY, inactiveOpacity, views);
+                    activeScene,
+                    scenes,
+                    zoom,
+                    centerX,
+                    centerY,
+                    inactiveOpacity,
+                    views,
+                    sceneLog,
+                    prefabLog);
+        }
+
+        public SceneViewState withAuthoringLogs(
+                AuthoringLogLayout scene, AuthoringLogLayout prefab) {
+            return new SceneViewState(
+                    activeScene,
+                    scenes,
+                    zoom,
+                    centerX,
+                    centerY,
+                    inactiveOpacity,
+                    prefabViews,
+                    scene,
+                    prefab);
         }
 
         public static final SceneViewState DEFAULT =
                 new SceneViewState(null, List.of(), 1, 0, 0, 0.5);
 
         public SceneViewState {
+            sceneLog = sceneLog == null ? AuthoringLogLayout.DEFAULT : sceneLog;
+            prefabLog = prefabLog == null ? AuthoringLogLayout.DEFAULT : prefabLog;
             if (activeScene != null && activeScene.isBlank()) activeScene = null;
             if (!Double.isFinite(zoom) || zoom < 0.05 || zoom > 64) zoom = 1;
             if (!Double.isFinite(centerX)) centerX = 0;
@@ -369,6 +415,14 @@ public record ProjectLocalStudioState(
                     if (views.size() == 4096) break;
                 }
             prefabViews = List.copyOf(views);
+        }
+    }
+
+    public record AuthoringLogLayout(boolean visible, double divider) {
+        public static final AuthoringLogLayout DEFAULT = new AuthoringLogLayout(true, .70);
+
+        public AuthoringLogLayout {
+            if (!Double.isFinite(divider) || divider < .1 || divider > .9) divider = .70;
         }
     }
 

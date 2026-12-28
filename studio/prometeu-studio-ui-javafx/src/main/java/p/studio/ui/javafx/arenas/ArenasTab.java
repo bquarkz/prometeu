@@ -39,6 +39,24 @@ public final class ArenasTab extends Tab {
         workArea.onMove(hierarchy::moveFromSceneView);
         workArea.onHistory(hierarchy::history);
         workArea.disableProperty().bind(hierarchy.writingProperty());
+        var authoring = new AuthoringLog(context, project, worker, report, false, workArea);
+        hierarchy.onDiagnosticBlocked(authoring::draft);
+        workArea.onDiagnostics(authoring::setScenes, authoring::updating, authoring::unavailable);
+        authoring.onRefresh(workArea::reload);
+        authoring.onNavigate(issue -> {
+            if (inspector.hasPendingEdits()) {
+                authoring.draft();
+                return;
+            }
+            hierarchy.selectDiagnostic(issue);
+        });
+        authoring.onOpenSource(issue -> {
+            if (inspector.hasPendingEdits()) {
+                authoring.draft();
+                return;
+            }
+            if (issue.prefab() != null) openPrefab.accept(issue.prefab());
+        });
         var split =
                 new ProjectSplit(
                         context,
@@ -47,7 +65,7 @@ public final class ArenasTab extends Tab {
                         report,
                         ProjectLocalStudioState::arenaLayout,
                         ProjectLocalStudioState::withArenaLayout,
-                        workArea,
+                        authoring,
                         panel(context, "arenas.hierarchy", hierarchy, hierarchy.commands()),
                         panel(context, "arenas.inspector", inspector, null));
         setContent(split);
@@ -70,6 +88,7 @@ public final class ArenasTab extends Tab {
                     if (selected) {
                         split.restore();
                         hierarchy.discover();
+                        workArea.reload();
                         workArea.reload();
                     }
                 });

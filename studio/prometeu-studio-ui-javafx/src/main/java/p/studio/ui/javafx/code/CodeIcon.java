@@ -29,6 +29,7 @@ public enum CodeIcon {
     EDIT,
     CHECK,
     UNDO,
+    REDO,
     MOVE_UP,
     MOVE_DOWN,
     MOVE,
@@ -76,6 +77,7 @@ public enum CodeIcon {
     SELECT_NONE,
     SELECT_USED,
     REFRESH,
+    REFRESH_CIRCLE,
     SOLUTION,
     DEPENDENCIES,
     RIGHT_TOP,
@@ -126,7 +128,7 @@ public enum CodeIcon {
                     SAVE,
                     SAVE_ALL ->
                     "file";
-            case EDIT, RENAME_SYMBOL, FORMAT, CUT, COPY, PASTE, CLIPBOARD, UNDO -> "edit";
+            case EDIT, RENAME_SYMBOL, FORMAT, CUT, COPY, PASTE, CLIPBOARD, UNDO, REDO -> "edit";
             case DEBUG, DEPENDENCIES, DEPENDENCY_SDK, DEPENDENCY_CORE, MODULE, SOLUTION, ANALYSIS ->
                     "analysis";
             case WARNING_BADGE, PROBLEMS, PAUSE, LOCK, LOCK_BADGE, UNLOCK -> "warning";
@@ -139,6 +141,7 @@ public enum CodeIcon {
                     MOVE_TAB_RIGHT,
                     REVEAL,
                     REFRESH,
+                    REFRESH_CIRCLE,
                     LOOP,
                     LOGS,
                     FILTER,

@@ -47,8 +47,10 @@ public final class ProjectGlyphBanks implements GlyphBanks {
                 inventory.palettes().stream()
                         .filter(palette -> palette.id().equals(paletteId) && palette.published())
                         .findFirst()
-                        .orElseThrow(
-                                () -> new IllegalArgumentException("Palette is not published"));
+                        .orElseThrow(() ->
+                                new GlyphBanks.PublishedResourceMissing(
+                                        GlyphBanks.PublishedResourceMissing.Route.PALETTE,
+                                        "Palette is not published"));
         var manifest = readPaletteManifest(bank.root());
         Integer slot = BankPalettePublication.slot(manifest, paletteId);
         if (slot == null) {
@@ -63,7 +65,10 @@ public final class ProjectGlyphBanks implements GlyphBanks {
                 }
             }
         }
-        if (slot == null) throw new IllegalArgumentException("Published palette slot unavailable");
+        if (slot == null)
+            throw new GlyphBanks.PublishedResourceMissing(
+                    GlyphBanks.PublishedResourceMissing.Route.PALETTE,
+                    "Published palette slot unavailable");
         var uuid = UUID.fromString(manifest.path("asset_uuid").asText());
         return layoutPixels(layouts.resolve(root(), uuid), entryId, slot);
     }
@@ -81,7 +86,10 @@ public final class ProjectGlyphBanks implements GlyphBanks {
                 layout.glyphs().stream()
                         .filter(item -> item.artifactId().equals(entryId))
                         .findFirst()
-                        .orElseThrow(() -> new IllegalArgumentException("Glyph is not published"));
+                        .orElseThrow(() ->
+                                new GlyphBanks.PublishedResourceMissing(
+                                        GlyphBanks.PublishedResourceMissing.Route.TILE,
+                                        "Glyph is not published"));
         var indices = glyph.indices();
         var palettes = layout.rgbaPalettes();
         int base = Math.multiplyExact(paletteSlot, 24 * 4);

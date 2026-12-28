@@ -16,10 +16,13 @@ import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.ProjectLocalStudioState.PrefabViewEntry;
 import p.studio.api.session.ProjectSession;
 import p.studio.ui.javafx.appearance.AppearanceContext;
+import p.studio.ui.javafx.code.CodeIcon;
+import p.studio.ui.javafx.components.StudioIconButton;
 
 /** A static authoring view of one prefab source, independent of the Scene composition. */
 final class PrefabView extends BorderPane {
     private final SceneViewCanvas canvas = new SceneViewCanvas();
+    private final ToolBar toolbar = new ToolBar();
     private final ProjectSession project;
     private final Executor worker;
     private final Consumer<Throwable> report;
@@ -31,6 +34,7 @@ final class PrefabView extends BorderPane {
     private Map<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>> ancestors = Map.of();
     private List<SceneViewGeometry.Key> selection = List.of();
     private Consumer<List<SceneViewGeometry.Key>> selectionChanged = ignored -> {};
+    private Consumer<List<AuthoringIssue>> diagnostics = ignored -> {};
     private Runnable rowsChanged = () -> {};
     private boolean framing;
     private javafx.beans.value.ChangeListener<Number> frameListener;
@@ -47,11 +51,13 @@ final class PrefabView extends BorderPane {
         setId("prefab-view");
         var undo = new Button();
         undo.setId("prefab-view-undo");
-        context.bindText(undo, "sceneView.undo");
+        StudioIconButton.configure(undo, CodeIcon.UNDO, context, "sceneView.undo");
         var redo = new Button();
         redo.setId("prefab-view-redo");
-        context.bindText(redo, "sceneView.redo");
-        setTop(new ToolBar(undo, redo));
+        StudioIconButton.configure(redo, CodeIcon.REDO, context, "sceneView.redo");
+        toolbar.setId("prefab-view-toolbar");
+        toolbar.getItems().addAll(undo, redo);
+        setTop(toolbar);
         setCenter(canvas);
         undo.setOnAction(e -> history.accept(false));
         redo.setOnAction(e -> history.accept(true));
@@ -79,6 +85,10 @@ final class PrefabView extends BorderPane {
         context.onClose(this::clearFrameListener);
     }
 
+    void addAuthoringControls(javafx.scene.control.ToggleButton toggle, Button refresh) {
+        toolbar.getItems().addAll(toggle, refresh);
+    }
+
     private Consumer<Boolean> history = ignored -> {};
 
     void onHistory(Consumer<Boolean> action) {
@@ -95,6 +105,10 @@ final class PrefabView extends BorderPane {
 
     void onRowsChanged(Runnable action) {
         rowsChanged = action;
+    }
+
+    void onDiagnostics(Consumer<List<AuthoringIssue>> action) {
+        diagnostics = action;
     }
 
     void clear() {
@@ -133,8 +147,7 @@ final class PrefabView extends BorderPane {
             }
         }
         paint();
-        if (!projection.errors().isEmpty())
-            report.accept(new IllegalStateException(String.join("\n", projection.errors())));
+        diagnostics.accept(projection.errors());
     }
 
     private void frameWhenReady(String prefabId) {

@@ -26,6 +26,23 @@ final class ProjectLocalStudioStateStoreTest {
     @TempDir Path tempDir;
 
     @Test
+    void authoringLogLayoutSurvivesSceneAndPrefabChanges() {
+        var store = new ProjectLocalStudioStateStore(new ObjectMapper());
+        var project = project("authoring-layout");
+        var original = ProjectLocalStudioState.defaults();
+        var scene = new ProjectLocalStudioState.AuthoringLogLayout(false, .62);
+        var prefab = new ProjectLocalStudioState.AuthoringLogLayout(true, .77);
+        var state =
+                original.withSceneViewState(
+                        original.sceneViewState().withAuthoringLogs(scene, prefab));
+        store.save(project, state);
+        var restored = store.load(project).sceneViewState();
+        assertEquals(scene, restored.sceneLog());
+        assertEquals(prefab, restored.prefabLog());
+        assertEquals(scene, restored.withPrefabViews(List.of()).sceneLog());
+    }
+
+    @Test
     void sceneViewStateIsProjectLocalAndSurvivesOtherLayoutChanges() throws Exception {
         var store = new ProjectLocalStudioStateStore(new ObjectMapper());
         var project = project("scene-view");
