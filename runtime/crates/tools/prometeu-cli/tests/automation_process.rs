@@ -39,6 +39,24 @@ impl Drop for TempDir {
     }
 }
 
+// A freshly copied executable can briefly remain open for writing in a child
+// spawned concurrently by another test. Linux then rejects exec with ETXTBSY.
+// Retry only that transient OS error, and retain a hard deadline.
+fn retry_executable_busy<T>(mut start: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match start() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
+
 struct Client {
     child: Child,
     input: Option<ChildStdin>,
@@ -59,7 +77,7 @@ impl Client {
         if let Some(cwd) = cwd {
             command.current_dir(cwd);
         }
-        let mut child = command.spawn().unwrap();
+        let mut child = retry_executable_busy(|| command.spawn()).unwrap();
         let input = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (sender, messages) = mpsc::channel();
@@ -572,7 +590,7 @@ fn dispatcher_works_from_a_relocated_installation_and_other_cwd() {
     );
     c.initialize();
     c.close();
-    let help = Command::new(&dispatcher).arg("--help").output().unwrap();
+    let help = retry_executable_busy(|| Command::new(&dispatcher).arg("--help").output()).unwrap();
     let help = String::from_utf8(help.stdout).unwrap();
     for name in ["run", "debug", "headless"] {
         assert!(help.contains(name));
@@ -584,17 +602,49 @@ fn missing_binary_and_invalid_cli_limits_fail_explicitly() {
     let installation = TempDir::new();
     let dispatcher = installation.0.join(if cfg!(windows) { "prometeu.exe" } else { "prometeu" });
     fs::copy(env!("CARGO_BIN_EXE_prometeu"), &dispatcher).unwrap();
-    let result = Command::new(&dispatcher).args(["headless", "--stdio"]).output().unwrap();
+    let result =
+        retry_executable_busy(|| Command::new(&dispatcher).args(["headless", "--stdio"]).output())
+            .unwrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("headless"));
     for args in
         [vec!["--stdio", "--max-frames", "0"], vec!["--stdio", "--max-response-bytes", "1"], vec![]]
     {
-        let result =
-            Command::new(env!("CARGO_BIN_EXE_prometeu-headless")).args(args).output().unwrap();
+        let result = retry_executable_busy(|| {
+            Command::new(env!("CARGO_BIN_EXE_prometeu-headless")).args(&args).output()
+        })
+        .unwrap();
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn copied_executable_retries_only_while_a_writer_is_open() {
+    let installation = TempDir::new();
+    let dispatcher = installation.0.join("prometeu");
+    fs::copy(env!("CARGO_BIN_EXE_prometeu"), &dispatcher).unwrap();
+    let writer = fs::OpenOptions::new().write(true).open(&dispatcher).unwrap();
+    let error = Command::new(&dispatcher).arg("--help").output().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::ExecutableFileBusy);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        drop(writer);
+    });
+    let result =
+        retry_executable_busy(|| Command::new(&dispatcher).arg("--help").output()).unwrap();
+    release.join().unwrap();
+    assert!(result.status.success());
+
+    let mut attempts = 0;
+    let error = retry_executable_busy(|| -> std::io::Result<()> {
+        attempts += 1;
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(attempts, 1);
 }
 
 #[test]

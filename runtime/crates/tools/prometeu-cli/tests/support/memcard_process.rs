@@ -362,10 +362,18 @@ fn desktop_dispatch_forwards_explicit_media_without_interpreting_player_policy()
     fs::write(&runtime, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
     fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).unwrap();
     for command in ["run", "debug"] {
-        let output = Command::new(&dispatcher)
-            .args([command, "cartridge", "--memcard", "image with spaces.pmc", "--create-memcard"])
-            .output()
-            .unwrap();
+        let output = retry_executable_busy(|| {
+            Command::new(&dispatcher)
+                .args([
+                    command,
+                    "cartridge",
+                    "--memcard",
+                    "image with spaces.pmc",
+                    "--create-memcard",
+                ])
+                .output()
+        })
+        .unwrap();
         assert!(output.status.success());
         let actual = String::from_utf8(output.stdout).unwrap();
         let mut expected = vec![format!("--{command}"), "cartridge".into()];
@@ -380,12 +388,12 @@ fn desktop_dispatch_forwards_explicit_media_without_interpreting_player_policy()
         assert_eq!(actual.lines().collect::<Vec<_>>(), expected);
     }
     assert!(
-        !Command::new(&dispatcher)
+        !retry_executable_busy(|| Command::new(&dispatcher)
             .args(["run", "cartridge", "--create-memcard"])
-            .output()
-            .unwrap()
-            .status
-            .success()
+            .output())
+        .unwrap()
+        .status
+        .success()
     );
 }
 #[test]
