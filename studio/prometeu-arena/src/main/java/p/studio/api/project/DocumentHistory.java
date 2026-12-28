@@ -39,7 +39,7 @@ public final class DocumentHistory {
     public synchronized void undo() {
         if (undo.isEmpty()) return;
         var change = undo.peek();
-        document.restoreRevision(change.after(), change.before());
+        document.restoreChange(change, true);
         undo.pop();
         redo.push(change);
     }
@@ -47,7 +47,7 @@ public final class DocumentHistory {
     public synchronized void redo() {
         if (redo.isEmpty()) return;
         var change = redo.peek();
-        document.restoreRevision(change.before(), change.after());
+        document.restoreChange(change, false);
         redo.pop();
         undo.push(change);
     }

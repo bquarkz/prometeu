@@ -19,7 +19,20 @@ public interface GameObjectDocument {
         }
     }
 
-    record RecordedChange(Revision before, Revision after) {}
+    record RecordedChange(
+            Revision before,
+            Revision after,
+            Map<String, String> beforeScenes,
+            Map<String, String> afterScenes) {
+        public RecordedChange(Revision before, Revision after) {
+            this(before, after, Map.of(), Map.of());
+        }
+
+        public RecordedChange {
+            beforeScenes = Map.copyOf(beforeScenes);
+            afterScenes = Map.copyOf(afterScenes);
+        }
+    }
 
     default RecordedChange recordChange(Supplier<List<GameObject>> operation) {
         throw new UnsupportedOperationException();
@@ -27,6 +40,11 @@ public interface GameObjectDocument {
 
     default void restoreRevision(Revision expected, Revision target) {
         throw new UnsupportedOperationException();
+    }
+
+    default void restoreChange(RecordedChange change, boolean undo) {
+        restoreRevision(
+                undo ? change.after() : change.before(), undo ? change.before() : change.after());
     }
 
     record BankOption(UUID id, String address, String family, List<MemberOption> members) {

@@ -222,13 +222,7 @@
       "x" : 192,
       "y" : 128
     },
-    "prefab" : "c2c2e891-47d7-4926-b46f-7ae5d467d1d1",
-    "positionOverrides" : {
-      "e4dbc272-9251-41b2-bd03-13830ff5911d" : {
-        "x" : 40,
-        "y" : -3
-      }
-    }
+    "prefab" : "c2c2e891-47d7-4926-b46f-7ae5d467d1d1"
   }, {
     "id" : "beacon2",
     "name" : "Beacon 2",

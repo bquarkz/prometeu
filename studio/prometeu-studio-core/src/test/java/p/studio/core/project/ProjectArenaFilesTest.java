@@ -38,6 +38,109 @@ class ProjectArenaFilesTest {
     @TempDir Path project;
 
     @Test
+    void deletingPrefabSubtreeCleansInstanceMetadataAndUndoRestoresIt() throws Exception {
+        var first = ProjectSceneFiles.create(project, "First");
+        first.add(null, "root", "Root");
+        first.add("root", "child", "Child");
+        first.add("child", "grand", "Grandchild");
+        first.add("root", "sibling", "Sibling");
+        var asset = first.createPrefab("root", "Rig").getFirst().prefab().asset();
+        var second = ProjectSceneFiles.create(project, "Second");
+        second.instantiatePrefab(null, "instance", asset);
+        var paths =
+                List.of(
+                        project.resolve("scenes/First.json"),
+                        project.resolve("scenes/Second.json"));
+        var mapper = new ObjectMapper();
+        for (var path : paths) {
+            var json = (ObjectNode) mapper.readTree(path.toFile());
+            var instance = (ObjectNode) json.withArray("gameObjects").get(0);
+            for (var id : List.of("child", "grand", "sibling")) {
+                instance.withObjectProperty("positionOverrides")
+                        .putObject(id)
+                        .put("x", 12)
+                        .put("y", 4);
+                instance.withObjectProperty("fieldOverrides")
+                        .putObject(id)
+                        .putObject("Unknown")
+                        .put("value", 1);
+                instance.withObjectProperty("removedBehaviours").putArray(id);
+                instance.withObjectProperty("addedBehaviours").putObject(id).putArray("behaviours");
+                instance.withObjectProperty("prefabIds")
+                        .put(id, instance.path("id").asText() + "-" + id);
+            }
+            Files.writeString(path, mapper.writeValueAsString(json));
+        }
+        var before =
+                paths.stream()
+                        .map(path -> {
+                            try {
+                                return Files.readString(path);
+                            } catch (IOException e) {
+                                throw new UncheckedIOException(e);
+                            }
+                        })
+                        .toList();
+        assertEquals(2, first.load().getFirst().children().size());
+        assertEquals(2, second.load().getFirst().children().size());
+        var document = new ProjectPrefabFiles(project).open(asset);
+        var history = new DocumentHistory(document);
+        history.execute(() -> document.remove("child"));
+        for (var path : paths) {
+            var instance = mapper.readTree(path.toFile()).at("/gameObjects/0");
+            for (var key :
+                    List.of(
+                            "positionOverrides",
+                            "fieldOverrides",
+                            "removedBehaviours",
+                            "addedBehaviours",
+                            "prefabIds")) {
+                assertFalse(instance.path(key).has("child"));
+                assertFalse(instance.path(key).has("grand"));
+                assertTrue(instance.path(key).has("sibling"));
+            }
+        }
+        assertEquals(
+                "sibling",
+                first.load().getFirst().children().getFirst().name().toLowerCase(Locale.ROOT));
+        assertEquals(1, second.load().getFirst().children().size());
+        history.undo();
+        for (int i = 0; i < paths.size(); i++)
+            assertEquals(before.get(i), Files.readString(paths.get(i)));
+        assertEquals("child", document.load().getFirst().children().getFirst().id());
+        history.redo();
+        assertEquals("sibling", document.load().getFirst().children().getFirst().id());
+        var changed = Files.readString(paths.getFirst()) + " ";
+        Files.writeString(paths.getFirst(), changed);
+        assertThrows(IllegalStateException.class, history::undo);
+        assertEquals(changed, Files.readString(paths.getFirst()));
+        assertEquals("sibling", document.load().getFirst().children().getFirst().id());
+        assertTrue(history.canUndo());
+    }
+
+    @Test
+    void deletingPrefabChildLeavesAllFilesUntouchedIfASceneCannotBeRead() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Good");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var asset = scene.createPrefab("root", "Rig").getFirst().prefab().asset();
+        var source = new ProjectPrefabFiles(project).open(asset);
+        var sourcePath = project.resolve("prefabs").resolve(asset.id() + ".json");
+        var goodPath = project.resolve("scenes/Good.json");
+        var badPath = project.resolve("scenes/Bad.json");
+        Files.writeString(badPath, "{invalid");
+        var beforeSource = Files.readString(sourcePath);
+        var beforeGood = Files.readString(goodPath);
+        var history = new DocumentHistory(source);
+        assertThrows(
+                UncheckedIOException.class, () -> history.execute(() -> source.remove("child")));
+        assertEquals(beforeSource, Files.readString(sourcePath));
+        assertEquals(beforeGood, Files.readString(goodPath));
+        assertEquals("{invalid", Files.readString(badPath));
+        assertFalse(history.canUndo());
+    }
+
+    @Test
     void externalPositionConflictRejectsWholeMoveWithoutHistoryEntry() throws Exception {
         var scene = ProjectSceneFiles.create(project, "ExternalMove");
         scene.add(null, "a", "A");

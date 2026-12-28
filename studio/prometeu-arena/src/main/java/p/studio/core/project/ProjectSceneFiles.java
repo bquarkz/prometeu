@@ -167,8 +167,35 @@ public final class ProjectSceneFiles {
                 java.util.function.Supplier<List<GameObject>> operation) {
             synchronized (ProjectSceneFiles.class) {
                 var before = revision();
-                operation.get();
-                return new RecordedChange(before, revision());
+                var changes = PrefabSceneCleanup.begin();
+                try {
+                    operation.get();
+                    return new RecordedChange(before, revision(), changes.before, changes.after);
+                } finally {
+                    PrefabSceneCleanup.end();
+                }
+            }
+        }
+
+        @Override
+        public void restoreChange(RecordedChange change, boolean undo) {
+            synchronized (ProjectSceneFiles.class) {
+                var expected = undo ? change.after() : change.before();
+                var target = undo ? change.before() : change.after();
+                var oldScenes = undo ? change.afterScenes() : change.beforeScenes();
+                var newScenes = undo ? change.beforeScenes() : change.afterScenes();
+                PrefabSceneCleanup.check(path, oldScenes);
+                restoreRevision(expected, target);
+                try {
+                    PrefabSceneCleanup.replace(path, oldScenes, newScenes);
+                } catch (RuntimeException failure) {
+                    try {
+                        restoreRevision(target, expected);
+                    } catch (RuntimeException rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                    throw failure;
+                }
             }
         }
 
@@ -636,6 +663,20 @@ public final class ProjectSceneFiles {
 
         @Override
         public List<GameObject> remove(String id) {
+            if (path.getParent().endsWith("prefabs"))
+                return PrefabSceneCleanup.remove(
+                        this,
+                        id,
+                        () ->
+                                mutate(
+                                        this,
+                                        (roots, schemas, before) -> {
+                                            var object = locate(roots, id);
+                                            if (object.siblings() == roots)
+                                                throw new IllegalArgumentException(
+                                                        "Cannot remove the prefab root");
+                                            object.siblings().remove(object.index());
+                                        }));
             return mutate(
                     this,
                     (roots, schemas, before) -> {
