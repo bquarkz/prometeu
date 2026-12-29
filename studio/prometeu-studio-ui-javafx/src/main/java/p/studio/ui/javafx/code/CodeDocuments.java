@@ -714,7 +714,7 @@ final class CodeDocuments extends BorderPane {
         return true;
     }
 
-    private void navigationNotice(String key) {
+    void navigationNotice(String key) {
         if (getCenter() == tabs) {
             noticeKey = key;
             noticeDetail = null;
@@ -1096,10 +1096,6 @@ final class CodeDocuments extends BorderPane {
 
     void cancelDocumentationRequests() {
         recognition.cancelDocumentationRequests();
-    }
-
-    void openBehaviourSource(String module, String type) {
-        navigationNotice("code.navigation.unsupported");
     }
 
     void configureLanguagePresentation(Executor executor) {
@@ -4349,6 +4345,7 @@ final class CodeDocuments extends BorderPane {
             recoveryViewport = null;
             area.revealFold(location.anchor(), location.caret());
             area.selectRange(location.anchor(), location.caret());
+            area.requestFocus();
             final long intent = navigation.generation();
             final Runnable viewport =
                     () -> {

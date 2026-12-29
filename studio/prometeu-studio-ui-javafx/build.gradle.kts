@@ -85,6 +85,7 @@ tasks.register<Test>("desktopTest") {
     include("**/SpritePivotDialogDesktopTest.class")
     include("**/SceneViewDesktopTest.class")
     include("**/BehaviourRepairDesktopTest.class")
+    include("**/CodeCurrentLineDesktopTest.class")
     // JavaFX cannot restart after Platform.exit(); each class owns its toolkit.
     forkEvery = 1
     systemProperty("java.awt.headless", "false")

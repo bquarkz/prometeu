@@ -12,6 +12,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -118,6 +119,67 @@ final class CodeProjectSymbols implements AutoCloseable {
         next.dialog.show();
         next.query.requestFocus();
         next.refresh();
+    }
+
+    void openBehaviour(String module, String type, Consumer<String> notice) {
+        closePicker();
+        var bridge = context;
+        var worker = executor;
+        if (bridge == null || worker == null || !visible) {
+            notice.accept("code.navigation.unsupported");
+            return;
+        }
+        long intent = ++generation;
+        var providers = catalog;
+        notice.accept(null);
+        try {
+            CompletableFuture.supplyAsync(
+                            () -> search(bridge, providers, Scope.ALL, type, () -> false), worker)
+                    .whenComplete((result, failure) ->
+                            Platform.runLater(() -> {
+                                if (context != bridge || !visible || generation != intent) return;
+                                if (failure != null || result == null) {
+                                    notice.accept("code.navigation.failed");
+                                    return;
+                                }
+                                if (result.view() == null || !bridge.isCurrent(result.view())) {
+                                    notice.accept("code.navigation.stale");
+                                    return;
+                                }
+                                var entry = behaviourDeclaration(result.entries(), module, type);
+                                if (entry == null) {
+                                    notice.accept("code.navigation.unsupported");
+                                    return;
+                                }
+                                navigation.visitProjectSymbol(
+                                        entry.target(),
+                                        entry.source(),
+                                        bridge,
+                                        result.view(),
+                                        () -> context == bridge && visible && generation == intent);
+                            }));
+        } catch (RejectedExecutionException failure) {
+            notice.accept("code.navigation.failed");
+        }
+    }
+
+    static Entry behaviourDeclaration(List<Entry> entries, String module, String type) {
+        var matches =
+                entries.stream()
+                        .filter(entry -> entry.symbol().name().equals(type))
+                        .filter(entry -> entry.symbol().kind().equalsIgnoreCase("STRUCT"))
+                        .filter(entry -> entry.symbol().containerName().isEmpty())
+                        .filter(entry ->
+                                entry.source().role()
+                                        == p.studio.api.session.ProjectHighlightSourceRole.SOURCE)
+                        .filter(entry ->
+                                module.equals(
+                                        "@"
+                                                + entry.source().moduleProject()
+                                                + ":"
+                                                + String.join("/", entry.source().modulePath())))
+                        .toList();
+        return matches.size() == 1 ? matches.getFirst() : null;
     }
 
     private final class Picker {

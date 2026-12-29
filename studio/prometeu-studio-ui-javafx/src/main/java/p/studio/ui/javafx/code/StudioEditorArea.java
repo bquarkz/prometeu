@@ -20,6 +20,8 @@ import org.fxmisc.richtext.LineNumberFactory;
 public final class StudioEditorArea extends CodeArea {
     private static final javafx.css.PseudoClass EXECUTION_LINE =
             javafx.css.PseudoClass.getPseudoClass("debug-execution");
+    private static final javafx.css.PseudoClass CURRENT_LINE =
+            javafx.css.PseudoClass.getPseudoClass("code-current-line");
     private static final StyleablePropertyFactory<StudioEditorArea> STYLES =
             new StyleablePropertyFactory<>(CodeArea.getClassCssMetaData());
     private static final CssMetaData<StudioEditorArea, Paint> GUIDE_PAINT =
@@ -137,13 +139,17 @@ public final class StudioEditorArea extends CodeArea {
         for (int row = 0; row < getVisibleParagraphs().size(); row++) {
             int index = visibleParToAllParIndex(row);
             if (getParagraphGraphic(index) instanceof CodeGutter gutter
-                    && gutter.getParent() != null)
+                    && gutter.getParent() != null) {
                 gutter.getParent()
                         .pseudoClassStateChanged(
                                 EXECUTION_LINE,
                                 getParagraph(index)
                                         .getParagraphStyle()
                                         .contains("debug-execution-line"));
+                gutter.getParent()
+                        .pseudoClassStateChanged(
+                                CURRENT_LINE, isFocused() && index == getCurrentParagraph());
+            }
         }
     }
 

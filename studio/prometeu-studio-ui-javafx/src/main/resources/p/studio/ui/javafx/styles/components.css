@@ -669,6 +669,7 @@
 }
 /* Leave room for the centered caret stroke between the gutter and column zero. */
 .code-editor .paragraph-text { -fx-padding: 0 0 0 .30em; }
+.code-editor .paragraph-box:code-current-line { -fx-background-color: -studio-code-current-line; }
 .code-editor .paragraph-box:debug-execution {
     -fx-background-color: -studio-code-execution;
     -fx-border-color: -studio-accent;

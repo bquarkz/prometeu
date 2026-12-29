@@ -503,10 +503,16 @@ final class GameObjectInspector extends ScrollPane {
                     dragBlocked::get,
                     delta -> moveUI.accept(behaviour.id(), delta));
             var menu = ArenaMenus.popup();
+            menu.getItems()
+                    .add(sourceMenuItem(source, "behaviour-ui-source-menu-" + behaviour.id()));
             var up = new MenuItem();
             up.textProperty()
                     .bind(context.settingsProperty().map(s -> context.text("arenas.moveUp")));
             var down = new MenuItem();
+            ArenaMenus.style(up, context);
+            ArenaMenus.style(down, context);
+            up.setGraphic(ArenaIcon.of("moveUp", context));
+            down.setGraphic(ArenaIcon.of("moveDown", context));
             down.textProperty()
                     .bind(context.settingsProperty().map(s -> context.text("arenas.moveDown")));
             up.setId("move-behaviour-ui-up-" + behaviour.id());
@@ -1595,6 +1601,20 @@ final class GameObjectInspector extends ScrollPane {
         source.setOnAction(event -> openBehaviourSource.accept(module, type));
     }
 
+    private MenuItem sourceMenuItem(Button source, String id) {
+        var item = new MenuItem();
+        item.setId(id);
+        ArenaMenus.style(item, context);
+        item.setGraphic(ArenaIcon.of("script", context));
+        item.textProperty()
+                .bind(
+                        context.settingsProperty()
+                                .map(s -> context.text("arenas.goToBehaviourCode")));
+        item.disableProperty().bind(source.disableProperty());
+        item.setOnAction(event -> source.fire());
+        return item;
+    }
+
     private void showBehaviour(
             GameObject object,
             String type,
@@ -1615,6 +1635,16 @@ final class GameObjectInspector extends ScrollPane {
         var source = header.source();
         source.setId("open-behaviour-source-" + type + (addition ? "-local" : ""));
         configureSourceButton(source, schema, type);
+        var menu = ArenaMenus.popup();
+        menu.getItems()
+                .add(
+                        sourceMenuItem(
+                                source,
+                                "behaviour-source-menu-" + type + (addition ? "-local" : "")));
+        row.setOnContextMenuRequested(event -> {
+            menu.show(row, event.getScreenX(), event.getScreenY());
+            event.consume();
+        });
         var label = header.name();
         var dragDocument = document;
         if (movable)

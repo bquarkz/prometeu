@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -16,11 +17,13 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.WritableImage;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.project.ArenaBehaviourProvider.Schema;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.core.project.ProjectSceneFiles;
 import p.studio.ui.javafx.appearance.AppearanceContext;
@@ -58,6 +62,91 @@ class BehaviourRepairDesktopTest {
         var future = new FutureTask<>(action);
         Platform.runLater(future);
         return future.get(15, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void behaviourContextMenuOpensItsSource() throws Exception {
+        var path = Files.createDirectories(project.resolve("scenes")).resolve("Lab.json");
+        Files.writeString(
+                path,
+                "{\"gameObjects\":[{\"id\":\"a\",\"name\":\"A\",\"behaviours\":[\"Motor\"]}]}");
+        var document = ProjectSceneFiles.list(project).getFirst();
+        var object = document.load().getFirst();
+        var opened = new AtomicReference<String>();
+        var stage =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var inspector =
+                            new GameObjectInspector(
+                                    context,
+                                    context::child,
+                                    Runnable::run,
+                                    failure -> fail(failure),
+                                    false);
+                    inspector.onOpenBehaviourSource(
+                            (module, type) -> opened.set(module + "/" + type));
+                    inspector.show(
+                            object,
+                            "Lab",
+                            null,
+                            document,
+                            List.of(object),
+                            Map.of(
+                                    "Motor",
+                                    new Schema("MotorDef", Map.of(), Map.of(), "", "@game:actors")),
+                            operation -> operation.get());
+                    var window = new Stage();
+                    window.setScene(new Scene(inspector, 500, 700));
+                    window.show();
+                    return window;
+                });
+        try {
+            fx(() -> {
+                var row = stage.getScene().lookup("#behaviour-header-Motor");
+                assertNotNull(row);
+                var point = row.localToScreen(10, 10);
+                row.fireEvent(
+                        new ContextMenuEvent(
+                                ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                10,
+                                10,
+                                point.getX(),
+                                point.getY(),
+                                false,
+                                null));
+                var menu =
+                        Window.getWindows().stream()
+                                .filter(ContextMenu.class::isInstance)
+                                .map(ContextMenu.class::cast)
+                                .filter(Window::isShowing)
+                                .findFirst()
+                                .orElseThrow();
+                var item =
+                        menu.getItems().stream()
+                                .filter(value ->
+                                        "behaviour-source-menu-Motor".equals(value.getId()))
+                                .findFirst()
+                                .orElseThrow();
+                assertFalse(item.isDisable());
+                assertTrue(item.getStyleClass().contains("arena-action"));
+                assertTrue(item.getStyle().contains("-fx-font-size: 22.0px"));
+                assertNotNull(item.getGraphic());
+                item.fire();
+                assertEquals("@game:actors/Motor", opened.get());
+                menu.hide();
+                return null;
+            });
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
     }
 
     @Test

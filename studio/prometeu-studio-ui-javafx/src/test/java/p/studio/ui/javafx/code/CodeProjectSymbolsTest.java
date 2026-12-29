@@ -36,6 +36,49 @@ import p.studio.language.api.ProjectSymbolsResult;
 
 class CodeProjectSymbolsTest {
     @Test
+    void behaviourNavigationRequiresAnUnambiguousStructInTheRequestedModule() {
+        var source =
+                new ProjectHighlightSource(
+                        Path.of("motor.pbs"),
+                        "Motor",
+                        "PROJECT",
+                        "motor.pbs",
+                        "pbs",
+                        false,
+                        "game",
+                        List.of("actors"),
+                        ProjectHighlightSourceRole.SOURCE,
+                        Optional.of("motor"),
+                        Optional.of(new ProjectSourceReader.SolutionSource("motor")),
+                        Optional.empty());
+        var target =
+                new DefinitionTarget(
+                        "motor",
+                        "motor.pbs",
+                        new ProjectSourceReader.SolutionSource("motor"),
+                        "Motor",
+                        new Position(0, 0),
+                        new Position(0, 5));
+        var symbol =
+                new ProjectSymbol(
+                        "Motor",
+                        "STRUCT",
+                        "",
+                        "",
+                        new DeclarationTarget(
+                                source.path(), 0, 5, "Motor", DeclarationTargetKind.DECLARATION));
+        var entry = new CodeProjectSymbols.Entry(symbol, source, target);
+        assertEquals(
+                entry,
+                CodeProjectSymbols.behaviourDeclaration(List.of(entry), "@game:actors", "Motor"));
+        assertNull(
+                CodeProjectSymbols.behaviourDeclaration(List.of(entry), "@other:actors", "Motor"));
+        assertNull(
+                CodeProjectSymbols.behaviourDeclaration(
+                        List.of(entry, entry), "@game:actors", "Motor"));
+    }
+
+    @Test
     void searchesSelectedScopeWithoutActiveDocumentAndRejectsCrossScopeDestinations() {
         var project = source("game.pbs", "PROJECT");
         var dependency = source("lib.pbs", "STUDIO_MANAGED");

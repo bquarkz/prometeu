@@ -1867,7 +1867,7 @@ public final class CodeWorkspace extends BorderPane {
 
     public void openBehaviourSource(String module, String type) {
         selectCode.run();
-        canvas.openBehaviourSource(module, type);
+        projectSymbols.openBehaviour(module, type, canvas::navigationNotice);
     }
 
     /** Opens a public documentation destination in the Code workspace. */
