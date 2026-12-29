@@ -131,7 +131,10 @@ pub fn program(preset: Preset, seed: i64) -> Vec<u8> {
     let done = c.branch("JMP_IF_FALSE");
     c.jump(init);
     c.patch(done, c.here());
-    c.emit("PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 2\nHOSTCALL 9\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 180\nHOSTCALL 6\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 1\nHOSTCALL 5\nPOP_N 1");
+    for layer in 0..4 {
+        c.emit(&format!("PUSH_I32 {layer}\nPUSH_I32 {layer}\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 2\nHOSTCALL 9\nPOP_N 1"));
+    }
+    c.emit("PUSH_I32 0\nPUSH_I32 180\nHOSTCALL 6\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 1\nHOSTCALL 5\nPOP_N 1");
     c.emit("PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 167");
     c.float(0.22);
     c.float(0.18);

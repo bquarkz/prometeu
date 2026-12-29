@@ -70,7 +70,7 @@ and do not consume sprite slots.
 | Random | Native `random.new/next/nextf/range`; initialization and rebirth; same-seed replay and changed-seed divergence |
 | Typed state | Guest array and struct references, typed field reads/writes, persistent roots, bounded reusable objects |
 | VM | Nested loops, branches, globals/locals, virtual budget slices and native calls |
-| Graphics | GlyphBank 100 and TilemapBank 1 in slot 0 of each type; four layers, camera, palettes/alpha, tunnel and particle sprites, overlay |
+| Graphics | GlyphBank 100 in glyph slot 0 and four tilemap banks (assets 1–4) in tilemap slots 0–3, bound to layers 0–3; camera, palettes/alpha, tunnel and particle sprites, overlay |
 | Logging | One level-2 message per 60 logical frames; level-3 report for failed composer submissions |
 | Audio | MusicBank 201 in Music slot 0; Music A, eight instruments, envelopes/modulation, stereo pan and shared echo |
 | Lifecycle | Initial setup and music play once per session; pause/resume and Stress/Home/Dummy/Home/Stress consumers |

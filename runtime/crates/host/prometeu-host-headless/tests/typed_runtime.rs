@@ -138,7 +138,7 @@ fn regenerated_cartridges_run_six_complete_frames_on_production_host() {
             );
         }
         assert_eq!(effects.frame_commands, 6);
-        assert_eq!(effects.tilemap_binds, usize::from(name == "stress-console"));
+        assert_eq!(effects.tilemap_binds, 4 * usize::from(name == "stress-console"));
         assert_eq!(effects.music_plays, usize::from(name == "stress-console"));
     }
 }

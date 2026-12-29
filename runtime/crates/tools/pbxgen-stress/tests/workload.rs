@@ -28,7 +28,7 @@ fn presets_replay_native_state_without_churn_or_sprite_overflow() {
             assert_eq!(na.sprites.dropped_sprites(), 0);
             assert_eq!(na.errors, 0);
         }
-        assert_eq!(na.binds, 1);
+        assert_eq!(na.binds, 4);
         assert_eq!(na.plays, 1);
         assert_eq!(na.camera, 6);
         assert_eq!(na.text, 24);

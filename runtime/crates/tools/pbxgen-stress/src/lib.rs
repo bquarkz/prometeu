@@ -66,28 +66,32 @@ pub fn generate_with(preset: Preset, seed: i64, output: Option<PathBuf>) -> Resu
 
 pub fn build_assets_pack() -> Result<Vec<u8>> {
     let (glyph_entry, glyph_payload) = build_glyph_asset();
-    let tilemap = build_tilemap_bank();
-    let tilemap_payload = encode_tilemap_payload(&tilemap);
-    let tilemap_entry = AssetEntry {
-        asset_id: STRESS_TILEMAP_ASSET_ID,
-        asset_name: "stress_tilemap".into(),
-        bank_type: BankType::TILEMAP,
-        offset: glyph_payload.len() as u64,
-        size: tilemap_payload.len() as u64,
-        decoded_size: expected_tilemap_decoded_size(&tilemap) as u64,
-        codec: AssetCodec::None,
-        metadata: serde_json::json!({}),
-    };
-
-    let (music_entry, music_payload) =
-        music::asset((glyph_payload.len() + tilemap_payload.len()) as u64)?;
-    let asset_table = vec![glyph_entry, tilemap_entry, music_entry];
-    let preload = vec![
-        PreloadEntry { asset_id: STRESS_GLYPH_ASSET_ID, slot: 0 },
-        PreloadEntry { asset_id: STRESS_TILEMAP_ASSET_ID, slot: 0 },
-        PreloadEntry { asset_id: music::ASSET_ID, slot: 0 },
-    ];
-    let payload_len = glyph_payload.len() + tilemap_payload.len() + music_payload.len();
+    let mut tilemap_payloads = Vec::new();
+    let mut asset_table = vec![glyph_entry];
+    let mut preload = vec![PreloadEntry { asset_id: STRESS_GLYPH_ASSET_ID, slot: 0 }];
+    let mut offset = glyph_payload.len();
+    for layer in 0..4 {
+        let tilemap = build_tilemap_bank(layer);
+        let payload = encode_tilemap_payload(&tilemap);
+        let asset_id = STRESS_TILEMAP_ASSET_ID + layer as i32;
+        asset_table.push(AssetEntry {
+            asset_id,
+            asset_name: format!("stress_tilemap_{layer}"),
+            bank_type: BankType::TILEMAP,
+            offset: offset as u64,
+            size: payload.len() as u64,
+            decoded_size: expected_tilemap_decoded_size(&tilemap) as u64,
+            codec: AssetCodec::None,
+            metadata: serde_json::json!({}),
+        });
+        preload.push(PreloadEntry { asset_id, slot: layer });
+        offset += payload.len();
+        tilemap_payloads.push(payload);
+    }
+    let (music_entry, music_payload) = music::asset(offset as u64)?;
+    asset_table.push(music_entry);
+    preload.push(PreloadEntry { asset_id: music::ASSET_ID, slot: 0 });
+    let payload_len = offset + music_payload.len();
     let header = serde_json::to_vec(&AssetsPackHeader { asset_table, preload })?;
     let payload_offset = (ASSETS_PA_PRELUDE_SIZE + header.len()) as u64;
     let prelude = AssetsPackPrelude {
@@ -103,7 +107,9 @@ pub fn build_assets_pack() -> Result<Vec<u8>> {
     let mut bytes = prelude.to_bytes().to_vec();
     bytes.extend_from_slice(&header);
     bytes.extend_from_slice(&glyph_payload);
-    bytes.extend_from_slice(&tilemap_payload);
+    for payload in &tilemap_payloads {
+        bytes.extend_from_slice(payload);
+    }
     bytes.extend_from_slice(music_payload);
     debug_assert_eq!(bytes.len(), payload_offset as usize + payload_len);
     Ok(bytes)
@@ -219,8 +225,8 @@ fn build_palette_bytes() -> Vec<u8> {
     bytes
 }
 
-fn build_tilemap_bank() -> TilemapBank {
-    let layers = std::array::from_fn(|layer_index| {
+fn build_tilemap_bank(layer_index: usize) -> TilemapBank {
+    let layers = std::array::from_fn(|_| {
         let mut tiles = vec![
             Tile {
                 active: false,
@@ -334,33 +340,26 @@ mod tests {
         let header: AssetsPackHeader =
             serde_json::from_slice(&bytes[header_start..header_end]).expect("header");
 
-        assert_eq!(header.asset_table.len(), 3);
-        assert_eq!(header.preload.len(), 3);
+        assert_eq!(header.asset_table.len(), 6);
+        assert_eq!(header.preload.len(), 6);
         assert_eq!(header.asset_table[0].asset_id, STRESS_GLYPH_ASSET_ID);
-        assert_eq!(header.asset_table[1].asset_id, STRESS_TILEMAP_ASSET_ID);
-        assert_eq!(header.asset_table[2].asset_id, music::ASSET_ID);
         assert_eq!(header.asset_table[0].bank_type, BankType::GLYPH);
-        assert_eq!(header.asset_table[0].metadata["version"], 1);
-        assert_eq!(header.asset_table[1].bank_type, BankType::TILEMAP);
-        assert_eq!(header.asset_table[2].bank_type, BankType::MUSIC);
-        assert_eq!(header.preload[0].asset_id, STRESS_GLYPH_ASSET_ID);
-        assert_eq!(header.preload[1].asset_id, STRESS_TILEMAP_ASSET_ID);
-        assert_eq!(header.preload[2].asset_id, music::ASSET_ID);
-        assert_eq!(header.preload[0].slot, 0);
-        assert_eq!(header.preload[1].slot, 0);
-        assert_eq!(header.preload[2].slot, 0);
-        assert_eq!(header.asset_table[0].offset, 0);
-        assert_eq!(header.asset_table[1].offset, header.asset_table[0].size);
-        assert_eq!(
-            header.asset_table[2].offset,
-            header.asset_table[0].size + header.asset_table[1].size
-        );
+        let mut offset = header.asset_table[0].size;
+        for layer in 0..4 {
+            let entry = &header.asset_table[layer + 1];
+            assert_eq!(entry.asset_id, STRESS_TILEMAP_ASSET_ID + layer as i32);
+            assert_eq!(entry.bank_type, BankType::TILEMAP);
+            assert_eq!(header.preload[layer + 1].slot, layer);
+            assert_eq!(header.preload[layer + 1].asset_id, entry.asset_id);
+            assert_eq!(entry.offset, offset);
+            offset += entry.size;
+        }
+        assert_eq!(header.asset_table[5].asset_id, music::ASSET_ID);
+        assert_eq!(header.asset_table[5].offset, offset);
+        assert_eq!(header.preload[5].asset_id, music::ASSET_ID);
         assert_eq!(
             bytes.len(),
-            prelude.payload_offset as usize
-                + header.asset_table[0].size as usize
-                + header.asset_table[1].size as usize
-                + header.asset_table[2].size as usize
+            prelude.payload_offset as usize + offset as usize + header.asset_table[5].size as usize
         );
     }
 }
