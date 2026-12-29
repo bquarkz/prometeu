@@ -1460,7 +1460,7 @@ impl AssetManager {
         let mut offset = TILEMAP_HEADER_BYTES_V1;
         let mut decoded = 0;
         let mut layers = decode::empty_layers();
-        for layer in &mut layers {
+        for layer in layers.iter_mut().take(TILEMAP_LAYER_COUNT_V1) {
             let end = offset
                 .checked_add(TILEMAP_LAYER_HEADER_BYTES_V1)
                 .ok_or("TILEMAP header offset overflow")?;
@@ -1470,7 +1470,7 @@ impl AssetManager {
             let tile_bytes =
                 layer.tilemap.width * layer.tilemap.height * TILEMAP_TILE_RECORD_BYTES_V1;
             offset = end + tile_bytes; // checked by tilemap_layer before allocation
-            decode::append_tiles(&mut layer.tilemap.tiles, &buffer[end..offset]);
+            decode::append_tiles(&mut layer.tilemap.tiles, &buffer[end..offset])?;
         }
         decode::tilemap_finish(entry, offset, decoded)?;
         Ok(TilemapBank { layers })
@@ -2179,20 +2179,14 @@ mod tests {
             },
         };
 
-        TilemapBank {
-            layers: [
-                make_layer(100, true, 1.0, 1.0, TileSize::Size16),
-                make_layer(101, true, 0.5, 0.75, TileSize::Size8),
-                make_layer(102, true, 1.0, 0.5, TileSize::Size32),
-                make_layer(103, false, 0.25, 0.25, TileSize::Size16),
-            ],
-        }
+        TilemapBank { layers: [make_layer(100, true, 1.0, 1.0, TileSize::Size16)] }
     }
 
     fn expected_tilemap_decoded_size(tilemap: &TilemapBank) -> usize {
         tilemap
             .layers
             .iter()
+            .take(TILEMAP_LAYER_COUNT_V1)
             .map(|layer| {
                 TILEMAP_DECODED_LAYER_OVERHEAD_BYTES_V1
                     + layer.tilemap.tiles.len() * size_of::<Tile>()
@@ -2207,7 +2201,7 @@ mod tests {
         data.extend_from_slice(&(TILEMAP_LAYER_COUNT_V1 as u16).to_le_bytes());
         data.extend_from_slice(&0_u32.to_le_bytes());
 
-        for layer in &tilemap.layers {
+        for layer in tilemap.layers.iter().take(TILEMAP_LAYER_COUNT_V1) {
             let layer_flags = if layer.active { 0b0000_0001 } else { 0 };
             data.push(layer_flags);
             data.extend_from_slice(&layer.glyph_asset_id.to_le_bytes());
@@ -2454,12 +2448,11 @@ mod tests {
         let decoded =
             AssetManager::decode_tilemap_bank_from_buffer(&entry, &data).expect("tilemap");
 
-        assert_eq!(decoded.layers[1].glyph_asset_id, 101);
-        assert_eq!(decoded.layers[1].parallax_factor.x, 0.5);
-        assert_eq!(decoded.layers[2].tile_size, TileSize::Size32);
+        assert_eq!(decoded.layers[0].glyph_asset_id, 100);
+        assert_eq!(decoded.layers[0].parallax_factor.x, 1.0);
+        assert_eq!(decoded.layers[0].tile_size, TileSize::Size16);
         assert!(decoded.layers[0].tilemap.tiles[1].flip_x);
-        assert!(decoded.layers[2].tilemap.tiles[2].flip_y);
-        assert!(!decoded.layers[3].active);
+        assert!(decoded.layers[0].tilemap.tiles[2].flip_y);
     }
 
     #[test]

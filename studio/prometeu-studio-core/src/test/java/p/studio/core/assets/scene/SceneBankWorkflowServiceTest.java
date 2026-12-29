@@ -80,7 +80,7 @@ final class SceneBankWorkflowServiceTest {
                         new AssetStudioSceneBankMetadata(
                                 8,
                                 8,
-                                4,
+                                1,
                                 List.of(
                                         new AssetStudioSceneLayerBinding(
                                                 true,
@@ -90,39 +90,6 @@ final class SceneBankWorkflowServiceTest {
                                                 8,
                                                 "ground.tmx",
                                                 "tilesets/missing",
-                                                1.0f,
-                                                1.0f,
-                                                0),
-                                        new AssetStudioSceneLayerBinding(
-                                                false,
-                                                2,
-                                                "Layer 2",
-                                                8,
-                                                8,
-                                                "layer-2.tmx",
-                                                "",
-                                                1.0f,
-                                                1.0f,
-                                                0),
-                                        new AssetStudioSceneLayerBinding(
-                                                false,
-                                                3,
-                                                "Layer 3",
-                                                8,
-                                                8,
-                                                "layer-3.tmx",
-                                                "",
-                                                1.0f,
-                                                1.0f,
-                                                0),
-                                        new AssetStudioSceneLayerBinding(
-                                                false,
-                                                4,
-                                                "Layer 4",
-                                                8,
-                                                8,
-                                                "layer-4.tmx",
-                                                "",
                                                 1.0f,
                                                 1.0f,
                                                 0)),
@@ -163,10 +130,7 @@ final class SceneBankWorkflowServiceTest {
         assertEquals(3, firstLayer.path("tiles").get(1).path("palette_id").asInt());
         assertEquals(9, firstLayer.path("tiles").get(1).path("glyph_id").asInt());
         assertTrue(firstLayer.path("tiles").get(1).path("flip_x").asBoolean());
-        final JsonNode secondLayer = request.path("layers").get(1);
-        assertFalse(secondLayer.path("active").asBoolean());
-        assertEquals(1, secondLayer.path("glyph_asset_id").asInt());
-        assertEquals(16, secondLayer.path("tile_size").asInt());
+        assertEquals(1, request.path("layers").size());
     }
 
     private ProjectReference projectReference() {
@@ -228,7 +192,7 @@ final class SceneBankWorkflowServiceTest {
                 new AssetStudioSceneBankMetadata(
                         16,
                         12,
-                        4,
+                        1,
                         List.of(
                                 new AssetStudioSceneLayerBinding(
                                         true,
@@ -241,40 +205,7 @@ final class SceneBankWorkflowServiceTest {
                                         1.0f,
                                         1.0f,
                                         2,
-                                        canonicalTiles(16, 12)),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        2,
-                                        "Layer 2",
-                                        16,
-                                        12,
-                                        "layer-2.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        3,
-                                        "Layer 3",
-                                        16,
-                                        12,
-                                        "layer-3.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        4,
-                                        "Layer 4",
-                                        16,
-                                        12,
-                                        "layer-4.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0)),
+                                        canonicalTiles(16, 12))),
                         assetRoot.resolve("scene-bank.studio.json")),
                 AssetWorkspaceSceneBankValidation.NOT_APPLICABLE,
                 List.of());

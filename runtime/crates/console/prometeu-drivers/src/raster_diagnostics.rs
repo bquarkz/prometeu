@@ -27,7 +27,7 @@ pub struct Counts {
     pub rows_empty: u64,
     pub rows_full: u64,
     pub rows_mixed: u64,
-    pub layers: [LayerCounts; 4],
+    pub layers: [LayerCounts; 8],
     pub controller_requested: u64,
     pub controller_accepted: u64,
     pub hardware_requested: u64,

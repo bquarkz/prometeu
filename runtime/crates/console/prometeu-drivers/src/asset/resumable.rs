@@ -221,7 +221,7 @@ enum State {
     },
     Audio(Box<crate::bank_format::AudioBankMaterializer<'static>>),
     TilemapBank {
-        layers: Box<[TilemapLayer; TILEMAP_LAYER_COUNT_V1]>,
+        layers: Box<[TilemapLayer; 1]>,
         layer: usize,
         tiles_left: usize,
         header: bool,
@@ -348,12 +348,12 @@ impl Decoder {
                     let n = (*tiles_left).min(bytes.len() / TILEMAP_TILE_RECORD_BYTES_V1);
                     let count = n * TILEMAP_TILE_RECORD_BYTES_V1;
                     self.reader.read_exact(&mut bytes[..count]).map_err(|e| e.to_string())?;
-                    decode::append_tiles(&mut layers[*layer - 1].tilemap.tiles, &bytes[..count]);
+                    decode::append_tiles(&mut layers[*layer - 1].tilemap.tiles, &bytes[..count])?;
                     *tiles_left -= n;
                     self.position += count;
                     return Ok(None);
                 }
-                if *layer < layers.len() {
+                if *layer < TILEMAP_LAYER_COUNT_V1 {
                     self.reader
                         .read_exact(&mut bytes[..TILEMAP_LAYER_HEADER_BYTES_V1])
                         .map_err(|e| e.to_string())?;
@@ -499,7 +499,7 @@ mod tests {
         let bytes = crate::asset::tests::encode_tilemap_payload(&tilemap);
         let entry = crate::asset::tests::test_tilemap_asset_entry("tilemap", &bytes, &tilemap);
         let Decoded::TilemapBank(actual) = decode_in_steps(&entry, bytes) else { panic!() };
-        for (a, b) in actual.layers.iter().zip(tilemap.layers.iter()) {
+        for (a, b) in actual.layers.iter().zip(tilemap.layers.iter()).take(TILEMAP_LAYER_COUNT_V1) {
             assert_eq!(a.active, b.active);
             assert_eq!(a.glyph_asset_id, b.glyph_asset_id);
             assert_eq!(a.tile_size, b.tile_size);

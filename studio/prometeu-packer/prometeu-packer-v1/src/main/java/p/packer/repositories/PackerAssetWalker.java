@@ -278,8 +278,8 @@ public class PackerAssetWalker {
         if (!"SCENE/tilemap_v1".equals(format)) {
             throw new IllegalArgumentException("request format must be SCENE/tilemap_v1");
         }
-        if (!(root.path("layers") instanceof ArrayNode layersNode) || layersNode.size() != 4) {
-            throw new IllegalArgumentException("request must contain exactly 4 layers");
+        if (!(root.path("layers") instanceof ArrayNode layersNode) || layersNode.size() != 1) {
+            throw new IllegalArgumentException("request must contain exactly 1 layer");
         }
         final List<ScenePackLayerRequest> layers = new ArrayList<>();
         for (JsonNode layerNode : layersNode) {

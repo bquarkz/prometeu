@@ -354,7 +354,7 @@ public final class SceneBankWorkflowService implements SceneBankWorkflow {
     }
 
     private void writeAcceptedRequest(Path path, ScenePackRequest request) throws IOException {
-        // Scene remains the current Studio vocabulary. This resolved four-layer request
+        // Scene remains the current Studio vocabulary. This resolved single-layer request
         // publishes tilemap data; Packer emits the native TILEMAP bank with a TMAP payload.
         final var root = mapper.createObjectNode();
         root.put("schema_version", 1);

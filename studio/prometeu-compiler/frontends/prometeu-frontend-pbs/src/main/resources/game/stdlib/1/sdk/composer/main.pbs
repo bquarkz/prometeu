@@ -19,21 +19,21 @@ declare host LowComposer {
     [Capability(name = "composer")]
     fn set_camera(x: int, y: int) -> void;
 
-    [Doc(markdown = """
-        Binds a resident tilemap bank slot for the four backgrounds.
-
-        - `tilemap_bank_slot`: resident tilemap bank slot, independent of its cold AssetId.
-    """)]
-    [Host(module = "composer", name = "bind_tilemap_bank", version = 1)]
+    [Host(module = "composer", name = "reserve_tilemap", version = 1)]
     [Capability(name = "composer")]
-    fn bind_tilemap_bank(tilemap_bank_slot: int) -> long;
+    fn reserve_tilemap(layer: int, slot: int, x: int, y: int) -> long;
 
-    [Doc(markdown = """
-        Unbinds the active tilemap bank.
-    """)]
-    [Host(module = "composer", name = "unbind_tilemap_bank", version = 1)]
+    [Host(module = "composer", name = "enable_tilemap", version = 1)]
     [Capability(name = "composer")]
-    fn unbind_tilemap_bank() -> long;
+    fn enable_tilemap(binding: long) -> long;
+
+    [Host(module = "composer", name = "disable_tilemap", version = 1)]
+    [Capability(name = "composer")]
+    fn disable_tilemap(binding: long) -> long;
+
+    [Host(module = "composer", name = "release_tilemap", version = 1)]
+    [Capability(name = "composer")]
+    fn release_tilemap(binding: long) -> long;
 
     [Doc(markdown = """
         Emits a sprite command into the current game frame.
@@ -94,8 +94,6 @@ declare host LowComposer {
     fn emit_hud_glyph(bank_id: int, glyph_id: int, palette_id: int, x: int, y: int) -> long;
 }
 
-declare global tilemapBinding: int = 0;
-
 [Doc(markdown = """
     Game-frame composition commands.
 """)]
@@ -114,10 +112,13 @@ declare service Composer
         return LowComposer.emit_hud_glyph(bank_id, glyph_id, palette_id, x, y) as int;
     }
 
-    [Doc(markdown = """
-        Reports whether the SDK composer has a tilemap bound.
-    """)]
-    fn has_bound_tilemap() -> bool { return tilemapBinding == 1; }
+    [Doc(markdown = """Reserves a layer for an installed tilemap, initially hidden. Binding errors terminate the game with a diagnostic.""")]
+    fn reserve_tilemap(layer: int, slot: int, x: int, y: int) -> long {
+        return LowComposer.reserve_tilemap(layer, slot, x, y);
+    }
+    fn enable_tilemap(binding: long) -> int { return LowComposer.enable_tilemap(binding) as int; }
+    fn disable_tilemap(binding: long) -> int { return LowComposer.disable_tilemap(binding) as int; }
+    fn release_tilemap(binding: long) -> int { return LowComposer.release_tilemap(binding) as int; }
 
     [Doc(markdown = """
         Sets the compositor camera position.
@@ -128,27 +129,6 @@ declare service Composer
     fn set_camera(x: int, y: int) -> void
     {
         LowComposer.set_camera(x, y);
-    }
-
-    [Doc(markdown = """
-        Binds a resident tilemap bank slot for the four backgrounds.
-
-        - `tilemap_bank_slot`: resident tilemap bank slot, independent of its cold AssetId.
-    """)]
-    fn bind_tilemap_bank(tilemap_bank_slot: int) -> int
-    {
-        let status = LowComposer.bind_tilemap_bank(tilemap_bank_slot) as int;
-        return record_tilemap_binding(status);
-    }
-
-    [Doc(markdown = """
-        Unbinds the active tilemap bank.
-    """)]
-    fn unbind_tilemap_bank() -> int
-    {
-        let status = LowComposer.unbind_tilemap_bank() as int;
-        tilemapBinding = 0;
-        return status;
     }
 
     [Doc(markdown = """Draws an arena-selected tile with a palette from the same resident glyph bank. Returns BankInvalid (3) if the slots differ.""")]
@@ -229,11 +209,4 @@ fn emit_referenced_screen_sprite(tile: TileRef, palette: PaletteRef, x: int, y: 
     flip_x: bool, flip_y: bool, priority: int) -> int {
     if tile.slot != palette.slot { return 3; }
     return LowComposer.emit_screen_sprite(tile.index, palette.index, x, y, layer, tile.slot, flip_x, flip_y, priority) as int;
-}
-
-fn record_tilemap_binding(status: int) -> int {
-    if status == 0 { tilemapBinding = 1; }
-    // A missing bank unbinds the compositor. An invalid argument preserves the binding.
-    if status == 1 { tilemapBinding = 0; }
-    return status;
 }

@@ -115,12 +115,9 @@ final class AssetStudioMetadataServiceTest {
                   "schema_version": 1,
                   "map_width": 20,
                   "map_height": 12,
-                  "layer_count": 4,
+                  "layer_count": 1,
                   "layers": [
-                    { "index": 1, "enabled": true, "name": "Ground", "width": 20, "height": 12, "tilemap": "ground.tmx", "tileset_asset_root": "tilesets/ground", "parallax_factor_x": 1.0, "parallax_factor_y": 1.0, "default_palette_id": 2 },
-                    { "index": 2, "enabled": true, "name": "Collision", "width": 10, "height": 8, "tilemap": "collision.tmx", "tileset_asset_root": "tilesets/ground", "parallax_factor_x": 0.5, "parallax_factor_y": 0.75, "default_palette_id": 3 },
-                    { "index": 3, "enabled": false, "name": "Layer 3", "width": 20, "height": 12, "tilemap": "layer-3.tmx", "tileset_asset_root": "", "default_palette_id": 0 },
-                    { "index": 4, "enabled": false, "name": "Layer 4", "width": 20, "height": 12, "tilemap": "layer-4.tmx", "tileset_asset_root": "", "default_palette_id": 0 }
+                    { "index": 1, "enabled": true, "name": "Ground", "width": 20, "height": 12, "tilemap": "ground.tmx", "tileset_asset_root": "tilesets/ground", "parallax_factor_x": 1.0, "parallax_factor_y": 1.0, "default_palette_id": 2 }
                   ]
                 }
                 """);
@@ -131,12 +128,7 @@ final class AssetStudioMetadataServiceTest {
         assertNotNull(snapshot.sceneBankMetadata());
         assertEquals(20, snapshot.sceneBankMetadata().mapWidth());
         assertEquals(12, snapshot.sceneBankMetadata().mapHeight());
-        assertEquals(4, snapshot.sceneBankMetadata().layerCount());
-        assertEquals(10, snapshot.sceneBankMetadata().layerBindings().get(1).width());
-        assertEquals(8, snapshot.sceneBankMetadata().layerBindings().get(1).height());
-        assertEquals(0.5f, snapshot.sceneBankMetadata().layerBindings().get(1).parallaxFactorX());
-        assertEquals(0.75f, snapshot.sceneBankMetadata().layerBindings().get(1).parallaxFactorY());
-        assertEquals(3, snapshot.sceneBankMetadata().layerBindings().get(1).defaultPaletteId());
+        assertEquals(1, snapshot.sceneBankMetadata().layerCount());
         assertEquals(
                 20 * 12, snapshot.sceneBankMetadata().layerBindings().getFirst().tiles().size());
         assertFalse(
@@ -147,7 +139,7 @@ final class AssetStudioMetadataServiceTest {
                         .getFirst()
                         .active());
         assertEquals(
-                List.of("ground.tmx", "collision.tmx"),
+                List.of("ground.tmx"),
                 snapshot.sceneBankMetadata().layerBindings().stream()
                         .filter(AssetStudioSceneLayerBinding::enabled)
                         .map(AssetStudioSceneLayerBinding::tilemap)
@@ -188,7 +180,7 @@ final class AssetStudioMetadataServiceTest {
                 new AssetStudioSceneBankMetadata(
                         16,
                         12,
-                        4,
+                        1,
                         List.of(
                                 new AssetStudioSceneLayerBinding(
                                         true,
@@ -200,40 +192,7 @@ final class AssetStudioMetadataServiceTest {
                                         "tilesets/ground",
                                         1.0f,
                                         1.0f,
-                                        2),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        2,
-                                        "Layer 2",
-                                        16,
-                                        12,
-                                        "layer-2.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        3,
-                                        "Layer 3",
-                                        16,
-                                        12,
-                                        "layer-3.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        4,
-                                        "Layer 4",
-                                        16,
-                                        12,
-                                        "layer-4.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0)),
+                                        2)),
                         assetRoot.resolve(AssetStudioMetadataService.SCENE_BANK_SUPPORT_FILE));
 
         assertTrue(service.writeSceneBankMetadata(assetRoot, metadata).successful());
@@ -254,7 +213,7 @@ final class AssetStudioMetadataServiceTest {
                 new AssetStudioSceneBankMetadata(
                         2,
                         2,
-                        4,
+                        1,
                         List.of(
                                 new AssetStudioSceneLayerBinding(
                                         true,
@@ -271,40 +230,7 @@ final class AssetStudioMetadataServiceTest {
                                                 new AssetStudioSceneTile(true, 7, 2, false, false),
                                                 AssetStudioSceneTile.inactive(2),
                                                 AssetStudioSceneTile.inactive(2),
-                                                AssetStudioSceneTile.inactive(2))),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        2,
-                                        "Layer 2",
-                                        2,
-                                        2,
-                                        "layer-2.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        3,
-                                        "Layer 3",
-                                        2,
-                                        2,
-                                        "layer-3.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0),
-                                new AssetStudioSceneLayerBinding(
-                                        false,
-                                        4,
-                                        "Layer 4",
-                                        2,
-                                        2,
-                                        "layer-4.tmx",
-                                        "",
-                                        1.0f,
-                                        1.0f,
-                                        0)),
+                                                AssetStudioSceneTile.inactive(2)))),
                         assetRoot.resolve(AssetStudioMetadataService.SCENE_BANK_SUPPORT_FILE));
 
         assertTrue(service.writeSceneBankMetadata(assetRoot, metadata).successful());

@@ -1919,6 +1919,53 @@ fn tick_system_profile_rejects_gfx_game_surface() {
 }
 
 #[test]
+fn reserve_uninstalled_tilemap_traps_and_emits_diagnostic() {
+    let mut runtime = VirtualMachineRuntime::new(None);
+    let mut log_service = LogService::new(4096);
+    let mut fs = VirtualFS::new();
+    let mut fs_state = FsState::Unmounted;
+    let mut memcard = MemcardService::new();
+    let mut open_files = HashMap::new();
+    let mut next_handle = 1;
+    let mut vm = VirtualMachine::default();
+    let mut platform = TestPlatform::new();
+    let signals = InputSignals::default();
+    let code =
+        assemble("PUSH_I32 7\nPUSH_I32 3\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 0\nHALT").unwrap();
+    let program = serialized_single_function_module(
+        code,
+        vec![SyscallDecl {
+            module: "composer".into(),
+            name: "reserve_tilemap".into(),
+            version: 1,
+            arg_slots: 4,
+            ret_slots: 1,
+        }],
+    );
+    let cartridge = cartridge_with_program(program, caps::GFX);
+    runtime.initialize_vm(&mut log_service, &mut vm, &cartridge).unwrap();
+    let report = runtime.tick(
+        &mut log_service,
+        &mut fs,
+        &mut fs_state,
+        &mut memcard,
+        &mut open_files,
+        &mut next_handle,
+        &mut vm,
+        &signals,
+        &mut platform,
+    );
+    assert!(matches!(report, Some(CrashReport::VmTrap { .. })));
+    let messages: Vec<_> =
+        log_service.get_recent(20).iter().map(|event| event.body.message().to_owned()).collect();
+    assert!(
+        messages.iter().any(|message| message.contains("Tilemap reserve failed")
+            && message.contains("TilemapBankUnavailable")),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn tick_system_profile_rejects_composer_game_surface() {
     let mut runtime = VirtualMachineRuntime::new(None);
     let mut log_service = LogService::new(4096);
@@ -1930,14 +1977,15 @@ fn tick_system_profile_rejects_composer_game_surface() {
     let mut vm = VirtualMachine::default();
     let mut platform = TestPlatform::new();
     let signals = InputSignals::default();
-    let code = assemble("PUSH_I32 0\nHOSTCALL 0\nHALT").expect("assemble");
+    let code = assemble("PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 0\nHALT")
+        .expect("assemble");
     let program = serialized_single_function_module(
         code,
         vec![SyscallDecl {
             module: "composer".into(),
-            name: "bind_tilemap_bank".into(),
+            name: "reserve_tilemap".into(),
             version: 1,
-            arg_slots: 1,
+            arg_slots: 4,
             ret_slots: 1,
         }],
     );
@@ -1963,7 +2011,7 @@ fn tick_system_profile_rejects_composer_game_surface() {
             assert_eq!(trap.code, prometeu_bytecode::TRAP_INVALID_SYSCALL);
             assert!(
                 trap.message
-                    .contains("ComposerBindTilemapBank is only available to the Game profile")
+                    .contains("ComposerReserveTilemap is only available to the Game profile")
             );
         }
         other => panic!("expected VmTrap crash report, got {:?}", other),
@@ -2292,7 +2340,11 @@ fn tick_renders_bound_eight_pixel_tilemap_through_frame_composer_path() {
     let mut slots = [None; 16];
     slots[0] = Some(0);
     glyph_slot_index.rebuild_from_slots(&slots);
-    assert!(platform.local_hardware_mut().frame_composer.bind_tilemap_bank(0));
+    let binding = platform.game2d_frame_composer().reserve_tilemap(0, 0, 0, 0).unwrap();
+    assert_eq!(
+        platform.game2d_frame_composer().set_tilemap_enabled(binding, true),
+        ComposerOpStatus::Ok
+    );
 
     runtime.initialize_vm(&mut log_service, &mut vm, &cartridge).expect("runtime must initialize");
     let report = runtime.tick(
@@ -2323,7 +2375,7 @@ fn tick_renders_tilemap_through_public_composer_syscalls() {
     let mut vm = VirtualMachine::default();
     let signals = InputSignals::default();
     let code = assemble(
-        "PUSH_I32 0\nHOSTCALL 0\nPOP_N 1\n\
+        "PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 0\nHOSTCALL 3\nPOP_N 1\n\
          PUSH_I32 0\nPUSH_I32 0\nHOSTCALL 1\n\
          PUSH_I32 0\nPUSH_I32 2\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_BOOL 0\nPUSH_BOOL 0\nPUSH_I32 0\nHOSTCALL 2\n\
          FRAME_SYNC\nHALT",
@@ -2334,9 +2386,9 @@ fn tick_renders_tilemap_through_public_composer_syscalls() {
         vec![
             SyscallDecl {
                 module: "composer".into(),
-                name: "bind_tilemap_bank".into(),
+                name: "reserve_tilemap".into(),
                 version: 1,
-                arg_slots: 1,
+                arg_slots: 4,
                 ret_slots: 1,
             },
             SyscallDecl {
@@ -2351,6 +2403,13 @@ fn tick_renders_tilemap_through_public_composer_syscalls() {
                 name: "emit_screen_sprite".into(),
                 version: 1,
                 arg_slots: 9,
+                ret_slots: 1,
+            },
+            SyscallDecl {
+                module: "composer".into(),
+                name: "enable_tilemap".into(),
+                version: 1,
+                arg_slots: 1,
                 ret_slots: 1,
             },
         ],
@@ -2746,7 +2805,7 @@ fn initialize_vm_failure_clears_previous_identity_and_handles() {
 }
 
 #[test]
-fn tick_composer_bind_tilemap_bank_operational_error_returns_status_not_crash() {
+fn tick_composer_release_invalid_binding_returns_error() {
     let mut runtime = VirtualMachineRuntime::new(None);
     let mut log_service = LogService::new(4096);
     let mut fs = VirtualFS::new();
@@ -2762,7 +2821,7 @@ fn tick_composer_bind_tilemap_bank_operational_error_returns_status_not_crash() 
         code,
         vec![SyscallDecl {
             module: "composer".into(),
-            name: "bind_tilemap_bank".into(),
+            name: "release_tilemap".into(),
             version: 1,
             arg_slots: 1,
             ret_slots: 1,
@@ -2786,7 +2845,7 @@ fn tick_composer_bind_tilemap_bank_operational_error_returns_status_not_crash() 
     assert!(vm.is_halted());
     assert_eq!(
         vm.operand_stack_top(1),
-        vec![Value::Int64(ComposerOpStatus::TilemapBankUnavailable as i64)]
+        vec![Value::Int64(ComposerOpStatus::TilemapBindingInvalid as i64)]
     );
 }
 
@@ -2946,7 +3005,7 @@ fn tick_composer_emit_sprite_invalid_layer_returns_status_not_crash() {
     let mut platform = TestPlatform::new();
     let signals = InputSignals::default();
     let code = assemble(
-        "PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 4\nPUSH_I32 0\nPUSH_BOOL 0\nPUSH_BOOL 0\nPUSH_I32 0\nHOSTCALL 0\nHALT",
+        "PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 8\nPUSH_I32 0\nPUSH_BOOL 0\nPUSH_BOOL 0\nPUSH_I32 0\nHOSTCALL 0\nHALT",
     )
     .expect("assemble");
     let program = serialized_single_function_module(
@@ -2976,6 +3035,51 @@ fn tick_composer_emit_sprite_invalid_layer_returns_status_not_crash() {
     assert!(report.is_none(), "invalid layer must not crash");
     assert!(vm.is_halted());
     assert_eq!(vm.operand_stack_top(1), vec![Value::Int64(ComposerOpStatus::LayerInvalid as i64)]);
+}
+
+#[test]
+fn tick_composer_emit_sprite_layer_seven_is_accepted() {
+    let mut runtime = VirtualMachineRuntime::new(None);
+    let mut log_service = LogService::new(4096);
+    let mut fs = VirtualFS::new();
+    let mut fs_state = FsState::Unmounted;
+    let mut memcard = MemcardService::new();
+    let mut open_files: HashMap<u32, String> = HashMap::new();
+    let mut next_handle = 1;
+    let mut vm = VirtualMachine::default();
+    let mut platform = TestPlatform::new();
+    let signals = InputSignals::default();
+    let code = assemble(
+        "PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 7\nPUSH_I32 0\nPUSH_BOOL 0\nPUSH_BOOL 0\nPUSH_I32 0\nHOSTCALL 0\nHALT",
+    )
+    .expect("assemble");
+    let program = serialized_single_function_module(
+        code,
+        vec![SyscallDecl {
+            module: "composer".into(),
+            name: "emit_screen_sprite".into(),
+            version: 1,
+            arg_slots: 9,
+            ret_slots: 1,
+        }],
+    );
+    let cartridge = cartridge_with_program(program, caps::GFX);
+
+    runtime.initialize_vm(&mut log_service, &mut vm, &cartridge).expect("runtime must initialize");
+    let report = runtime.tick(
+        &mut log_service,
+        &mut fs,
+        &mut fs_state,
+        &mut memcard,
+        &mut open_files,
+        &mut next_handle,
+        &mut vm,
+        &signals,
+        &mut platform,
+    );
+    assert!(report.is_none(), "layer 7 must not crash");
+    assert!(vm.is_halted());
+    assert_eq!(vm.operand_stack_top(1), vec![Value::Int64(ComposerOpStatus::BankInvalid as i64)]);
 }
 
 #[test]

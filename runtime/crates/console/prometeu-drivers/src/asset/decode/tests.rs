@@ -63,36 +63,34 @@ fn physically_truncated_pcm_file_is_rejected_by_all_modes() {
 
 #[test]
 fn physically_short_tilemap_file_is_rejected_by_both_modes() {
-    // Minimal tilemap: four empty layers, 12-byte header + 4 * 32-byte headers.
-    let mut bytes = vec![0_u8; 140];
-    bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 4, 0]);
-    for start in [12, 44, 76, 108] {
-        bytes[start + 5] = 8;
-    }
+    // Minimal tilemap: one empty layer, 12-byte header + 32-byte header.
+    let mut bytes = vec![0_u8; 44];
+    bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 1, 0]);
+    bytes[17] = 8;
     let fixture = FileFixture::new("short-tilemap", &bytes);
     let mut entry = AssetEntry {
         asset_id: 2,
         asset_name: "tilemap".into(),
         bank_type: BankType::TILEMAP,
         offset: 0,
-        size: 141,
-        decoded_size: 64,
+        size: 45,
+        decoded_size: 16,
         codec: AssetCodec::None,
         metadata: json!({}),
     };
-    let expected = json!(vec![json!([false, 0, 8, 0.0, 0.0, 0, 0, []]); 4]);
-    let source = fixture.source(141);
+    let expected = json!(vec![json!([false, 0, 8, 0.0, 0.0, 0, 0, []])]);
+    let source = fixture.source(45);
     assert!(AssetManager::perform_load_tilemap_bank(&entry, source.clone()).is_err());
     assert!(resumable::conformance_result(&entry, &source).is_err());
     // Exact physical/declared size is accepted by both.
-    entry.size = 140;
+    entry.size = 44;
     assert_eq!(resumable::conformance_result(&entry, &source).unwrap(), expected);
     assert_eq!(
         tilemap_snapshot(&AssetManager::perform_load_tilemap_bank(&entry, source.clone()).unwrap()),
         expected
     );
     // An actual trailing byte is rejected by both.
-    entry.size = 141;
+    entry.size = 45;
     bytes.push(0);
     std::fs::write(&fixture.0, bytes).unwrap();
     assert!(AssetManager::perform_load_tilemap_bank(&entry, source.clone()).is_err());
@@ -203,22 +201,20 @@ fn glyph_layout_palette_nibbles_and_chunk_boundaries() {
 }
 
 fn empty_tilemap() -> (AssetEntry, Vec<u8>, Value) {
-    let mut bytes = vec![0_u8; 140];
-    bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 4, 0]);
-    for start in [12, 44, 76, 108] {
-        bytes[start + 5] = 8;
-    }
+    let mut bytes = vec![0_u8; 44];
+    bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 1, 0]);
+    bytes[17] = 8;
     let entry = AssetEntry {
         asset_id: 2,
         asset_name: "tilemap".into(),
         bank_type: BankType::TILEMAP,
         offset: 0,
-        size: 140,
-        decoded_size: 64,
+        size: 44,
+        decoded_size: 16,
         codec: AssetCodec::None,
         metadata: json!({}),
     };
-    (entry, bytes, json!(vec![json!([false, 0, 8, 0.0, 0.0, 0, 0, []]); 4]))
+    (entry, bytes, json!(vec![json!([false, 0, 8, 0.0, 0.0, 0, 0, []])]))
 }
 
 #[test]
@@ -230,7 +226,9 @@ fn tilemap_header_ranges_nonfinite_and_truncation_corpus() {
         e.size = end as u64;
         check_case("tilemap-every-truncation", &e, bytes[..end].to_vec(), None);
     }
-    for (offset, value) in [(0, 0xff), (4, 2), (6, 3), (17, 7), (36, 1)] {
+    for (offset, value) in
+        [(0, 0xff), (4, 2), (6, 3), (8, 1), (12, 2), (17, 7), (18, 1), (36, 1), (40, 1)]
+    {
         let mut invalid = bytes.clone();
         invalid[offset] = value;
         check_case("tilemap-invalid-header-field", &entry, invalid, None);
@@ -280,16 +278,16 @@ fn tilemap_header_ranges_nonfinite_and_truncation_corpus() {
 fn tilemap_tile_chunk_edges_flags_and_reserved_bytes() {
     for count in [1_usize, 1023, 1024, 1025, 2049] {
         let (mut entry, mut bytes, mut expected) = empty_tilemap();
-        bytes[12] = 0xff; // Only the active flag is meaningful.
+        bytes[12] = 1;
         bytes[13..17].copy_from_slice(&(-7_i32).to_le_bytes());
         bytes[17] = 32;
-        bytes[18..20].copy_from_slice(&[0xff; 2]); // Reserved fields are ignored.
+        bytes[18..20].copy_from_slice(&[0; 2]);
         bytes[20..24].copy_from_slice(&(-0.5_f32).to_le_bytes());
         bytes[24..28].copy_from_slice(&2.0_f32.to_le_bytes());
         bytes[28..32].copy_from_slice(&(count as u32).to_le_bytes());
         bytes[32..36].copy_from_slice(&1_u32.to_le_bytes());
         bytes[36..40].copy_from_slice(&(count as u32).to_le_bytes());
-        bytes.splice(44..44, std::iter::repeat_n([0xff, 255, 0x34, 0x12], count).flatten());
+        bytes.splice(44..44, std::iter::repeat_n([7, 255, 0x34, 0x12], count).flatten());
         entry.size = bytes.len() as u64;
         entry.decoded_size += (count * size_of::<Tile>()) as u64;
         expected[0] = json!([
@@ -302,6 +300,9 @@ fn tilemap_tile_chunk_edges_flags_and_reserved_bytes() {
             1,
             vec![(true, 0x1234, 255, true, true); count]
         ]);
+        let mut invalid = bytes.clone();
+        invalid[44] |= 8;
+        check_case("tilemap-invalid-tile-flags", &entry, invalid, None);
         check_case("tilemap-chunks", &entry, bytes, Some(expected));
     }
 }

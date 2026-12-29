@@ -65,7 +65,8 @@ fn closed_camera_packet_ignores_live_changes_and_preserves_resident_resources() 
         let tilemap = hw.memory_banks.tilemap_bank_slot(0).unwrap();
         let tilemap_bytes = tilemap_payload(&tilemap);
         let glyphs: Vec<_> = (0..4).map(|i| hw.memory_banks.glyph_bank_slot(i).unwrap()).collect();
-        hw.frame_composer.bind_tilemap_bank(0);
+        let binding = hw.reserve_tilemap(0, 0, 0, 0).unwrap();
+        hw.set_tilemap_enabled(binding, true);
         hw.frame_composer.set_camera(40, 20);
         for sprite in sprites() {
             assert!(hw.frame_composer.emit_sprite(sprite));
@@ -74,17 +75,15 @@ fn closed_camera_packet_ignores_live_changes_and_preserves_resident_resources() 
         let saved = packet.clone();
         hw.frame_composer.set_camera(i32::MAX, i32::MIN);
         hw.frame_composer.begin_frame();
-        hw.frame_composer.unbind_tilemap_bank();
+        hw.release_tilemap(binding);
         hw.frame_composer.render_game2d_frame_packet(&packet, &mut hw.gfx);
         hw.gfx.present();
         assert_eq!(packet, saved);
-        assert_eq!(hw.frame_composer.camera(), (40, 20));
+        assert_eq!(hw.frame_composer.camera(), (i32::MAX, i32::MIN));
         assert_pixels(
             hw.gfx.front_buffer(),
             &fixture.expected(Some(&fixture.tilemap), 40, 20, false),
         );
-        assert_cache(hw.frame_composer.cache().unwrap(), &fixture.tilemap);
-        assert!(hw.frame_composer.active_tilemap_bank().is_none());
         assert_resident_identity(&hw, &[tilemap], &glyphs);
         assert_eq!(tilemap_bytes, tilemap_payload(&hw.memory_banks.tilemap_bank_slot(0).unwrap()));
         for (i, actual) in glyphs.iter().enumerate() {
@@ -105,6 +104,7 @@ fn camera_tilemap_transitions_preserve_ring_contents_resources_and_no_tilemap_bu
         let glyphs: Vec<_> = (0..4).map(|i| hw.memory_banks.glyph_bank_slot(i).unwrap()).collect();
         let mut reference_front = vec![Color::BLACK.raw(); WIDTH * HEIGHT];
         let mut reference_back = reference_front.clone();
+        let mut current: Option<(usize, u64)> = None;
         for (slot, x, y) in [
             (Some(0), 0, 0),
             (Some(0), 1600, 1200),
@@ -113,10 +113,14 @@ fn camera_tilemap_transitions_preserve_ring_contents_resources_and_no_tilemap_bu
             (Some(0), 20, 10),
         ] {
             hw.frame_composer.begin_frame();
-            if slot != hw.frame_composer.active_tilemap_bank_slot() {
-                match slot {
-                    Some(slot) => assert!(hw.frame_composer.bind_tilemap_bank(slot)),
-                    None => hw.frame_composer.unbind_tilemap_bank(),
+            if slot != current.map(|(slot, _)| slot) {
+                if let Some((_, id)) = current.take() {
+                    hw.release_tilemap(id);
+                }
+                if let Some(slot) = slot {
+                    let id = hw.reserve_tilemap(0, slot, 0, 0).unwrap();
+                    hw.set_tilemap_enabled(id, true);
+                    current = Some((slot, id));
                 }
             }
             hw.frame_composer.set_camera(x, y);
@@ -141,9 +145,6 @@ fn camera_tilemap_transitions_preserve_ring_contents_resources_and_no_tilemap_bu
             assert_pixels(hw.gfx.front_buffer(), &expected);
             reference_back = std::mem::replace(&mut reference_front, expected);
             assert_resident_identity(&hw, &tilemaps, &glyphs);
-            if let Some(i) = slot {
-                assert_cache(hw.frame_composer.cache().unwrap(), &tilemaps[i]);
-            }
         }
     }
 }

@@ -87,7 +87,7 @@ final class TiledAssetGenerationServiceTest {
         assertTrue(Files.isRegularFile(tmxPath));
         final TiledMapDocument map = codec.readMap(tmxPath);
         assertEquals("../../tilesets/overworld/tileset.tsx", map.tilesets().getFirst().source());
-        assertEquals(2, map.tileLayers().size());
+        assertEquals(1, map.tileLayers().size());
         assertEquals("Ground", map.tileLayers().getFirst().name());
         assertEquals(1L, map.tileLayers().getFirst().gids().getFirst());
     }
@@ -323,12 +323,6 @@ final class TiledAssetGenerationServiceTest {
                 0,0,0,0,0,0
                 </data>
                  </layer>
-                 <layer id="2" name="Decor" width="3" height="2">
-                  <data encoding="csv">
-                2,0,0,
-                0,0,0
-                </data>
-                 </layer>
                 </map>
                 """;
         Files.writeString(tmxPath, resizedTmx);
@@ -344,16 +338,12 @@ final class TiledAssetGenerationServiceTest {
         assertEquals(5, snapshot.sceneBankMetadata().mapHeight());
         assertEquals(6, snapshot.sceneBankMetadata().layerBindings().get(0).width());
         assertEquals(5, snapshot.sceneBankMetadata().layerBindings().get(0).height());
-        assertEquals(3, snapshot.sceneBankMetadata().layerBindings().get(1).width());
-        assertEquals(2, snapshot.sceneBankMetadata().layerBindings().get(1).height());
         assertEquals(30, snapshot.sceneBankMetadata().layerBindings().get(0).tiles().size());
-        assertEquals(6, snapshot.sceneBankMetadata().layerBindings().get(1).tiles().size());
         assertEquals("Ground", snapshot.sceneBankMetadata().layerBindings().get(0).layerName());
-        assertEquals("Decor", snapshot.sceneBankMetadata().layerBindings().get(1).layerName());
     }
 
     @Test
-    void importsSceneTmxAndPromotesNewLayerIntoDisabledStudioSlot() throws Exception {
+    void rejectsSceneTmxWithMultipleLayers() throws Exception {
         final Path projectRoot = tempDir.resolve("project-import-new-layer");
         final Path tilesetRoot = projectRoot.resolve("assets/tilesets/overworld");
         Files.createDirectories(tilesetRoot);
@@ -414,22 +404,7 @@ final class TiledAssetGenerationServiceTest {
         final TiledAssetGenerationResult result =
                 service.importSceneBankTmx(projectReference, details);
 
-        assertTrue(result.success());
-        final AssetStudioMetadataService metadataService = new AssetStudioMetadataService();
-        final var snapshot = metadataService.read(sceneRoot, AssetFamily.SCENE_BANK);
-        assertNotNull(snapshot.sceneBankMetadata());
-        assertEquals(3, snapshot.sceneBankMetadata().enabledLayerCount());
-        assertTrue(snapshot.sceneBankMetadata().layerBindings().get(2).enabled());
-        assertEquals("Layer 3", snapshot.sceneBankMetadata().layerBindings().get(2).layerName());
-        assertEquals(
-                "tilesets/overworld",
-                snapshot.sceneBankMetadata().layerBindings().get(2).tilesetAssetRoot());
-        assertEquals(2, snapshot.sceneBankMetadata().layerBindings().get(2).width());
-        assertEquals(2, snapshot.sceneBankMetadata().layerBindings().get(2).height());
-        assertEquals(
-                0,
-                snapshot.sceneBankMetadata().layerBindings().get(2).tiles().getFirst().glyphId());
-        assertFalse(snapshot.sceneBankMetadata().layerBindings().get(3).enabled());
+        assertFalse(result.success());
     }
 
     @Test
@@ -606,7 +581,7 @@ final class TiledAssetGenerationServiceTest {
                 new AssetStudioSceneBankMetadata(
                         4,
                         4,
-                        4,
+                        1,
                         List.of(
                                 new AssetStudioSceneLayerBinding(
                                         true,
@@ -619,23 +594,7 @@ final class TiledAssetGenerationServiceTest {
                                         1.0f,
                                         1.0f,
                                         0,
-                                        canonicalTiles(4, 4, firstGlyph)),
-                                new AssetStudioSceneLayerBinding(
-                                        true,
-                                        2,
-                                        "Decor",
-                                        4,
-                                        4,
-                                        "scene.tmx",
-                                        "tilesets/overworld",
-                                        1.0f,
-                                        1.0f,
-                                        0,
-                                        canonicalTiles(4, 4, 1)),
-                                new AssetStudioSceneLayerBinding(
-                                        false, 3, "Layer 3", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0),
-                                new AssetStudioSceneLayerBinding(
-                                        false, 4, "Layer 4", 4, 4, "scene.tmx", "", 1.0f, 1.0f, 0)),
+                                        canonicalTiles(4, 4, firstGlyph))),
                         assetRoot.resolve("scene-bank.studio.json")),
                 AssetWorkspaceSceneBankValidation.NOT_APPLICABLE,
                 List.of());

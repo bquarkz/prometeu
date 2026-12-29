@@ -418,12 +418,12 @@ pub(crate) fn pack_scene(
         return Err("invalid scene format".into());
     }
     let version = integer(&doc, "version")?;
-    if version == 0 || version > u16::MAX as u32 {
-        return Err("invalid scene version".into());
+    if version != 1 {
+        return Err("unsupported tilemap version".into());
     }
     let layers = rows(&doc, "layers")?;
-    if layers.len() != 4 {
-        return Err("scene requires four layers".into());
+    if layers.len() != 1 {
+        return Err("tilemap requires exactly one layer".into());
     }
     let active = |v: &Value| v.get("active").and_then(Value::as_bool).unwrap_or(false);
     let bank_id = |v: &Value, layer: usize| -> Result<u32, SceneFailure> {
@@ -458,8 +458,8 @@ pub(crate) fn pack_scene(
         .ok_or("scene has no glyph bank")?;
     let fallback_id = bank_id(&layers[fallback_index], fallback_index + 1)?;
     let mut payload = b"TMAP".to_vec();
-    put16(&mut payload, version as u16);
-    put16(&mut payload, 4);
+    put16(&mut payload, 1);
+    put16(&mut payload, 1);
     put32(&mut payload, 0);
     let mut decoded_size = 0usize;
     for (layer_index, layer) in layers.iter().enumerate() {
@@ -635,7 +635,7 @@ pub(crate) fn pack_scene(
     Ok(ScenePacked {
         payload,
         decoded_size,
-        runtime_metadata: json!({"version":version,"layer_count":4,"codec":{}}),
+        runtime_metadata: json!({"version":version,"layer_count":1,"codec":{}}),
     })
 }
 
@@ -692,8 +692,7 @@ mod tests {
         assert_eq!(glyph.tooling_metadata["glyph_indices"]["tile"], 0);
         let tile = json!({"active":true,"glyph_id":7,"palette_id":9});
         let layer = json!({"active":true,"glyph_bank_uuid":"bank","tile_size":8,"parallax_factor_x":1,"parallax_factor_y":1,"width":1,"height":1,"tiles":[tile]});
-        let disabled = json!({"active":false,"tile_size":8,"width":1,"height":1,"tiles":[{}]});
-        let request = json!({"version":1,"layers":[layer,disabled,disabled,disabled]});
+        let request = json!({"version":1,"layers":[layer]});
         let path = fixture.0.join("scene-bank.pack-request.json");
         std::fs::write(&path, request.to_string()).unwrap();
         let mut banks = HashMap::new();
@@ -701,9 +700,9 @@ mod tests {
         let mut ids = HashMap::new();
         ids.insert("bank".to_string(), 42);
         let scene = pack_scene(&path, &banks, &ids).unwrap();
-        assert_eq!(&scene.payload[..12], b"TMAP\x01\x00\x04\x00\0\0\0\0");
+        assert_eq!(&scene.payload[..12], b"TMAP\x01\x00\x01\x00\0\0\0\0");
         assert_eq!(&scene.payload[44..48], &[1, 0, 0, 0]);
-        assert_eq!(scene.decoded_size, 96);
+        assert_eq!(scene.decoded_size, 24);
         let mut invalid = request;
         invalid["layers"][0]["tiles"][0]["glyph_id"] = json!(8);
         std::fs::write(&path, invalid.to_string()).unwrap();

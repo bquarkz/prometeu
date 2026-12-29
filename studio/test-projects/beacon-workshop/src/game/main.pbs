@@ -33,11 +33,25 @@ rom WorkshopDirectorDef {
     [BehaviourRef(target="ExitActor")] exit: int;
 }
 
-declare struct MapActor with Behaviour() {
+declare struct MapActor with Behaviour(pub mut binding: long = 0) {
     ctor attach(owner: GameObject, settings: MapActorDef) {}
 }
 implements Blitable for MapActor using actor {
-    fn blit() { if Composer.bind_tilemap_bank(0) != 0 { let _logged = Log.event(4, "beacon.map.failed", "beacon", "Tilemap binding failed"); } }
+    fn blit() {
+        if actor.binding == (0 as long) {
+            actor.binding = Composer.reserve_tilemap(0, 0, 0, 0);
+            let _status = Composer.enable_tilemap(actor.binding);
+        }
+    }
+}
+implements Cleanable for MapActor using actor {
+    fn cleanup(reached: int) -> int {
+        if actor.binding != (0 as long) {
+            let _status = Composer.release_tilemap(actor.binding);
+            actor.binding = 0;
+        }
+        return 0;
+    }
 }
 
 declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut target: optional RobotActor) {

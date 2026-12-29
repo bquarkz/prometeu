@@ -403,7 +403,7 @@ def generated():
             schema_version=1,
             format="SCENE/tilemap_v1",
             version=1,
-            layers=[layer, inactive, inactive, inactive],
+            layers=[layer],
         )
     )
     files["assets/arenas/workshop/asset.json"] = json_bytes(

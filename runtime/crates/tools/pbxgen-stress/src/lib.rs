@@ -270,6 +270,7 @@ fn expected_tilemap_decoded_size(tilemap: &TilemapBank) -> usize {
     tilemap
         .layers
         .iter()
+        .take(TILEMAP_LAYER_COUNT_V1)
         .map(|layer| {
             TILEMAP_DECODED_LAYER_OVERHEAD_BYTES_V1 + layer.tilemap.tiles.len() * size_of::<Tile>()
         })
@@ -283,7 +284,7 @@ fn encode_tilemap_payload(tilemap: &TilemapBank) -> Vec<u8> {
     data.extend_from_slice(&(TILEMAP_LAYER_COUNT_V1 as u16).to_le_bytes());
     data.extend_from_slice(&0_u32.to_le_bytes());
 
-    for layer in &tilemap.layers {
+    for layer in tilemap.layers.iter().take(TILEMAP_LAYER_COUNT_V1) {
         let layer_flags = if layer.active { 0b0000_0001 } else { 0 };
         data.push(layer_flags);
         data.extend_from_slice(&(layer.glyph_asset_id as AssetId).to_le_bytes());

@@ -67,9 +67,9 @@ pub use platform::{
 };
 pub use render_resources::RenderResourceAccess;
 pub use render_submission::{
-    BoundTilemapBankPacket, Camera2D, ComposerFramePacket, FrameId, Game2DFramePacket,
-    GameSpritePacket, Gfx2dCommand, GfxUiCommand, HudCommand, HudPacket, RenderOwnership,
-    RenderSubmission, RenderSubmissionPacket, ShellUiFramePacket,
+    Camera2D, ComposerFramePacket, FrameId, Game2DFramePacket, GameSpritePacket, Gfx2dCommand,
+    GfxUiCommand, HudCommand, HudPacket, RenderOwnership, RenderSubmission, RenderSubmissionPacket,
+    ShellUiFramePacket,
 };
 pub use render_worker::{
     RenderWorkerBackend, RenderWorkerError, RenderWorkerFrameSink, RenderWorkerTelemetry,

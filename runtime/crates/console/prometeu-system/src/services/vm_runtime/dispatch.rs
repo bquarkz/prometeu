@@ -46,6 +46,23 @@ impl DerefMut for VmRuntimeHost<'_> {
 }
 
 impl VmRuntimeHost<'_> {
+    fn log_tilemap_failure(&mut self, operation: &str, first: i64, second: i64, reason: &str) {
+        let body = LogBody::native(
+            "tilemap.operation_failed",
+            "composer",
+            "Tilemap {operation} failed ({first}, {second}): {reason}",
+            [
+                ("operation", LogValue::String(operation.to_string())),
+                ("first", LogValue::Int64(first)),
+                ("second", LogValue::Int64(second)),
+                ("reason", LogValue::String(reason.to_string())),
+            ],
+            0,
+        );
+        let elapsed = self.log_service.elapsed_ms();
+        let frame = self.runtime.logical_frame_index;
+        self.log_service.emit(elapsed, frame, LogLevel::Error, LogSource::Vm, body);
+    }
     fn log_camera_registration_failure(&mut self, scene: &str, object: &str, code: i32) {
         let body = LogBody::native(
             "camera.register_failed",
@@ -86,7 +103,7 @@ impl VmRuntimeHost<'_> {
         let y = Self::int_arg_to_i32_trap(expect_int(args, 3)?, "sprite y")
             .inspect_err(|_| platform.game2d_frame_composer().record_invalid_sprite())?;
         let layer = match Self::int_arg_to_u8_status(expect_int(args, 4)?) {
-            Ok(value) if value < 4 => value,
+            Ok(value) if value < 8 => value,
             Ok(_) => {
                 platform.game2d_frame_composer().record_invalid_sprite();
                 return Ok(ComposerOpStatus::LayerInvalid as i64);
@@ -243,10 +260,6 @@ impl VmRuntimeHost<'_> {
         Ok(Color::from_raw(raw))
     }
 
-    fn int_arg_to_usize_status(value: i64) -> Result<usize, ComposerOpStatus> {
-        usize::try_from(value).map_err(|_| ComposerOpStatus::ArgRangeInvalid)
-    }
-
     fn int_arg_to_i32_trap(value: i64, name: &str) -> Result<i32, VmFault> {
         i32::try_from(value)
             .map_err(|_| VmFault::Trap(TRAP_OOB, format!("{name} value out of bounds")))
@@ -275,8 +288,10 @@ impl VmRuntimeHost<'_> {
                 | Syscall::GfxDrawDisc
                 | Syscall::GfxDrawSquare
                 | Syscall::GfxDrawText
-                | Syscall::ComposerBindTilemapBank
-                | Syscall::ComposerUnbindTilemapBank
+                | Syscall::ComposerReserveTilemap
+                | Syscall::ComposerEnableTilemap
+                | Syscall::ComposerDisableTilemap
+                | Syscall::ComposerReleaseTilemap
                 | Syscall::ComposerSetCamera
                 | Syscall::ComposerEmitWorldSprite
                 | Syscall::ComposerEmitScreenSprite
@@ -1254,26 +1269,55 @@ impl NativeInterface for VmRuntimeHost<'_> {
                 self.gfxui_commands.push(GfxUiCommand::DrawText { x, y, text: msg.clone(), color });
                 Ok(())
             }
-            Syscall::ComposerBindTilemapBank => {
-                let tilemap_bank_slot = match Self::int_arg_to_usize_status(expect_int(args, 0)?) {
-                    Ok(id) => id,
-                    Err(status) => {
-                        ret.push_int(status as i64);
-                        return Ok(());
-                    }
+            Syscall::ComposerReserveTilemap => {
+                let layer = expect_int(args, 0)?;
+                let slot = expect_int(args, 1)?;
+                let x = expect_int(args, 2)?;
+                let y = expect_int(args, 3)?;
+                let result = match (
+                    usize::try_from(layer),
+                    usize::try_from(slot),
+                    i32::try_from(x),
+                    i32::try_from(y),
+                ) {
+                    (Ok(layer), Ok(slot), Ok(x), Ok(y)) => catch_unwind(AssertUnwindSafe(|| {
+                        platform.game2d_frame_composer().reserve_tilemap(layer, slot, x, y)
+                    }))
+                    .map_err(Self::panic_payload_to_string)
+                    .and_then(|result| result.map_err(|status| format!("{status:?}"))),
+                    _ => Err("invalid layer, slot or origin".to_string()),
                 };
-
-                let status = catch_unwind(AssertUnwindSafe(|| {
-                    platform.game2d_frame_composer().bind_tilemap_bank(tilemap_bank_slot)
-                }))
-                .map_err(|payload| VmFault::Panic(Self::panic_payload_to_string(payload)))?;
-
-                ret.push_int(status as i64);
-                Ok(())
+                match result {
+                    Ok(id) => {
+                        ret.push_int(id as i64);
+                        Ok(())
+                    }
+                    Err(reason) => {
+                        self.log_tilemap_failure("reserve", layer, slot, &reason);
+                        Err(VmFault::Trap(
+                            TRAP_OOB,
+                            format!("tilemap reserve layer {layer} slot {slot}: {reason}"),
+                        ))
+                    }
+                }
             }
-            Syscall::ComposerUnbindTilemapBank => {
-                platform.game2d_frame_composer().unbind_tilemap_bank();
-                ret.push_int(ComposerOpStatus::Ok as i64);
+            Syscall::ComposerEnableTilemap
+            | Syscall::ComposerDisableTilemap
+            | Syscall::ComposerReleaseTilemap => {
+                let id = expect_int(args, 0)?;
+                let status = match u64::try_from(id) {
+                    Ok(id) if syscall == Syscall::ComposerReleaseTilemap => {
+                        platform.game2d_frame_composer().release_tilemap(id)
+                    }
+                    Ok(id) => platform
+                        .game2d_frame_composer()
+                        .set_tilemap_enabled(id, syscall == Syscall::ComposerEnableTilemap),
+                    Err(_) => ComposerOpStatus::TilemapBindingInvalid,
+                };
+                if status != ComposerOpStatus::Ok {
+                    self.log_tilemap_failure(syscall.name(), id, -1, &format!("{status:?}"));
+                }
+                ret.push_int(status as i64);
                 Ok(())
             }
             Syscall::ComposerSetCamera => {

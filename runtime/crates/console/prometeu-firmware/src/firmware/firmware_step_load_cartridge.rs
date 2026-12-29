@@ -86,7 +86,7 @@ impl LoadCartridgeStep {
             ),
         );
 
-        ctx.platform.game2d_frame_composer().unbind_tilemap_bank();
+        ctx.platform.game2d_frame_composer().clear_tilemap_bindings();
 
         if self.cartridge.app_mode == AppMode::Game && self.cartridge.memcard_slots.is_some() {
             self.awaiting_memcard = true;

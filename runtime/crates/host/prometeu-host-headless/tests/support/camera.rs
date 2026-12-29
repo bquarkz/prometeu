@@ -17,7 +17,6 @@ use prometeu_hal::{
     tilemap::TileMap,
     tilemap_bank::TilemapBank,
     tilemap_layer::{ParallaxFactor, TilemapLayer},
-    tilemap_viewport_cache::{CachedTileEntry, TilemapViewportCache},
 };
 use prometeu_test_support::program::TestProgram;
 use serde_json::json;
@@ -32,6 +31,7 @@ pub const HEIGHT: usize = 360;
 
 pub struct CameraFixture {
     pub tilemap: TilemapBank,
+    sprite_sizes: [TileSize; 4],
 }
 
 fn color(layer: usize, palette: u8, index: u8) -> Color {
@@ -53,6 +53,12 @@ fn pixel_index(layer: usize, glyph: u16, x: usize, y: usize) -> u8 {
 impl CameraFixture {
     pub fn new(profile: &str, width: usize, height: usize) -> Self {
         Self {
+            sprite_sizes: match profile {
+                "size16" => [TileSize::Size16; 4],
+                "size32" => [TileSize::Size32; 4],
+                "mixed" => [TileSize::Size8, TileSize::Size16, TileSize::Size32, TileSize::Size16],
+                _ => [TileSize::Size8; 4],
+            },
             tilemap: TilemapBank {
                 layers: std::array::from_fn(|i| {
                     let (size, x, y) = match profile {
@@ -94,7 +100,7 @@ impl CameraFixture {
     }
 
     pub fn glyph_bank(&self, layer: usize) -> GlyphBank {
-        let size = self.tilemap.layers[layer].tile_size;
+        let size = self.sprite_sizes[layer];
         let n = size as usize;
         let mut bank = GlyphBank::with_palette_count(size, 2 * n, n, 4);
         for y in 0..n {
@@ -157,6 +163,7 @@ impl CameraFixture {
             let decoded = tilemap
                 .layers
                 .iter()
+                .take(1)
                 .map(|l| {
                     TILEMAP_DECODED_LAYER_OVERHEAD_BYTES_V1
                         + l.tilemap.tiles.len() * std::mem::size_of::<Tile>()
@@ -249,7 +256,7 @@ impl CameraFixture {
         let mut pixels = background.to_vec();
         for i in 0..4 {
             let sprite = sprites()[i];
-            let size = self.tilemap.layers[i].tile_size as usize;
+            let size = self.sprite_sizes[i] as usize;
             for py in 0..size {
                 for px in 0..size {
                     let sx = i64::from(sprite.x) + px as i64;
@@ -268,10 +275,10 @@ impl CameraFixture {
                     *pixel = source_over_reference(*pixel, c.raw());
                 }
             }
-            let Some(tilemap) = tilemap else {
+            let Some(tilemap) = tilemap.filter(|_| i == 0) else {
                 continue;
             };
-            let layer = &tilemap.layers[i];
+            let layer = &tilemap.layers[0];
             let tile_size = layer.tile_size as i64;
             let lx = i64::from(((x as f32) * layer.parallax_factor.x).floor() as i32);
             let ly = i64::from(((y as f32) * layer.parallax_factor.y).floor() as i32);
@@ -340,9 +347,9 @@ fn asset(
 pub fn tilemap_payload(tilemap: &TilemapBank) -> Vec<u8> {
     let mut bytes = TILEMAP_PAYLOAD_MAGIC_V1.to_vec();
     bytes.extend(TILEMAP_PAYLOAD_VERSION_V1.to_le_bytes());
-    bytes.extend(4_u16.to_le_bytes());
+    bytes.extend(1_u16.to_le_bytes());
     bytes.extend(0_u32.to_le_bytes());
-    for layer in &tilemap.layers {
+    for layer in tilemap.layers.iter().take(1) {
         bytes.push(u8::from(layer.active));
         bytes.extend(layer.glyph_asset_id.to_le_bytes());
         bytes.push(layer.tile_size as u8);
@@ -416,37 +423,10 @@ pub fn assert_pixels(actual: &[u32], expected: &[u32]) {
     );
 }
 
-pub fn assert_cache(cache: &TilemapViewportCache, tilemap: &TilemapBank) {
-    for i in 0..4 {
-        let (ox, oy) = cache.layers[i].logical_origin();
-        let layer = &tilemap.layers[i];
-        for y in 0..cache.height() {
-            for x in 0..cache.width() {
-                let (sx, sy) = (i64::from(ox) + x as i64, i64::from(oy) + y as i64);
-                let expected = if sx < 0
-                    || sy < 0
-                    || sx >= layer.tilemap.width as i64
-                    || sy >= layer.tilemap.height as i64
-                {
-                    CachedTileEntry::default()
-                } else {
-                    let tile = layer.tilemap.tiles[sy as usize * layer.tilemap.width + sx as usize];
-                    CachedTileEntry {
-                        active: tile.active,
-                        glyph_id: tile.glyph.glyph_id,
-                        palette_id: tile.glyph.palette_id,
-                        glyph_asset_id: layer.glyph_asset_id,
-                        flags: u8::from(tile.flip_x) | (u8::from(tile.flip_y) << 1),
-                    }
-                };
-                assert_eq!(cache.layers[i].entry(x, y), expected, "layer={i} cell=({x},{y})");
-            }
-        }
-    }
-}
-
 fn program(cameras: &[(i32, i32)]) -> Vec<u8> {
-    let mut source = String::from("PUSH_I32 0\nHOSTCALL 0\nPOP_N 1\n");
+    let mut source = String::from(
+        "PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 0\nHOSTCALL 4\nPOP_N 1\n",
+    );
     for &(x, y) in cameras {
         source += &format!("PUSH_I32 {x}\nPUSH_I32 {y}\nHOSTCALL 1\n");
         for sprite in sprites() {
@@ -469,10 +449,11 @@ fn program(cameras: &[(i32, i32)]) -> Vec<u8> {
     let mut program = TestProgram::single(assemble(&source).unwrap(), Signature::default(), 0, 32);
     program.exports = vec![Export { symbol: "main".into(), func_idx: 0 }];
     program.syscalls = [
-        ("composer", "bind_tilemap_bank", 1, 1),
+        ("composer", "reserve_tilemap", 4, 1),
         ("composer", "set_camera", 2, 0),
         ("composer", "emit_screen_sprite", 9, 1),
         ("gfx2d", "fill_rect", 5, 0),
+        ("composer", "enable_tilemap", 1, 1),
     ]
     .into_iter()
     .map(|(m, n, a, r)| SyscallDecl {

@@ -10,8 +10,8 @@ public record ScenePackRequest(int version, List<ScenePackLayerRequest> layers) 
         if (version <= 0) {
             throw new IllegalArgumentException("version must be positive");
         }
-        if (layers.size() != 4) {
-            throw new IllegalArgumentException("layers must contain exactly 4 entries");
+        if (layers.size() != 1) {
+            throw new IllegalArgumentException("layers must contain exactly 1 entry");
         }
     }
 }

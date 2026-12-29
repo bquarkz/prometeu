@@ -3288,8 +3288,8 @@ mod tests {
 
     #[test]
     fn test_status_first_syscall_results_count_mismatch_panic() {
-        // ComposerBindTilemapBank (0x1101) expects 1 result.
-        let code = assemble("PUSH_I32 0\nSYSCALL 0x1101").expect("assemble");
+        // ComposerReleaseTilemap (0x110c) expects 1 result.
+        let code = assemble("PUSH_I32 0\nSYSCALL 0x110c").expect("assemble");
 
         struct BadNativeNoReturn;
         impl NativeInterface for BadNativeNoReturn {
@@ -3676,16 +3676,16 @@ mod tests {
         let cases = vec![
             SyscallDecl {
                 module: "composer".into(),
-                name: "bind_tilemap_bank".into(),
+                name: "reserve_tilemap".into(),
                 version: 1,
-                arg_slots: 1,
+                arg_slots: 4,
                 ret_slots: 1,
             },
             SyscallDecl {
                 module: "composer".into(),
-                name: "unbind_tilemap_bank".into(),
+                name: "release_tilemap".into(),
                 version: 1,
-                arg_slots: 0,
+                arg_slots: 1,
                 ret_slots: 1,
             },
             SyscallDecl {
@@ -3746,9 +3746,9 @@ mod tests {
         let cases = vec![
             SyscallDecl {
                 module: "composer".into(),
-                name: "bind_tilemap_bank".into(),
+                name: "reserve_tilemap".into(),
                 version: 1,
-                arg_slots: 1,
+                arg_slots: 4,
                 ret_slots: 0,
             },
             SyscallDecl {

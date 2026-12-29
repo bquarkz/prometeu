@@ -131,7 +131,7 @@ pub fn program(preset: Preset, seed: i64) -> Vec<u8> {
     let done = c.branch("JMP_IF_FALSE");
     c.jump(init);
     c.patch(done, c.here());
-    c.emit("PUSH_I32 0\nHOSTCALL 2\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 180\nHOSTCALL 6\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 1\nHOSTCALL 5\nPOP_N 1");
+    c.emit("PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 0\nHOSTCALL 2\nHOSTCALL 9\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 180\nHOSTCALL 6\nPOP_N 1\nPUSH_I32 0\nPUSH_I32 0\nPUSH_I32 1\nHOSTCALL 5\nPOP_N 1");
     c.emit("PUSH_I32 0\nPUSH_I32 0\nPUSH_I32 167");
     c.float(0.22);
     c.float(0.18);
@@ -344,13 +344,14 @@ pub fn program(preset: Preset, seed: i64) -> Vec<u8> {
     let syscalls = [
         ("gfx2d", "draw_text", 4, 0),
         ("log", "write", 2, 0),
-        ("composer", "bind_tilemap_bank", 1, 1),
+        ("composer", "reserve_tilemap", 4, 1),
         ("composer", "set_camera", 2, 0),
         ("composer", "emit_screen_sprite", 9, 1),
         ("music", "play", 3, 1),
         ("music", "set_volume", 2, 1),
         ("audio", "set_effect", 6, 1),
         ("gfx2d", "fill_rect", 5, 0),
+        ("composer", "enable_tilemap", 1, 1),
     ]
     .into_iter()
     .map(|(module, name, arg_slots, ret_slots)| SyscallDecl {

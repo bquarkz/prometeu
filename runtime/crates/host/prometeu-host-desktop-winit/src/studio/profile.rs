@@ -170,11 +170,23 @@ impl Game2DFrameComposer for StudioPlatform<'_> {
             audio_begin: audio.map(|r| r.busy),
         }));
     }
-    fn bind_tilemap_bank(&mut self, slot: usize) -> ComposerOpStatus {
-        self.measure_command(|hw| hw.bind_tilemap_bank(slot))
+    fn reserve_tilemap(
+        &mut self,
+        layer: usize,
+        slot: usize,
+        x: i32,
+        y: i32,
+    ) -> Result<u64, ComposerOpStatus> {
+        self.measure_command(|hw| hw.reserve_tilemap(layer, slot, x, y))
     }
-    fn unbind_tilemap_bank(&mut self) {
-        self.measure_command(|hw| hw.unbind_tilemap_bank());
+    fn set_tilemap_enabled(&mut self, binding: u64, enabled: bool) -> ComposerOpStatus {
+        self.measure_command(|hw| hw.set_tilemap_enabled(binding, enabled))
+    }
+    fn release_tilemap(&mut self, binding: u64) -> ComposerOpStatus {
+        self.measure_command(|hw| hw.release_tilemap(binding))
+    }
+    fn clear_tilemap_bindings(&mut self) {
+        self.measure_command(|hw| hw.clear_tilemap_bindings());
     }
     fn set_camera(&mut self, x: i32, y: i32) -> ComposerOpStatus {
         self.measure_command(|hw| hw.set_camera(x, y))

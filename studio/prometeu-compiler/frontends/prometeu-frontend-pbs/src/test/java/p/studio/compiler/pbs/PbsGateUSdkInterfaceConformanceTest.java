@@ -612,14 +612,14 @@ class PbsGateUSdkInterfaceConformanceTest {
                         .anyMatch(h ->
                                 h.ownerName().equals("LowComposer")
                                         && h.abiModule().equals("composer")
-                                        && h.abiMethod().equals("bind_tilemap_bank")
+                                        && h.abiMethod().equals("reserve_tilemap")
                                         && h.abiVersion() == 1));
         assertTrue(
                 positive.irBackend().getReservedMetadata().hostMethodBindings().stream()
                         .anyMatch(h ->
                                 h.ownerName().equals("LowComposer")
                                         && h.abiModule().equals("composer")
-                                        && h.abiMethod().equals("unbind_tilemap_bank")
+                                        && h.abiMethod().equals("release_tilemap")
                                         && h.abiVersion() == 1));
         assertTrue(
                 positive.irBackend().getReservedMetadata().hostMethodBindings().stream()

@@ -1,7 +1,13 @@
 use crate::color::Color;
 use crate::sprite::Sprite;
 use crate::tilemap_viewport_cache::TilemapViewportCache;
-use crate::tilemap_viewport_resolver::ResolverUpdate;
+use crate::tilemap_viewport_resolver::LayerCopyRequest;
+
+pub struct ComposedTilemapLayer<'a> {
+    pub cache: &'a TilemapViewportCache,
+    pub request: &'a LayerCopyRequest,
+    pub glyph_slot: usize,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlendMode {
@@ -53,16 +59,7 @@ pub trait GfxBridge {
     /// Deferred `gfx.*` overlay/debug primitives are intentionally outside this
     /// contract and are drained by a separate final overlay stage.
     fn render_without_tilemap_bank_frame(&mut self);
-    /// Render the canonical tilemap-backed game frame from cache/resolver state.
-    ///
-    /// Deferred `gfx.*` overlay/debug primitives are intentionally outside this
-    /// contract and are drained by a separate final overlay stage.
-    fn render_from_tilemap_cache(
-        &mut self,
-        cache: &TilemapViewportCache,
-        update: &ResolverUpdate,
-        resolved_glyph_slots: &[usize; 4],
-    );
+    fn render_composed_tilemap_layers(&mut self, layers: &[Option<ComposedTilemapLayer<'_>>; 8]);
     fn load_frame_sprites(&mut self, sprites: &[Sprite]);
     /// Submit text into the `gfx.*` primitive path.
     ///

@@ -1,9 +1,9 @@
 use crate::tilemap_layer::TilemapLayer;
 
 #[derive(Clone, Debug)]
-/// Canonical tilemap data for the four hardware backgrounds.
+/// Canonical tilemap data for a single composition layer.
 pub struct TilemapBank {
-    pub layers: [TilemapLayer; 4],
+    pub layers: [TilemapLayer; 1],
 }
 
 #[cfg(test)]
@@ -41,17 +41,10 @@ mod tests {
     }
 
     #[test]
-    fn tilemap_bank_owns_exactly_four_layers() {
-        let tilemap = TilemapBank {
-            layers: [
-                layer(0, 1.0, 1.0, 10),
-                layer(1, 0.5, 1.0, 11),
-                layer(2, 1.0, 0.5, 12),
-                layer(3, 0.25, 0.25, 13),
-            ],
-        };
+    fn tilemap_bank_owns_one_layer() {
+        let tilemap = TilemapBank { layers: [layer(0, 1.0, 1.0, 10)] };
 
-        assert_eq!(tilemap.layers.len(), 4);
-        assert_eq!(tilemap.layers[3].tilemap.tiles[0].glyph.glyph_id, 13);
+        assert_eq!(tilemap.layers.len(), 1);
+        assert_eq!(tilemap.layers[0].tilemap.tiles[0].glyph.glyph_id, 10);
     }
 }

@@ -58,7 +58,7 @@ Targets remain stable across amended previews. No automatic rebind is inferred.
 ## Compose a scene
 
 Create a `SCENE_BANK` with `outputFormat: "SCENE_TILED_V1"`. A `compose_tilemap`
-mutation supplies exactly four layers. An active layer names its glyph bank,
+mutation supplies exactly one layer. An active layer names its glyph bank,
 tileSize, nonnegative parallax factors, width/height and exactly width*height
 tiles. Active tiles name the stable `{bank, artifactId}` returned by the artifact
 query, plus `paletteId`, `flipX` and `flipY`. Inactive tiles use `artifact: null`.

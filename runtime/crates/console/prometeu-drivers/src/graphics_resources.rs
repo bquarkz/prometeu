@@ -140,20 +140,26 @@ impl GraphicsPublication {
         candidate_slots: [bool; 16],
     ) {
         let state = self.0.state.read().unwrap();
-        let map_slot =
-            packet.composer.bound_tilemap_bank.and_then(|b| usize::try_from(b.bank_id).ok());
-        let map = map_slot.and_then(|slot| state.maps.get(slot)).and_then(Clone::clone);
-        let slots = map
-            .as_ref()
-            .map(|map| {
-                std::array::from_fn(|i| {
-                    // Same duplicate-asset policy as the live dependency index: last slot wins.
-                    state.assets.iter().rposition(|id| *id == Some(map.layers[i].glyph_asset_id))
-                })
+        let maps: [Option<Arc<TilemapBank>>; 8] = std::array::from_fn(|layer| {
+            packet.composer.tilemap_layers[layer]
+                .and_then(|binding| usize::try_from(binding.bank_id).ok())
+                .and_then(|slot| state.maps.get(slot))
+                .and_then(Clone::clone)
+        });
+        let map_versions: [Option<u64>; 8] = std::array::from_fn(|layer| {
+            packet.composer.tilemap_layers[layer]
+                .and_then(|binding| usize::try_from(binding.bank_id).ok())
+                .and_then(|slot| state.versions.get(slot))
+                .copied()
+                .filter(|version| *version != 0)
+        });
+        let map_glyph_slots: [Option<usize>; 8] = std::array::from_fn(|layer| {
+            maps[layer].as_ref().and_then(|map| {
+                state.assets.iter().rposition(|id| *id == Some(map.layers[0].glyph_asset_id))
             })
-            .unwrap_or([None; 4]);
+        });
         let mut requested = candidate_slots;
-        for slot in slots.into_iter().flatten() {
+        for slot in map_glyph_slots.into_iter().flatten() {
             requested[slot] = true;
         }
         for sprite in &packet.composer.sprites {
@@ -185,12 +191,9 @@ impl GraphicsPublication {
             hud_bank,
             glyphs,
             indices,
-            map,
-            map_identity: map_slot
-                .and_then(|slot| state.versions.get(slot))
-                .copied()
-                .filter(|id| *id != 0),
-            slots,
+            maps,
+            map_versions,
+            map_glyph_slots,
             domain: state.domain,
             context: state.context.clone(),
             generation: state.context.load(Ordering::Acquire),
@@ -202,14 +205,28 @@ struct CapturedGraphics {
     hud_bank: Option<Arc<GlyphBank>>,
     glyphs: Vec<Arc<GlyphBank>>,
     indices: [Option<usize>; 16],
-    map: Option<Arc<TilemapBank>>,
-    map_identity: Option<u64>,
-    slots: [Option<usize>; 4],
+    maps: [Option<Arc<TilemapBank>>; 8],
+    map_versions: [Option<u64>; 8],
+    map_glyph_slots: [Option<usize>; 8],
     context: Arc<AtomicU64>,
     generation: u64,
     domain: u64,
 }
 impl ClosedGraphicsResources for CapturedGraphics {
+    fn with_tilemap_layer(&self, layer: usize, read: &mut dyn FnMut(&TilemapBank)) -> bool {
+        if let Some(map) = self.maps.get(layer).and_then(Option::as_ref) {
+            read(map);
+            true
+        } else {
+            false
+        }
+    }
+    fn tilemap_layer_glyph_slot(&self, layer: usize) -> Option<usize> {
+        self.map_glyph_slots.get(layer).copied().flatten()
+    }
+    fn tilemap_layer_identity(&self, layer: usize) -> Option<u64> {
+        self.map_versions.get(layer).copied().flatten()
+    }
     fn with_hud_glyph(&self, slot: usize, read: &mut dyn FnMut(&GlyphBank)) -> bool {
         if let Some(bank) = &self.hud_bank {
             read(bank);
@@ -233,28 +250,14 @@ impl ClosedGraphicsResources for CapturedGraphics {
             false
         }
     }
-    fn with_tilemap(&self, read: &mut dyn FnMut(&TilemapBank)) -> bool {
-        if let Some(map) = &self.map {
-            read(map);
-            true
-        } else {
-            false
-        }
-    }
-    fn layer_slots(&self) -> [Option<usize>; 4] {
-        self.slots
-    }
-    fn tilemap_identity(&self) -> Option<u64> {
-        self.map_identity
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use prometeu_hal::{
-        BoundTilemapBankPacket, ComposerFramePacket, FrameId, GameSpritePacket, RenderOwnership,
-        RenderSubmission, app_mode::AppMode, color::Color, glyph_bank::TileSize,
+        ComposerFramePacket, FrameId, GameSpritePacket, RenderOwnership, RenderSubmission,
+        app_mode::AppMode, color::Color, glyph_bank::TileSize,
     };
     use std::sync::{Barrier, mpsc};
     fn glyph(color: Color) -> Arc<GlyphBank> {
@@ -281,7 +284,21 @@ mod tests {
     fn packet() -> Game2DFramePacket {
         Game2DFramePacket::new(
             ComposerFramePacket {
-                bound_tilemap_bank: Some(BoundTilemapBankPacket { bank_id: 0 }),
+                tilemap_layers: Box::new([
+                    Some(prometeu_hal::render_submission::TilemapLayerPacket {
+                        binding_id: 1,
+                        bank_id: 0,
+                        origin_x: 0,
+                        origin_y: 0,
+                    }),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ]),
                 sprites: vec![GameSpritePacket {
                     glyph_id: 0,
                     palette_id: 0,
@@ -342,7 +359,7 @@ mod tests {
         let new = rx.recv().unwrap();
         assert_eq!(colors(old.resources.as_ref().unwrap()), [Some(Color::RED); 2]);
         assert_eq!(colors(new.resources.as_ref().unwrap()), [Some(Color::BLUE); 2]);
-        assert_eq!(new.resources.as_ref().unwrap().layer_slots(), [Some(0); 4]);
+        assert_eq!(new.resources.as_ref().unwrap().tilemap_layer_glyph_slot(0), Some(0));
     }
     #[test]
     fn validation_cannot_observe_a_partially_published_palette_change() {

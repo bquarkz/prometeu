@@ -113,7 +113,7 @@ impl LocalFramebufferRenderBackend {
                     return Err(RenderWorkerError::RenderFailed);
                 }
                 gfx.with_frame_resources(packet.resources.as_ref(), |gfx| {
-                    if packet.composer.bound_tilemap_bank.is_none() {
+                    if packet.composer.tilemap_layers.iter().all(Option::is_none) {
                         gfx.render_game2d_frame_packet(packet);
                     } else {
                         let mut frame_composer = self

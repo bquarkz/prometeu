@@ -79,7 +79,7 @@ fn regenerated_cartridges_run_six_complete_frames_on_production_host() {
             _: &mut HostContext,
         ) -> Result<(), prometeu_hal::vm_fault::VmFault> {
             let syscall = Syscall::from_u32(id).unwrap();
-            if syscall == Syscall::ComposerBindTilemapBank {
+            if syscall == Syscall::ComposerReserveTilemap {
                 self.tilemap_binds += 1;
             }
             if syscall == Syscall::MusicPlay {

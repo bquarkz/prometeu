@@ -18,7 +18,7 @@ class AssetBatchJsonTest {
         var layer = new SceneLayer(false, null, 0, 1, 1, 1, 1, List.of(empty));
         var request =
                 new ComposeTilemap(
-                        "paint", AssetReference.forAssetId(2), Collections.nCopies(4, layer));
+                        "paint", AssetReference.forAssetId(2), Collections.nCopies(1, layer));
         var encoded = mapper.readTree(mapper.writerFor(Mutation.class).writeValueAsBytes(request));
         assertEquals("compose_tilemap", encoded.path("kind").asText());
         ((ObjectNode) encoded).put("kind", "compose_scene");

@@ -24,9 +24,7 @@ pub use crate::audio::{
 };
 #[cfg(feature = "resident-command-observer")]
 pub use crate::frame_composer::DiagnosticSpriteCommand;
-pub use crate::frame_composer::{
-    ComposerBuffer, FrameComposer, SpriteController, TilemapBankStatus,
-};
+pub use crate::frame_composer::{ComposerBuffer, FrameComposer, SpriteController};
 pub use crate::gfx::{Gfx, blend_cached_row_scalar};
 pub use crate::local_render_backend::LocalFramebufferRenderBackend;
 pub use crate::memory_banks::{

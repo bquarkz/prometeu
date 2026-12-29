@@ -10,10 +10,33 @@ use prometeu_hal::tilemap_viewport_resolver::{
     CacheRefreshRequest, ResolverUpdate, TilemapViewportResolver,
 };
 use prometeu_hal::{
-    BoundTilemapBankPacket, Camera2D, ComposerFramePacket, ComposerOpStatus, Game2DFramePacket,
-    GameSpritePacket, GfxBridge, HudPacket,
+    Camera2D, ComposerFramePacket, ComposerOpStatus, Game2DFramePacket, GameSpritePacket,
+    GfxBridge, HudPacket,
 };
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+
+const COMPOSITION_LAYERS: usize = 8;
+static NEXT_TILEMAP_BINDING: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TilemapBinding {
+    pub id: u64,
+    pub layer: usize,
+    pub bank_slot: usize,
+    pub origin: (i32, i32),
+    pub enabled: bool,
+}
+
+struct TilemapRenderState {
+    binding_id: u64,
+    bank_version: u64,
+    cache: TilemapViewportCache,
+    resolver: TilemapViewportResolver,
+    update: Option<ResolverUpdate>,
+}
 
 /// A submitted sprite and its coordinate space, captured before admission.
 #[cfg(feature = "resident-command-observer")]
@@ -32,22 +55,13 @@ const EMPTY_SPRITE: Sprite = Sprite {
     priority: 0,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TilemapBankStatus {
-    #[default]
-    Unbound,
-    Available {
-        tilemap_bank_slot: usize,
-    },
-}
-
 #[derive(Clone, Debug)]
 pub struct SpriteController {
     sprites: [Sprite; 512],
     sprite_count: usize,
     frame_counter: u64,
     dropped_sprites: usize,
-    layer_buckets: [Vec<usize>; 4],
+    layer_buckets: [Vec<usize>; 8],
 }
 
 impl Default for SpriteController {
@@ -181,16 +195,12 @@ struct SpriteCommand {
 pub struct FrameComposer {
     tilemap_bank_pool: Arc<dyn TilemapBankPoolAccess>,
     glyph_slot_index: GlyphAssetSlotIndex,
+    tilemap_bindings: [Option<TilemapBinding>; COMPOSITION_LAYERS],
+    tilemap_render: [Option<TilemapRenderState>; COMPOSITION_LAYERS],
     viewport_width_px: usize,
     viewport_height_px: usize,
-    active_tilemap_bank_slot: Option<usize>,
-    active_tilemap_bank: Option<Arc<TilemapBank>>,
-    tilemap_bank_status: TilemapBankStatus,
     camera_x_px: i32,
     camera_y_px: i32,
-    cache: Option<TilemapViewportCache>,
-    resolver: Option<TilemapViewportResolver>,
-    closed_tilemap_identity: Option<u64>,
     #[cfg(test)]
     sprite_controller: SpriteController,
     sprite_commands: Vec<SpriteCommand>,
@@ -204,7 +214,7 @@ pub const HUD_GLYPH_CAPACITY: usize = 512;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ComposerBuffer {
-    pub bound_tilemap_bank: Option<BoundTilemapBankPacket>,
+    pub tilemap_layers: [Option<prometeu_hal::render_submission::TilemapLayerPacket>; 8],
     pub camera: Camera2D,
     pub sprites: Vec<GameSpritePacket>,
     pub hud: HudPacket,
@@ -214,7 +224,7 @@ impl ComposerBuffer {
     pub fn close(self) -> Game2DFramePacket {
         Game2DFramePacket::new(
             ComposerFramePacket {
-                bound_tilemap_bank: self.bound_tilemap_bank,
+                tilemap_layers: Box::new(self.tilemap_layers),
                 camera: self.camera,
                 sprites: self.sprites,
                 sprite_metrics: Default::default(),
@@ -235,16 +245,12 @@ impl FrameComposer {
         Self {
             tilemap_bank_pool,
             glyph_slot_index,
+            tilemap_bindings: [None; COMPOSITION_LAYERS],
+            tilemap_render: std::array::from_fn(|_| None),
             viewport_width_px,
             viewport_height_px,
-            active_tilemap_bank_slot: None,
-            active_tilemap_bank: None,
-            tilemap_bank_status: TilemapBankStatus::Unbound,
             camera_x_px: 0,
             camera_y_px: 0,
-            cache: None,
-            resolver: None,
-            closed_tilemap_identity: None,
             #[cfg(test)]
             sprite_controller: SpriteController::new(),
             sprite_commands: Vec::with_capacity(SPRITE_CANDIDATE_CAPACITY),
@@ -253,6 +259,63 @@ impl FrameComposer {
             hud_error: None,
             hud_bank: None,
         }
+    }
+
+    pub fn reserve_tilemap(
+        &mut self,
+        layer: usize,
+        slot: usize,
+        x: i32,
+        y: i32,
+    ) -> Result<u64, ComposerOpStatus> {
+        if layer >= COMPOSITION_LAYERS {
+            return Err(ComposerOpStatus::LayerInvalid);
+        }
+        if self.tilemap_bindings[layer].is_some() {
+            return Err(ComposerOpStatus::TilemapLayerOccupied);
+        }
+        let bank = self
+            .tilemap_bank_pool
+            .tilemap_bank_slot(slot)
+            .ok_or(ComposerOpStatus::TilemapBankUnavailable)?;
+        let glyph_asset_id = bank.layers[0].glyph_asset_id;
+        self.glyph_slot_index.glyph_slot_for_asset(glyph_asset_id).unwrap_or_else(|| {
+            panic!("TILEMAP dependency fatal during reserve: tilemap_bank_slot={slot}, glyph_asset_id={glyph_asset_id}")
+        });
+        let id = NEXT_TILEMAP_BINDING
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1).filter(|next| *next <= i64::MAX as u64)
+            })
+            .map_err(|_| ComposerOpStatus::TilemapBindingExhausted)?;
+        self.tilemap_bindings[layer] =
+            Some(TilemapBinding { id, layer, bank_slot: slot, origin: (x, y), enabled: false });
+        Ok(id)
+    }
+
+    pub fn set_tilemap_enabled(&mut self, id: u64, enabled: bool) -> ComposerOpStatus {
+        let Some(binding) =
+            self.tilemap_bindings.iter_mut().flatten().find(|binding| binding.id == id)
+        else {
+            return ComposerOpStatus::TilemapBindingInvalid;
+        };
+        binding.enabled = enabled;
+        ComposerOpStatus::Ok
+    }
+
+    pub fn release_tilemap(&mut self, id: u64) -> ComposerOpStatus {
+        let Some(slot) = self
+            .tilemap_bindings
+            .iter_mut()
+            .find(|slot| slot.is_some_and(|binding| binding.id == id))
+        else {
+            return ComposerOpStatus::TilemapBindingInvalid;
+        };
+        *slot = None;
+        ComposerOpStatus::Ok
+    }
+
+    pub fn clear_tilemap_bindings(&mut self) {
+        self.tilemap_bindings.fill(None);
     }
 
     pub fn viewport_size(&self) -> (usize, usize) {
@@ -271,73 +334,13 @@ impl FrameComposer {
         self.tilemap_bank_pool.tilemap_bank_slot_count()
     }
 
-    pub fn active_tilemap_bank_slot(&self) -> Option<usize> {
-        self.active_tilemap_bank_slot
-    }
-
-    pub fn active_tilemap_bank(&self) -> Option<&Arc<TilemapBank>> {
-        self.active_tilemap_bank.as_ref()
-    }
-
-    pub fn tilemap_bank_status(&self) -> TilemapBankStatus {
-        self.tilemap_bank_status
-    }
-
     pub fn camera(&self) -> (i32, i32) {
         (self.camera_x_px, self.camera_y_px)
-    }
-
-    pub(crate) fn bind_slot_for_packets(&mut self, slot: usize) -> bool {
-        let Some(tilemap) = self.tilemap_bank_pool.tilemap_bank_slot(slot) else {
-            self.unbind_tilemap_bank();
-            return false;
-        };
-        let _ = self.resolve_glyph_slots(&tilemap, slot, "bind_tilemap_bank");
-        self.unbind_tilemap_bank();
-        self.active_tilemap_bank_slot = Some(slot);
-        self.tilemap_bank_status = TilemapBankStatus::Available { tilemap_bank_slot: slot };
-        true
-    }
-
-    pub fn bind_tilemap_bank(&mut self, tilemap_bank_slot: usize) -> bool {
-        let Some(tilemap) = self.tilemap_bank_pool.tilemap_bank_slot(tilemap_bank_slot) else {
-            self.unbind_tilemap_bank();
-            return false;
-        };
-
-        let _ = self.resolve_glyph_slots(&tilemap, tilemap_bank_slot, "bind_tilemap_bank");
-
-        let (cache, resolver) =
-            Self::build_tilemap_runtime(self.viewport_width_px, self.viewport_height_px, &tilemap);
-        self.active_tilemap_bank_slot = Some(tilemap_bank_slot);
-        self.active_tilemap_bank = Some(tilemap);
-        self.tilemap_bank_status = TilemapBankStatus::Available { tilemap_bank_slot };
-        self.cache = Some(cache);
-        self.resolver = Some(resolver);
-        self.closed_tilemap_identity = None;
-        true
-    }
-
-    pub fn unbind_tilemap_bank(&mut self) {
-        self.active_tilemap_bank_slot = None;
-        self.active_tilemap_bank = None;
-        self.tilemap_bank_status = TilemapBankStatus::Unbound;
-        self.cache = None;
-        self.resolver = None;
-        self.closed_tilemap_identity = None;
     }
 
     pub fn set_camera(&mut self, x: i32, y: i32) {
         self.camera_x_px = x;
         self.camera_y_px = y;
-    }
-
-    pub fn cache(&self) -> Option<&TilemapViewportCache> {
-        self.cache.as_ref()
-    }
-
-    pub fn resolver(&self) -> Option<&TilemapViewportResolver> {
-        self.resolver.as_ref()
     }
 
     #[cfg(test)]
@@ -542,8 +545,15 @@ impl FrameComposer {
 
     pub fn composer_buffer_snapshot(&self) -> ComposerBuffer {
         ComposerBuffer {
-            bound_tilemap_bank: self.active_tilemap_bank_slot.map(|tilemap_bank_slot| {
-                BoundTilemapBankPacket { bank_id: tilemap_bank_slot as i32 }
+            tilemap_layers: self.tilemap_bindings.map(|binding| {
+                binding.filter(|b| b.enabled).map(|b| {
+                    prometeu_hal::render_submission::TilemapLayerPacket {
+                        binding_id: b.id,
+                        bank_id: b.bank_slot as i32,
+                        origin_x: b.origin.0,
+                        origin_y: b.origin.1,
+                    }
+                })
             }),
             camera: Camera2D { x: self.camera_x_px, y: self.camera_y_px },
             #[cfg(test)]
@@ -568,38 +578,6 @@ impl FrameComposer {
         self.composer_buffer_snapshot().close()
     }
 
-    // The production direct entry point is Hardware::render_frame, which closes
-    // and captures a packet before rendering. Keep this old cache exercise only
-    // in unit tests; it cannot safely close resources by itself.
-    #[cfg(test)]
-    fn render_frame(&mut self, gfx: &mut dyn GfxBridge) {
-        let ordered_sprites = self.ordered_sprites();
-        gfx.load_frame_sprites(&ordered_sprites);
-
-        if let Some(tilemap) = self.active_tilemap_bank.as_deref() {
-            let tilemap_bank_slot =
-                self.active_tilemap_bank_slot.expect("active tilemap id must exist");
-            let resolved_glyph_slots =
-                self.resolve_glyph_slots(tilemap, tilemap_bank_slot, "render_frame");
-            let (Some(cache), Some(resolver)) = (self.cache.as_mut(), self.resolver.as_mut())
-            else {
-                panic!("TILEMAP runtime invariant broken: active tilemap without cache/resolver");
-            };
-            let update = resolver.update(tilemap, self.camera_x_px, self.camera_y_px);
-            Self::sync_cache_windows(cache, &update);
-            Self::apply_refresh_requests(cache, tilemap, &update.refresh_requests);
-            // `FrameComposer` owns only canonical game-frame composition.
-            // Deferred `gfx.*` primitives are drained later by a separate
-            // overlay/debug stage outside this service boundary.
-            gfx.render_from_tilemap_cache(cache, &update, &resolved_glyph_slots);
-            return;
-        }
-
-        // No-tilemap frames still stop at canonical game composition. Final
-        // overlay/debug work remains outside `FrameComposer`.
-        gfx.render_without_tilemap_bank_frame();
-    }
-
     pub fn render_game2d_frame_packet(
         &mut self,
         packet: &Game2DFramePacket,
@@ -609,72 +587,72 @@ impl FrameComposer {
             packet.composer.sprites.iter().map(Self::sprite_from_packet).collect();
         gfx.load_frame_sprites(&sprites);
 
-        if let Some(resources) = &packet.resources {
-            // Live binding ownership must not retain a bank after closed consumption.
-            self.active_tilemap_bank = None;
-            let identity = resources.tilemap_identity();
-            let rendered = resources.with_tilemap(|tilemap| {
-                if self.closed_tilemap_identity != identity || self.cache.is_none() {
-                    let (cache, resolver) = Self::build_tilemap_runtime(
-                        self.viewport_width_px,
-                        self.viewport_height_px,
-                        tilemap,
-                    );
-                    self.cache = Some(cache);
-                    self.resolver = Some(resolver);
-                    self.closed_tilemap_identity = identity;
-                }
-                self.camera_x_px = packet.composer.camera.x;
-                self.camera_y_px = packet.composer.camera.y;
-                let slots = resources
-                    .layer_slots()
-                    .map(|slot| slot.expect("TILEMAP dependency missing at frame closure"));
-                let cache = self.cache.as_mut().unwrap();
-                let update = self.resolver.as_mut().unwrap().update(
-                    tilemap,
-                    self.camera_x_px,
-                    self.camera_y_px,
-                );
-                Self::sync_cache_windows(cache, &update);
-                Self::apply_refresh_requests(cache, tilemap, &update.refresh_requests);
-                gfx.render_from_tilemap_cache(cache, &update, &slots);
-            });
-            if rendered.is_none() {
-                gfx.render_without_tilemap_bank_frame();
+        if packet.composer.tilemap_layers.iter().any(Option::is_some) {
+            let resources = packet
+                .resources
+                .as_ref()
+                .expect("tilemap frame requires captured graphics resources");
+            for layer in 0..COMPOSITION_LAYERS {
+                let Some(binding) = packet.composer.tilemap_layers[layer] else {
+                    self.tilemap_render[layer] = None;
+                    continue;
+                };
+                let version = resources
+                    .tilemap_layer_identity(layer)
+                    .expect("tilemap missing at frame closure");
+                resources
+                    .with_tilemap_layer(layer, |tilemap| {
+                        let replace = self.tilemap_render[layer].as_ref().is_none_or(|state| {
+                            state.binding_id != binding.binding_id || state.bank_version != version
+                        });
+                        if replace {
+                            let (cache, resolver) = Self::build_single_tilemap_runtime(
+                                self.viewport_width_px,
+                                self.viewport_height_px,
+                                tilemap,
+                            );
+                            self.tilemap_render[layer] = Some(TilemapRenderState {
+                                binding_id: binding.binding_id,
+                                bank_version: version,
+                                cache,
+                                resolver,
+                                update: None,
+                            });
+                        }
+                        let state = self.tilemap_render[layer].as_mut().unwrap();
+                        let update = state.resolver.update_with_origin(
+                            tilemap,
+                            packet.composer.camera.x,
+                            packet.composer.camera.y,
+                            binding.origin_x,
+                            binding.origin_y,
+                        );
+                        Self::sync_cache_windows(&mut state.cache, &update);
+                        Self::apply_refresh_requests(
+                            &mut state.cache,
+                            tilemap,
+                            &update.refresh_requests,
+                        );
+                        state.update = Some(update);
+                    })
+                    .expect("tilemap missing at frame closure");
             }
+            let layers = std::array::from_fn(|layer| {
+                self.tilemap_render[layer].as_ref().map(|state| {
+                    prometeu_hal::gfx_bridge::ComposedTilemapLayer {
+                        cache: &state.cache,
+                        request: &state.update.as_ref().unwrap().copy_requests[0],
+                        glyph_slot: resources
+                            .tilemap_layer_glyph_slot(layer)
+                            .expect("tilemap glyph missing at frame closure"),
+                    }
+                })
+            });
+            gfx.render_composed_tilemap_layers(&layers);
             return;
         }
 
-        let Some(bound_tilemap_bank) = packet.composer.bound_tilemap_bank else {
-            gfx.render_without_tilemap_bank_frame();
-            return;
-        };
-
-        let tilemap_bank_slot = bound_tilemap_bank.bank_id as usize;
-        if (self.active_tilemap_bank_slot != Some(tilemap_bank_slot)
-            || self.active_tilemap_bank.is_none())
-            && !self.bind_tilemap_bank(tilemap_bank_slot)
-        {
-            gfx.render_without_tilemap_bank_frame();
-            return;
-        }
-
-        self.camera_x_px = packet.composer.camera.x;
-        self.camera_y_px = packet.composer.camera.y;
-
-        let tilemap = self
-            .active_tilemap_bank
-            .as_deref()
-            .expect("active tilemap should exist after packet bind");
-        let resolved_glyph_slots =
-            self.resolve_glyph_slots(tilemap, tilemap_bank_slot, "render_packet");
-        let (Some(cache), Some(resolver)) = (self.cache.as_mut(), self.resolver.as_mut()) else {
-            panic!("TILEMAP runtime invariant broken: packet tilemap without cache/resolver");
-        };
-        let update = resolver.update(tilemap, self.camera_x_px, self.camera_y_px);
-        Self::sync_cache_windows(cache, &update);
-        Self::apply_refresh_requests(cache, tilemap, &update.refresh_requests);
-        gfx.render_from_tilemap_cache(cache, &update, &resolved_glyph_slots);
+        gfx.render_without_tilemap_bank_frame();
     }
 
     fn sprite_from_packet(sprite: &GameSpritePacket) -> Sprite {
@@ -691,46 +669,25 @@ impl FrameComposer {
         }
     }
 
-    fn build_tilemap_runtime(
+    fn build_single_tilemap_runtime(
         viewport_width_px: usize,
         viewport_height_px: usize,
         tilemap: &TilemapBank,
     ) -> (TilemapViewportCache, TilemapViewportResolver) {
-        let min_tile_px =
-            tilemap.layers.iter().map(|layer| layer.tile_size as usize).min().unwrap_or(8);
-        let cache_width_tiles = viewport_width_px.div_ceil(min_tile_px) + 5;
-        let cache_height_tiles = viewport_height_px.div_ceil(min_tile_px) + 4;
-        let hysteresis_safe_px = min_tile_px.saturating_sub(4) as i32;
-        let hysteresis_trigger_px = (min_tile_px + 4) as i32;
-
+        let tile_px = tilemap.layers[0].tile_size as usize;
+        let width = viewport_width_px.div_ceil(tile_px) + 5;
+        let height = viewport_height_px.div_ceil(tile_px) + 4;
         (
-            TilemapViewportCache::new(tilemap, cache_width_tiles, cache_height_tiles),
+            TilemapViewportCache::new(tilemap, width, height),
             TilemapViewportResolver::new(
                 viewport_width_px as i32,
                 viewport_height_px as i32,
-                cache_width_tiles,
-                cache_height_tiles,
-                hysteresis_safe_px,
-                hysteresis_trigger_px,
+                width,
+                height,
+                tile_px.saturating_sub(4) as i32,
+                (tile_px + 4) as i32,
             ),
         )
-    }
-
-    fn resolve_glyph_slots(
-        &self,
-        tilemap: &TilemapBank,
-        tilemap_bank_slot: usize,
-        phase: &str,
-    ) -> [usize; 4] {
-        std::array::from_fn(|layer_index| {
-            let layer = &tilemap.layers[layer_index];
-            self.glyph_slot_index.glyph_slot_for_asset(layer.glyph_asset_id).unwrap_or_else(|| {
-                panic!(
-                    "TILEMAP dependency fatal during {}: tilemap_bank_slot={}, layer={}, glyph_asset_id={}",
-                    phase, tilemap_bank_slot, layer_index, layer.glyph_asset_id
-                )
-            })
-        })
     }
 
     fn apply_refresh_requests(
@@ -774,18 +731,6 @@ impl Game2DFrameComposer for FrameComposer {
     }
     fn begin_frame(&mut self) {
         FrameComposer::begin_frame(self);
-    }
-
-    fn bind_tilemap_bank(&mut self, tilemap_bank_slot: usize) -> ComposerOpStatus {
-        if FrameComposer::bind_tilemap_bank(self, tilemap_bank_slot) {
-            ComposerOpStatus::Ok
-        } else {
-            ComposerOpStatus::TilemapBankUnavailable
-        }
-    }
-
-    fn unbind_tilemap_bank(&mut self) {
-        FrameComposer::unbind_tilemap_bank(self);
     }
 
     fn set_camera(&mut self, x: i32, y: i32) -> ComposerOpStatus {
@@ -837,7 +782,7 @@ mod tests {
             assert!(controller.emit_sprite(s));
         }
         assert!(!controller.emit_sprite(s));
-        assert!(!controller.emit_sprite(Sprite { layer: 4, ..s }));
+        assert!(!controller.emit_sprite(Sprite { layer: 8, ..s }));
         let c = crate::raster_diagnostics::snapshot();
         assert_eq!((c.controller_requested, c.controller_accepted), (514, 512));
     }
@@ -926,15 +871,47 @@ mod tests {
         );
 
         assert_eq!(frame_composer.viewport_size(), (Hardware::W, Hardware::H));
-        assert_eq!(frame_composer.active_tilemap_bank_slot(), None);
-        assert!(frame_composer.active_tilemap_bank().is_none());
-        assert_eq!(frame_composer.tilemap_bank_status(), TilemapBankStatus::Unbound);
         assert_eq!(frame_composer.camera(), (0, 0));
-        assert!(frame_composer.cache().is_none());
-        assert!(frame_composer.resolver().is_none());
         assert_eq!(frame_composer.sprite_controller().sprites().len(), 512);
         assert_eq!(frame_composer.sprite_controller().sprite_count(), 0);
         assert_eq!(frame_composer.sprite_controller().dropped_sprites(), 0);
+    }
+
+    #[test]
+    fn sprite_layers_share_the_existing_capacity_and_keep_stable_priority_order() {
+        let mut controller = SpriteController::new();
+        let sprite = Sprite { active: true, ..EMPTY_SPRITE };
+        assert!(controller.emit_sprite(Sprite {
+            layer: 7,
+            priority: 2,
+            glyph: Glyph { glyph_id: 1, palette_id: 0 },
+            ..sprite
+        }));
+        assert!(controller.emit_sprite(Sprite {
+            layer: 0,
+            priority: 7,
+            glyph: Glyph { glyph_id: 2, palette_id: 0 },
+            ..sprite
+        }));
+        assert!(controller.emit_sprite(Sprite {
+            layer: 7,
+            priority: 1,
+            glyph: Glyph { glyph_id: 3, palette_id: 0 },
+            ..sprite
+        }));
+        assert!(controller.emit_sprite(Sprite {
+            layer: 7,
+            priority: 1,
+            glyph: Glyph { glyph_id: 4, palette_id: 0 },
+            ..sprite
+        }));
+        let ordered = controller.ordered_sprites();
+        assert_eq!(ordered.iter().map(|s| s.glyph.glyph_id).collect::<Vec<_>>(), vec![2, 3, 4, 1]);
+        for i in 4..512 {
+            assert!(controller.emit_sprite(Sprite { layer: (i % 8) as u8, ..sprite }));
+        }
+        assert!(!controller.emit_sprite(sprite));
+        assert_eq!(controller.sprite_count(), 512);
     }
 
     #[test]
@@ -953,46 +930,60 @@ mod tests {
     }
 
     #[test]
-    fn bind_tilemap_bank_stores_tilemap_identity_and_shared_reference() {
+    fn eight_bindings_share_a_bank_and_reset_invalidates_every_identity() {
         let banks = Arc::new(MemoryBanks::new());
         banks.install_tilemap_bank(3, Arc::new(make_tilemap()));
-
-        let expected_tilemap =
-            banks.tilemap_bank_slot(3).expect("tilemap bank slot 3 should be resident");
-        let mut frame_composer =
+        let mut composer =
             FrameComposer::new(Hardware::W, Hardware::H, banks, make_glyph_slot_index(&[(1, 0)]));
-
-        assert!(frame_composer.bind_tilemap_bank(3));
-
-        assert_eq!(frame_composer.active_tilemap_bank_slot(), Some(3));
-        assert!(Arc::ptr_eq(
-            frame_composer.active_tilemap_bank().expect("active tilemap should exist"),
-            &expected_tilemap,
-        ));
-        assert_eq!(
-            frame_composer.tilemap_bank_status(),
-            TilemapBankStatus::Available { tilemap_bank_slot: 3 }
-        );
-        assert!(frame_composer.cache().is_some());
-        assert!(frame_composer.resolver().is_some());
+        let ids: Vec<_> = (0..8)
+            .map(|layer| composer.reserve_tilemap(layer, 3, layer as i32 * 8, 0).unwrap())
+            .collect();
+        for (layer, id) in ids.iter().enumerate() {
+            assert_eq!(composer.set_tilemap_enabled(*id, true), ComposerOpStatus::Ok);
+            let binding = composer.tilemap_bindings[layer].unwrap();
+            assert_eq!(binding.origin, (layer as i32 * 8, 0));
+            assert!(binding.enabled);
+        }
+        assert_eq!(composer.composer_buffer_snapshot().tilemap_layers.iter().flatten().count(), 8);
+        composer.clear_tilemap_bindings();
+        for id in ids {
+            assert_eq!(composer.release_tilemap(id), ComposerOpStatus::TilemapBindingInvalid);
+        }
+        assert!(composer.composer_buffer_snapshot().tilemap_layers.iter().all(Option::is_none));
     }
 
     #[test]
-    fn unbind_tilemap_bank_clears_tilemap_and_cache_state() {
+    fn tilemap_reservations_are_exclusive_and_stale_ids_cannot_release_successors() {
         let banks = Arc::new(MemoryBanks::new());
-        banks.install_tilemap_bank(1, Arc::new(make_tilemap()));
-
-        let mut frame_composer =
+        banks.install_tilemap_bank(3, Arc::new(make_tilemap()));
+        let mut composer =
             FrameComposer::new(Hardware::W, Hardware::H, banks, make_glyph_slot_index(&[(1, 0)]));
-        assert!(frame_composer.bind_tilemap_bank(1));
-
-        frame_composer.unbind_tilemap_bank();
-
-        assert_eq!(frame_composer.active_tilemap_bank_slot(), None);
-        assert!(frame_composer.active_tilemap_bank().is_none());
-        assert_eq!(frame_composer.tilemap_bank_status(), TilemapBankStatus::Unbound);
-        assert!(frame_composer.cache().is_none());
-        assert!(frame_composer.resolver().is_none());
+        assert_eq!(
+            composer.reserve_tilemap(0, 4, 0, 0),
+            Err(ComposerOpStatus::TilemapBankUnavailable)
+        );
+        let first = composer.reserve_tilemap(7, 3, 20, -5).unwrap();
+        let second = composer.reserve_tilemap(0, 3, -20, 5).unwrap();
+        assert_ne!(first, second);
+        assert!(!composer.tilemap_bindings[7].unwrap().enabled);
+        assert_eq!(
+            composer.reserve_tilemap(7, 3, 20, -5),
+            Err(ComposerOpStatus::TilemapLayerOccupied)
+        );
+        assert_eq!(composer.set_tilemap_enabled(first, true), ComposerOpStatus::Ok);
+        assert_eq!(composer.set_tilemap_enabled(first, true), ComposerOpStatus::Ok);
+        assert_eq!(composer.set_tilemap_enabled(first, false), ComposerOpStatus::Ok);
+        assert_eq!(composer.set_tilemap_enabled(first, false), ComposerOpStatus::Ok);
+        assert_eq!(
+            composer.reserve_tilemap(7, 3, 0, 0),
+            Err(ComposerOpStatus::TilemapLayerOccupied)
+        );
+        assert_eq!(composer.release_tilemap(first), ComposerOpStatus::Ok);
+        let successor = composer.reserve_tilemap(7, 3, 0, 0).unwrap();
+        assert_ne!(first, successor);
+        assert_eq!(composer.release_tilemap(first), ComposerOpStatus::TilemapBindingInvalid);
+        assert_eq!(composer.tilemap_bindings[7].unwrap().id, successor);
+        assert_eq!(composer.reserve_tilemap(8, 3, 0, 0), Err(ComposerOpStatus::LayerInvalid));
     }
 
     #[test]
@@ -1010,44 +1001,15 @@ mod tests {
     }
 
     #[test]
-    fn bind_tilemap_bank_derives_cache_and_resolver_from_eight_pixel_layers() {
-        let banks = Arc::new(MemoryBanks::new());
-        banks.install_tilemap_bank(0, Arc::new(make_tilemap()));
-
-        let mut frame_composer =
-            FrameComposer::new(Hardware::W, Hardware::H, banks, make_glyph_slot_index(&[(1, 0)]));
-        assert!(frame_composer.bind_tilemap_bank(0));
-
-        let cache = frame_composer.cache().expect("cache should exist for bound tilemap");
-        assert_eq!((cache.width(), cache.height()), (85, 49));
-    }
-
-    #[test]
-    fn missing_tilemap_binding_falls_back_to_no_tilemap_state() {
-        let mut frame_composer = FrameComposer::new(
-            Hardware::W,
-            Hardware::H,
-            Arc::new(MemoryBanks::new()),
-            make_glyph_slot_index(&[]),
-        );
-
-        assert!(!frame_composer.bind_tilemap_bank(7));
-
-        assert_eq!(frame_composer.tilemap_bank_status(), TilemapBankStatus::Unbound);
-        assert!(frame_composer.cache().is_none());
-        assert!(frame_composer.resolver().is_none());
-    }
-
-    #[test]
-    fn bind_tilemap_bank_panics_when_tilemap_dependency_is_not_resident() {
+    fn reserve_tilemap_panics_when_tilemap_dependency_is_not_resident() {
         let banks = Arc::new(MemoryBanks::new());
         banks.install_tilemap_bank(0, Arc::new(make_tilemap()));
 
         let mut frame_composer =
             FrameComposer::new(Hardware::W, Hardware::H, banks, make_glyph_slot_index(&[]));
 
-        let panic = catch_unwind(AssertUnwindSafe(|| frame_composer.bind_tilemap_bank(0)))
-            .expect_err("bind_tilemap_bank should panic when dependency is missing");
+        let panic = catch_unwind(AssertUnwindSafe(|| frame_composer.reserve_tilemap(0, 0, 0, 0)))
+            .expect_err("reserve_tilemap should panic when dependency is missing");
         let message = if let Some(message) = panic.downcast_ref::<String>() {
             message.clone()
         } else if let Some(message) = panic.downcast_ref::<&str>() {
@@ -1056,7 +1018,7 @@ mod tests {
             String::new()
         };
 
-        assert!(message.contains("TILEMAP dependency fatal during bind_tilemap_bank"));
+        assert!(message.contains("TILEMAP dependency fatal during reserve"));
         assert!(message.contains("glyph_asset_id=1"));
     }
 
@@ -1266,7 +1228,8 @@ mod tests {
 
         let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
 
-        frame_composer.render_frame(&mut gfx);
+        let packet = frame_composer.close_game2d_packet();
+        frame_composer.render_game2d_frame_packet(&packet, &mut gfx);
         gfx.present();
 
         assert_eq!(gfx.front_buffer()[0], Color::WHITE.raw());
@@ -1297,7 +1260,6 @@ mod tests {
 
         let packet = frame_composer.close_game2d_packet();
 
-        assert_eq!(packet.composer.bound_tilemap_bank, None);
         assert_eq!(packet.composer.camera, Camera2D { x: 10, y: 20 });
         assert_eq!(packet.composer.sprites.len(), 1);
         assert_eq!(packet.composer.sprites[0].glyph_id, 7);
@@ -1340,7 +1302,6 @@ mod tests {
 
         let packet = composer.close_game2d_packet();
 
-        assert_eq!(packet.composer.bound_tilemap_bank, None);
         assert_eq!(packet.composer.camera, Camera2D { x: 10, y: 20 });
         assert_eq!(packet.composer.sprites.len(), 1);
         assert_eq!(packet.composer.sprites[0].glyph_id, 7);
@@ -1379,169 +1340,5 @@ mod tests {
             packet.composer.sprites.iter().map(|sprite| sprite.glyph_id).collect();
 
         assert_eq!(glyph_order, vec![4, 3, 2, 1]);
-    }
-
-    #[test]
-    fn render_frame_with_tilemap_applies_refreshes_before_composition() {
-        let banks = Arc::new(MemoryBanks::new());
-        banks.install_glyph_bank(0, Arc::new(make_glyph_bank(TileSize::Size8, 2, Color::BLUE)));
-        banks.install_tilemap_bank(0, Arc::new(make_tilemap_with_palette(0, 2, TileSize::Size8)));
-
-        let mut frame_composer = FrameComposer::new(
-            16,
-            16,
-            Arc::clone(&banks) as Arc<dyn TilemapBankPoolAccess>,
-            make_glyph_slot_index(&[(0, 0)]),
-        );
-        assert!(frame_composer.bind_tilemap_bank(0));
-
-        let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
-
-        frame_composer.render_frame(&mut gfx);
-        gfx.present();
-
-        assert!(
-            frame_composer
-                .cache()
-                .expect("cache should exist")
-                .layers
-                .iter()
-                .all(|layer| layer.valid)
-        );
-        assert_eq!(gfx.front_buffer()[0], Color::BLUE.raw());
-    }
-
-    #[test]
-    fn render_frame_realigns_cache_window_before_refresh_when_camera_moves() {
-        let banks = Arc::new(MemoryBanks::new());
-        let tilemap = Arc::new(make_tilemap_grid(0, 2, TileSize::Size8, 16, 16));
-        banks.install_glyph_bank(0, Arc::new(make_glyph_bank(TileSize::Size8, 2, Color::BLUE)));
-        banks.install_tilemap_bank(0, Arc::clone(&tilemap));
-
-        let mut frame_composer = FrameComposer::new(
-            16,
-            16,
-            Arc::clone(&banks) as Arc<dyn TilemapBankPoolAccess>,
-            make_glyph_slot_index(&[(0, 0)]),
-        );
-        assert!(frame_composer.bind_tilemap_bank(0));
-
-        let mut expected_resolver = FrameComposer::build_tilemap_runtime(16, 16, &tilemap).1;
-        expected_resolver.update(&tilemap, 0, 0);
-        let expected_update = expected_resolver.update(&tilemap, 40, 0);
-
-        let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
-
-        frame_composer.render_frame(&mut gfx);
-        frame_composer.set_camera(40, 0);
-        frame_composer.render_frame(&mut gfx);
-
-        let cache = frame_composer.cache().expect("cache should exist");
-        assert_eq!(
-            cache.layers[0].logical_origin(),
-            (
-                expected_update.copy_requests[0].cache_origin_tile_x,
-                expected_update.copy_requests[0].cache_origin_tile_y,
-            )
-        );
-    }
-
-    #[test]
-    fn render_frame_survives_tilemap_transition_through_unbind_and_rebind() {
-        let banks = Arc::new(MemoryBanks::new());
-        banks.install_glyph_bank(0, Arc::new(make_glyph_bank(TileSize::Size8, 1, Color::RED)));
-        banks.install_glyph_bank(1, Arc::new(make_glyph_bank(TileSize::Size8, 2, Color::BLUE)));
-        banks.install_glyph_bank(2, Arc::new(make_glyph_bank(TileSize::Size8, 3, Color::WHITE)));
-        banks.install_tilemap_bank(0, Arc::new(make_tilemap_with_palette(0, 1, TileSize::Size8)));
-        banks.install_tilemap_bank(1, Arc::new(make_tilemap_with_palette(1, 2, TileSize::Size8)));
-
-        let mut frame_composer = FrameComposer::new(
-            16,
-            16,
-            Arc::clone(&banks) as Arc<dyn TilemapBankPoolAccess>,
-            make_glyph_slot_index(&[(0, 0), (1, 1)]),
-        );
-        let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
-
-        assert!(frame_composer.bind_tilemap_bank(0));
-        frame_composer.render_frame(&mut gfx);
-        gfx.present();
-        assert_eq!(gfx.front_buffer()[0], Color::RED.raw());
-
-        frame_composer.unbind_tilemap_bank();
-        frame_composer.begin_frame();
-        assert!(frame_composer.emit_sprite(Sprite {
-            glyph: Glyph { glyph_id: 0, palette_id: 3 },
-            x: 0,
-            y: 0,
-            layer: 0,
-            bank_id: 2,
-            active: false,
-            flip_x: false,
-            flip_y: false,
-            priority: 0,
-        }));
-        frame_composer.render_frame(&mut gfx);
-        gfx.present();
-        assert_eq!(gfx.front_buffer()[0], Color::WHITE.raw());
-
-        frame_composer.begin_frame();
-        assert!(frame_composer.bind_tilemap_bank(1));
-        frame_composer.render_frame(&mut gfx);
-        gfx.present();
-        assert_eq!(gfx.front_buffer()[0], Color::BLUE.raw());
-    }
-
-    #[test]
-    fn render_frame_panics_when_dependency_disappears_after_bind() {
-        let banks = Arc::new(MemoryBanks::new());
-        banks.install_glyph_bank(0, Arc::new(make_glyph_bank(TileSize::Size8, 1, Color::RED)));
-        banks.install_tilemap_bank(0, Arc::new(make_tilemap_with_palette(1, 1, TileSize::Size8)));
-
-        let glyph_slot_index = make_glyph_slot_index(&[(1, 0)]);
-        let mut frame_composer = FrameComposer::new(
-            16,
-            16,
-            Arc::clone(&banks) as Arc<dyn TilemapBankPoolAccess>,
-            glyph_slot_index.clone(),
-        );
-        assert!(frame_composer.bind_tilemap_bank(0));
-
-        glyph_slot_index.rebuild_from_slots(&[None; 16]);
-
-        let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
-        let panic = catch_unwind(AssertUnwindSafe(|| frame_composer.render_frame(&mut gfx)))
-            .expect_err("render_frame should panic when dependency disappears");
-        let message = if let Some(message) = panic.downcast_ref::<String>() {
-            message.clone()
-        } else if let Some(message) = panic.downcast_ref::<&str>() {
-            (*message).to_string()
-        } else {
-            String::new()
-        };
-
-        assert!(message.contains("TILEMAP dependency fatal during render_frame"));
-        assert!(message.contains("glyph_asset_id=1"));
-    }
-
-    #[test]
-    fn render_frame_resolves_glyph_dependency_by_asset_id_not_by_slot_number() {
-        let banks = Arc::new(MemoryBanks::new());
-        banks.install_glyph_bank(7, Arc::new(make_glyph_bank(TileSize::Size8, 2, Color::BLUE)));
-        banks.install_tilemap_bank(0, Arc::new(make_tilemap_with_palette(42, 2, TileSize::Size8)));
-
-        let mut frame_composer = FrameComposer::new(
-            16,
-            16,
-            Arc::clone(&banks) as Arc<dyn TilemapBankPoolAccess>,
-            make_glyph_slot_index(&[(42, 7)]),
-        );
-        assert!(frame_composer.bind_tilemap_bank(0));
-
-        let mut gfx = Gfx::new(16, 16, Arc::clone(&banks) as Arc<dyn GlyphBankPoolAccess>);
-        frame_composer.render_frame(&mut gfx);
-        gfx.present();
-
-        assert_eq!(gfx.front_buffer()[0], Color::BLUE.raw());
     }
 }

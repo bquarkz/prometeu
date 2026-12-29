@@ -82,14 +82,14 @@ fn pack_recovers_incomplete_publication() {
     }
 }
 #[test]
-fn real_assets_match_the_java_reference_and_are_deterministic() {
+fn real_assets_match_the_v1_fixture_and_are_deterministic() {
     let project = beacon();
     let options = project.options();
     assert_eq!(pack(&options).unwrap(), 3);
     let bytes = fs::read(options.output.join("assets.pa")).unwrap();
     assert_eq!(
         format!("{:x}", Sha256::digest(&bytes)),
-        "5879d4511e5280f0daf3d6442be260306b8cfd14b92d5a39a08edbfd3210a6ff"
+        "5010249c20918504c1a82b32722474509733e37d4b251b4353bdcbb41d48b7e2"
     );
     let table: Value =
         serde_json::from_slice(&fs::read(options.output.join("asset_table.json")).unwrap())

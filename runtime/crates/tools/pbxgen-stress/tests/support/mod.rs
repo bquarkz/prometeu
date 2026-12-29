@@ -42,7 +42,11 @@ impl NativeInterface for Workload {
         };
         let mut status = ComposerOpStatus::Ok as i64;
         match op {
-            Syscall::ComposerBindTilemapBank => self.binds += 1,
+            Syscall::ComposerReserveTilemap => {
+                self.binds += 1;
+                status = 1;
+            }
+            Syscall::ComposerEnableTilemap => {}
             Syscall::ComposerSetCamera => self.camera += 1,
             Syscall::GfxDrawText => self.text += 1,
             Syscall::GfxFillRect => {}

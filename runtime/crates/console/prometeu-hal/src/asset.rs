@@ -65,7 +65,7 @@ pub struct TilemapBankMetadata {}
 
 pub const TILEMAP_PAYLOAD_MAGIC_V1: [u8; 4] = *b"TMAP";
 pub const TILEMAP_PAYLOAD_VERSION_V1: u16 = 1;
-pub const TILEMAP_LAYER_COUNT_V1: usize = 4;
+pub const TILEMAP_LAYER_COUNT_V1: usize = 1;
 pub const TILEMAP_HEADER_BYTES_V1: usize = 12;
 // Per-layer header:
 // flags:u8 + glyph_asset_id:i32 + tile_size:u8 + reserved:u16

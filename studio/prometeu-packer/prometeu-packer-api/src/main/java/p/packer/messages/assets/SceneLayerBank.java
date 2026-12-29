@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Bank identities carried by the four native TMAP layer headers. */
+/** Bank identities carried by the native TMAP layer header. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SceneLayerBank(
         boolean active,
@@ -32,8 +32,8 @@ public record SceneLayerBank(
     }
 
     public static List<SceneLayerBank> publishedBanks(List<SceneLayerBank> layers) {
-        if (layers == null || layers.size() != 4)
-            throw new IllegalArgumentException("Expected four tilemap layers");
+        if (layers == null || layers.size() != 1)
+            throw new IllegalArgumentException("Expected one tilemap layer");
         // The native compositor resolves even disabled layer headers when binding the tilemap.
         var fallback =
                 layers.stream()

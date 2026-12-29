@@ -366,7 +366,7 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
             final int mapWidth = root.path("map_width").asInt(0);
             final int mapHeight = root.path("map_height").asInt(0);
             final int layerCount = root.path("layer_count").asInt(0);
-            if (mapWidth <= 0 || mapHeight <= 0 || layerCount != 4) {
+            if (mapWidth <= 0 || mapHeight <= 0 || layerCount != 1) {
                 return null;
             }
             if (!(root.path("layers") instanceof ArrayNode layersNode)
@@ -585,16 +585,10 @@ public final class AssetStudioMetadataService implements AssetMetadataService {
         return new AssetStudioSceneBankMetadata(
                 16,
                 16,
-                4,
+                1,
                 List.of(
                         new AssetStudioSceneLayerBinding(
-                                false, 1, "Layer 1", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(
-                                false, 2, "Layer 2", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(
-                                false, 3, "Layer 3", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0),
-                        new AssetStudioSceneLayerBinding(
-                                false, 4, "Layer 4", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0)),
+                                false, 1, "Layer 1", 16, 16, "scene.tmx", "", 1.0f, 1.0f, 0)),
                 supportFile);
     }
 

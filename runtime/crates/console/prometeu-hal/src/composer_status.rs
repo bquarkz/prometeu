@@ -10,4 +10,7 @@ pub enum ComposerOpStatus {
     HudBankMismatch = 6,
     HudOverflow = 7,
     CandidateOverflow = 8,
+    TilemapLayerOccupied = 9,
+    TilemapBindingInvalid = 10,
+    TilemapBindingExhausted = 11,
 }

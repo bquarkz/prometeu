@@ -1189,11 +1189,9 @@ fn persistent_save_preempts_real_multichunk_asset_decoders() {
                 serde_json::json!({"version":1}),
             ),
             BankType::TILEMAP => {
-                let mut bytes = vec![0; 140];
-                bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 4, 0]);
-                for start in [12, 44, 76, 108] {
-                    bytes[start + 5] = 8;
-                }
+                let mut bytes = vec![0; 44];
+                bytes[..8].copy_from_slice(&[b'T', b'M', b'A', b'P', 1, 0, 1, 0]);
+                bytes[17] = 8;
                 bytes[12] = 1;
                 bytes[28..32].copy_from_slice(&4097_u32.to_le_bytes());
                 bytes[32..36].copy_from_slice(&1_u32.to_le_bytes());
@@ -1201,7 +1199,7 @@ fn persistent_save_preempts_real_multichunk_asset_decoders() {
                 bytes.splice(44..44, std::iter::repeat_n([7, 3, 0x34, 0x12], 4097).flatten());
                 (
                     bytes,
-                    64 + 4097 * size_of::<prometeu_hal::tile::Tile>() as u64,
+                    16 + 4097 * size_of::<prometeu_hal::tile::Tile>() as u64,
                     serde_json::json!({}),
                 )
             }

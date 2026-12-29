@@ -338,7 +338,7 @@ recorded through telemetry and diagnostics; they do not become VM-visible ACKs.
 The graphical world is composed of:
 
 - Up to **16 Tile Banks**
-- **4 Tile Layers** (scrollable)
+- **8 composition layers** (scrollable)
 - **1 HUD Layer** (fixed, always on top)
 - Sprites with priority between layers
 
@@ -360,9 +360,9 @@ The graphical world is composed of:
 ### 5.2 Layers
 
 - There are:
-  - 4 Tile Layers
+  - 8 composition layers
   - 1 HUD Layer
-- Each layer points to **a single bank**
+- Each layer may hold at most one enabled or disabled tilemap binding
 - Sprites can use **any bank**
 - HUD:
   - does not scroll
@@ -445,7 +445,8 @@ Clamping a cache anchor MUST NOT clamp the requested camera or its public domain
 Each layer retains the existing parallax transformation:
 
 ```text
-layer_camera = Int32_saturating(floor(f32(camera) * parallax_factor))
+layer_camera = Int32_saturating(floor(f32(camera) * parallax_factor)) - origin
+screen = origin + local - Int32_saturating(floor(f32(camera) * parallax_factor))
 ```
 
 This includes the existing f32 quantization and saturating conversion. Finite
@@ -457,7 +458,7 @@ u32 tilemap dimensions MUST NOT produce invalid clamp bounds.
 Centers, drift, tilemap/cache bounds, pixel-origin products and source offsets
 MUST use a sufficiently wide integer representation; the current implementation
 uses Int64 for these calculations and for `LayerCopyRequest` source offsets.
-The guest ABI, asset layout and Game 2D packet layout remain unchanged.
+The subtraction and subsequent coordinate calculations use wide integers.
 
 The Gfx consumer computes tile-local screen coordinates in the wide domain. For
 an axis with local tile coordinate `p`, tile size `t` and screen extent `s`, it
@@ -509,7 +510,7 @@ limit MUST NOT leave newly exposed tiles stale.
 
 For overlapping diagonal movement, the exposed area is
 `abs(dx) * h + (w - abs(dx)) * abs(dy)`, at most `w * h`. Consequently a camera
-update materializes at most the sum of the four layer-cache areas, and emits a
+update materializes at most the cache area of each enabled tilemap binding, and emits a
 number of requests bounded by cache geometry. There are two master-axis and
 eight layer-axis calculations. These limits are independent of raw camera
 distance; they do not bound guest execution or asset loading costs.
@@ -869,8 +870,8 @@ Fault boundary:
 | `gfx2d.draw_square`     | `void`        | no real operational failure path in v1              |
 | `gfx2d.draw_text`       | `void`        | no real operational failure path in v1              |
 | `gfxui.*` primitives    | `void`        | no real operational failure path in v1              |
-| `composer.bind_tilemap_bank`   | `status:int`  | status-returning API, but missing tilemap glyph dependencies are fatal runtime errors |
-| `composer.unbind_tilemap_bank` | `status:int`  | explicit orchestration-domain operational result    |
+| `composer.reserve_tilemap` | `binding:long` | reserves an exclusive layer; failures are fatal and logged |
+| `composer.enable_tilemap`, `disable_tilemap`, `release_tilemap` | `status:int` | invalid identities return a logged error |
 | `composer.set_camera`   | `void`        | no real operational failure path in v1              |
 | `composer.emit_screen_sprite`  | `status:int`  | explicit orchestration-domain operational rejection |
 | `composer.emit_hud_glyph` | `status:int` | transactional HUD glyph submission |
@@ -892,11 +893,11 @@ buffers that close into the active typed submission.
 
 ### 20.1.b Tilemap dependency fatal boundary
 
-`composer.bind_tilemap_bank` remains a status-returning syscall in the public ABI, but tilemap glyph dependency absence is outside the accepted passive operational-error model.
+`composer.reserve_tilemap` is fatal on invalid reservation or missing dependency and emits a diagnostic.
 
 Rules:
 
-- the target tilemap slot may still be rejected through ordinary status-returning behavior when the tilemap itself is unavailable;
+- an unavailable tilemap slot is a fatal reservation failure;
 - missing glyph dependencies referenced by a resident tilemap are not a passive `status:int` case;
 - if tilemap activation discovers that a layer dependency cannot be resolved to a committed glyph asset, the machine MUST fail fatally and emit a clear log;
 - if tilemap composition later discovers that a layer dependency can no longer be resolved, the machine MUST fail fatally and emit a clear log;

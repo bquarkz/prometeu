@@ -102,8 +102,8 @@ Example:
 - `asset.load` currently resolves with `arg_slots = 2` and `ret_slots = 2`.
 - The canonical stack contract is `asset_id, slot -> status, handle`.
 - Callers do not provide an explicit asset kind; the runtime derives it from `asset_table`.
-- `composer.bind_tilemap_bank` resolves with `arg_slots = 1` and `ret_slots = 1`.
-- The canonical stack contract is `bank_id -> status`.
+- `composer.reserve_tilemap` resolves with `arg_slots = 4` and `ret_slots = 1`.
+- The canonical stack contract is `layer, bank_slot, origin_x, origin_y -> binding`.
 - `composer.emit_world_sprite` and `composer.emit_screen_sprite` resolve with `arg_slots = 9` and `ret_slots = 1`; the former uses the final frame camera and the latter uses screen coordinates. Syscall 0x1104 is retired and requires cartridge recompilation.
 
 #### Canonical Intrinsic Registry Artifact

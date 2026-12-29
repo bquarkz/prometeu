@@ -18,8 +18,8 @@ public record AssetStudioSceneBankMetadata(
         if (mapWidth <= 0 || mapHeight <= 0) {
             throw new IllegalArgumentException("map dimensions must be positive");
         }
-        if (layerCount != 4) {
-            throw new IllegalArgumentException("layerCount must stay fixed at 4");
+        if (layerCount != 1) {
+            throw new IllegalArgumentException("layerCount must stay fixed at 1");
         }
         if (layerBindings.size() != layerCount) {
             throw new IllegalArgumentException("layerBindings must match layerCount");

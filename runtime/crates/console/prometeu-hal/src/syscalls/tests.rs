@@ -136,7 +136,7 @@ fn resolver_enforces_capabilities() {
 
 #[test]
 fn resolver_exposes_split_render_capabilities() {
-    let composer = resolve_syscall("composer", "bind_tilemap_bank", 1).expect("composer resolves");
+    let composer = resolve_syscall("composer", "reserve_tilemap", 1).expect("composer resolves");
     assert_eq!(composer.meta.caps, caps::COMPOSER);
 
     let gfx2d = resolve_syscall("gfx2d", "clear", 1).expect("gfx2d resolves");
@@ -264,13 +264,18 @@ fn status_first_syscall_signatures_are_pinned() {
     assert_eq!(draw_text.arg_slots, 4);
     assert_eq!(draw_text.ret_slots, 0);
 
-    let bind_tilemap_bank = meta_for(Syscall::ComposerBindTilemapBank);
-    assert_eq!(bind_tilemap_bank.arg_slots, 1);
-    assert_eq!(bind_tilemap_bank.ret_slots, 1);
-
-    let unbind_tilemap_bank = meta_for(Syscall::ComposerUnbindTilemapBank);
-    assert_eq!(unbind_tilemap_bank.arg_slots, 0);
-    assert_eq!(unbind_tilemap_bank.ret_slots, 1);
+    for (syscall, args) in [
+        (Syscall::ComposerReserveTilemap, 4),
+        (Syscall::ComposerEnableTilemap, 1),
+        (Syscall::ComposerDisableTilemap, 1),
+        (Syscall::ComposerReleaseTilemap, 1),
+    ] {
+        let meta = meta_for(syscall);
+        assert_eq!(meta.arg_slots, args);
+        assert_eq!(meta.ret_slots, 1);
+    }
+    assert!(resolve_syscall("composer", "bind_tilemap_bank", 1).is_none());
+    assert!(resolve_syscall("composer", "unbind_tilemap_bank", 1).is_none());
 
     let set_camera = meta_for(Syscall::ComposerSetCamera);
     assert_eq!(set_camera.arg_slots, 2);
@@ -369,9 +374,9 @@ fn declared_resolver_rejects_legacy_status_first_signatures() {
     let declared = vec![
         prometeu_bytecode::SyscallDecl {
             module: "composer".into(),
-            name: "bind_tilemap_bank".into(),
+            name: "reserve_tilemap".into(),
             version: 1,
-            arg_slots: 1,
+            arg_slots: 4,
             ret_slots: 0,
         },
         prometeu_bytecode::SyscallDecl {
@@ -444,16 +449,16 @@ fn declared_resolver_accepts_mixed_status_first_surface_as_a_single_module() {
     let declared = vec![
         prometeu_bytecode::SyscallDecl {
             module: "composer".into(),
-            name: "bind_tilemap_bank".into(),
+            name: "reserve_tilemap".into(),
             version: 1,
-            arg_slots: 1,
+            arg_slots: 4,
             ret_slots: 1,
         },
         prometeu_bytecode::SyscallDecl {
             module: "composer".into(),
-            name: "unbind_tilemap_bank".into(),
+            name: "release_tilemap".into(),
             version: 1,
-            arg_slots: 0,
+            arg_slots: 1,
             ret_slots: 1,
         },
         prometeu_bytecode::SyscallDecl {

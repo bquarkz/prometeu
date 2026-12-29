@@ -390,36 +390,25 @@ sprites, HUD, and Game 2D frame orchestration. It closes into a
 `Game2DFramePacket` through `RenderManager`; it does not publish or present a
 framebuffer directly.
 
-Canonical operations in v1 are:
+Canonical tilemap operations in v1 are:
 
-- `composer.bind_tilemap_bank(tilemap_bank_slot) -> (status)`
-- `composer.unbind_tilemap_bank() -> (status)`
+- `composer.reserve_tilemap(layer, tilemap_bank_slot, origin_x, origin_y) -> binding:long` (0x1109)
+- `composer.enable_tilemap(binding) -> status:int` (0x110a)
+- `composer.disable_tilemap(binding) -> status:int` (0x110b)
+- `composer.release_tilemap(binding) -> status:int` (0x110c)
 
-`tilemap_bank_slot` selects a resident TilemapBank slot in the range `0..15`;
-it is independent of the cold asset's `AssetId`. Binding selects the resource
-for all four backgrounds. Sprite emission and the sprite-only frame path remain
-available without a bound TilemapBank. The former `bind_scene`/`unbind_scene`
-host identities are not compatibility aliases.
-- `composer.set_camera(x, y) -> void`
-- `composer.emit_world_sprite(glyph_id, palette_id, x, y, layer, bank_id, flip_x, flip_y, priority) -> (status)`
-- `composer.emit_screen_sprite(glyph_id, palette_id, x, y, layer, bank_id, flip_x, flip_y, priority) -> (status)`
+A reservation owns one of eight compositor layers, starts disabled and keeps the
+layer occupied while disabled. The bank slot selects an installed tilemap, and
+its origin is fixed for the lifetime of the binding. The same bank can be reserved
+in different layers. Duplicate or invalid reservations and missing glyphs are
+fatal and logged; invalid identities on later operations return an error and are
+logged. Repeated enable or disable succeeds. The former 0x1101 and 0x1102
+identities are retired.
 
-World coordinates use the final camera at frame close; screen coordinates remain fixed. Syscall 0x1104 is retired and requires recompilation.
-
-For mutating composer operations:
-
-- `status` is a `ComposerOpStatus` value;
-- `bind_tilemap_bank`, `unbind_tilemap_bank`, `emit_world_sprite`, and `emit_screen_sprite` are status-returning;
-- `set_camera` remains `void` in v1;
-- no caller-provided sprite index or `active` flag is part of the canonical contract.
-- no fade level, fade color, or transition control is part of the canonical
-  composer ABI.
-
-Fatal boundary clarification for `bind_tilemap_bank`:
-
-- `bind_tilemap_bank` remains status-returning for ordinary orchestration-domain rejection such as unresolved target tilemap slot;
-- missing glyph dependencies inside a resident tilemap are not accepted as passive `ComposerOpStatus` outcomes;
-- if tilemap activation or later composition detects an unresolved tilemap glyph dependency, runtime MUST escalate that condition as a fatal machine error with clear logging.
+Other operations include `set_camera(x, y)`, `set_background(color)`,
+`emit_world_sprite(...)`, `emit_screen_sprite(...)`, and `emit_hud_glyph(...)`.
+World coordinates use the final camera at frame close. Screen coordinates stay
+fixed. Sprite layers are 0 through 7, with at most 512 admitted sprites per frame.
 
 ## 7 Syscalls as Callable Entities (Not First-Class)
 

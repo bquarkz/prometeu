@@ -431,8 +431,8 @@ public final class AssetBatches {
             text(changeId);
             Objects.requireNonNull(bank);
             layers = List.copyOf(layers);
-            if (layers.size() != 4)
-                throw new IllegalArgumentException("Scene composition requires four layers");
+            if (layers.size() != 1)
+                throw new IllegalArgumentException("Tilemap composition requires one layer");
         }
     }
 

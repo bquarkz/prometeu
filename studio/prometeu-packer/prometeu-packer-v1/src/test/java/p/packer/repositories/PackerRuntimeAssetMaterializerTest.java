@@ -161,55 +161,34 @@ final class PackerRuntimeAssetMaterializerTest {
                       "width": 2,
                       "height": 2,
                       "tiles": [
-                        { "active": true, "glyph_id": 1, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false }
-                      ]
-                    },
-                    {
-                      "active": false,
-                      "glyph_asset_id": 0,
-                      "tile_size": 0,
-                      "parallax_factor_x": 1.0,
-                      "parallax_factor_y": 1.0,
-                      "width": 2,
-                      "height": 2,
-                      "tiles": [
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false }
-                      ]
-                    },
-                    {
-                      "active": false,
-                      "glyph_asset_id": 0,
-                      "tile_size": 0,
-                      "parallax_factor_x": 1.0,
-                      "parallax_factor_y": 1.0,
-                      "width": 2,
-                      "height": 2,
-                      "tiles": [
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false }
-                      ]
-                    },
-                    {
-                      "active": false,
-                      "glyph_asset_id": 0,
-                      "tile_size": 0,
-                      "parallax_factor_x": 1.0,
-                      "parallax_factor_y": 1.0,
-                      "width": 2,
-                      "height": 2,
-                      "tiles": [
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false },
-                        { "active": false, "glyph_id": 0, "palette_id": 0, "flip_x": false, "flip_y": false }
+                        {
+                          "active": true,
+                          "glyph_id": 1,
+                          "palette_id": 0,
+                          "flip_x": false,
+                          "flip_y": false
+                        },
+                        {
+                          "active": false,
+                          "glyph_id": 0,
+                          "palette_id": 0,
+                          "flip_x": false,
+                          "flip_y": false
+                        },
+                        {
+                          "active": false,
+                          "glyph_id": 0,
+                          "palette_id": 0,
+                          "flip_x": false,
+                          "flip_y": false
+                        },
+                        {
+                          "active": false,
+                          "glyph_id": 0,
+                          "palette_id": 0,
+                          "flip_x": false,
+                          "flip_y": false
+                        }
                       ]
                     }
                   ]

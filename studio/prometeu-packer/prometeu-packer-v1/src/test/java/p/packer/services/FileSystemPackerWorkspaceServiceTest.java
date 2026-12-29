@@ -548,7 +548,7 @@ final class FileSystemPackerWorkspaceServiceTest {
                 MAPPER.readTree(assetRoot.resolve("scene-bank.studio.json").toFile());
         assertEquals(16, supportFile.path("map_width").asInt());
         assertEquals(16, supportFile.path("map_height").asInt());
-        assertEquals(4, supportFile.path("layer_count").asInt());
+        assertEquals(1, supportFile.path("layer_count").asInt());
         assertEquals(false, supportFile.path("layers").get(0).path("enabled").asBoolean());
         assertEquals("Layer 1", supportFile.path("layers").get(0).path("name").asText());
         assertEquals(16, supportFile.path("layers").get(0).path("width").asInt());

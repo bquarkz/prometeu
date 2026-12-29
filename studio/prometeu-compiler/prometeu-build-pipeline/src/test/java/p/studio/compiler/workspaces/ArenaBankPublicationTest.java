@@ -33,10 +33,7 @@ class ArenaBankPublicationTest {
         Files.writeString(
                 root.resolve(SceneLayerBank.REQUEST_FILE),
                 """
-                {"layers":[{"active":true,"glyph_bank_uuid":"%s"},
-                           {"active":true,"glyph_asset_id":1},
-                           {"active":true,"glyph_asset_id":2},
-                           {"active":true,"glyph_asset_id":3}]}
+                {"layers":[{"active":true,"glyph_bank_uuid":"%s"}]}
                 """
                         .formatted(glyph));
 

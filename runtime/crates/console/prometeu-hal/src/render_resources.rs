@@ -10,9 +10,15 @@ pub trait ClosedGraphicsResources: Send + Sync {
     fn with_hud_glyph(&self, slot: usize, read: &mut dyn FnMut(&GlyphBank)) -> bool {
         self.with_glyph(slot, read)
     }
-    fn with_tilemap(&self, read: &mut dyn FnMut(&TilemapBank)) -> bool;
-    fn layer_slots(&self) -> [Option<usize>; 4];
-    fn tilemap_identity(&self) -> Option<u64>;
+    fn with_tilemap_layer(&self, _layer: usize, _read: &mut dyn FnMut(&TilemapBank)) -> bool {
+        false
+    }
+    fn tilemap_layer_glyph_slot(&self, _layer: usize) -> Option<usize> {
+        None
+    }
+    fn tilemap_layer_identity(&self, _layer: usize) -> Option<u64> {
+        None
+    }
 }
 
 /// Small owned handle. Cloning retains the same versions; dropping the final
@@ -57,17 +63,6 @@ impl GraphicsResourceHandle {
         });
         result
     }
-    pub fn with_tilemap<R>(&self, read: impl FnOnce(&TilemapBank) -> R) -> Option<R> {
-        if !self.provider.is_valid() {
-            return None;
-        }
-        let mut read = Some(read);
-        let mut result = None;
-        self.provider.with_tilemap(&mut |bank| {
-            result = Some(read.take().expect("one resource callback")(bank))
-        });
-        result
-    }
     pub fn with_hud_glyph<R>(&self, slot: usize, read: impl FnOnce(&GlyphBank) -> R) -> Option<R> {
         if !self.provider.is_valid() {
             return None;
@@ -79,11 +74,26 @@ impl GraphicsResourceHandle {
         });
         result
     }
-    pub fn layer_slots(&self) -> [Option<usize>; 4] {
-        self.provider.layer_slots()
+    pub fn with_tilemap_layer<R>(
+        &self,
+        layer: usize,
+        read: impl FnOnce(&TilemapBank) -> R,
+    ) -> Option<R> {
+        if !self.provider.is_valid() {
+            return None;
+        }
+        let mut read = Some(read);
+        let mut result = None;
+        self.provider.with_tilemap_layer(layer, &mut |bank| {
+            result = Some(read.take().expect("one resource callback")(bank));
+        });
+        result
     }
-    pub fn tilemap_identity(&self) -> Option<u64> {
-        self.provider.tilemap_identity()
+    pub fn tilemap_layer_glyph_slot(&self, layer: usize) -> Option<usize> {
+        self.provider.tilemap_layer_glyph_slot(layer)
+    }
+    pub fn tilemap_layer_identity(&self, layer: usize) -> Option<u64> {
+        self.provider.tilemap_layer_identity(layer)
     }
 }
 impl std::fmt::Debug for GraphicsResourceHandle {

@@ -1,23 +1,26 @@
 use crate::syscalls::{Syscall, SyscallRegistryEntry, caps};
 
 pub(crate) const ENTRIES: &[SyscallRegistryEntry] = &[
-    SyscallRegistryEntry::builder(
-        Syscall::ComposerBindTilemapBank,
-        "composer",
-        "bind_tilemap_bank",
-    )
-    .args(1)
-    .rets(1)
-    .caps(caps::COMPOSER)
-    .cost(5),
-    SyscallRegistryEntry::builder(
-        Syscall::ComposerUnbindTilemapBank,
-        "composer",
-        "unbind_tilemap_bank",
-    )
-    .rets(1)
-    .caps(caps::COMPOSER)
-    .cost(2),
+    SyscallRegistryEntry::builder(Syscall::ComposerReserveTilemap, "composer", "reserve_tilemap")
+        .args(4)
+        .rets(1)
+        .caps(caps::COMPOSER)
+        .cost(5),
+    SyscallRegistryEntry::builder(Syscall::ComposerEnableTilemap, "composer", "enable_tilemap")
+        .args(1)
+        .rets(1)
+        .caps(caps::COMPOSER)
+        .cost(2),
+    SyscallRegistryEntry::builder(Syscall::ComposerDisableTilemap, "composer", "disable_tilemap")
+        .args(1)
+        .rets(1)
+        .caps(caps::COMPOSER)
+        .cost(2),
+    SyscallRegistryEntry::builder(Syscall::ComposerReleaseTilemap, "composer", "release_tilemap")
+        .args(1)
+        .rets(1)
+        .caps(caps::COMPOSER)
+        .cost(2),
     SyscallRegistryEntry::builder(Syscall::ComposerSetCamera, "composer", "set_camera")
         .args(2)
         .caps(caps::COMPOSER)

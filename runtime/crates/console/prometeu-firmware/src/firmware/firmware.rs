@@ -1385,7 +1385,6 @@ mod tests {
         let ownership = firmware.os.vm().active_render_ownership();
         assert_eq!(ownership.app_mode, AppMode::Shell);
         assert_eq!(ownership.app_id, prometeu_hal::title_identity::AppId::SYSTEM);
-        assert_eq!(platform.local_hardware().frame_composer.active_tilemap_bank_slot(), None);
         assert_eq!(
             platform.assets().slot_info(SlotRef { asset_type: BankType::GLYPH, index: 0 }).asset_id,
             None
@@ -1473,7 +1472,6 @@ mod tests {
         let ownership = firmware.os.vm().active_render_ownership();
         assert_eq!(ownership.app_mode, AppMode::Shell);
         assert_eq!(ownership.app_id, prometeu_hal::title_identity::AppId::SYSTEM);
-        assert_eq!(platform.local_hardware().frame_composer.active_tilemap_bank_slot(), None);
         assert_eq!(
             platform.assets().slot_info(SlotRef { asset_type: BankType::GLYPH, index: 0 }).asset_id,
             None

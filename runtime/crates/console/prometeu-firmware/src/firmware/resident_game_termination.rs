@@ -34,7 +34,7 @@ pub(crate) fn terminate_resident_game(
     os.memcard().session.end_session();
     platform.audio_mut().set_session(None);
     os.vm().transition_render_owner(AppMode::Shell, prometeu_hal::title_identity::AppId::SYSTEM);
-    platform.game2d_frame_composer().unbind_tilemap_bank();
+    platform.game2d_frame_composer().clear_tilemap_bindings();
     platform.assets_mut().shutdown();
 
     if log_manual_hub_kill {

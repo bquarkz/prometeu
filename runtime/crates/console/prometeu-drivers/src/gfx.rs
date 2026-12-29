@@ -5,7 +5,9 @@ use prometeu_hal::glyph_bank::GlyphBank;
 use prometeu_hal::render_resources::GraphicsResourceHandle;
 use prometeu_hal::sprite::Sprite;
 use prometeu_hal::tilemap_viewport_cache::{CachedTileEntry, TilemapViewportCache};
-use prometeu_hal::tilemap_viewport_resolver::{LayerCopyRequest, ResolverUpdate};
+use prometeu_hal::tilemap_viewport_resolver::LayerCopyRequest;
+#[cfg(test)]
+use prometeu_hal::tilemap_viewport_resolver::ResolverUpdate;
 use prometeu_hal::{
     FrameId, Game2DFramePacket, Gfx2dCommand, GfxBridge, GfxUiCommand, RenderOwnership,
     RenderSubmission, ShellUiFramePacket,
@@ -84,7 +86,7 @@ pub struct Gfx {
     /// Internal sprite count for the current frame state.
     sprite_count: usize,
     /// Internal cache used to sort sprites by layer while keeping stable priority order.
-    layer_buckets: [Vec<usize>; 4],
+    layer_buckets: [Vec<usize>; 8],
 }
 
 // const GLYPH_UNKNOWN: [u8; 5] = [0x7, 0x7, 0x7, 0x7, 0x7];
@@ -458,13 +460,11 @@ impl GfxBridge for Gfx {
     fn render_without_tilemap_bank_frame(&mut self) {
         self.render_without_tilemap_bank_frame()
     }
-    fn render_from_tilemap_cache(
+    fn render_composed_tilemap_layers(
         &mut self,
-        cache: &TilemapViewportCache,
-        update: &ResolverUpdate,
-        resolved_glyph_slots: &[usize; 4],
+        layers: &[Option<prometeu_hal::gfx_bridge::ComposedTilemapLayer<'_>>; 8],
     ) {
-        self.render_from_tilemap_cache(cache, update, resolved_glyph_slots)
+        self.render_composed_tilemap_layers(layers)
     }
     fn load_frame_sprites(&mut self, sprites: &[Sprite]) {
         self.load_frame_sprites(sprites)
@@ -486,6 +486,38 @@ impl GfxBridge for Gfx {
 }
 
 impl Gfx {
+    pub fn render_composed_tilemap_layers(
+        &mut self,
+        layers: &[Option<prometeu_hal::gfx_bridge::ComposedTilemapLayer<'_>>; 8],
+    ) {
+        #[cfg(feature = "raster-diagnostics")]
+        crate::raster_diagnostics::begin_sprite_frame(self.w, self.h);
+        self.back.fill(self.frame_background.unwrap_or(Color::BLACK).raw());
+        self.populate_layer_buckets();
+        for (index, layer) in layers.iter().enumerate() {
+            Self::draw_bucket_on_buffer(
+                RenderTarget { back: &mut self.back, screen_w: self.w, screen_h: self.h },
+                &self.layer_buckets[index],
+                &self.sprites,
+                &*self.glyph_banks,
+                self.frame_resources.as_ref(),
+                self.tile_raster.prepare,
+            );
+            if let Some(layer) = layer {
+                #[cfg(feature = "raster-diagnostics")]
+                crate::raster_diagnostics::set_layer(index);
+                Self::draw_cache_layer_to_buffer(
+                    RenderTarget { back: &mut self.back, screen_w: self.w, screen_h: self.h },
+                    layer.cache,
+                    layer.request,
+                    layer.glyph_slot,
+                    &*self.glyph_banks,
+                    self.frame_resources.as_ref(),
+                    TileRasterExecution { raster: self.tile_raster, blend_row: self.blend_row },
+                );
+            }
+        }
+    }
     /// Initializes the graphics system with a specific resolution and shared memory banks.
     pub fn new(w: usize, h: usize, glyph_banks: Arc<dyn GlyphBankPoolAccess>) -> Self {
         const EMPTY_GLYPH: Glyph = Glyph { glyph_id: 0, palette_id: 0 };
@@ -518,12 +550,7 @@ impl Gfx {
             blend_row: blend_cached_row_scalar,
             sprites: [EMPTY_SPRITE; 512],
             sprite_count: 0,
-            layer_buckets: [
-                Vec::with_capacity(128),
-                Vec::with_capacity(128),
-                Vec::with_capacity(128),
-                Vec::with_capacity(128),
-            ],
+            layer_buckets: std::array::from_fn(|_| Vec::with_capacity(128)),
         }
     }
 
@@ -836,43 +863,21 @@ impl Gfx {
         }
     }
 
-    /// Composes the world from the viewport cache using resolver copy requests.
-    ///
-    /// This is the cache-backed world path accepted by DEC-0013. The canonical tilemap
-    /// is not consulted here; the renderer only consumes prepared cache materialization
-    /// plus sprite state.
-    pub fn render_from_tilemap_cache(
+    #[cfg(test)]
+    pub fn render_test_tilemap(
         &mut self,
         cache: &TilemapViewportCache,
         update: &ResolverUpdate,
-        resolved_glyph_slots: &[usize; 4],
+        slots: &[usize; 1],
     ) {
-        #[cfg(feature = "raster-diagnostics")]
-        crate::raster_diagnostics::begin_sprite_frame(self.w, self.h);
-        self.back.fill(self.frame_background.unwrap_or(Color::BLACK).raw());
-        self.populate_layer_buckets();
-
-        for (layer_index, glyph_slot) in
-            resolved_glyph_slots.iter().enumerate().take(cache.layers.len())
-        {
-            Self::draw_bucket_on_buffer(
-                RenderTarget { back: &mut self.back, screen_w: self.w, screen_h: self.h },
-                &self.layer_buckets[layer_index],
-                &self.sprites,
-                &*self.glyph_banks,
-                self.frame_resources.as_ref(),
-                self.tile_raster.prepare,
-            );
-            Self::draw_cache_layer_to_buffer(
-                RenderTarget { back: &mut self.back, screen_w: self.w, screen_h: self.h },
+        let layers = std::array::from_fn(|i| {
+            (i == 0).then_some(prometeu_hal::gfx_bridge::ComposedTilemapLayer {
                 cache,
-                &update.copy_requests[layer_index],
-                *glyph_slot,
-                &*self.glyph_banks,
-                self.frame_resources.as_ref(),
-                TileRasterExecution { raster: self.tile_raster, blend_row: self.blend_row },
-            );
-        }
+                request: &update.copy_requests[0],
+                glyph_slot: slots[0],
+            })
+        });
+        self.render_composed_tilemap_layers(&layers);
     }
 
     pub fn render_game2d_frame_packet(&mut self, packet: &Game2DFramePacket) {
@@ -1036,7 +1041,6 @@ impl Gfx {
         }
         #[cfg(feature = "raster-diagnostics")]
         {
-            crate::raster_diagnostics::set_layer(request.layer_index);
             let size = request.tile_size as u64;
             crate::raster_diagnostics::layer(|c| {
                 c.candidate_pixels +=
@@ -1822,36 +1826,12 @@ mod tests {
         }
     }
 
-    fn make_inactive_layer(glyph_asset_id: AssetId, width: usize, height: usize) -> TilemapLayer {
-        TilemapLayer {
-            active: false,
-            glyph_asset_id,
-            tile_size: TileSize::Size8,
-            parallax_factor: ParallaxFactor { x: 1.0, y: 1.0 },
-            tilemap: TileMap { width, height, tiles: vec![Tile::default(); width * height] },
-        }
-    }
-
     fn make_tilemap(palette_ids: [u8; 4]) -> TilemapBank {
-        TilemapBank {
-            layers: [
-                make_layer(0, 0, palette_ids[0], 8, 8),
-                make_layer(0, 0, palette_ids[1], 8, 8),
-                make_layer(0, 0, palette_ids[2], 8, 8),
-                make_layer(0, 0, palette_ids[3], 8, 8),
-            ],
-        }
+        TilemapBank { layers: [make_layer(0, 0, palette_ids[0], 8, 8)] }
     }
 
     fn make_tilemap_with_inactive_top_layers() -> TilemapBank {
-        TilemapBank {
-            layers: [
-                make_layer(0, 0, 0, 8, 8),
-                make_layer(0, 0, 1, 8, 8),
-                make_layer(0, 0, 2, 8, 8),
-                make_inactive_layer(0, 8, 8),
-            ],
-        }
+        TilemapBank { layers: [make_layer(0, 0, 0, 8, 8)] }
     }
 
     #[test]
@@ -2233,7 +2213,7 @@ mod tests {
     }
 
     #[test]
-    fn render_from_tilemap_cache_uses_materialized_cache_not_canonical_tilemap() {
+    fn render_test_tilemap_uses_materialized_cache_not_canonical_tilemap() {
         let banks = Arc::new(MemoryBanks::new());
         banks.install_glyph_bank(
             0,
@@ -2254,7 +2234,7 @@ mod tests {
         let update = resolver.update(&tilemap, 0, 0);
 
         let mut gfx = Gfx::new(16, 16, banks);
-        gfx.render_from_tilemap_cache(&cache, &update, &[0, 0, 0, 0]);
+        gfx.render_test_tilemap(&cache, &update, &[0]);
 
         assert_eq!(gfx.back[0], Color::RED.raw());
     }
@@ -2276,8 +2256,8 @@ mod tests {
         for fill in [true, false] {
             gfx.tile_raster = TileRaster { clip: false, fill, prepare: false };
             crate::raster_diagnostics::reset();
-            gfx.render_from_tilemap_cache(&cache, &update, &[0; 4]);
-            for l in crate::raster_diagnostics::snapshot().layers {
+            gfx.render_test_tilemap(&cache, &update, &[0]);
+            for l in crate::raster_diagnostics::snapshot().layers.into_iter().take(1) {
                 assert_eq!(l.candidate_pixels, 1024);
                 if fill {
                     assert_eq!((l.fill_examined, l.fill_writes, l.indexed_tiles), (256, 256, 0));
@@ -2289,7 +2269,7 @@ mod tests {
     }
 
     #[test]
-    fn render_from_tilemap_cache_preserves_layer_and_sprite_order() {
+    fn render_test_tilemap_preserves_layer_and_sprite_order() {
         let banks = Arc::new(MemoryBanks::new());
         banks.install_glyph_bank(
             0,
@@ -2338,9 +2318,47 @@ mod tests {
         };
         gfx.sprite_count = 2;
 
-        gfx.render_from_tilemap_cache(&cache, &update, &[0, 0, 0, 0]);
+        gfx.render_test_tilemap(&cache, &update, &[0]);
 
-        assert_eq!(gfx.back[0], Color::BLUE.raw());
+        assert_eq!(gfx.back[0], Color::WHITE.raw());
+    }
+
+    #[test]
+    fn sprite_on_new_layer_seven_draws_after_existing_tilemap_layers() {
+        let banks = Arc::new(MemoryBanks::new());
+        banks.install_glyph_bank(
+            0,
+            Arc::new(make_filled_glyph_bank(
+                TileSize::Size8,
+                1,
+                &[
+                    (0, 1, Color::RED),
+                    (1, 1, Color::GREEN),
+                    (2, 1, Color::BLUE),
+                    (4, 1, Color::WHITE),
+                ],
+            )),
+        );
+        let tilemap = make_tilemap_with_inactive_top_layers();
+        let mut cache = TilemapViewportCache::new(&tilemap, 4, 4);
+        cache.materialize_all_layers(&tilemap);
+        let mut resolver = TilemapViewportResolver::new(16, 16, 4, 4, 12, 20);
+        let update = resolver.update(&tilemap, 0, 0);
+        let mut gfx = Gfx::new(16, 16, banks);
+        gfx.sprites[0] = Sprite {
+            glyph: Glyph { glyph_id: 0, palette_id: 4 },
+            x: 0,
+            y: 0,
+            layer: 7,
+            bank_id: 0,
+            active: true,
+            flip_x: false,
+            flip_y: false,
+            priority: 0,
+        };
+        gfx.sprite_count = 1;
+        gfx.render_test_tilemap(&cache, &update, &[0]);
+        assert_eq!(gfx.back[0], Color::WHITE.raw());
     }
 
     #[test]
@@ -2480,14 +2498,14 @@ mod tests {
                 let update = resolver.update(&map, x, y);
                 let mut control = Gfx::new(73, 71, banks.clone());
                 control.tile_raster = TileRaster { clip: false, fill: false, prepare: false };
-                control.render_from_tilemap_cache(&cache, &update, &[0; 4]);
+                control.render_test_tilemap(&cache, &update, &[0]);
                 for raster in [
                     TileRaster { clip: true, fill: true, prepare: false },
                     TileRaster { clip: false, fill: true, prepare: true },
                 ] {
                     let mut actual = Gfx::new(73, 71, banks.clone());
                     actual.tile_raster = raster;
-                    actual.render_from_tilemap_cache(&cache, &update, &[0; 4]);
+                    actual.render_test_tilemap(&cache, &update, &[0]);
                     assert_eq!(actual.back, control.back, "size={side} camera=({x},{y})");
                 }
             }
@@ -2498,9 +2516,11 @@ mod tests {
             let update = resolver.update(&map, 0, 0);
             let mut gfx = Gfx::new(73, 71, banks);
             assert!(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                    || gfx.render_from_tilemap_cache(&cache, &update, &[0; 4])
-                ))
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gfx.render_test_tilemap(
+                    &cache,
+                    &update,
+                    &[0]
+                )))
                 .is_err()
             );
         }
@@ -2509,7 +2529,7 @@ mod tests {
     #[test]
     fn tile_factors_preserve_captured_banks_palettes_alpha_flips_and_edges() {
         use crate::{GraphicsInstall, GraphicsPublication};
-        use prometeu_hal::{BoundTilemapBankPacket, ComposerFramePacket};
+        use prometeu_hal::ComposerFramePacket;
         let publication = GraphicsPublication::default();
         let map = Arc::new(TilemapBank {
             layers: std::array::from_fn(|layer| {
@@ -2543,7 +2563,21 @@ mod tests {
             }]);
             let mut packet = Game2DFramePacket::new(
                 ComposerFramePacket {
-                    bound_tilemap_bank: Some(BoundTilemapBankPacket { bank_id: 0 }),
+                    tilemap_layers: Box::new([
+                        Some(prometeu_hal::render_submission::TilemapLayerPacket {
+                            binding_id: 1,
+                            bank_id: 0,
+                            origin_x: 0,
+                            origin_y: 0,
+                        }),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    ]),
                     ..Default::default()
                 },
                 vec![],
@@ -2558,7 +2592,7 @@ mod tests {
         let update = resolver.update(&map, 3, 5);
         let render = |gfx: &mut Gfx, p: &Game2DFramePacket| {
             gfx.with_frame_resources(p.resources.as_ref(), |g| {
-                g.render_from_tilemap_cache(&cache, &update, &[0; 4])
+                g.render_test_tilemap(&cache, &update, &[0])
             });
             gfx.back.clone()
         };

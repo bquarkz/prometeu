@@ -202,7 +202,7 @@ impl TilemapViewportLayerCache {
 pub struct TilemapViewportCache {
     width: usize,
     height: usize,
-    pub layers: [TilemapViewportLayerCache; 4],
+    pub layers: [TilemapViewportLayerCache; 1],
 }
 
 impl TilemapViewportCache {
@@ -303,14 +303,7 @@ mod tests {
     }
 
     fn make_tilemap() -> TilemapBank {
-        TilemapBank {
-            layers: [
-                make_layer(1, 100),
-                make_layer(2, 200),
-                make_layer(3, 300),
-                make_layer(4, 400),
-            ],
-        }
+        TilemapBank { layers: [make_layer(1, 100)] }
     }
 
     #[test]
@@ -389,12 +382,12 @@ mod tests {
         let tilemap = make_tilemap();
         let mut cache = TilemapViewportCache::new(&tilemap, 3, 3);
 
-        cache.refresh_layer_column(&tilemap, 1, 2);
+        cache.refresh_layer_column(&tilemap, 0, 2);
 
-        assert_eq!(cache.layers[1].entry(0, 0), CachedTileEntry::default());
-        assert_eq!(cache.layers[1].entry(2, 0).glyph_id, 202);
-        assert_eq!(cache.layers[1].entry(2, 2).glyph_id, 210);
-        assert_eq!(cache.layers[1].entry(1, 2), CachedTileEntry::default());
+        assert_eq!(cache.layers[0].entry(0, 0), CachedTileEntry::default());
+        assert_eq!(cache.layers[0].entry(2, 0).glyph_id, 102);
+        assert_eq!(cache.layers[0].entry(2, 2).glyph_id, 110);
+        assert_eq!(cache.layers[0].entry(1, 2), CachedTileEntry::default());
     }
 
     #[test]
@@ -402,12 +395,12 @@ mod tests {
         let tilemap = make_tilemap();
         let mut cache = TilemapViewportCache::new(&tilemap, 3, 3);
 
-        cache.refresh_layer_region(&tilemap, 2, ViewportRegion::new(1, 1, 2, 2));
+        cache.refresh_layer_region(&tilemap, 0, ViewportRegion::new(1, 1, 2, 2));
 
-        assert_eq!(cache.layers[2].entry(0, 0), CachedTileEntry::default());
-        assert_eq!(cache.layers[2].entry(1, 1).glyph_id, 305);
-        assert_eq!(cache.layers[2].entry(2, 2).glyph_id, 310);
-        assert_eq!(cache.layers[2].entry(0, 2), CachedTileEntry::default());
+        assert_eq!(cache.layers[0].entry(0, 0), CachedTileEntry::default());
+        assert_eq!(cache.layers[0].entry(1, 1).glyph_id, 105);
+        assert_eq!(cache.layers[0].entry(2, 2).glyph_id, 110);
+        assert_eq!(cache.layers[0].entry(0, 2), CachedTileEntry::default());
     }
 
     #[test]
@@ -434,15 +427,15 @@ mod tests {
         let mut cache = TilemapViewportCache::new(&tilemap, 4, 4);
         cache.materialize_all_layers(&tilemap);
 
-        let before = cache.layers[3].entry(1, 1);
-        cache.layers[3].invalidate_all();
-        cache.refresh_layer_region(&tilemap, 3, ViewportRegion::new(2, 2, 2, 2));
+        let before = cache.layers[0].entry(1, 1);
+        cache.layers[0].invalidate_all();
+        cache.refresh_layer_region(&tilemap, 0, ViewportRegion::new(2, 2, 2, 2));
 
-        assert_eq!(cache.layers[3].entry(0, 0), CachedTileEntry::default());
-        assert_eq!(cache.layers[3].entry(1, 1), CachedTileEntry::default());
-        assert_ne!(cache.layers[3].entry(2, 2), CachedTileEntry::default());
-        assert_eq!(before.glyph_id, 405);
-        assert_eq!(cache.layers[3].entry(3, 3).glyph_id, 415);
+        assert_eq!(cache.layers[0].entry(0, 0), CachedTileEntry::default());
+        assert_eq!(cache.layers[0].entry(1, 1), CachedTileEntry::default());
+        assert_ne!(cache.layers[0].entry(2, 2), CachedTileEntry::default());
+        assert_eq!(before.glyph_id, 105);
+        assert_eq!(cache.layers[0].entry(3, 3).glyph_id, 115);
     }
 
     #[test]
@@ -553,15 +546,14 @@ mod tests {
     }
 
     #[test]
-    fn materialization_populates_all_four_layers() {
+    fn materialization_populates_the_tilemap() {
         let tilemap = make_tilemap();
         let mut cache = TilemapViewportCache::new(&tilemap, 2, 2);
 
         cache.materialize_all_layers(&tilemap);
 
         assert_eq!(cache.layers[0].entry(0, 0).glyph_id, 100);
-        assert_eq!(cache.layers[1].entry(0, 0).glyph_id, 200);
-        assert_eq!(cache.layers[2].entry(1, 1).glyph_id, 305);
-        assert_eq!(cache.layers[3].entry(1, 0).glyph_id, 401);
+        assert_eq!(cache.layers[0].entry(1, 1).glyph_id, 105);
+        assert_eq!(cache.layers[0].entry(1, 0).glyph_id, 101);
     }
 }

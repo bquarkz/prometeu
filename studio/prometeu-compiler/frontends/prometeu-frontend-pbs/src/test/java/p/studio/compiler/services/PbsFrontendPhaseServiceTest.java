@@ -2897,14 +2897,14 @@ class PbsFrontendPhaseServiceTest {
                 """
                 import { Composer } from @sdk:composer;
 
-                fn bind_tilemap_bank_now() -> int
+                fn bind_tilemap_bank_now() -> long
                 {
-                    return Composer.bind_tilemap_bank(4);
+                    return Composer.reserve_tilemap(0, 4, 0, 0);
                 }
 
                 fn unbind_tilemap_bank_now() -> int
                 {
-                    return Composer.unbind_tilemap_bank();
+                    return Composer.release_tilemap(bind_tilemap_bank_now());
                 }
 
                 [Frame]
@@ -2918,7 +2918,7 @@ class PbsFrontendPhaseServiceTest {
         Files.writeString(
                 modBarrel,
                 """
-                pub fn bind_tilemap_bank_now() -> int;
+                pub fn bind_tilemap_bank_now() -> long;
                 pub fn unbind_tilemap_bank_now() -> int;
                 pub fn frame() -> void;
                 """);
@@ -2969,16 +2969,16 @@ class PbsFrontendPhaseServiceTest {
                 irBackend.getReservedMetadata().hostMethodBindings().stream()
                         .anyMatch(h ->
                                 h.ownerName().equals("LowComposer")
-                                        && h.sourceMethodName().equals("bind_tilemap_bank")
+                                        && h.sourceMethodName().equals("reserve_tilemap")
                                         && h.abiModule().equals("composer")
-                                        && h.abiMethod().equals("bind_tilemap_bank")));
+                                        && h.abiMethod().equals("reserve_tilemap")));
         assertTrue(
                 irBackend.getReservedMetadata().hostMethodBindings().stream()
                         .anyMatch(h ->
                                 h.ownerName().equals("LowComposer")
-                                        && h.sourceMethodName().equals("unbind_tilemap_bank")
+                                        && h.sourceMethodName().equals("release_tilemap")
                                         && h.abiModule().equals("composer")
-                                        && h.abiMethod().equals("unbind_tilemap_bank")));
+                                        && h.abiMethod().equals("release_tilemap")));
     }
 
     @Test

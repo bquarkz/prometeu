@@ -117,7 +117,7 @@ impl ShellUiFramePacket {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ComposerFramePacket {
-    pub bound_tilemap_bank: Option<BoundTilemapBankPacket>,
+    pub tilemap_layers: Box<[Option<TilemapLayerPacket>; 8]>,
     pub camera: Camera2D,
     pub sprites: Vec<GameSpritePacket>,
     pub sprite_metrics: SpriteFrameMetrics,
@@ -136,8 +136,11 @@ pub struct SpriteFrameMetrics {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BoundTilemapBankPacket {
+pub struct TilemapLayerPacket {
+    pub binding_id: u64,
     pub bank_id: i32,
+    pub origin_x: i32,
+    pub origin_y: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -34,7 +34,7 @@ rom SpriteRendererDef {
     [Bank(type=Glyph, route=tile)] tile: TileRef;
     [Bank(type=Glyph, route=palette)] palette: PaletteRef;
     [Field(min=0, label_en="Pivot", label_pt_BR="Pivô")] [Vec2] pivot: Vec2Def;
-    [Field(initial=0, label_en="Layer")] [Range(min=0, max=3)] layer: int;
+    [Field(initial=0, label_en="Layer")] [Range(min=0, max=7)] layer: int;
     [Field(initial=0, label_en="Priority")] [Range(min=0, max=255)] priority: int;
 }
 

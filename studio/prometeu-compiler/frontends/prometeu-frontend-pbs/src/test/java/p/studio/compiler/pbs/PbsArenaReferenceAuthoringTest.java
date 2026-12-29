@@ -926,7 +926,7 @@ class PbsArenaReferenceAuthoringTest {
         assertEquals(ArenaBehaviourProvider.Domain.ARENA, renderer.domain());
         assertEquals("tile", renderer.references().get("tile").bankRoute().route);
         assertEquals("palette", renderer.references().get("palette").bankRoute().route);
-        assertEquals(3, renderer.fields().get("layer").maximum());
+        assertEquals(7, renderer.fields().get("layer").maximum());
         assertEquals(255, renderer.fields().get("priority").maximum());
         assertEquals(new Vector2(0, 0), renderer.vectors().get("pivot").defaultValue());
         assertEquals(0, renderer.vectors().get("pivot").minimum());

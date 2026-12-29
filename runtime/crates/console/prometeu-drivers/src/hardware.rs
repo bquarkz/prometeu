@@ -60,7 +60,7 @@ impl Hardware {
     fn consume_render_submission(&mut self, submission: &RenderSubmission) {
         match &submission.packet {
             RenderSubmissionPacket::Game2D(packet) => {
-                if packet.composer.bound_tilemap_bank.is_none() {
+                if packet.composer.tilemap_layers.iter().all(Option::is_none) {
                     self.gfx.with_frame_resources(packet.resources.as_ref(), |gfx| {
                         gfx.render_game2d_frame_packet(packet)
                     });
@@ -119,16 +119,28 @@ impl Game2DFrameComposer for Hardware {
         self.frame_composer.begin_frame();
     }
 
-    fn bind_tilemap_bank(&mut self, tilemap_bank_slot: usize) -> prometeu_hal::ComposerOpStatus {
-        if self.frame_composer.bind_slot_for_packets(tilemap_bank_slot) {
-            prometeu_hal::ComposerOpStatus::Ok
-        } else {
-            prometeu_hal::ComposerOpStatus::TilemapBankUnavailable
-        }
+    fn reserve_tilemap(
+        &mut self,
+        layer: usize,
+        slot: usize,
+        x: i32,
+        y: i32,
+    ) -> Result<u64, prometeu_hal::ComposerOpStatus> {
+        self.frame_composer.reserve_tilemap(layer, slot, x, y)
+    }
+    fn set_tilemap_enabled(
+        &mut self,
+        binding: u64,
+        enabled: bool,
+    ) -> prometeu_hal::ComposerOpStatus {
+        self.frame_composer.set_tilemap_enabled(binding, enabled)
+    }
+    fn release_tilemap(&mut self, binding: u64) -> prometeu_hal::ComposerOpStatus {
+        self.frame_composer.release_tilemap(binding)
     }
 
-    fn unbind_tilemap_bank(&mut self) {
-        self.frame_composer.unbind_tilemap_bank();
+    fn clear_tilemap_bindings(&mut self) {
+        self.frame_composer.clear_tilemap_bindings();
     }
 
     fn set_camera(&mut self, x: i32, y: i32) -> prometeu_hal::ComposerOpStatus {
@@ -143,7 +155,7 @@ impl Game2DFrameComposer for Hardware {
     ) -> prometeu_hal::ComposerOpStatus {
         #[cfg(feature = "raster-diagnostics")]
         crate::raster_diagnostics::update(|c| c.hardware_requested += 1);
-        if sprite.layer >= 4 {
+        if sprite.layer >= 8 {
             self.frame_composer.reject_sprite();
             return prometeu_hal::ComposerOpStatus::LayerInvalid;
         }
@@ -363,8 +375,8 @@ mod tests {
     use prometeu_hal::tilemap_viewport_cache::TilemapViewportCache;
     use prometeu_hal::tilemap_viewport_resolver::TilemapViewportResolver;
     use prometeu_hal::{
-        BoundTilemapBankPacket, Camera2D, ComposerFramePacket, FrameId, GameSpritePacket,
-        Gfx2dCommand, GfxUiCommand, ShellUiFramePacket,
+        Camera2D, ComposerFramePacket, FrameId, GameSpritePacket, Gfx2dCommand, GfxUiCommand,
+        ShellUiFramePacket,
     };
 
     #[test]
@@ -515,7 +527,8 @@ mod tests {
         slots[0] = Some(0);
         hw.assets.glyph_asset_slot_index().rebuild_from_slots(&slots);
         hw.begin_frame();
-        assert_eq!(hw.bind_tilemap_bank(0), prometeu_hal::ComposerOpStatus::Ok);
+        let binding = hw.reserve_tilemap(0, 0, 0, 0).unwrap();
+        assert_eq!(hw.set_tilemap_enabled(binding, true), prometeu_hal::ComposerOpStatus::Ok);
         for _ in 0..512 {
             assert_eq!(
                 hw.emit_sprite(
@@ -544,6 +557,42 @@ mod tests {
 
     fn make_tilemap() -> TilemapBank {
         make_tilemap_with_glyph_asset_id(1)
+    }
+
+    #[test]
+    fn reserved_tilemaps_render_only_when_enabled_and_frames_keep_captured_state() {
+        let banks = Arc::new(MemoryBanks::new());
+        let red = make_glyph_bank();
+        let mut green = make_glyph_bank();
+        green.palette_mut(0).unwrap()[1] = Color::GREEN;
+        banks.install_glyph_bank(0, Arc::new(red));
+        banks.install_glyph_bank(1, Arc::new(green));
+        banks.install_tilemap_bank(0, Arc::new(make_tilemap_with_glyph_asset_id(0)));
+        banks.install_tilemap_bank(1, Arc::new(make_tilemap_with_glyph_asset_id(1)));
+        let mut hw =
+            Hardware::new_with_memory_banks(banks, Arc::new(crate::ControlledWallClock::default()));
+        let mut slots = [None; 16];
+        slots[0] = Some(0);
+        slots[1] = Some(1);
+        hw.assets.glyph_asset_slot_index().rebuild_from_slots(&slots);
+        let a = hw.reserve_tilemap(1, 0, 0, 0).unwrap();
+        let b = hw.reserve_tilemap(7, 1, 16, 8).unwrap();
+        hw.begin_frame();
+        hw.set_background(Color::BLUE);
+        let empty = hw.close_game2d_packet();
+        assert!(empty.composer.tilemap_layers.iter().all(Option::is_none));
+        hw.submit_render_submission(RenderSubmission::game2d(FrameId::ZERO, empty)).unwrap();
+        assert_eq!(hw.gfx.front_buffer()[0], Color::BLUE.raw());
+        assert_eq!(hw.set_tilemap_enabled(a, true), prometeu_hal::ComposerOpStatus::Ok);
+        assert_eq!(hw.set_tilemap_enabled(b, true), prometeu_hal::ComposerOpStatus::Ok);
+        let frame = hw.close_game2d_packet();
+        assert_eq!(hw.set_tilemap_enabled(b, false), prometeu_hal::ComposerOpStatus::Ok);
+        hw.submit_render_submission(RenderSubmission::game2d(FrameId::ZERO, frame)).unwrap();
+        assert_eq!(hw.gfx.front_buffer()[0], Color::RED.raw());
+        assert_eq!(hw.gfx.front_buffer()[8 * Hardware::W + 16], Color::GREEN.raw());
+        let next = hw.close_game2d_packet();
+        hw.submit_render_submission(RenderSubmission::game2d(FrameId::ZERO, next)).unwrap();
+        assert_eq!(hw.gfx.front_buffer()[8 * Hardware::W + 16], Color::RED.raw());
     }
 
     fn make_tilemap_with_glyph_asset_id(glyph_asset_id: i32) -> TilemapBank {
@@ -587,7 +636,7 @@ mod tests {
         let mut resolver = TilemapViewportResolver::new(16, 16, 4, 4, 12, 20);
         let update = resolver.update(&tilemap, 0, 0);
 
-        hardware.gfx.render_from_tilemap_cache(&cache, &update, &[0, 0, 0, 0]);
+        hardware.gfx.render_test_tilemap(&cache, &update, &[0]);
         hardware.gfx.present();
 
         assert_eq!(hardware.gfx.front_buffer()[0], Color::RED.raw());
@@ -621,10 +670,8 @@ mod tests {
         let mut glyph_slots = [None; 16];
         glyph_slots[0] = Some(0);
         hardware.assets.glyph_asset_slot_index().rebuild_from_slots(&glyph_slots);
-        assert_eq!(
-            Game2DFrameComposer::bind_tilemap_bank(&mut hardware, 0),
-            prometeu_hal::ComposerOpStatus::Ok
-        );
+        let binding = hardware.reserve_tilemap(0, 0, 0, 0).unwrap();
+        assert_eq!(hardware.set_tilemap_enabled(binding, true), prometeu_hal::ComposerOpStatus::Ok);
 
         let mut packet = Game2DFrameComposer::close_game2d_packet(&hardware);
         packet.gfx2d = vec![Gfx2dCommand::FillRect {
@@ -652,15 +699,20 @@ mod tests {
         let mut glyph_slots = [None; 16];
         glyph_slots[0] = Some(0);
         hardware.assets.glyph_asset_slot_index().rebuild_from_slots(&glyph_slots);
-        assert_eq!(
-            Game2DFrameComposer::bind_tilemap_bank(&mut hardware, 0),
-            prometeu_hal::ComposerOpStatus::Ok
-        );
+        let binding = hardware.reserve_tilemap(0, 0, 0, 0).unwrap();
+        assert_eq!(hardware.set_tilemap_enabled(binding, true), prometeu_hal::ComposerOpStatus::Ok);
 
-        let packet = Game2DFramePacket::new(
+        let mut packet = Game2DFramePacket::new(
             ComposerFramePacket {
                 sprite_metrics: Default::default(),
-                bound_tilemap_bank: Some(BoundTilemapBankPacket { bank_id: 0 }),
+                tilemap_layers: Box::new(std::array::from_fn(|layer| {
+                    (layer == 0).then_some(prometeu_hal::render_submission::TilemapLayerPacket {
+                        binding_id: binding,
+                        bank_id: 0,
+                        origin_x: 0,
+                        origin_y: 0,
+                    })
+                })),
                 camera: Camera2D::default(),
                 sprites: vec![GameSpritePacket {
                     glyph_id: 0,
@@ -678,6 +730,7 @@ mod tests {
             Vec::new(),
         );
 
+        hardware.memory_banks.graphics.capture(&mut packet);
         Game2DFrameComposer::begin_frame(&mut hardware);
         RenderSubmissionSink::submit_render_submission(
             &mut hardware,
@@ -882,7 +935,7 @@ mod tests {
             priority: 0,
         };
         hw.begin_frame();
-        sprite.layer = 4;
+        sprite.layer = 8;
         assert_eq!(hw.emit_sprite(sprite, Screen), prometeu_hal::ComposerOpStatus::LayerInvalid);
         sprite.layer = 0;
         sprite.glyph.glyph_id = u16::MAX;

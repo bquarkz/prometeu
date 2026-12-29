@@ -179,7 +179,7 @@ pub(super) fn payload_size(entry: &AssetEntry, actual: usize) -> Result<(), Stri
 pub(super) fn tilemap_metadata(entry: &AssetEntry) -> Result<(), String> {
     entry.metadata_as_tilemap_bank().map(|_| ())
 }
-pub(super) fn empty_layers() -> [TilemapLayer; TILEMAP_LAYER_COUNT_V1] {
+pub(super) fn empty_layers() -> [TilemapLayer; 1] {
     std::array::from_fn(|_| TilemapLayer {
         active: false,
         glyph_asset_id: 0,
@@ -203,6 +203,9 @@ pub(super) fn tilemap_header(bytes: &[u8]) -> Result<(), String> {
     if count != TILEMAP_LAYER_COUNT_V1 {
         return Err(format!("Invalid TILEMAP layer count: {count}"));
     }
+    if bytes[8..12].iter().any(|byte| *byte != 0) {
+        return Err("Invalid TILEMAP header reserved bytes".into());
+    }
     Ok(())
 }
 pub(super) fn tilemap_layer(
@@ -213,6 +216,9 @@ pub(super) fn tilemap_layer(
 ) -> Result<TilemapLayer, String> {
     if bytes.len() < TILEMAP_LAYER_HEADER_BYTES_V1 {
         return Err("Buffer too small for TILEMAP layer header".into());
+    }
+    if bytes[0] & !1 != 0 || bytes[6..8].iter().chain(bytes[28..32].iter()).any(|byte| *byte != 0) {
+        return Err("Invalid TILEMAP layer flags or reserved bytes".into());
     }
     let u32at = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     let tile_size = match bytes[5] {
@@ -256,13 +262,19 @@ pub(super) fn tilemap_layer(
         tilemap: TileMap { width, height, tiles: Vec::with_capacity(count) },
     })
 }
-pub(super) fn append_tiles(tiles: &mut Vec<Tile>, bytes: &[u8]) {
+pub(super) fn append_tiles(tiles: &mut Vec<Tile>, bytes: &[u8]) -> Result<(), String> {
+    if !bytes.len().is_multiple_of(TILEMAP_TILE_RECORD_BYTES_V1)
+        || bytes.as_chunks::<TILEMAP_TILE_RECORD_BYTES_V1>().0.iter().any(|tile| tile[0] & !7 != 0)
+    {
+        return Err("Invalid TILEMAP tile flags or record length".into());
+    }
     tiles.extend(bytes.as_chunks::<TILEMAP_TILE_RECORD_BYTES_V1>().0.iter().map(|b| Tile {
         active: b[0] & 1 != 0,
         glyph: Glyph { glyph_id: u16::from_le_bytes([b[2], b[3]]), palette_id: b[1] },
         flip_x: b[0] & 2 != 0,
         flip_y: b[0] & 4 != 0,
     }));
+    Ok(())
 }
 pub(super) fn tilemap_finish(
     entry: &AssetEntry,

@@ -49,8 +49,7 @@ impl Project {
     }
     fn request() -> Value {
         let active = json!({"active":true,"glyph_bank_uuid":"bank-uuid","tile_size":8,"parallax_factor_x":0.5,"parallax_factor_y":1.25,"width":2,"height":1,"tiles":[{"active":true,"artifact_id":"left","palette_ref":"night","flip_x":true,"flip_y":true},{"active":true,"glyph_id":12,"palette_id":3}]});
-        let inactive = json!({"active":false,"glyph_asset_id":0,"tile_size":8,"parallax_factor_x":1,"parallax_factor_y":1,"width":1,"height":1,"tiles":[{"active":true,"glyph_id":99,"palette_id":63}]});
-        json!({"format":"SCENE/tilemap_v1","version":1,"layers":[active,inactive,inactive,inactive]})
+        json!({"format":"SCENE/tilemap_v1","version":1,"layers":[active]})
     }
     fn write_request(&self, value: &Value) {
         fs::write(self.0.join("assets/scene/scene-bank.pack-request.json"), value.to_string())
@@ -91,13 +90,13 @@ fn scene_emits_tmap_and_resolves_scoped_identities_and_inactive_layers() {
     let entry = table.as_array().unwrap().iter().find(|e| e["asset_id"] == 3).unwrap();
     assert_eq!(entry["bank_type"], "TILEMAP");
     assert_eq!(entry["codec"], "NONE");
-    assert_eq!(entry["decoded_size"], 4 * 16 + 5 * 8);
+    assert_eq!(entry["decoded_size"], 16 + 2 * 8);
     let start = data_offset + entry["offset"].as_u64().unwrap() as usize;
     let end = start + entry["size"].as_u64().unwrap() as usize;
     let data = &bytes[start..end];
     assert_eq!(&data[0..4], b"TMAP");
     assert_eq!(u16le(&data[4..6]), 1);
-    assert_eq!(u16le(&data[6..8]), 4);
+    assert_eq!(u16le(&data[6..8]), 1);
     assert_eq!(u32le(&data[8..12]), 0);
     assert_eq!(data[12], 1);
     assert_eq!(u32le(&data[13..17]), 7);
@@ -109,11 +108,6 @@ fn scene_emits_tmap_and_resolves_scoped_identities_and_inactive_layers() {
     assert_eq!(u32le(&data[36..40]), 2);
     // Sorting the authored slots 7/12 and 3/9 yields dense slots 0/1.
     assert_eq!(&data[44..52], &[7, 1, 0, 0, 1, 0, 1, 0]);
-    // Runtime resolves even disabled layer headers against the active bank;
-    // inactive cells retain their raw, otherwise-unpublished slot values.
-    assert_eq!(data[52], 0);
-    assert_eq!(u32le(&data[53..57]), 7);
-    assert_eq!(&data[84..88], &[1, 63, 99, 0]);
     assert_eq!(pack(&options).unwrap(), 2);
     assert_eq!(project.read_output("assets.pa"), bytes);
 }
@@ -250,7 +244,6 @@ fn legacy_numeric_external_bank_preserves_slots_and_rejects_symbolic_cells() {
     assert_eq!(&data[0..4], b"TMAP");
     assert_eq!(u32le(&data[13..17]), 999);
     assert_eq!(&data[44..48], &[3, 2, 11, 0]);
-    assert_eq!(u32le(&data[53..57]), 999);
     let original = project.read_output("assets.pa");
     for (field, code, fact) in [
         ("artifact_id", "SCENE_GLYPH_UNAVAILABLE", "artifactId"),

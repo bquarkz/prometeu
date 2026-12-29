@@ -27,9 +27,23 @@ pub trait RenderBackend {
 
 pub trait Game2DFrameComposer {
     fn begin_frame(&mut self);
-    /// Selects a resident TilemapBank slot, independently of the cold AssetId.
-    fn bind_tilemap_bank(&mut self, tilemap_bank_slot: usize) -> ComposerOpStatus;
-    fn unbind_tilemap_bank(&mut self);
+    /// Reserves an unoccupied layer for an installed tilemap, initially hidden.
+    fn reserve_tilemap(
+        &mut self,
+        _layer: usize,
+        _slot: usize,
+        _x: i32,
+        _y: i32,
+    ) -> Result<u64, ComposerOpStatus> {
+        Err(ComposerOpStatus::TilemapBankUnavailable)
+    }
+    fn set_tilemap_enabled(&mut self, _binding: u64, _enabled: bool) -> ComposerOpStatus {
+        ComposerOpStatus::TilemapBindingInvalid
+    }
+    fn release_tilemap(&mut self, _binding: u64) -> ComposerOpStatus {
+        ComposerOpStatus::TilemapBindingInvalid
+    }
+    fn clear_tilemap_bindings(&mut self) {}
     fn set_camera(&mut self, x: i32, y: i32) -> ComposerOpStatus;
     fn emit_sprite(&mut self, sprite: Sprite, space: CoordinateSpace) -> ComposerOpStatus;
     fn record_invalid_sprite(&mut self) {}
@@ -131,12 +145,6 @@ mod tests {
             ComposerOpStatus::BankInvalid
         }
         fn begin_frame(&mut self) {}
-
-        fn bind_tilemap_bank(&mut self, _tilemap_bank_slot: usize) -> ComposerOpStatus {
-            ComposerOpStatus::Ok
-        }
-
-        fn unbind_tilemap_bank(&mut self) {}
 
         fn set_camera(&mut self, _x: i32, _y: i32) -> ComposerOpStatus {
             ComposerOpStatus::Ok

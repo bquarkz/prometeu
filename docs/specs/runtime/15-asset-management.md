@@ -133,9 +133,7 @@ published material uses `NONE`.
 
 ### 4.2 `TILEMAP` asset contract in v1
 
-A TilemapBank contains exactly four tilemap layers, one for each hardware
-background. It is a hardware resource whose rendering state is derived at bind
-time. Studio authoring concepts and their lifecycles remain outside this type.
+A TilemapBank contains exactly one tilemap layer. Its composition layer and fixed world origin belong to a runtime binding, not to the bank. Studio authoring concepts and their lifecycles remain outside this type.
 The native bank tag is `TILEMAP` and the payload magic is `TMAP`; old `SCENE` and
 `SCNE` identities are not aliases. Existing sources and cartridges must be rebuilt
 with the coordinated SDK and Packer. The serialized field layout remains version 1.
@@ -145,7 +143,7 @@ For `BankType::TILEMAP`, the v1 runtime-facing contract is:
 - `codec = NONE`
 - payload magic is `TMAP`
 - payload version is `1`
-- layer count is fixed at `4`
+- layer count is fixed at `1`
 - each layer carries its own glyph dependency
 - the glyph dependency is serialized as canonical `AssetId` using signed 32-bit little-endian width
 - the payload MUST describe cold asset dependencies only and MUST NOT encode runtime glyph slot topology
@@ -175,7 +173,11 @@ Normative rules:
 - `glyph_asset_id` MUST NOT be interpreted as a runtime slot id;
 - each layer MUST own exactly one glyph dependency reference;
 - no shared dependency table exists in this contract;
-- `tile_count` MUST equal `width * height`.
+- `tile_count` MUST equal `width * height`;
+- header and layer reserved bytes MUST be zero; layer flags use only bit 0;
+- each four-byte tile record uses bits 0..2 for active, flip X and flip Y, followed by palette u8 and glyph u16 little-endian; other flag bits are invalid;
+- zero dimensions are permitted if `tile_count` is zero; both decoding paths reject truncation and trailing bytes;
+- decoded size is 16 bytes plus the native Tile size per cell.
 
 #### 4.2.2 Runtime Binding Semantics
 
@@ -190,7 +192,7 @@ Therefore:
 
 If a tilemap glyph dependency cannot be resolved:
 
-- `bind_tilemap_bank` MUST fail as a fatal machine error with clear logging;
+- `reserve_tilemap` MUST fail as a fatal machine error with clear logging;
 - draw/composition MUST fail as a fatal machine error with clear logging;
 - runtime MUST NOT continue tilemap composition after the missing dependency is detected.
 

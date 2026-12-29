@@ -1716,9 +1716,9 @@ public final class FileSystemPackerWorkspaceService implements PackerWorkspaceSe
         supportFile.put("schema_version", 1);
         supportFile.put("map_width", 16);
         supportFile.put("map_height", 16);
-        supportFile.put("layer_count", 4);
+        supportFile.put("layer_count", 1);
         final List<Map<String, Object>> layers = new ArrayList<>();
-        for (int index = 1; index <= 4; index += 1) {
+        for (int index = 1; index <= 1; index += 1) {
             layers.add(
                     Map.of(
                             "index",

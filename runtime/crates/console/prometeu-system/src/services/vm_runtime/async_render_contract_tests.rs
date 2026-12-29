@@ -217,15 +217,6 @@ impl prometeu_hal::render_resources::ClosedGraphicsResources for TrackedResource
     ) -> bool {
         false
     }
-    fn with_tilemap(&self, _: &mut dyn FnMut(&prometeu_hal::tilemap_bank::TilemapBank)) -> bool {
-        false
-    }
-    fn layer_slots(&self) -> [Option<usize>; 4] {
-        [None; 4]
-    }
-    fn tilemap_identity(&self) -> Option<u64> {
-        None
-    }
 }
 fn tracked_packet(live: &Arc<std::sync::atomic::AtomicUsize>) -> Game2DFramePacket {
     live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

@@ -33,9 +33,9 @@ pub struct LayerCopyRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolverUpdate {
     pub master_anchor: TileAnchor,
-    pub layer_anchors: [TileAnchor; 4],
+    pub layer_anchors: [TileAnchor; 1],
     pub refresh_requests: Vec<CacheRefreshRequest>,
-    pub copy_requests: [LayerCopyRequest; 4],
+    pub copy_requests: [LayerCopyRequest; 1],
 }
 
 #[derive(Clone, Debug)]
@@ -48,7 +48,7 @@ pub struct TilemapViewportResolver {
     hysteresis_trigger_px: i32,
     initialized: bool,
     master_anchor: TileAnchor,
-    layer_anchors: [TileAnchor; 4],
+    layer_anchors: [TileAnchor; 1],
     #[cfg(test)]
     axis_evaluations: usize,
 }
@@ -71,7 +71,7 @@ impl TilemapViewportResolver {
             hysteresis_trigger_px,
             initialized: false,
             master_anchor: TileAnchor::default(),
-            layer_anchors: [TileAnchor::default(); 4],
+            layer_anchors: [TileAnchor::default(); 1],
             #[cfg(test)]
             axis_evaluations: 0,
         }
@@ -79,12 +79,7 @@ impl TilemapViewportResolver {
 
     pub fn reset_tilemap(&mut self) -> Vec<CacheRefreshRequest> {
         self.initialized = false;
-        vec![
-            CacheRefreshRequest::InvalidateLayer { layer_index: 0 },
-            CacheRefreshRequest::InvalidateLayer { layer_index: 1 },
-            CacheRefreshRequest::InvalidateLayer { layer_index: 2 },
-            CacheRefreshRequest::InvalidateLayer { layer_index: 3 },
-        ]
+        vec![CacheRefreshRequest::InvalidateLayer { layer_index: 0 }]
     }
 
     pub fn update(
@@ -93,23 +88,38 @@ impl TilemapViewportResolver {
         camera_x_px: i32,
         camera_y_px: i32,
     ) -> ResolverUpdate {
+        self.update_with_origin(tilemap, camera_x_px, camera_y_px, 0, 0)
+    }
+
+    pub fn update_with_origin(
+        &mut self,
+        tilemap: &TilemapBank,
+        camera_x_px: i32,
+        camera_y_px: i32,
+        origin_x_px: i32,
+        origin_y_px: i32,
+    ) -> ResolverUpdate {
         let mut refresh_requests = Vec::new();
         #[cfg(test)]
         {
             self.axis_evaluations = 0;
         }
-        let camera_center_x = i64::from(camera_x_px) + i64::from(self.viewport_width_px / 2);
-        let camera_center_y = i64::from(camera_y_px) + i64::from(self.viewport_height_px / 2);
+        let camera_center_x =
+            i64::from(camera_x_px) - i64::from(origin_x_px) + i64::from(self.viewport_width_px / 2);
+        let camera_center_y = i64::from(camera_y_px) - i64::from(origin_y_px)
+            + i64::from(self.viewport_height_px / 2);
 
-        let layer_inputs: [(i64, i32, i32, i64, i64); 4] = std::array::from_fn(|i| {
+        let layer_inputs: [(i64, i64, i64, i64, i64); 1] = std::array::from_fn(|i| {
             let layer = &tilemap.layers[i];
             let tile_size_px = layer.tile_size as i64;
-            let layer_camera_x_px = ((camera_x_px as f32) * layer.parallax_factor.x).floor() as i32;
-            let layer_camera_y_px = ((camera_y_px as f32) * layer.parallax_factor.y).floor() as i32;
-            let layer_center_x_px =
-                i64::from(layer_camera_x_px) + i64::from(self.viewport_width_px / 2);
-            let layer_center_y_px =
-                i64::from(layer_camera_y_px) + i64::from(self.viewport_height_px / 2);
+            let layer_camera_x_px =
+                i64::from(((camera_x_px as f32) * layer.parallax_factor.x).floor() as i32)
+                    - i64::from(origin_x_px);
+            let layer_camera_y_px =
+                i64::from(((camera_y_px as f32) * layer.parallax_factor.y).floor() as i32)
+                    - i64::from(origin_y_px);
+            let layer_center_x_px = layer_camera_x_px + i64::from(self.viewport_width_px / 2);
+            let layer_center_y_px = layer_camera_y_px + i64::from(self.viewport_height_px / 2);
             (
                 tile_size_px,
                 layer_camera_x_px,
@@ -192,12 +202,14 @@ impl TilemapViewportResolver {
                 tile_size: layer.tile_size,
                 viewport_width_px: self.viewport_width_px,
                 viewport_height_px: self.viewport_height_px,
-                source_offset_x_px: i64::from(layer_camera_x_px) - cache_origin_x_px,
-                source_offset_y_px: i64::from(layer_camera_y_px) - cache_origin_y_px,
+                source_offset_x_px: layer_camera_x_px - cache_origin_x_px,
+                source_offset_y_px: layer_camera_y_px - cache_origin_y_px,
                 cache_origin_tile_x,
                 cache_origin_tile_y,
-                camera_x_px: layer_camera_x_px,
-                camera_y_px: layer_camera_y_px,
+                camera_x_px: layer_camera_x_px.clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                    as i32,
+                camera_y_px: layer_camera_y_px.clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                    as i32,
             }
         });
 
@@ -425,14 +437,7 @@ mod tests {
     }
 
     fn make_tilemap() -> TilemapBank {
-        TilemapBank {
-            layers: [
-                make_layer(TileSize::Size16, 1.0, 1.0, 64, 64),
-                make_layer(TileSize::Size16, 0.5, 0.5, 64, 64),
-                make_layer(TileSize::Size16, 1.0, 0.75, 64, 64),
-                make_layer(TileSize::Size16, 0.25, 1.0, 64, 64),
-            ],
-        }
+        TilemapBank { layers: [make_layer(TileSize::Size16, 1.0, 1.0, 64, 64)] }
     }
 
     #[test]
@@ -451,8 +456,7 @@ mod tests {
 
         assert_eq!(update.master_anchor, TileAnchor { x: 22, y: 13 });
         assert_eq!(update.layer_anchors[0], TileAnchor { x: 22, y: 13 });
-        assert_eq!(update.layer_anchors[1], TileAnchor { x: 22, y: 13 });
-        assert_eq!(update.refresh_requests.len(), 4);
+        assert_eq!(update.refresh_requests.len(), 1);
     }
 
     #[test]
@@ -471,10 +475,11 @@ mod tests {
 
         assert_eq!(update.copy_requests[0].camera_x_px, 32);
         assert_eq!(update.copy_requests[0].camera_y_px, 48);
-        assert_eq!(update.copy_requests[1].camera_x_px, 16);
-        assert_eq!(update.copy_requests[1].camera_y_px, 24);
-        assert_eq!(update.copy_requests[3].camera_x_px, 8);
-        assert_eq!(update.copy_requests[3].camera_y_px, 48);
+        let mut shifted = make_tilemap();
+        shifted.layers[0].parallax_factor = ParallaxFactor { x: 0.5, y: 0.5 };
+        let shifted = resolver.update(&shifted, 32, 48);
+        assert_eq!(shifted.copy_requests[0].camera_x_px, 16);
+        assert_eq!(shifted.copy_requests[0].camera_y_px, 24);
     }
 
     #[test]
@@ -581,7 +586,7 @@ mod tests {
 
         let requests = resolver.reset_tilemap();
 
-        assert_eq!(requests.len(), 4);
+        assert_eq!(requests.len(), 1);
         assert!(
             requests
                 .iter()
@@ -667,7 +672,7 @@ mod tests {
         let right = warm.update(&tilemap, 33, 0);
         assert_eq!(
             right.refresh_requests,
-            (0..4)
+            (0..1)
                 .map(|layer_index| {
                     CacheRefreshRequest::RefreshColumn { layer_index, cache_x: 84 }
                 })
@@ -677,7 +682,7 @@ mod tests {
         let left = warm.update(&tilemap, 15, 0);
         assert_eq!(
             left.refresh_requests,
-            (0..4)
+            (0..1)
                 .map(|layer_index| {
                     CacheRefreshRequest::RefreshColumn { layer_index, cache_x: 0 }
                 })
@@ -695,7 +700,7 @@ mod tests {
                 let update = resolver.update(&tilemap, x, y);
                 assert_eq!(
                     update.refresh_requests,
-                    (0..4)
+                    (0..1)
                         .map(|layer_index| {
                             CacheRefreshRequest::RefreshRegion {
                                 layer_index,
@@ -704,7 +709,7 @@ mod tests {
                         })
                         .collect::<Vec<_>>()
                 );
-                assert_eq!(refresh_area(&update, 85, 49), 4 * 85 * 49);
+                assert_eq!(refresh_area(&update, 85, 49), 85 * 49);
             }
         }
     }
@@ -712,11 +717,7 @@ mod tests {
     #[test]
     fn axis_work_and_materialization_are_bounded_at_int32_extremes() {
         let mut tilemap = uniform_tilemap(512, 256);
-        tilemap.layers[1].tile_size = TileSize::Size16;
-        tilemap.layers[1].parallax_factor = ParallaxFactor { x: 0.5, y: 0.75 };
-        tilemap.layers[2].tile_size = TileSize::Size32;
-        tilemap.layers[2].parallax_factor = ParallaxFactor { x: -0.5, y: 2.0 };
-        tilemap.layers[3].parallax_factor = ParallaxFactor { x: f32::MAX, y: -f32::MAX };
+        tilemap.layers[0].parallax_factor = ParallaxFactor { x: 0.5, y: 2.0 };
         let positions = [
             (0, 0),
             (1000, 0),
@@ -730,9 +731,9 @@ mod tests {
             let mut resolver = native_resolver();
             for (x, y) in std::iter::once(first).chain(positions) {
                 let update = resolver.update(&tilemap, x, y);
-                assert_eq!(resolver.axis_evaluations, 10);
-                assert!(refresh_area(&update, 85, 49) <= 4 * 85 * 49);
-                assert!(update.refresh_requests.len() <= 4 * 84);
+                assert_eq!(resolver.axis_evaluations, 4);
+                assert!(refresh_area(&update, 85, 49) <= 85 * 49);
+                assert!(update.refresh_requests.len() <= 84);
                 for copy in update.copy_requests {
                     assert!(copy.cache_origin_tile_x >= 0 && copy.cache_origin_tile_y >= 0);
                     assert_eq!(
@@ -752,7 +753,7 @@ mod tests {
             let mut resolver = native_resolver();
             for (x, y) in [(0, 0), (i32::MAX, i32::MIN), (i32::MIN, i32::MAX), (0, 0)] {
                 let update = resolver.update(&tilemap, x, y);
-                assert!(refresh_area(&update, 85, 49) <= 4 * 85 * 49);
+                assert!(refresh_area(&update, 85, 49) <= 85 * 49);
                 if width == 0 {
                     assert_eq!(update.master_anchor.x, 42);
                 }
@@ -764,14 +765,36 @@ mod tests {
     }
 
     #[test]
+    fn binding_origin_offsets_parallax_in_wide_coordinates() {
+        let mut tilemap = uniform_tilemap(128, 128);
+        tilemap.layers[0].parallax_factor = ParallaxFactor { x: 0.5, y: 2.5 };
+        let mut resolver = native_resolver();
+        let update = resolver.update_with_origin(&tilemap, -3, 5, 11, -7);
+        let copy = update.copy_requests[0];
+        let tile_size = copy.tile_size as i64;
+        assert_eq!(copy.source_offset_x_px + i64::from(copy.cache_origin_tile_x) * tile_size, -13);
+        assert_eq!(copy.source_offset_y_px + i64::from(copy.cache_origin_tile_y) * tile_size, 19);
+        let update = resolver.update_with_origin(&tilemap, i32::MAX, i32::MIN, i32::MIN, i32::MAX);
+        let copy = update.copy_requests[0];
+        assert_eq!(
+            copy.source_offset_x_px + i64::from(copy.cache_origin_tile_x) * tile_size,
+            i64::from(((i32::MAX as f32) * 0.5).floor() as i32) - i64::from(i32::MIN)
+        );
+        assert_eq!(
+            copy.source_offset_y_px + i64::from(copy.cache_origin_tile_y) * tile_size,
+            i64::from(((i32::MIN as f32) * 2.5).floor() as i32) - i64::from(i32::MAX)
+        );
+    }
+
+    #[test]
     fn parallax_keeps_existing_float_quantization_and_negative_floor() {
         let mut tilemap = uniform_tilemap(128, 128);
-        tilemap.layers[1].parallax_factor = ParallaxFactor { x: 0.5, y: -0.5 };
+        tilemap.layers[0].parallax_factor = ParallaxFactor { x: 0.5, y: -0.5 };
         let mut resolver = native_resolver();
         let large = resolver.update(&tilemap, 16_777_217, 0);
-        assert_eq!(large.copy_requests[0].camera_x_px, 16_777_216);
+        assert_eq!(large.copy_requests[0].camera_x_px, 8_388_608);
         let negative = resolver.update(&tilemap, -3, 3);
-        assert_eq!(negative.copy_requests[1].camera_x_px, -2);
-        assert_eq!(negative.copy_requests[1].camera_y_px, -2);
+        assert_eq!(negative.copy_requests[0].camera_x_px, -2);
+        assert_eq!(negative.copy_requests[0].camera_y_px, -2);
     }
 }

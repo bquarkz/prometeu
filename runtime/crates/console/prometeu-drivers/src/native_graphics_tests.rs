@@ -38,7 +38,7 @@ fn native_allocation_stride_corners_and_external_coordinates() {
 }
 
 #[test]
-fn native_tile_edges_and_mixed_camera_layers_cover_every_corner() {
+fn native_tile_edges_and_camera_cover_every_corner() {
     for sizes in [
         [TileSize::Size8; 4],
         [TileSize::Size16; 4],
@@ -97,11 +97,11 @@ fn native_tile_edges_and_mixed_camera_layers_cover_every_corner() {
                 );
             }
             cache.materialize_all_layers(&tilemap);
-            gfx.render_from_tilemap_cache(&cache, &update, &[0, 1, 2, 3]);
+            gfx.render_test_tilemap(&cache, &update, &[0]);
             gfx.present();
-            // Every pixel, including rows 352..359, must be supplied by the last layer.
+            // Every pixel, including rows 352..359, must be supplied by the tilemap.
             assert!(
-                gfx.front_buffer().iter().all(|&p| p == Color::WHITE.raw()),
+                gfx.front_buffer().iter().all(|&p| p == Color::RED.raw()),
                 "sizes={sizes:?}, camera=({x},{y})"
             );
         }
@@ -141,7 +141,7 @@ fn cache_tiles_are_clipped_in_wide_coordinates_before_local_pixel_drawing() {
     cache.materialize_all_layers(&tilemap);
     let mut gfx = Gfx::new(WIDTH, HEIGHT, banks);
     let mut update = resolver.update(&tilemap, 0, 0);
-    gfx.render_from_tilemap_cache(&cache, &update, &[0; 4]);
+    gfx.render_test_tilemap(&cache, &update, &[0]);
     gfx.present();
     assert!(gfx.front_buffer().iter().all(|&p| p == Color::WHITE.raw()));
     for offset in [i64::from(i32::MIN), i64::from(i32::MAX), -(1_i64 << 37), 1_i64 << 37] {
@@ -150,7 +150,7 @@ fn cache_tiles_are_clipped_in_wide_coordinates_before_local_pixel_drawing() {
                 copy.source_offset_x_px = if vertical { 0 } else { offset };
                 copy.source_offset_y_px = if vertical { offset } else { 0 };
             }
-            gfx.render_from_tilemap_cache(&cache, &update, &[0; 4]);
+            gfx.render_test_tilemap(&cache, &update, &[0]);
             gfx.present();
             assert!(
                 gfx.front_buffer().iter().all(|&p| p == Color::BLACK.raw()),
