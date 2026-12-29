@@ -43,10 +43,10 @@ implements Blitable for MapActor using actor {
 declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut target: optional RobotActor) {
     ctor attach(owner: GameObject, settings: CameraActorDef) { this.owner = owner; this.target = none; }
 }
-implements Blitable for CameraActor using actor {
-    fn blit() { if let target = actor.target {
-        let camera = new WorkshopCamera(target.owner, 640, 360, position_x(actor.owner), position_y(actor.owner));
-        Composer.set_camera(camera.x(), camera.y());
+implements Updatable for CameraActor using actor {
+    fn update() { if let target = actor.target {
+        let camera = new WorkshopCamera(target.owner, 640, 360);
+        reset_position(actor.owner, camera.x(), camera.y());
     } }
 }
 declare struct EquipmentRackActor with Behaviour(pub owner: GameObject, pub mut renderer: optional SpriteRenderer) {

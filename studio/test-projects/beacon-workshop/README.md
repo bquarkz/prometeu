@@ -28,7 +28,8 @@ own Scene instance; it does not use a global room singleton.
 `RobotActor` and each `DroneActor` own independent live movement and controller
 state. The robot's input buffer is configured on its `RobotActor` component.
 The beacon components retain separate activation state. `MapActor` binds the
-room tilemap, and `CameraActor` configures the camera; their GameObjects are
+room tilemap. `CameraActor` follows the robot by moving its GameObject, while
+the core `Camera2D` behaviour supplies the compositor camera; their GameObjects are
 visible in the Scene hierarchy. The director coordinates contacts, pulses, victory and restart after actor movement.
 A presentation behaviour asks the actors to update their renderers after those interactions,
 and a separate HUD behaviour draws the overlay.

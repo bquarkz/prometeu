@@ -27,10 +27,10 @@ fn set_world_fixed(object: GameObject, x: int, y: int) -> void {
 }
 fn reset_position(object: GameObject, x: int, y: int) -> void { set_world_fixed(object, x * SCALE, y * SCALE); }
 
-// The camera GameObject's transform offsets the follow framing in pixels.
-declare struct WorkshopCamera(target: GameObject, viewport_width: int, viewport_height: int, offset_x: int, offset_y: int) {
-    fn x() -> int { return math.clamp(pixel_x(this.target) + 16 - this.viewport_width / 2 + this.offset_x, 0, ROOM_WIDTH - this.viewport_width); }
-    fn y() -> int { return math.clamp(pixel_y(this.target) + 16 - this.viewport_height / 2 + this.offset_y, 0, ROOM_HEIGHT - this.viewport_height); }
+// Compute the camera's world-space top-left corner, clamped to the room.
+declare struct WorkshopCamera(target: GameObject, viewport_width: int, viewport_height: int) {
+    fn x() -> int { return math.clamp(pixel_x(this.target) + 16 - this.viewport_width / 2, 0, ROOM_WIDTH - this.viewport_width); }
+    fn y() -> int { return math.clamp(pixel_y(this.target) + 16 - this.viewport_height / 2, 0, ROOM_HEIGHT - this.viewport_height); }
 }
 
 // Room-specific collision is deliberately local to this game. The visible body

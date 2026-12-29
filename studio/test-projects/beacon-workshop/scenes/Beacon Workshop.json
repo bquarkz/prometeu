@@ -269,15 +269,6 @@
     "name" : "Workshop map",
     "behaviours" : [ "MapActor" ]
   }, {
-    "id" : "camera",
-    "name" : "Follow camera",
-    "behaviours" : [ "CameraActor" ],
-    "behaviourProperties" : {
-      "CameraActor" : {
-        "target" : "robot"
-      }
-    }
-  }, {
     "id" : "equipment_rack",
     "name" : "Equipment rack",
     "transform" : {
@@ -316,6 +307,18 @@
         "beacon2" : "beacon2",
         "beacon3" : "beacon3",
         "exit" : "exit"
+      }
+    }
+  }, {
+    "id" : "camera",
+    "name" : "Follow camera",
+    "behaviours" : [ "Camera2D", "CameraActor" ],
+    "behaviourProperties" : {
+      "CameraActor" : {
+        "target" : "robot"
+      },
+      "Camera2D" : {
+        "priority" : 0
       }
     }
   }, {
