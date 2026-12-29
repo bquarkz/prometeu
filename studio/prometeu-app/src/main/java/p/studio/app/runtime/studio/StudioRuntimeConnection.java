@@ -421,7 +421,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                                         new IOException("Runtime exit " + code));
                             return (Void) null;
                         })
-                        .orTimeout(5, TimeUnit.SECONDS);
+                        .orTimeout(12, TimeUnit.SECONDS);
         CompletableFuture<Void> result = stopResult;
         stopOutcome.whenComplete((code, error) -> {
             if (error != null) result.completeExceptionally(error);
@@ -485,7 +485,11 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             if (kind == STOP) stopRequest = id;
             var future = new CompletableFuture<Void>();
             pending.put(
-                    id, new Pending(kind, System.nanoTime() + TimeUnit.SECONDS.toNanos(5), future));
+                    id,
+                    new Pending(
+                            kind,
+                            System.nanoTime() + TimeUnit.SECONDS.toNanos(kind == STOP ? 12 : 5),
+                            future));
             var envelope = Envelope.newBuilder().setRequest(id);
             switch (kind) {
                 case START -> envelope.setStart(EMPTY);

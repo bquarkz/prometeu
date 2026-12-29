@@ -135,6 +135,8 @@ final class PbsSceneBindings {
                 for (var hook : HOOKS)
                     if (mixins.implementsContract(owner, SCENE, hook.contract()))
                         hooks.add(hook.contract());
+                for (var contract : List.of("Enableable", "Disableable"))
+                    if (mixins.implementsContract(owner, SCENE, contract)) hooks.add(contract);
                 var entry = new Entry(name, rom, module, fields, hooks);
                 if ((ui ? uiEntries : entries).putIfAbsent(name, entry) != null)
                     Diagnostics.error(
@@ -146,7 +148,7 @@ final class PbsSceneBindings {
         var code =
                 new StringBuilder(
                         """
-                        import { SceneDef, Updatable, Blitable, Initializable, Preparable, Cleanable, LiveScene, SceneBinder } from @core:scene;
+                        import { SceneDef, Updatable, Blitable, Initializable, Preparable, Enableable, Disableable, Cleanable, LiveScene, SceneBinder } from @core:scene;
                         import { GameObjectDef, GameObject, BehaviourRef, LiveBehaviour, ObjectBehaviours, ArenaAssembly, BindingIssue, DynamicFactory, create_renderer_behaviour, create_camera_behaviour } from @core:scene/arena;
                         import { BehaviourUIDef, GameObjectUI, BehaviourUISlot, BehaviourUIRef, UIAssembly } from @core:scene/ui;
                         """);
@@ -390,6 +392,19 @@ final class PbsSceneBindings {
                 code.append(
                         "slots[i] = new LiveBehaviour.make(\"%s\", keep, %s);\n"
                                 .formatted(name, arguments));
+            if (entry.hooks().contains("Enableable"))
+                code.append("let enableHook: Enableable = actor;\n");
+            if (entry.hooks().contains("Disableable"))
+                code.append("let disableHook: Disableable = actor;\n");
+            code.append(
+                    "if let live = slots[i] { live.set_activation_hooks(%s, %s); }\n"
+                            .formatted(
+                                    entry.hooks().contains("Enableable")
+                                            ? "some(enableHook)"
+                                            : "none",
+                                    entry.hooks().contains("Disableable")
+                                            ? "some(disableHook)"
+                                            : "none"));
             if (shortcutAttach) code.append("if validated { continue; }\n");
             if (bindRenderer && index == rendererIndex) code.append("} else { return none; }\n");
             code.append("} else { return none; }\n}\n}\n");
@@ -600,9 +615,20 @@ final class PbsSceneBindings {
                             "let %s: %s = actor;\n".formatted(hook.variable(), hook.contract()));
                 arguments.add(enabled ? "some(" + hook.variable() + ")" : "none");
             }
+            if (entry.hooks().contains("Enableable"))
+                code.append("let enableHook: Enableable = actor;\n");
+            if (entry.hooks().contains("Disableable"))
+                code.append("let disableHook: Disableable = actor;\n");
             code.append(
-                    "return some(new BehaviourUISlot.make(keep, %s));\n}\nreturn none;\n}\n"
-                            .formatted(arguments));
+                    "let live = new BehaviourUISlot.make(keep, %s);\nlive.set_activation_hooks(%s, %s);\nreturn some(live);\n}\nreturn none;\n}\n"
+                            .formatted(
+                                    arguments,
+                                    entry.hooks().contains("Enableable")
+                                            ? "some(enableHook)"
+                                            : "none",
+                                    entry.hooks().contains("Disableable")
+                                            ? "some(disableHook)"
+                                            : "none"));
         }
         code.append(
                 """

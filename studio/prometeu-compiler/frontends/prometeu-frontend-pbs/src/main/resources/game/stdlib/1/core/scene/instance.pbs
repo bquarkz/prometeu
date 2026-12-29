@@ -1,6 +1,11 @@
 import { BehaviourUIDef, BehaviourUISlot } from @core:scene/ui;
 import { Arena, ArenaAssembly } from @core:scene/arena;
 import { GameObjectUI, UIRoot, UIAssembly, ui_slot_count, validate_ui, attach_ui, unlink_ui } from @core:scene/ui;
+import { Composer } from @sdk:composer;
+import { Log } from @sdk:log;
+
+declare struct SceneTilemapBinding(pub bindingId: long) { ctor make(bindingId: long) { this.bindingId = bindingId; } }
+[StoragePrimitive(name = "fail")] fn __scene_tilemap_failure() {}
 
 declare struct LoadingUI(pub scene: LiveScene, pub inner: UIAssembly);
 implements UIAssembly for LoadingUI using loading {
@@ -37,9 +42,9 @@ declare struct PlaySessionSeal();
 [SdkNativeLiveScene] declare struct LiveScene(definition: SceneDef, binder: SceneBinder, autoEnter: bool,
     identity: int, phase: ScenePhase, publishedPhase: ScenePhase,
     pub arena: Arena,
-    tickets: array<BankTicket>, entering: bool, closing: bool,
+    tickets: array<BankTicket>, tilemapBindings: array<SceneTilemapBinding>, tilemapsReserved: bool, tilemapsEnabled: bool, desiredActive: bool, closing: bool,
     readyToEnter: bool, readyToClose: bool, explicitlyClosing: bool,
-    progress: int, preparation: LifecycleStage, failedPhase: ScenePhase,
+    progress: int, preparation: LifecycleStage, preparing: bool, cleanupFrames: int, cleanupTick: long, lastCleanupTick: long, cleanupUiPending: bool,
     failure: optional LifecycleDiagnostic, cleanupFailure: optional LifecycleDiagnostic, uiStatus: int,
     uiRoot: optional UIRoot, uiAssembly: optional UIAssembly, nativeBusy: bool, nativeStagedUi: optional UIAssembly, nativeStagedArena: optional ArenaAssembly, nativeLoadingEpoch: long, sessionOwned: bool) {
     ctor make(definition: SceneDef, binder: SceneBinder, autoEnter: bool) {
@@ -52,14 +57,18 @@ declare struct PlaySessionSeal();
         this.arena = new Arena.make(definition.name, definition.objects, definition.slots, this.identity);
         this.arena.__bind_scene(this);
         this.tickets = new array<BankTicket>(0);
-        this.entering = false;
+        this.tilemapBindings = new array<SceneTilemapBinding>(0);
+        this.tilemapsReserved = false;
+        this.tilemapsEnabled = false;
+        this.desiredActive = autoEnter;
         this.closing = false;
         this.readyToEnter = false;
         this.readyToClose = false;
         this.explicitlyClosing = false;
         this.progress = 0;
         this.preparation = LifecycleStage.Initialize;
-        this.failedPhase = ScenePhase.Idle;
+        this.preparing = false;
+        this.cleanupFrames = 0; this.cleanupTick = -1 as long; this.lastCleanupTick = -1 as long; this.cleanupUiPending = false;
         this.failure = none;
         this.cleanupFailure = none;
         this.uiStatus = 0;
@@ -93,10 +102,9 @@ declare struct PlaySessionSeal();
         Returns the lifecycle failure code, or `0` when no failure is recorded.
     """)]
     [SdkPrivate] fn __respect_failure() {
-    if this.failure.hasSome() && this.phase != ScenePhase.CleanupFailed
-            && this.phase != ScenePhase.PrepareFailed && this.phase != ScenePhase.LoadFailed
+    if this.failure.hasSome() && this.phase != ScenePhase.Failed
             && this.phase != ScenePhase.Unloaded {
-        this.phase = ScenePhase.Closing;
+        this.phase = ScenePhase.Unloading;
     }
 }
 fn failure_code() -> int {
@@ -116,23 +124,47 @@ fn failure_code() -> int {
         Requests entry when the scene is ready.
     """)]
     fn enter() {
-        if this.publishedPhase == ScenePhase.Ready { this.entering = true; }
+        let accepted = this.activate();
+    }
+    fn activate() -> bool {
+        if this.closing || (this.publishedPhase != ScenePhase.Ready && this.publishedPhase != ScenePhase.Active) { return false; }
+        this.desiredActive = true; return true;
+    }
+    fn deactivate() -> bool {
+        if this.closing || (this.publishedPhase != ScenePhase.Ready && this.publishedPhase != ScenePhase.Active) { return false; }
+        this.desiredActive = false; return true;
     }
     [Doc(markdown = """
         Requests the scene to close and unload.
     """)]
-    fn unload() {
-        if this.phase != ScenePhase.Unloaded { this.closing = true; }
+    fn unload() -> bool {
+        if this.phase == ScenePhase.Unloaded { return true; }
+        if this.phase == ScenePhase.Failed || this.phase == ScenePhase.Idle { return false; }
+        this.closing = true; return true;
     }
     [Doc(markdown = """
         Records a lifecycle failure and starts closing the scene.
     """)]
     fn fail(stage: LifecycleStage, code: int, objectId: str, behaviour: str, field: str) {
+        if this.failure.hasSome() { return; }
         this.failure = some(new LifecycleDiagnostic(this.definition.name, this.identity,
                 stage, code, objectId, behaviour, field));
-        this.failedPhase = ScenePhase.PrepareFailed;
-        if stage == LifecycleStage.Banks { this.failedPhase = ScenePhase.LoadFailed; }
-        this.phase = ScenePhase.Closing;
+        let stageName = "unknown";
+        if stage == LifecycleStage.Banks { stageName = "banks"; }
+        else if stage == LifecycleStage.Validate { stageName = "validate"; }
+        else if stage == LifecycleStage.Construct { stageName = "construct"; }
+        else if stage == LifecycleStage.Link { stageName = "link"; }
+        else if stage == LifecycleStage.Initialize { stageName = "initialize"; }
+        else if stage == LifecycleStage.Prepare { stageName = "prepare"; }
+        else if stage == LifecycleStage.Cleanup { stageName = "cleanup"; }
+        else if stage == LifecycleStage.Update { stageName = "update"; }
+        else if stage == LifecycleStage.Blit { stageName = "blit"; }
+        let fields = new array<str>(7);
+        fields[0] = Log.text_field("scene", this.definition.name); fields[1] = Log.int32_field("instance", this.identity);
+        fields[2] = Log.text_field("stage", stageName); fields[3] = Log.text_field("object", objectId);
+        fields[4] = Log.text_field("behaviour", behaviour); fields[5] = Log.text_field("field", field); fields[6] = Log.int32_field("code", code);
+        let logged = Log.event(4, "scene.lifecycle.failed", "scene", "Lifecycle failed: {scene} #{instance} {stage} {object} {behaviour} {field} ({code})", 0, fields);
+        this.phase = ScenePhase.Unloading;
     }
 
     [Doc(markdown = """
@@ -153,6 +185,12 @@ fn failure_code() -> int {
             i -= 1 as long;
             if let ticket = this.tickets[i] {
                 let status = bankPool.release(ticket);
+                if status != 0 {
+                    let fields = new array<str>(5); fields[0] = Log.text_field("scene", this.definition.name);
+                    fields[1] = Log.int32_field("instance", this.identity); fields[2] = Log.text_field("family", ticket.bank.family);
+                    fields[3] = Log.int32_field("slot", ticket.bank.slot); fields[4] = Log.int32_field("code", status);
+                    let logged = Log.event(4, "scene.bank.release_failed", "scene", "Bank release failed: {scene} #{instance} {family} slot {slot} ({code})", 0, fields);
+                }
                 if status != 0 && !this.cleanupFailure.hasSome() {
                     this.cleanupFailure = some(new LifecycleDiagnostic(this.definition.name,
                             this.identity, LifecycleStage.Cleanup, status, "", "", ticket.bank.family));
@@ -165,26 +203,26 @@ fn failure_code() -> int {
         Advances arena and bank cleanup and updates the scene phase.
     """)]
     fn cleanup() {
-    if this.nativeBusy { if this.phase != ScenePhase.Closing && this.phase != ScenePhase.PrepareFailed && this.phase != ScenePhase.LoadFailed && this.phase != ScenePhase.CleanupFailed && this.phase != ScenePhase.Unloaded { this.closing = true; } return; }
+    if this.nativeBusy { if this.phase != ScenePhase.Unloading && this.phase != ScenePhase.Failed && this.phase != ScenePhase.Unloaded { this.closing = true; } return; }
     this.nativeBusy = true;
-    if this.arena.__is_busy() { if this.phase != ScenePhase.Closing && this.phase != ScenePhase.PrepareFailed && this.phase != ScenePhase.LoadFailed && this.phase != ScenePhase.CleanupFailed && this.phase != ScenePhase.Unloaded { this.closing = true; } this.nativeBusy = false; return; }
+    if this.arena.__is_busy() { if this.phase != ScenePhase.Unloading && this.phase != ScenePhase.Failed && this.phase != ScenePhase.Unloaded { this.closing = true; } this.nativeBusy = false; return; }
     this.__cleanup_reserved();
     this.__respect_failure();
     this.nativeBusy = false;
 }
-[SdkPrivate] fn __loading_should_stop() -> bool { return this.closing || this.failure.hasSome() || this.phase == ScenePhase.Closing; }
+[SdkPrivate] fn __loading_should_stop() -> bool { return this.closing || this.failure.hasSome() || this.phase == ScenePhase.Unloading; }
 [SdkPrivate] fn __admit_loading_step() -> bool { let epoch = NativeLoadingFrame.epoch(); if epoch < (0 as long) || epoch == this.nativeLoadingEpoch { return false; } this.nativeLoadingEpoch = epoch; return true; }
 [SdkPrivate] fn __advance_loading_assembly() -> int {
 if !this.nativeStagedUi.hasSome() {
     if !this.arena.__loading_attempt_reserved() { this.unload(); return STAGE_PENDING; }
     let definitions = this.definition.ui;
     let assemblies = this.binder.assemblies(this.definition.objects.length, definitions.length, ui_slot_count(definitions) as long);
-    this.__respect_failure(); if this.phase == ScenePhase.Closing { return -1; }
+    this.__respect_failure(); if this.phase == ScenePhase.Unloading { return -1; }
     if this.closing { return STAGE_PENDING; }
     if !this.arena.__loading_attempt_reserved() { this.unload(); return STAGE_PENDING; }
     let guardedUI: UIAssembly = new LoadingUI(this, assemblies.ui);
     let uiValidation = validate_ui(definitions, guardedUI);
-    this.__respect_failure(); if this.phase == ScenePhase.Closing { return -1; }
+    this.__respect_failure(); if this.phase == ScenePhase.Unloading { return -1; }
     if this.closing { return STAGE_PENDING; }
     if !this.arena.__loading_attempt_reserved() { this.unload(); return STAGE_PENDING; }
     if let issue = uiValidation {
@@ -194,7 +232,7 @@ if !this.nativeStagedUi.hasSome() {
 }
 if let arena = this.nativeStagedArena {
         let staged = this.arena.__stage_validate(arena, this);
-        this.__respect_failure(); if this.phase == ScenePhase.Closing { return -1; }
+        this.__respect_failure(); if this.phase == ScenePhase.Unloading { return -1; }
         if this.closing { return STAGE_PENDING; }
         if staged == STAGE_PENDING { return STAGE_PENDING; }
         if staged != STAGE_COMPLETE {
@@ -207,48 +245,110 @@ if let ui = this.nativeStagedUi {
     let completed = this.arena.__complete_staged(this);
     if this.closing || this.failure.hasSome() { return STAGE_PENDING; }
     if completed == STAGE_PENDING { return STAGE_PENDING; }
-    this.__respect_failure(); if this.phase == ScenePhase.Closing { return -1; }
+    this.__respect_failure(); if this.phase == ScenePhase.Unloading { return -1; }
     if let failure = this.arena.failure { this.fail(failure.stage, failure.code, failure.objectId, failure.behaviour, failure.field); return -1; }
     if completed != STAGE_COMPLETE { this.fail(LifecycleStage.Construct, completed, "", "", "staged assembly"); return -1; }
     this.nativeStagedUi = none; this.nativeStagedArena = none;
     let definitions = this.definition.ui;
     let uiRoot = new UIRoot.make(definitions);
+    uiRoot.set_scene_identity(this.definition.name, this.identity);
     this.uiRoot = some(uiRoot); this.uiAssembly = some(ui);
     let guardedUI: UIAssembly = new LoadingUI(this, ui);
     let uiAttachment = attach_ui(definitions, uiRoot, guardedUI);
-    this.__respect_failure(); if this.phase == ScenePhase.Closing { return -1; }
+    this.__respect_failure(); if this.phase == ScenePhase.Unloading { return -1; }
     if this.closing { return STAGE_PENDING; }
     if let issue = uiAttachment {
         let stage = LifecycleStage.Construct;
         if issue.stage == 3 { stage = LifecycleStage.Link; }
         this.fail(stage, -1, issue.objectId, issue.behaviour, issue.field); return -1;
     }
-    this.phase = ScenePhase.Preparing;
+    this.preparing = true;
     return STAGE_COMPLETE;
 }
 this.fail(LifecycleStage.Construct, -1, "", "", "missing staged UI"); return -1;
 
 }
-[SdkPrivate] fn __cleanup_reserved() { this.nativeStagedUi = none; this.nativeStagedArena = none;
+[SdkPrivate] fn __cleanup_reserved() { this.__disable_tilemaps(); this.__sync_activation_hooks(false); this.nativeStagedUi = none; this.nativeStagedArena = none;
+        let tick = NativeLoadingFrame.epoch();
+        if tick < (0 as long) { tick = this.cleanupTick; }
+        if tick >= (0 as long) && tick == this.lastCleanupTick { return; }
+        if tick >= (0 as long) && tick != this.lastCleanupTick {
+            this.lastCleanupTick = tick; this.cleanupFrames += 1;
+            if this.cleanupFrames > 60 {
+                if !this.cleanupFailure.hasSome() {
+                    let pendingObject = this.arena.__pending_cleanup_object(); let pendingBehaviour = this.arena.__pending_cleanup_behaviour();
+                    if this.cleanupUiPending { if let root = this.uiRoot { pendingObject = root.__pending_cleanup_object(); pendingBehaviour = root.__pending_cleanup_behaviour(); } }
+                    this.cleanupFailure = some(new LifecycleDiagnostic(this.definition.name, this.identity,
+                            LifecycleStage.Cleanup, -2, pendingObject, pendingBehaviour, "cleanup timeout"));
+                }
+                if let failure = this.cleanupFailure {
+                    let fields = new array<str>(4); fields[0] = Log.text_field("scene", this.definition.name);
+                    fields[1] = Log.int32_field("instance", this.identity); fields[2] = Log.text_field("object", failure.objectId); fields[3] = Log.text_field("behaviour", failure.behaviour);
+                    let logged = Log.event(4, "scene.cleanup.timeout", "scene", "Scene cleanup timed out: {scene} #{instance} {object} {behaviour}", 0, fields);
+                }
+                this.phase = ScenePhase.Failed; return;
+            }
+        }
 
         if let root = this.uiRoot {
             let status = root.cleanup();
-            if status == STAGE_PENDING { return; }
+            if status == STAGE_PENDING { this.cleanupUiPending = true; return; }
+            this.cleanupUiPending = false;
             if status != STAGE_COMPLETE && !this.cleanupFailure.hasSome() {
                 this.cleanupFailure = some(new LifecycleDiagnostic(this.definition.name,
                     this.identity, LifecycleStage.Cleanup, status, root.failure_object(), root.failure_behaviour(), root.failure_attachment()));
             }
         }
+        this.arena.__prepare_managed_cleanup(); if this.arena.__cleanup_held() == STAGE_PENDING { return; }
+        if !this.cleanupFailure.hasSome() { this.cleanupFailure = this.arena.cleanupFailure; }
         if let ui = this.uiAssembly { unlink_ui(this.definition.ui, ui); }
         if let root = this.uiRoot { root.retire(); }
         this.uiAssembly = none; this.uiRoot = none;
-        this.arena.__prepare_managed_cleanup(); if this.arena.__cleanup_held() == STAGE_PENDING { return; }
-        if !this.cleanupFailure.hasSome() { this.cleanupFailure = this.arena.cleanupFailure; }
+        this.__release_tilemaps();
         this.__release_banks_reserved();
-        if this.cleanupFailure.hasSome() { this.phase = ScenePhase.CleanupFailed; }
+        if this.cleanupFailure.hasSome() || this.failure.hasSome() { this.phase = ScenePhase.Failed; }
         else if this.explicitlyClosing { this.phase = ScenePhase.Unloaded; }
-        else { this.phase = this.failedPhase; }
+        else { this.phase = ScenePhase.Failed; }
         this.arena.__cleanup_release();
+    }
+
+    fn __sync_activation_hooks(active: bool) {
+        if !active { if let root = this.uiRoot { root.__sync_activation_hooks(false, this.definition.name, this.identity); } }
+        this.arena.__sync_activation_hooks(active);
+        if active { if let root = this.uiRoot { root.__sync_activation_hooks(true, this.definition.name, this.identity); } }
+    }
+
+    [SdkPrivate] fn __reserve_tilemaps() {
+        if this.tilemapsReserved { return; }
+        let tilemaps = this.definition.tilemaps;
+        this.tilemapBindings = new array<SceneTilemapBinding>(tilemaps.length);
+        for i: long from (0 as long) until tilemaps.length {
+            let tilemap = tilemaps[i];
+            let bindingId = Composer.reserve_tilemap(tilemap.layer, tilemap.slot, tilemap.x, tilemap.y);
+            this.tilemapBindings[i] = new SceneTilemapBinding.make(bindingId);
+        }
+        this.tilemapsReserved = true;
+    }
+    [SdkPrivate] fn __enable_tilemaps() {
+        if this.tilemapsEnabled { return; }
+        for i: long from (0 as long) until this.tilemapBindings.length {
+            if let binding = this.tilemapBindings[i] { let status = Composer.enable_tilemap(binding.bindingId); if status != 0 { __scene_tilemap_failure(); } }
+        }
+        this.tilemapsEnabled = true;
+    }
+    [SdkPrivate] fn __disable_tilemaps() {
+        if !this.tilemapsEnabled { return; }
+        for i: long from (0 as long) until this.tilemapBindings.length {
+            if let binding = this.tilemapBindings[i] { let status = Composer.disable_tilemap(binding.bindingId); if status != 0 { __scene_tilemap_failure(); } }
+        }
+        this.tilemapsEnabled = false;
+    }
+    [SdkPrivate] fn __release_tilemaps() {
+        this.__disable_tilemaps();
+        let i = this.tilemapBindings.length;
+        while i > (0 as long) { i -= 1 as long; if let binding = this.tilemapBindings[i] { let status = Composer.release_tilemap(binding.bindingId); if status != 0 { __scene_tilemap_failure(); } } }
+        this.tilemapBindings = new array<SceneTilemapBinding>(0);
+        this.tilemapsReserved = false;
     }
 
     [Doc(markdown = """
@@ -257,7 +357,7 @@ this.fail(LifecycleStage.Construct, -1, "", "", "missing staged UI"); return -1;
     fn assemble() {
     if this.nativeBusy { return; }
     this.nativeBusy = true;
-    if this.phase == ScenePhase.Loading || this.nativeStagedUi.hasSome() { this.nativeBusy = false; return; }
+    if (this.phase == ScenePhase.Loading && !this.preparing) || this.nativeStagedUi.hasSome() { this.nativeBusy = false; return; }
     if this.arena.__is_busy() {  this.nativeBusy = false; return; }
     this.__assemble_reserved();
     this.__respect_failure();
@@ -268,7 +368,7 @@ this.fail(LifecycleStage.Construct, -1, "", "", "missing staged UI"); return -1;
         let definitions = this.definition.ui;
         let assemblies = this.binder.assemblies(this.definition.objects.length, definitions.length, ui_slot_count(definitions) as long);
         this.__respect_failure();
-if this.phase == ScenePhase.Closing { return; }
+if this.phase == ScenePhase.Unloading { return; }
 let ui = assemblies.ui;
 
         if let issue = validate_ui(definitions, ui) {
@@ -276,11 +376,12 @@ let ui = assemblies.ui;
         }
         this.arena.assemble(assemblies.arena);
         this.__respect_failure();
-        if this.phase == ScenePhase.Closing { return; }
+        if this.phase == ScenePhase.Unloading { return; }
         if let failure = this.arena.failure {
             this.fail(failure.stage, failure.code, failure.objectId, failure.behaviour, failure.field); return;
         }
         let uiRoot = new UIRoot.make(definitions);
+        uiRoot.set_scene_identity(this.definition.name, this.identity);
         this.uiRoot = some(uiRoot);
         this.uiAssembly = some(ui);
         if let issue = attach_ui(definitions, uiRoot, ui) {
@@ -288,7 +389,7 @@ let ui = assemblies.ui;
             if issue.stage == 3 { stage = LifecycleStage.Link; }
             this.fail(stage, -1, issue.objectId, issue.behaviour, issue.field); return;
         }
-        this.phase = ScenePhase.Preparing;
+        this.preparing = true;
     }
     [Doc(markdown = """
         Runs lifecycle hooks for `stage` and reports whether they completed.
@@ -323,8 +424,8 @@ let ui = assemblies.ui;
     fn prepare() {
     if this.nativeBusy { return; }
     this.nativeBusy = true;
-    if this.phase == ScenePhase.Loading || this.nativeStagedUi.hasSome() { this.nativeBusy = false; return; }
-    if this.phase == ScenePhase.Preparing && this.arena.__has_managed_binder() { if !this.__admit_loading_step() { this.nativeBusy = false; return; } }
+    if (this.phase == ScenePhase.Loading && !this.preparing) || this.nativeStagedUi.hasSome() { this.nativeBusy = false; return; }
+    if this.preparing && this.arena.__has_managed_binder() { if !this.__admit_loading_step() { this.nativeBusy = false; return; } }
     if this.arena.__is_busy() {  this.nativeBusy = false; return; }
     this.__prepare_reserved();
     this.__respect_failure();
@@ -335,12 +436,12 @@ let ui = assemblies.ui;
         if this.preparation == LifecycleStage.Initialize {
             if !this.__run_hooks_reserved(LifecycleStage.Initialize) { return; }
             this.__respect_failure();
-            if this.phase == ScenePhase.Closing { return; }
+            if this.phase == ScenePhase.Unloading { return; }
             this.preparation = LifecycleStage.Prepare;
         }
         if this.__run_hooks_reserved(LifecycleStage.Prepare) {
             this.__respect_failure();
-            if this.phase == ScenePhase.Closing { return; }
+            if this.phase == ScenePhase.Unloading { return; }
             this.progress = 10000;
             this.phase = ScenePhase.Ready;
         }
@@ -350,6 +451,8 @@ let ui = assemblies.ui;
         Samples the pending entry and close requests for the next boundary.
     """)]
     fn __claim_session(seal: PlaySessionSeal) { this.sessionOwned = true; }
+    fn __force_unload(seal: PlaySessionSeal) { if this.phase != ScenePhase.Unloaded && this.phase != ScenePhase.Failed { this.closing = true; } }
+    fn __set_cleanup_tick(seal: PlaySessionSeal, tick: long) { this.cleanupTick = tick; }
     fn __snapshot_commands(seal: PlaySessionSeal) {
     if this.nativeBusy {  return; }
     this.nativeBusy = true;
@@ -361,9 +464,9 @@ let ui = assemblies.ui;
 [SdkPrivate] fn __snapshot_commands_reserved() {
 
         this.readyToClose = this.closing;
-        this.readyToEnter = this.entering || this.autoEnter;
-        this.entering = false;
+        this.readyToEnter = this.desiredActive;
         if !this.arena.__loading_in_progress() { this.arena.__snapshot_activation(); }
+        if let root = this.uiRoot { root.__snapshot_activation(); }
     }
     [Doc(markdown = """
         Advances scene lifecycle work at a frame boundary.
@@ -378,16 +481,23 @@ let ui = assemblies.ui;
 }
 [SdkPrivate] fn __boundary_reserved() {
 
-        if this.readyToClose && this.phase != ScenePhase.Unloaded && this.phase != ScenePhase.CleanupFailed {
+        if this.readyToClose && this.phase != ScenePhase.Unloaded && this.phase != ScenePhase.Failed {
             this.explicitlyClosing = true;
-            this.phase = ScenePhase.Closing;
+            if this.phase != ScenePhase.Unloading {
+                this.__disable_tilemaps();
+                this.phase = ScenePhase.Unloading;
+                return;
+            }
+            this.phase = ScenePhase.Unloading;
         }
-        if this.phase == ScenePhase.Closing { this.__cleanup_reserved(); return; }
+        if this.phase == ScenePhase.Unloading { this.__cleanup_reserved(); return; }
+        if this.phase == ScenePhase.Active && !this.readyToEnter {
+            this.__disable_tilemaps(); this.phase = ScenePhase.Ready; return;
+        }
         if this.phase == ScenePhase.Ready {
-            if this.readyToEnter { this.phase = ScenePhase.Active; }
+            if this.readyToEnter { this.__enable_tilemaps(); this.phase = ScenePhase.Active; }
             return;
         }
-        if this.phase == ScenePhase.Entering { this.phase = ScenePhase.Active; return; }
         if this.phase == ScenePhase.Idle {
             let marked = this.arena.__mark_loading_attempt(); if marked == STAGE_PENDING { return; } if marked != STAGE_COMPLETE { this.fail(LifecycleStage.Construct, marked, "", "", "arena occupied"); return; }
             let banks = this.definition.banks;
@@ -398,7 +508,7 @@ let ui = assemblies.ui;
             }
             this.phase = ScenePhase.Loading;
         }
-        if this.phase == ScenePhase.Loading {
+        if this.phase == ScenePhase.Loading && !this.preparing {
             let sum: long = 0 as long;
             let complete = true;
             for i: long from (0 as long) until this.tickets.length {
@@ -414,10 +524,10 @@ let ui = assemblies.ui;
                 }
             }
             if this.tickets.length != (0 as long) { this.progress = (sum / this.tickets.length) as int; }
-            if complete { if !this.__admit_loading_step() { return; } let assemblyStatus = this.__advance_loading_assembly(); this.__respect_failure(); return; }
+            if complete { if !this.__admit_loading_step() { return; } this.__reserve_tilemaps(); let assemblyStatus = this.__advance_loading_assembly(); this.__respect_failure(); return; }
         }
-        if this.phase == ScenePhase.Preparing { if !this.__admit_loading_step() { return; } this.__prepare_reserved(); }
-        if this.phase == ScenePhase.Closing { this.__cleanup_reserved(); }
+        if this.phase == ScenePhase.Loading && this.preparing { if !this.__admit_loading_step() { return; } this.__prepare_reserved(); }
+        if this.phase == ScenePhase.Unloading { this.__cleanup_reserved(); }
     }
     [Doc(markdown = """
         Updates the arena and UI when the scene is active.
@@ -433,8 +543,9 @@ let ui = assemblies.ui;
     fn blit() {
         if this.phase == ScenePhase.Active {
             this.arena.blit();
+            if let failure = this.arena.failure { this.fail(failure.stage, failure.code, failure.objectId, failure.behaviour, failure.field); return; }
             this.uiStatus = 0;
-            if let root = this.uiRoot { this.uiStatus = root.blit(); }
+            if let root = this.uiRoot { this.uiStatus = root.blit(); if this.uiStatus != 0 { this.fail(LifecycleStage.Blit, this.uiStatus, "", "", "ui"); } }
         }
     }
     fn ui_status() -> int { return this.uiStatus; }
@@ -459,14 +570,18 @@ let ui = assemblies.ui;
 
         this.__snapshot_commands_reserved();
         if release && this.phase == ScenePhase.Ready && !this.autoEnter && !this.readyToClose {
-            this.phase = ScenePhase.Entering;
+            this.desiredActive = true;
             this.publish_state();
             return;
         }
         this.__boundary_reserved();
         this.__respect_failure();
         this.publish_state();
-        if this.phase == ScenePhase.Active { this.arena.__advance_dynamic(); }
+        if this.phase == ScenePhase.Active {
+            this.arena.__advance_dynamic();
+            if let failure = this.arena.failure { this.fail(failure.stage, failure.code, failure.objectId, failure.behaviour, failure.field); }
+        }
+        this.__sync_activation_hooks(this.phase == ScenePhase.Active);
         this.update();
         this.blit();
     }
@@ -511,8 +626,10 @@ declare struct SceneInstance(scene: LiveScene, pub arena: Arena) {
         Requests entry when the scene is ready.
     """)]
     fn enter() { this.scene.enter(); }
+    fn activate() -> bool { return this.scene.activate(); }
+    fn deactivate() -> bool { return this.scene.deactivate(); }
     [Doc(markdown = """
         Requests the scene to close and unload.
     """)]
-    fn unload() { this.scene.unload(); }
+    fn unload() -> bool { return this.scene.unload(); }
 }

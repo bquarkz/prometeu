@@ -41,7 +41,7 @@ declare struct PaddleActor with Behaviour(
 }
 
 implements Blitable for PaddleActor using paddle {
-    fn blit() {
+    fn on_blit() {
         let color = if paddle.side == 0 { Color.rgb(77, 237, 205) } else { Color.rgb(255, 132, 119) };
         let shadow = if paddle.side == 0 { Color.rgb(20, 58, 60) } else { Color.rgb(65, 37, 46) };
         let x = paddle.x();
@@ -58,7 +58,7 @@ declare struct PlayerController with Behaviour pub mut (
 }
 
 implements Updatable for PlayerController using controller {
-    fn update() {
+    fn on_update() {
         if let paddle = controller.paddle { if let director = controller.director {
             if (director.phase == SERVING && !Pad.pressed(Button.B))
                     || (director.phase == PLAYING && !Pad.pressed(Button.Start) && !Pad.pressed(Button.B)) {
@@ -81,7 +81,7 @@ declare struct CPUController with Behaviour pub mut (
 }
 
 implements Updatable for CPUController using controller {
-    fn update() {
+    fn on_update() {
         if let paddle = controller.paddle { if let director = controller.director { if let ball = controller.ball {
             if director.phase == PLAYING && !Pad.pressed(Button.Start) && !Pad.pressed(Button.B) {
                 let target = paddle.origin_y;

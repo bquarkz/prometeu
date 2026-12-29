@@ -37,7 +37,7 @@ declare struct MapActor with Behaviour(pub mut binding: long = 0) {
     ctor attach(owner: GameObject, settings: MapActorDef) {}
 }
 implements Blitable for MapActor using actor {
-    fn blit() {
+    fn on_blit() {
         if actor.binding == (0 as long) {
             actor.binding = Composer.reserve_tilemap(0, 0, 0, 0);
             let _status = Composer.enable_tilemap(actor.binding);
@@ -45,7 +45,7 @@ implements Blitable for MapActor using actor {
     }
 }
 implements Cleanable for MapActor using actor {
-    fn cleanup(reached: int) -> int {
+    fn on_cleanup(reached: int) -> int {
         if actor.binding != (0 as long) {
             let _status = Composer.release_tilemap(actor.binding);
             actor.binding = 0;
@@ -58,7 +58,7 @@ declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut target:
     ctor attach(owner: GameObject, settings: CameraActorDef) { this.owner = owner; this.target = none; }
 }
 implements Updatable for CameraActor using actor {
-    fn update() { if let target = actor.target {
+    fn on_update() { if let target = actor.target {
         let camera = new WorkshopCamera(target.owner, 640, 360);
         reset_position(actor.owner, camera.x(), camera.y());
     } }
@@ -92,7 +92,7 @@ declare struct BeaconIndicatorUI with BehaviourUI pub mut (
 }
 
 implements Updatable for BeaconIndicatorUI using indicator {
-    fn update() {
+    fn on_update() {
         if let terminal = indicator.terminal {
             if let glyph = indicator.glyph {
                 let lit = terminal.is_lit();
@@ -141,13 +141,13 @@ fn advance_safely(d: WorkshopDirector, value: Workshop, pressed: bool) -> result
     return ok(());
 }
 implements Preparable for WorkshopDirector using d {
-    fn prepare() -> int {
+    fn on_prepare() -> int {
         prepare_director(d);
         return if d.prepared { 0 } else { 2 };
     }
 }
 implements Updatable for WorkshopDirector using d {
-    fn update() {
+    fn on_update() {
         if let value = d.value {
             if let robot = d.robot {
                 advance_safely(d, value, robot.pressed);
@@ -161,7 +161,7 @@ declare struct WorkshopPresentation with Behaviour(pub mut game: optional Worksh
     ctor attach(owner: GameObject, settings: WorkshopPresentationDef) { this.game = none; }
 }
 implements Updatable for WorkshopPresentation using presentation {
-    fn update() { if let game = presentation.game { if let value = game.value {
+    fn on_update() { if let game = presentation.game { if let value = game.value {
         if let actor = game.robot { actor.present(); }
         if let actor = game.drone1 { actor.present(); }
         if let actor = game.drone2 { actor.present(); }
@@ -176,12 +176,12 @@ declare struct WorkshopHud with Behaviour(pub mut game: optional WorkshopDirecto
     ctor attach(owner: GameObject, settings: WorkshopHudDef) { this.game = none; }
 }
 implements Blitable for WorkshopHud using hud {
-    fn blit() { if let game = hud.game { if let value = game.value {
+    fn on_blit() { if let game = hud.game { if let value = game.value {
         if !render_hud(value) { let _logged = Log.event(4, "beacon.hud.failed", "beacon", "HUD rendering failed"); }
     } } }
 }
 implements Cleanable for WorkshopDirector using d {
-    fn cleanup(reached: int) -> int {
+    fn on_cleanup(reached: int) -> int {
         d.value = none; d.prepared = false;
         return 0;
     }

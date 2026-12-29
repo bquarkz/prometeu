@@ -5,11 +5,10 @@ declare const REACHED_CONSTRUCTION: int = 1;
 declare const REACHED_INITIALIZATION: int = 2;
 declare const REACHED_PREPARATION: int = 3;
 
-declare enum ScenePhase(Idle = 0, Loading = 1, Ready = 2, Entering = 3, Active = 4,
-    LoadFailed = 5, PrepareFailed = 6, GameplayFailed = 7, Unloaded = 8, Preparing = 9, Closing = 10, CleanupFailed = 11);
+declare enum ScenePhase(Idle = 0, Loading = 1, Ready = 2, Active = 3, Unloading = 4, Unloaded = 5, Failed = 6);
 
 declare enum LifecycleStage(Banks = 0, Validate = 1, Construct = 2, Link = 3,
-    Initialize = 4, Prepare = 5, Cleanup = 6);
+    Initialize = 4, Prepare = 5, Cleanup = 6, Update = 7, Blit = 8);
 
 [Doc(markdown = """
     Describes a failure at a scene lifecycle stage.

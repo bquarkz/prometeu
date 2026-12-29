@@ -1,6 +1,30 @@
 import { GameObject, GameObjectDef, ArenaAssembly, BindingIssue, ObjectBehaviours, apply_camera } from @core:scene/arena;
 import { GameObjectUI, BehaviourUIDef, BehaviourUISlot, UIAssembly } from @core:scene/ui;
 import { PlayLifecycle } from @sdk:play_lifecycle;
+import { Log } from @sdk:log;
+
+[StoragePrimitive(name = "fail")] fn __play_lifecycle_failure() {}
+
+fn __log_lifecycle_failure(diagnostic: LifecycleDiagnostic) {
+    let stage = "unknown";
+    if diagnostic.stage == LifecycleStage.Banks { stage = "banks"; }
+    else if diagnostic.stage == LifecycleStage.Validate { stage = "validate"; }
+    else if diagnostic.stage == LifecycleStage.Construct { stage = "construct"; }
+    else if diagnostic.stage == LifecycleStage.Link { stage = "link"; }
+    else if diagnostic.stage == LifecycleStage.Initialize { stage = "initialize"; }
+    else if diagnostic.stage == LifecycleStage.Prepare { stage = "prepare"; }
+    else if diagnostic.stage == LifecycleStage.Cleanup { stage = "cleanup"; }
+    else if diagnostic.stage == LifecycleStage.Update { stage = "update"; }
+    else if diagnostic.stage == LifecycleStage.Blit { stage = "blit"; }
+    let fields = new array<str>(7);
+    fields[0] = Log.text_field("scene", diagnostic.definition);
+    fields[1] = Log.int32_field("instance", diagnostic.instance);
+    fields[2] = Log.text_field("object", diagnostic.objectId);
+    fields[3] = Log.text_field("behaviour", diagnostic.behaviour);
+    fields[4] = Log.int32_field("code", diagnostic.code);
+    fields[5] = Log.text_field("stage", stage); fields[6] = Log.text_field("field", diagnostic.field);
+    let logged = Log.event(4, "scene.lifecycle.failed", "scene", "Lifecycle failed: {scene} #{instance} {stage} {object} {behaviour} {field} ({code})", 0, fields);
+}
 
 declare const PLAY_ALREADY_STARTED: int = -1;
 
@@ -32,8 +56,8 @@ implements ArenaAssembly for EmptyBinder using binder {
 """)]
 declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene>,
     started: int, running: array<LiveScene>, initialized: bool,
-    requestedStop: bool, stopping: bool, retryIndex: int,
-    advancing: bool, stopReported: bool, seal: PlaySessionSeal) {
+    requestedStop: bool, stopping: bool,
+    advancing: bool, stopReported: bool, terminatingFailure: bool, frameTick: long, seal: PlaySessionSeal) {
     ctor make(binder: SceneBinder) {
         this.binder = binder;
         this.initial = new array<LiveScene>(0);
@@ -42,9 +66,8 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         this.initialized = false;
         this.requestedStop = false;
         this.stopping = false;
-        this.retryIndex = -1;
         this.advancing = false;
-        this.stopReported = false; this.seal = new PlaySessionSeal();
+        this.stopReported = false; this.terminatingFailure = false; this.frameTick = 0 as long; this.seal = new PlaySessionSeal();
     }
     [Doc(markdown = """
         Adds a live scene to the session’s running set.
@@ -132,44 +155,15 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         return none;
     }
     [Doc(markdown = """
-        Requests another attempt to start a failed initial scene; returns whether the request was accepted.
-    """)]
-    fn retry_initial(definition: SceneDef) -> bool {
-        if this.started == 0 || this.retryIndex >= 0 || this.requestedStop { return false; }
-        let index = this.started - 1;
-        if let item = this.initial[index] {
-            if !item.matches(definition) { return false; }
-            let state = item.state();
-            if state == ScenePhase.LoadFailed || state == ScenePhase.PrepareFailed {
-                this.retryIndex = index;
-                return true;
-            }
-        }
-        return false;
-    }
-    [Doc(markdown = """
         Advances admission of the configured initial scenes.
     """)]
     fn admit_initial() {
-        if this.retryIndex >= 0 {
-            let index = this.retryIndex;
-            if let previous = this.initial[index] {
-                if previous.state() == ScenePhase.Unloaded {
-                    let definition = previous.scene_definition();
-                    let replacement = new LiveScene.make(definition, this.binder, index == 0 || definition.autoEnter != 0);
-                    this.initial[index] = replacement;
-                    this.include(replacement);
-                    this.retryIndex = -1;
-                } else { previous.unload(); }
-            }
-            return;
-        }
         if (this.started as long) < this.initial.length {
             let allowed = this.started == 0;
             if this.started > 0 {
                 if let previous = this.initial[this.started - 1] {
                     let phase = previous.state();
-                    allowed = phase == ScenePhase.Ready || phase == ScenePhase.Entering ||
+                    allowed = phase == ScenePhase.Ready ||
                     phase == ScenePhase.Active || phase == ScenePhase.Unloaded;
                 }
             }
@@ -182,6 +176,18 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         Requests the session to stop and clean up its scenes.
     """)]
     fn request_stop() { this.requestedStop = true; }
+    fn __accept_failure(item: LiveScene) -> bool {
+        if this.terminatingFailure { return false; }
+        let diagnostic = item.diagnostic();
+        if !diagnostic.hasSome() {
+            diagnostic = item.cleanup_diagnostic();
+            if let cleanupFailure = diagnostic { __log_lifecycle_failure(cleanupFailure); }
+        }
+        if let failure = diagnostic {
+            this.terminatingFailure = true; this.requestedStop = true; this.stopping = true; return true;
+        }
+        return false;
+    }
     [Doc(markdown = """
         Returns whether shutdown is in progress and no running scenes remain.
     """)]
@@ -194,7 +200,7 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         let failure: optional LifecycleDiagnostic = none;
         for i: long from (0 as long) until this.running.length {
             if let item = this.running[i] {
-                if item.state() != ScenePhase.CleanupFailed { return none; }
+                if item.state() != ScenePhase.Failed { return none; }
                 if !failure.hasSome() { failure = item.cleanup_diagnostic(); }
             }
         }
@@ -218,18 +224,24 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
     fn frame() {
         if this.advancing { return; }
         this.advancing = true;
+        this.frameTick += 1 as long;
         this.stopping = this.requestedStop;
         if !this.stopping { this.admit_initial(); }
         let frame = this.running;
         // Seal every admitted instance before running a transition that may call game code.
         for i: long from (0 as long) until frame.length {
             if let item = frame[i] {
-                if this.stopping { item.arena.__sync_cameras(false); item.unload(); }
+                item.__set_cleanup_tick(this.seal, this.frameTick);
+                if this.stopping { item.arena.__sync_cameras(false); item.__force_unload(this.seal); }
                 item.__snapshot_commands(this.seal);
             }
         }
+        let haltBoundary = false;
         for i: long from (0 as long) until frame.length {
-            if let item = frame[i] { item.boundary(); }
+            if let item = frame[i] { if !haltBoundary {
+                item.boundary();
+                if this.__accept_failure(item) { haltBoundary = true; }
+            } }
         }
         // Ready admission is based on the last fully published boundary.
         for i: long from (0 as long) until frame.length {
@@ -237,24 +249,38 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         }
         if !this.stopping {
             for i: long from (0 as long) until frame.length {
-                if let item = frame[i] { if item.active_for_paint() { item.arena.__advance_dynamic(); } }
+                if let item = frame[i] { if !this.stopping && item.active_for_paint() {
+                    item.arena.__advance_dynamic();
+                    if let failure = item.arena.failure { item.fail(failure.stage, failure.code, failure.objectId, failure.behaviour, failure.field); }
+                    let failed = this.__accept_failure(item);
+                } }
             }
             for i: long from (0 as long) until frame.length {
-                if let item = frame[i] { item.arena.__sync_cameras(item.active_for_paint()); }
+                if let item = frame[i] { if !this.stopping { item.__sync_activation_hooks(item.active_for_paint()); } }
             }
             for i: long from (0 as long) until frame.length {
-                if let item = frame[i] { item.update(); }
+                if let item = frame[i] { if !this.stopping { item.arena.__sync_cameras(item.active_for_paint()); } }
             }
             for i: long from (0 as long) until frame.length {
-                if let item = frame[i] { item.arena.__sync_cameras(item.active_for_paint()); }
+                if let item = frame[i] { if !this.stopping { item.update(); let failed = this.__accept_failure(item); } }
             }
-            apply_camera();
             for i: long from (0 as long) until frame.length {
-                if let item = frame[i] { item.blit(); }
+                if let item = frame[i] { if !this.stopping { item.arena.__sync_cameras(item.active_for_paint()); } }
+            }
+            if !this.stopping { apply_camera(); }
+            for i: long from (0 as long) until frame.length {
+                if let item = frame[i] { if !this.stopping { item.blit(); let failed = this.__accept_failure(item); } }
             }
         }
         this.prune();
         this.advancing = false;
+        if this.terminatingFailure {
+            let finished = true;
+            for i: long from (0 as long) until this.running.length { if let item = this.running[i] {
+                if item.state() != ScenePhase.Failed && item.state() != ScenePhase.Unloaded { finished = false; }
+            } }
+            if finished { __play_lifecycle_failure(); }
+        }
     }
 }
 
@@ -291,10 +317,6 @@ declare struct SceneOperations() {
         Returns a recorded cleanup failure from initial scene startup, if any.
     """)]
     fn bootstrap_cleanup_diagnostic() -> optional LifecycleDiagnostic { return session.bootstrap_cleanup_diagnostic(); }
-    [Doc(markdown = """
-        Requests another attempt to start a failed initial scene; returns whether the request was accepted.
-    """)]
-    fn retry_initial(definition: SceneDef) -> bool { return session.retry_initial(definition); }
 }
 declare global scenes: SceneOperations = new SceneOperations();
 

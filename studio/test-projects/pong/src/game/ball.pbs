@@ -47,7 +47,7 @@ declare struct BallActor with Behaviour(
 }
 
 implements Blitable for BallActor using ball {
-    fn blit() {
+    fn on_blit() {
         if ball.visible {
             let x = ball.x / SCALE;
             let y = ball.y / SCALE;

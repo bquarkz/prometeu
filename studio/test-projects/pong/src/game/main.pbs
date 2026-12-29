@@ -168,7 +168,7 @@ declare struct MatchDirector with Behaviour pub mut (
 }
 
 implements Updatable for MatchDirector using director {
-    fn update() {
+    fn on_update() {
         let confirm = Pad.pressed(Button.A);
         let start = Pad.pressed(Button.Start);
         let back = Pad.pressed(Button.B);
@@ -177,7 +177,7 @@ implements Updatable for MatchDirector using director {
 }
 
 implements Blitable for MatchDirector using director {
-    fn blit() {
+    fn on_blit() {
         if director.spark_ticks > 0 && director.phase != MENU && director.phase != FINISHED {
             let age = SPARK_TICKS - director.spark_ticks;
             for i: int from 0 until 10 {

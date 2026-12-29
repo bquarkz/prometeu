@@ -2361,7 +2361,7 @@ class PbsFrontendPhaseServiceTest {
                         ctor attach(owner: GameObject, settings: CameraProbeDef) { this.owner = owner; this.camera = none; this.ticks = 0; }
                     }
                     implements Updatable for CameraProbe using probe {
-                        fn update() {
+                        fn on_update() {
                             probe.owner.transform.position_write(new Vec2(32.5, -15.5));
                             probe.ticks += 1;
                             if let camera = probe.camera {
@@ -2378,7 +2378,7 @@ class PbsFrontendPhaseServiceTest {
                         ctor attach(owner: GameObject, settings: BackupProbeDef) { this.owner = owner; this.ticks = 0; }
                     }
                     implements Updatable for BackupProbe using probe {
-                        fn update() { probe.ticks += 1; if probe.ticks == 100 { probe.owner.set_active(false); } }
+                        fn on_update() { probe.ticks += 1; if probe.ticks == 100 { probe.owner.set_active(false); } }
                     }
                     """
                             + (mode == 2
@@ -2467,6 +2467,8 @@ class PbsFrontendPhaseServiceTest {
                                                     1,
                                                     "banks",
                                                     List.of(),
+                                                    "tilemaps",
+                                                    List.of(),
                                                     "ui",
                                                     List.of())),
                                     new Addressable(
@@ -2521,6 +2523,8 @@ class PbsFrontendPhaseServiceTest {
                                                     "autoEnter",
                                                     1,
                                                     "banks",
+                                                    List.of(),
+                                                    "tilemaps",
                                                     List.of(),
                                                     "ui",
                                                     List.of())),

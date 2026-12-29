@@ -60,13 +60,13 @@ fn prepare_robot_safely(actor: RobotActor) -> result<AnimationError> {
     return ok(());
 }
 implements Preparable for RobotActor using actor {
-    fn prepare() -> int {
+    fn on_prepare() -> int {
         prepare_robot_safely(actor);
         return if actor.prepared { 0 } else { 2 };
     }
 }
 implements Cleanable for RobotActor using actor {
-    fn cleanup(reached: int) -> int {
+    fn on_cleanup(reached: int) -> int {
         let status = 0;
         if let robot = actor.value { status = robot.tool.renderer.release(); }
         actor.value = none; actor.prepared = false; actor.active = true; actor.pressed = false;
@@ -74,7 +74,7 @@ implements Cleanable for RobotActor using actor {
     }
 }
 implements Updatable for RobotActor using actor {
-    fn update() {
+    fn on_update() {
         actor.pressed = false;
         if actor.active { if let robot = actor.value { actor.pressed = robot.move(actor.player); } }
     }
@@ -105,16 +105,16 @@ fn prepare_drone_safely(actor: DroneActor) -> result<AnimationError> {
     return ok(());
 }
 implements Preparable for DroneActor using actor {
-    fn prepare() -> int {
+    fn on_prepare() -> int {
         prepare_drone_safely(actor);
         return if actor.prepared { 0 } else { 2 };
     }
 }
 implements Cleanable for DroneActor using actor {
-    fn cleanup(reached: int) -> int { actor.value = none; return 0; }
+    fn on_cleanup(reached: int) -> int { actor.value = none; return 0; }
 }
 implements Updatable for DroneActor using actor {
-    fn update() { if actor.active { if let drone = actor.value { drone.move(drone.controller); } } }
+    fn on_update() { if actor.active { if let drone = actor.value { drone.move(drone.controller); } } }
 }
 declare struct BeaconActor with Behaviour(pub owner: GameObject, pub mut value: optional Beacon, pub mut renderer: optional SpriteRenderer) {
     ctor attach(owner: GameObject, settings: BeaconActorDef) { this.owner = owner; this.value = none; this.renderer = none; }
@@ -128,13 +128,13 @@ declare struct BeaconActor with Behaviour(pub owner: GameObject, pub mut value: 
     }
 }
 implements Preparable for BeaconActor using actor {
-    fn prepare() -> int {
+    fn on_prepare() -> int {
         actor.value = some(new Beacon(actor.owner, position_x(actor.owner), position_y(actor.owner), false));
         return 0;
     }
 }
 implements Cleanable for BeaconActor using actor {
-    fn cleanup(reached: int) -> int { actor.value = none; return 0; }
+    fn on_cleanup(reached: int) -> int { actor.value = none; return 0; }
 }
 declare struct ExitActor with Behaviour(pub owner: GameObject, pub mut renderer: optional SpriteRenderer) {
     ctor attach(owner: GameObject, settings: ExitActorDef) { this.owner = owner; this.renderer = none; }

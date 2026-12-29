@@ -2,7 +2,8 @@ import { Scene, SceneRef } from @sdk:scene;
 import { LiveScene, ScenePhase } from @core:scene;
 import { Composer } from @sdk:composer;
 import { mathf } from @sdk:mathf;
-import { Updatable, Blitable, LifecycleStage, LifecycleDiagnostic, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+import { Updatable, Blitable, LifecycleStage, LifecycleDiagnostic, Initializable, Preparable, Enableable, Disableable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+import { Log } from @sdk:log;
 import { Vec2 } from @core:math;
 
 declare const LOADING_INACTIVE: int = 0;
@@ -60,22 +61,24 @@ declare contract DynamicFactory {
 declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: optional GameObject,
     factory: optional DynamicFactory, phase: int, stage: int, requestedDestroy: bool, sealedDestroy: bool, sealed: bool, failed: bool,
     owner: optional GameObject, group: optional ObjectBehaviours, issue: optional BindingIssue,
-    updateHandle: long, ordinal: int, seal: ArenaStructureSeal, nativeRelease: optional SceneRef) {
+    updateHandle: long, ordinal: int, seal: ArenaStructureSeal, nativeRelease: optional SceneRef, pendingCleanupBehaviour: str) {
     ctor make(arena: Arena, definition: GameObjectDef, parent: optional GameObject, factory: DynamicFactory, ordinal: int, seal: ArenaStructureSeal) {
         this.arena = arena; this.definition = definition; this.parent = parent; this.factory = some(factory);
         this.phase = DYNAMIC_PENDING; this.stage = 0; this.requestedDestroy = false; this.sealedDestroy = false; this.sealed = false; this.failed = false;
         this.owner = none; this.group = none; this.issue = none; this.updateHandle = -1 as long; this.ordinal = ordinal;
-        this.seal = seal; this.nativeRelease = none;
+        this.seal = seal; this.nativeRelease = none; this.pendingCleanupBehaviour = "";
     }
     fn __native_release(seal: ArenaStructureSeal) -> optional SceneRef { return this.nativeRelease; }
     fn __set_native_release(seal: ArenaStructureSeal, reference: optional SceneRef) { this.nativeRelease = reference; }
     fn state() -> int { return this.phase; }
     fn object() -> optional GameObject { if this.phase == DYNAMIC_ACTIVE { return this.owner; } return none; }
     fn failure() -> optional BindingIssue { return this.issue; }
+    fn __definition_id(seal: ArenaStructureSeal) -> str { return this.definition.id; }
     fn __belongs(seal: ArenaStructureSeal, arena: Arena) -> bool { return this.arena == arena; }
     fn __parent(seal: ArenaStructureSeal) -> optional GameObject { return this.parent; }
     fn __owner(seal: ArenaStructureSeal) -> optional GameObject { return this.owner; }
     fn __group(seal: ArenaStructureSeal) -> optional ObjectBehaviours { return this.group; }
+    fn __pending_cleanup_behaviour(seal: ArenaStructureSeal) -> str { return this.pendingCleanupBehaviour; }
     fn __seal(seal: ArenaStructureSeal) { this.sealed = true; this.sealedDestroy = this.requestedDestroy; }
     fn __request_destroy(seal: ArenaStructureSeal) { this.requestedDestroy = true; }
     fn __stop_now(seal: ArenaStructureSeal) { this.requestedDestroy = true; this.sealedDestroy = true; this.sealed = true; }
@@ -86,9 +89,10 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
         if this.sealedDestroy {
             if this.phase != DYNAMIC_DESTROYING {
                 this.phase = DYNAMIC_DESTROYING;
+                if let owner = this.owner { owner.retire(); }
+                if let group = this.group { this.arena.__disable_dynamic_group(group); }
                 this.arena.__refresh_dynamic_paint(seal);
                 if this.updateHandle >= (0 as long) { let _removed = this.arena.unregister_update_group(this.updateHandle); this.updateHandle = -1 as long; }
-                if let owner = this.owner { owner.retire(); }
             }
             if let group = this.group {
                 let cleanupStage = REACHED_PREPARATION;
@@ -97,7 +101,8 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
                     while i > (0 as long) { i -= 1 as long; if let slot = group.slot_at(i) {
                         if slot.reached_stage() == cleanupStage {
                             let status = slot.cleanup();
-                            if status == STAGE_PENDING { return STAGE_PENDING; }
+                            if status == STAGE_PENDING { this.pendingCleanupBehaviour = slot.name; return STAGE_PENDING; }
+                            if status != STAGE_COMPLETE { let objectId = ""; if let owner = this.owner { objectId = owner.definition.id; } this.arena.__log_cleanup_failure(objectId, slot.name, status); }
                             if status != STAGE_COMPLETE && !this.issue.hasSome() { this.issue = some(new BindingIssue(status, slot.name, "cleanup")); this.failed = true; }
                         }
                     } }
@@ -169,13 +174,14 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
 """)]
 [SdkNativeLiveBehaviour] declare struct LiveBehaviour(pub name: str, pub instance: BehaviourRef, pub updater: optional Updatable,
     pub painter: optional Blitable, initializer: optional Initializable,
-    preparer: optional Preparable, cleaner: optional Cleanable,
+    preparer: optional Preparable, cleaner: optional Cleanable, enableHook: optional Enableable, disableHook: optional Disableable, effective: bool,
     enabled: bool, requestedEnabled: bool, reached: int, trackPaint: bool, pub paintCalls: int, camera: optional Camera2D,
     initialized: bool, prepared: bool, cleaned: bool, nativePainter: optional SpriteRenderer, activationArena: optional Arena, activationSeal: optional ArenaStructureSeal, activationQueued: bool) {
     ctor make(name: str, instance: BehaviourRef, updater: optional Updatable, painter: optional Blitable,
         initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) {
         this.name = name; this.instance = instance; this.updater = updater; this.painter = painter; this.nativePainter = none; this.camera = none;
         this.initializer = initializer; this.preparer = preparer; this.cleaner = cleaner;
+        this.enableHook = none; this.disableHook = none; this.effective = false;
         this.enabled = true; this.requestedEnabled = true; this.reached = REACHED_CONSTRUCTION;
         this.trackPaint = false; this.paintCalls = 0;
         this.initialized = false; this.prepared = false; this.cleaned = false; this.activationArena = none; this.activationSeal = none; this.activationQueued = false;
@@ -199,6 +205,24 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
     fn __is_camera() -> bool { return this.camera.hasSome(); }
     fn __sync_camera(active: bool, sceneName: str, sceneInstance: int) { if let camera = this.camera { camera.__sync_camera(active && this.enabled, sceneName, sceneInstance); } }
     fn is_enabled() -> bool { return this.enabled; }
+    [Doc(markdown = """Returns whether this behaviour is effectively active in its Scene.""")]
+    fn is_effectively_active() -> bool { return this.effective; }
+    fn set_activation_hooks(enableHook: optional Enableable, disableHook: optional Disableable) { this.enableHook = enableHook; this.disableHook = disableHook; }
+    fn __sync_effective(active: bool, scene: str, object: str, instance: int) {
+        if active == this.effective { return; }
+        this.effective = active;
+        let status = 0;
+        if active { if let hook = this.enableHook { status = hook.on_enable(); } }
+        else { if let hook = this.disableHook { status = hook.on_disable(); } }
+        if status != 0 {
+            let fields = new array<str>(6);
+            fields[0] = Log.text_field("scene", scene); fields[1] = Log.int32_field("instance", instance);
+            fields[2] = Log.text_field("object", object); fields[3] = Log.text_field("behaviour", this.name);
+            fields[4] = Log.text_field("hook", if active { "on_enable" } else { "on_disable" }); fields[5] = Log.int32_field("status", status);
+            let logged = Log.event(4, "scene.activation.failed", "scene", "Hook failed: {scene} #{instance} {object} {behaviour} {hook} ({status})", 0, fields);
+            __native_scene_failure();
+        }
+    }
     [Doc(markdown = """
         Publishes the requested enabled state.
     """)]
@@ -221,7 +245,7 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
         let status = STAGE_COMPLETE;
         if let hook = this.initializer {
             this.reached = REACHED_INITIALIZATION;
-            status = hook.initialize();
+            status = hook.on_initialize();
         }
         this.initialized = status == STAGE_COMPLETE;
         return status;
@@ -234,7 +258,7 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
         let status = STAGE_COMPLETE;
         if let hook = this.preparer {
             this.reached = REACHED_PREPARATION;
-            status = hook.prepare();
+            status = hook.on_prepare();
         }
         this.prepared = status == STAGE_COMPLETE;
         return status;
@@ -246,7 +270,7 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
         if this.cleaned { return STAGE_COMPLETE; }
         this.__sync_camera(false, "", 0);
         let status = STAGE_COMPLETE;
-        if let hook = this.cleaner { status = hook.cleanup(this.reached); }
+        if let hook = this.cleaner { status = hook.on_cleanup(this.reached); }
         this.cleaned = status != STAGE_PENDING;
         if this.cleaned { this.disable_paint_tracking(); }
         return status;
@@ -254,13 +278,13 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
 }
 
 declare struct PreparedUpdate(slot: LiveBehaviour, updater: Updatable) {
-    fn run() { if this.slot.is_enabled() { this.updater.update(); } }
+    fn run() { if this.slot.is_enabled() { this.updater.on_update(); } }
 }
 declare struct PreparedPaintHook(slot: LiveBehaviour, painter: Blitable) {
     fn run(tracking: bool) {
         if this.slot.is_enabled() {
             if tracking && paintTracking != 0 { this.slot.note_paint(); }
-            this.painter.blit();
+            this.painter.on_blit();
         }
     }
 }
@@ -304,6 +328,19 @@ declare struct ObjectBehaviours(pub owner: GameObject, slots: array<LiveBehaviou
             if slot.__is_camera() { slot.__sync_camera(active && this.owner.effective_active(), sceneName, sceneInstance); }
         } }
     }
+    fn __sync_effective(active: bool, scene: str, instance: int, disable: bool) {
+        let ownerActive = active && this.owner.effective_active();
+        if disable {
+            let i = this.slots.length;
+            while i > (0 as long) { i -= 1 as long; if let slot = this.slots[i] {
+                if !(ownerActive && slot.is_enabled()) { slot.__sync_effective(false, scene, this.owner.definition.id, instance); }
+            } }
+        } else {
+            for i: long from (0 as long) until this.slots.length { if let slot = this.slots[i] {
+                if ownerActive && slot.is_enabled() { slot.__sync_effective(true, scene, this.owner.definition.id, instance); }
+            } }
+        }
+    }
     fn slot_at(index: long) -> optional LiveBehaviour {
         if index < (0 as long) || index >= this.slots.length { return none; }
         return this.slots[index];
@@ -343,7 +380,7 @@ declare struct ObjectBehaviours(pub owner: GameObject, slots: array<LiveBehaviou
         for i: long from (0 as long) until this.slots.length {
             if let slot = this.slots[i] {
                 if slot.is_enabled() {
-                    if let updater = slot.updater { updater.update(); }
+                    if let updater = slot.updater { updater.on_update(); }
                 }
             }
         }
@@ -356,7 +393,7 @@ declare struct ObjectBehaviours(pub owner: GameObject, slots: array<LiveBehaviou
         for i: long from (0 as long) until this.slots.length {
             if let slot = this.slots[i] {
                 if slot.is_enabled() {
-                    if let painter = slot.painter { painter.blit(); }
+                    if let painter = slot.painter { painter.on_blit(); }
                 }
             }
         }
@@ -368,7 +405,7 @@ declare struct ObjectBehaviours(pub owner: GameObject, slots: array<LiveBehaviou
                 if slot.is_enabled() {
                     if let painter = slot.painter {
                         if paintTracking != 0 { slot.note_paint(); }
-                        painter.blit();
+                        painter.on_blit();
                     }
                 }
             }
@@ -406,7 +443,7 @@ declare contract ArenaAssembly {
 
     Assembly, lifecycle hooks, activation, and cleanup update the arena state. Inspect `failure` and `cleanupFailure` for diagnostics.
 """)]
-[SdkNativeArena] declare struct Arena(definitionName: str, records: rom_array<GameObjectDef>, slots: rom_map<str, int>, identity: int, pub failure: optional LifecycleDiagnostic, pub cleanupFailure: optional LifecycleDiagnostic, world: optional ArenaObjects, scene: optional LiveScene,
+[SdkNativeArena] declare struct Arena(definitionName: str, records: rom_array<GameObjectDef>, slots: rom_map<str, int>, identity: int, pub failure: optional LifecycleDiagnostic, pub cleanupFailure: optional LifecycleDiagnostic, pendingCleanupObject: str, pendingCleanupBehaviour: str, world: optional ArenaObjects, scene: optional LiveScene,
     attached: array<ObjectBehaviours>, pub mut assemblyState: optional ArenaAssembly, nativeArena: optional SceneRef, nativeOwners: array<GameObject>, nativeBusy: bool, nativeStaged: optional ArenaAssembly, nativeLoadingPhase: int, nativeLoadingIndex: long, nativeGroups: array<ObjectBehaviours>,
     prepared: array<PreparedGroup>, preparedCount: long, registeredUpdates: array<UpdateRegistration>, nextUpdateHandle: long, updateRegistrationAllowed: bool, seal: ArenaStructureSeal,
     activationPending: array<LiveBehaviour>, activationPendingCount: long, dynamicTickets: array<DynamicTicket>, nextDynamicOrdinal: int, staticPaint: array<PreparedPaintGroup>, dynamicPaint: array<PreparedPaintGroup>) {
@@ -415,6 +452,7 @@ declare contract ArenaAssembly {
         this.identity = identity;
         this.failure = none;
         this.cleanupFailure = none;
+        this.pendingCleanupObject = ""; this.pendingCleanupBehaviour = "";
         this.world = none;
         this.scene = none;
         this.attached = new array<ObjectBehaviours>(0);
@@ -494,9 +532,20 @@ declare contract ArenaAssembly {
 
     fn __advance_dynamic() {
         let frame = this.dynamicTickets; let count = frame.length;
-        for i: long from (0 as long) until count { if let ticket = frame[i] { let _status = ticket.__step(this.seal); } }
+        for i: long from (0 as long) until count { if let ticket = frame[i] {
+            let status = ticket.__step(this.seal);
+            if let issue = ticket.failure() {
+                let stage = LifecycleStage.Construct;
+                if issue.field == "initialize" { stage = LifecycleStage.Initialize; }
+                else if issue.field == "prepare" { stage = LifecycleStage.Prepare; }
+                else if issue.field == "cleanup" { stage = LifecycleStage.Cleanup; }
+                this.fail(stage, issue.code, ticket.__definition_id(this.seal), issue.behaviour, issue.field);
+                return;
+            }
+        } }
         this.__prune_dynamic();
     }
+    fn __disable_dynamic_group(group: ObjectBehaviours) { group.__sync_effective(false, this.definitionName, this.identity, true); }
     fn __prune_dynamic() {
         let old = this.dynamicTickets; let count = 0 as long;
         for i: long from (0 as long) until old.length { if let ticket = old[i] {
@@ -512,7 +561,11 @@ declare contract ArenaAssembly {
     fn __cleanup_dynamic() -> int {
         let frame = this.dynamicTickets; let i = frame.length;
         while i > (0 as long) { i -= 1 as long; if let ticket = frame[i] {
-            ticket.__stop_now(this.seal); if ticket.__step(this.seal) == STAGE_PENDING { return STAGE_PENDING; }
+            let objectId = ""; if let owner = ticket.__owner(this.seal) { objectId = owner.definition.id; }
+            ticket.__stop_now(this.seal); if ticket.__step(this.seal) == STAGE_PENDING { this.pendingCleanupObject = objectId; this.pendingCleanupBehaviour = ticket.__pending_cleanup_behaviour(this.seal); return STAGE_PENDING; }
+            if ticket.state() == DYNAMIC_FAILED && !this.cleanupFailure.hasSome() {
+                if let issue = ticket.failure() { this.cleanupFailure = some(new LifecycleDiagnostic(this.definitionName, this.identity, LifecycleStage.Cleanup, issue.code, objectId, issue.behaviour, issue.field)); }
+            }
         } }
         this.__prune_dynamic(); return STAGE_COMPLETE;
     }
@@ -711,11 +764,23 @@ declare contract ArenaAssembly {
             if let group = ticket.__group(this.seal) { group.__sync_cameras(active && ticket.state() == DYNAMIC_ACTIVE, this.definitionName, this.identity); }
         } }
     }
+    fn __sync_activation_hooks(active: bool) {
+        let i = this.dynamicTickets.length;
+        while i > (0 as long) { i -= 1 as long; if let ticket = this.dynamicTickets[i] {
+            if let group = ticket.__group(this.seal) { group.__sync_effective(active && ticket.state() == DYNAMIC_ACTIVE, this.definitionName, this.identity, true); }
+        } }
+        i = this.attached.length;
+        while i > (0 as long) { i -= 1 as long; if let group = this.attached[i] { group.__sync_effective(active, this.definitionName, this.identity, true); } }
+        for j: long from (0 as long) until this.attached.length { if let group = this.attached[j] { group.__sync_effective(active, this.definitionName, this.identity, false); } }
+        for j: long from (0 as long) until this.dynamicTickets.length { if let ticket = this.dynamicTickets[j] {
+            if let group = ticket.__group(this.seal) { group.__sync_effective(active && ticket.state() == DYNAMIC_ACTIVE, this.definitionName, this.identity, false); }
+        } }
+    }
     [Doc(markdown = """
         Runs drawing hooks for the arena’s eligible behaviours.
     """)]
     fn blit() {
-        if let arena = this.nativeArena { let _status = NativeResidentPaint.paint(arena); }
+        if let arena = this.nativeArena { let status = NativeResidentPaint.paint(arena); if status != 0 { this.fail(LifecycleStage.Blit, status, "", "", "native paint"); return; } }
         let index = 0 as long; let position = 0 as long; let groups = this.staticPaint;
         while index < this.attached.length {
             if groups != this.staticPaint { groups = this.staticPaint; position = this.__paint_position(groups, index); }
@@ -1079,6 +1144,14 @@ fn cleanup() -> int {
     return status;
 }
 [SdkPrivate] fn __cleanup_release() { this.nativeLoadingPhase = LOADING_INACTIVE; this.nativeBusy = false; }
+fn __pending_cleanup_object() -> str { return this.pendingCleanupObject; }
+fn __pending_cleanup_behaviour() -> str { return this.pendingCleanupBehaviour; }
+fn __log_cleanup_failure(object: str, behaviour: str, code: int) {
+    let fields = new array<str>(5); fields[0] = Log.text_field("scene", this.definitionName);
+    fields[1] = Log.int32_field("instance", this.identity); fields[2] = Log.text_field("object", object);
+    fields[3] = Log.text_field("behaviour", behaviour); fields[4] = Log.int32_field("code", code);
+    let logged = Log.event(4, "scene.cleanup.failed", "scene", "Cleanup failed: {scene} #{instance} {object} {behaviour} ({code})", 0, fields);
+}
 [SdkPrivate] fn __prepare_managed_cleanup() { if !this.nativeArena.hasSome() && !this.nativeStaged.hasSome() && this.nativeLoadingPhase == LOADING_INACTIVE { this.nativeLoadingPhase = LOADING_CANCELLED; } }
 [SdkPrivate] fn __is_busy() -> bool { return this.nativeBusy; }
 [SdkPrivate] fn __loading_attempt_reserved() -> bool { return this.nativeLoadingPhase == LOADING_RESERVED; }
@@ -1110,7 +1183,8 @@ fn cleanup() -> int {
                         if let slot = group.slot_at(j) {
                             if slot.reached_stage() == reached {
                                 let status = slot.cleanup();
-                                if status == STAGE_PENDING { return STAGE_PENDING; }
+                                if status == STAGE_PENDING { this.pendingCleanupObject = group.owner.definition.id; this.pendingCleanupBehaviour = slot.name; return STAGE_PENDING; }
+                                if status != STAGE_COMPLETE { this.__log_cleanup_failure(group.owner.definition.id, slot.name, status); }
                                 if status != STAGE_COMPLETE && !this.cleanupFailure.hasSome() {
                                     this.cleanupFailure = some(new LifecycleDiagnostic(this.definitionName,
                                             this.identity, LifecycleStage.Cleanup, status,

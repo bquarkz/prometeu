@@ -229,6 +229,21 @@ public final class PbsArenaRomAuthoring {
                                     + type);
         }
         var authored = composition.banks().stream().map(bank -> bankLoad(arenaName, bank)).toList();
+        for (var binding : composition.tilemaps()) {
+            long matches =
+                    authored.stream()
+                            .filter(bank ->
+                                    bank.slot() == binding.slot()
+                                            && "scene_bank".equalsIgnoreCase(bank.family()))
+                            .count();
+            if (matches != 1)
+                throw new IllegalArgumentException(
+                        arenaName
+                                + ": tilemap binding layer "
+                                + binding.layer()
+                                + " requires one tilemap bank at slot "
+                                + binding.slot());
+        }
         var needs = new LinkedHashMap<Integer, FESurfaceContext.AssetTarget>();
         for (var bank : surface.bankDependencies().dependencies(arenaName, authored))
             needs.put(bank.assetId(), bank);
@@ -356,6 +371,21 @@ public final class PbsArenaRomAuthoring {
                 plan.loads().stream()
                         .map(bank -> bankRecord(bank.assetId(), bank.slot(), bank.family()))
                         .toList();
+        var tilemaps =
+                composition.tilemaps().stream()
+                        .map(binding ->
+                                record(
+                                        "SceneTilemapDef",
+                                        Map.of(
+                                                "slot",
+                                                binding.slot(),
+                                                "layer",
+                                                binding.layer(),
+                                                "x",
+                                                binding.x(),
+                                                "y",
+                                                binding.y())))
+                        .toList();
         var ui = new ArrayList<FESurfaceContext.AssetTarget>();
         for (var component : content.ui()) {
             var attachments =
@@ -393,6 +423,8 @@ public final class PbsArenaRomAuthoring {
                                 composition.autoEnter() ? 1 : 0,
                                 "banks",
                                 banks,
+                                "tilemaps",
+                                tilemaps,
                                 "ui",
                                 ui),
                         Map.of(),

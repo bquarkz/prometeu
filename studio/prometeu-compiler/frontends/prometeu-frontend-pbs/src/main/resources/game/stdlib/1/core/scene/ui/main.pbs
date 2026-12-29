@@ -1,5 +1,8 @@
 import { Composer } from @sdk:composer;
-import { Updatable, Blitable, Initializable, Preparable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+import { Updatable, Blitable, Initializable, Preparable, Enableable, Disableable, Cleanable, STAGE_COMPLETE, STAGE_PENDING, REACHED_CONSTRUCTION, REACHED_INITIALIZATION, REACHED_PREPARATION } from @core:scene;
+import { Log } from @sdk:log;
+
+[StoragePrimitive(name = "fail")] fn __ui_activation_failure() {}
 
 declare mixin BehaviourUI;
 declare contract BehaviourUIRef {}
@@ -16,32 +19,49 @@ declare struct UIFrameStatus(pub mut value: int);
 
 declare struct BehaviourUISlot(pub instance: BehaviourUIRef, pub updater: optional Updatable,
     pub painter: optional Blitable, initializer: optional Initializable, preparer: optional Preparable,
-    cleaner: optional Cleanable, name: str, attachmentId: str, reached: int, initialized: bool, prepared: bool, cleaned: bool) {
+    cleaner: optional Cleanable, enableHook: optional Enableable, disableHook: optional Disableable, effective: bool, name: str, attachmentId: str, reached: int, initialized: bool, prepared: bool, cleaned: bool) {
     ctor make(instance: BehaviourUIRef, updater: optional Updatable, painter: optional Blitable,
         initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) {
         this.instance = instance; this.updater = updater; this.painter = painter;
         this.initializer = initializer; this.preparer = preparer; this.cleaner = cleaner; this.name = ""; this.attachmentId = "";
+        this.enableHook = none; this.disableHook = none; this.effective = false;
         this.reached = REACHED_CONSTRUCTION; this.initialized = false; this.prepared = false; this.cleaned = false;
     }
     fn initialize() -> int {
         if this.initialized { return 0; }
         let status = 0;
-        if let hook = this.initializer { this.reached = REACHED_INITIALIZATION; status = hook.initialize(); }
+        if let hook = this.initializer { this.reached = REACHED_INITIALIZATION; status = hook.on_initialize(); }
         this.initialized = status == STAGE_COMPLETE; return status;
     }
     fn prepare() -> int {
         if this.prepared { return 0; }
         let status = 0;
-        if let hook = this.preparer { this.reached = REACHED_PREPARATION; status = hook.prepare(); }
+        if let hook = this.preparer { this.reached = REACHED_PREPARATION; status = hook.on_prepare(); }
         this.prepared = status == STAGE_COMPLETE; return status;
     }
     fn cleanup() -> int {
         if this.cleaned { return 0; }
         let status = 0;
-        if let hook = this.cleaner { status = hook.cleanup(this.reached); }
+        if let hook = this.cleaner { status = hook.on_cleanup(this.reached); }
         this.cleaned = status != STAGE_PENDING; return status;
     }
     fn reached_stage() -> int { return this.reached; }
+    fn set_activation_hooks(enableHook: optional Enableable, disableHook: optional Disableable) { this.enableHook = enableHook; this.disableHook = disableHook; }
+    fn __sync_effective(active: bool, scene: str, object: str, instance: int) {
+        if active == this.effective { return; }
+        this.effective = active;
+        let status = 0;
+        if active { if let hook = this.enableHook { status = hook.on_enable(); } }
+        else { if let hook = this.disableHook { status = hook.on_disable(); } }
+        if status != 0 {
+            let fields = new array<str>(6);
+            fields[0] = Log.text_field("scene", scene); fields[1] = Log.int32_field("instance", instance);
+            fields[2] = Log.text_field("object", object); fields[3] = Log.text_field("behaviour", this.name);
+            fields[4] = Log.text_field("hook", if active { "on_enable" } else { "on_disable" }); fields[5] = Log.int32_field("status", status);
+            let logged = Log.event(4, "scene.activation.failed", "scene", "Hook failed: {scene} #{instance} {object} {behaviour} {hook} ({status})", 0, fields);
+            __ui_activation_failure();
+        }
+    }
     fn set_identity(name: str, id: str) { if this.name == "" { this.name = name; this.attachmentId = id; } }
     fn behaviour_name() -> str { return this.name; }
     fn attachment_id() -> str { return this.attachmentId; }
@@ -79,23 +99,23 @@ declare struct GlyphUI with BehaviourUI(owner: GameObjectUI, bank: int, glyphId:
 }
 
 implements Updatable for GlyphUI using glyph {
-    fn update() { glyph.update(); }
+    fn on_update() { glyph.update(); }
 }
 implements Blitable for GlyphUI using glyph {
-    fn blit() { glyph.blit_status(); }
+    fn on_blit() { glyph.blit_status(); }
 }
 implements Cleanable for GlyphUI using glyph {
-    fn cleanup(reached: int) -> int { glyph.cleanup(); return 0; }
+    fn on_cleanup(reached: int) -> int { glyph.cleanup(); return 0; }
 }
 
 declare struct GameObjectUI(id: str, name: str, parent: optional GameObjectUI, x: int, y: int,
     w: int, h: int, anchor: int, pivot: int, status: UIFrameStatus,
-    glyphs: array<GlyphUI>, slots: array<BehaviourUISlot>, active: bool, retired: bool) {
+    glyphs: array<GlyphUI>, slots: array<BehaviourUISlot>, active: bool, requestedActive: bool, retired: bool) {
     ctor make(def: GameObjectUIDef, parent: optional GameObjectUI, status: UIFrameStatus) {
         this.id = def.id; this.name = def.name; this.parent = parent; this.x = def.x; this.y = def.y;
         this.w = def.width; this.h = def.height; this.anchor = def.anchor; this.pivot = def.pivot;
         this.status = status; this.glyphs = new array<GlyphUI>(def.behaviours.length);
-        this.slots = new array<BehaviourUISlot>(def.behaviours.length); this.active = true; this.retired = false;
+        this.slots = new array<BehaviourUISlot>(def.behaviours.length); this.active = true; this.requestedActive = true; this.retired = false;
     }
     fn identifier() -> str { return this.id; }
     fn alive() -> bool { return !this.retired; }
@@ -129,7 +149,8 @@ declare struct GameObjectUI(id: str, name: str, parent: optional GameObjectUI, x
         if !this.alive() || anchor < 0 || anchor > 8 || pivot < 0 || pivot > 8 { return false; }
         this.anchor = anchor; this.pivot = pivot; return true;
     }
-    fn set_active(active: bool) -> bool { if !this.alive() { return false; } this.active = active; return true; }
+    fn set_active(active: bool) -> bool { if !this.alive() { return false; } this.requestedActive = active; return true; }
+    fn __snapshot_activation(key: UIKey) { this.active = this.requestedActive; }
     fn glyph(index: int) -> optional GlyphUI {
         if !this.alive() || index < 0 || (index as long) >= this.glyphs.length { return none; }
         return this.glyphs[index];
@@ -156,10 +177,12 @@ declare struct GameObjectUI(id: str, name: str, parent: optional GameObjectUI, x
     }
 }
 
-declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cleanupFailure: int, failureObject: str, failureBehaviour: str, failureAttachment: str, retired: bool) {
+declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cleanupFailure: int, failureObject: str, failureBehaviour: str, failureAttachment: str, pendingCleanupObject: str, pendingCleanupBehaviour: str, sceneName: str, sceneInstance: int, retired: bool) {
     ctor make(definitions: rom_array<GameObjectUIDef>) {
         this.components = new array<GameObjectUI>(definitions.length); this.status = new UIFrameStatus(0);
         this.failureObject = ""; this.failureBehaviour = ""; this.failureAttachment = "";
+        this.pendingCleanupObject = ""; this.pendingCleanupBehaviour = "";
+        this.sceneName = ""; this.sceneInstance = 0;
         this.cleanupFailure = 0; this.retired = false;
         for i: long from (0 as long) until definitions.length {
             let def = definitions[i];
@@ -168,6 +191,10 @@ declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cl
             let component = new GameObjectUI.make(def, parent, this.status);
             this.components[i] = component;
         }
+    }
+    fn set_scene_identity(name: str, instance: int) { this.sceneName = name; this.sceneInstance = instance; }
+    fn __snapshot_activation() {
+        for i: long from (0 as long) until this.components.length { if let component = this.components[i] { component.__snapshot_activation(uiKey); } }
     }
     fn find(id: str) -> optional GameObjectUI {
         if this.retired { return none; }
@@ -186,7 +213,7 @@ declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cl
         for i: long from (0 as long) until this.components.length {
             if let component = this.components[i] { if component.visible() {
                 for j: long from (0 as long) until component.slot_count() {
-                    if let slot = component.slot(uiKey, j) { if let painter = slot.painter { painter.blit(); } }
+                    if let slot = component.slot(uiKey, j) { if let painter = slot.painter { painter.on_blit(); } }
                 }
             } }
         }
@@ -197,12 +224,26 @@ declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cl
         for i: long from (0 as long) until this.components.length {
             if let component = this.components[i] { if component.visible() {
                 for j: long from (0 as long) until component.slot_count() {
-                    if let slot = component.slot(uiKey, j) { if let updater = slot.updater { updater.update(); } }
+                    if let slot = component.slot(uiKey, j) { if let updater = slot.updater { updater.on_update(); } }
                 }
             } }
         }
     }
     fn failure_object() -> str { return this.failureObject; }
+    fn __pending_cleanup_object() -> str { return this.pendingCleanupObject; }
+    fn __pending_cleanup_behaviour() -> str { return this.pendingCleanupBehaviour; }
+    fn __sync_activation_hooks(active: bool, scene: str, instance: int) {
+        let i = this.components.length;
+        while i > (0 as long) { i -= 1 as long; if let component = this.components[i] {
+            let j = component.slot_count();
+            while j > (0 as long) { j -= 1 as long; if let slot = component.slot(uiKey, j) {
+                if !(active && component.visible()) { slot.__sync_effective(false, scene, component.identifier(), instance); }
+            } }
+        } }
+        for i: long from (0 as long) until this.components.length { if let component = this.components[i] { if active && component.visible() {
+            for j: long from (0 as long) until component.slot_count() { if let slot = component.slot(uiKey, j) { slot.__sync_effective(true, scene, component.identifier(), instance); } }
+        } } }
+    }
     fn failure_behaviour() -> str { return this.failureBehaviour; }
     fn failure_attachment() -> str { return this.failureAttachment; }
     fn run_hooks(initialize: bool) -> int {
@@ -232,7 +273,13 @@ declare struct UIRoot(components: array<GameObjectUI>, status: UIFrameStatus, cl
                         j -= 1 as long;
                         if let slot = component.slot(uiKey, j) { if slot.reached_stage() == reached {
                             let status = slot.cleanup();
-                            if status == STAGE_PENDING { return STAGE_PENDING; }
+                            if status == STAGE_PENDING { this.pendingCleanupObject = component.identifier(); this.pendingCleanupBehaviour = slot.behaviour_name(); return STAGE_PENDING; }
+                            if status != STAGE_COMPLETE {
+                                let fields = new array<str>(5); fields[0] = Log.text_field("scene", this.sceneName);
+                                fields[1] = Log.int32_field("instance", this.sceneInstance); fields[2] = Log.text_field("object", component.identifier());
+                                fields[3] = Log.text_field("behaviour", slot.behaviour_name()); fields[4] = Log.int32_field("code", status);
+                                let logged = Log.event(4, "scene.cleanup.failed", "scene", "Cleanup failed: {scene} #{instance} {object} {behaviour} ({code})", 0, fields);
+                            }
                             if status != STAGE_COMPLETE && this.cleanupFailure == STAGE_COMPLETE {
                                 this.cleanupFailure = status; this.failureObject = component.identifier(); this.failureBehaviour = slot.behaviour_name(); this.failureAttachment = slot.attachment_id();
                             }

@@ -7,11 +7,14 @@ pub const REACHED_PREPARATION;
 pub const PLAY_ALREADY_STARTED;
 
 pub rom SceneBankDef;
+pub rom SceneTilemapDef;
 pub rom SceneDef;
 pub rom ScenePlayDef;
 
 pub contract Initializable;
 pub contract Preparable;
+pub contract Enableable;
+pub contract Disableable;
 pub contract Updatable;
 pub contract Blitable;
 pub contract Cleanable;

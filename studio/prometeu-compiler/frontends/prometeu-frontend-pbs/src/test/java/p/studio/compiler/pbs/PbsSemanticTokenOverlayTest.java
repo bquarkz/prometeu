@@ -99,7 +99,7 @@ class PbsSemanticTokenOverlayTest {
                         + "import @\"package-name\":demo/controls;\n[Behaviour(name = \"Demo\")]\r\n"
                         + "rom Demo { [Doc(markdown = \"Campo\")] setting: int; }\n"
                         + "[Doc(markdown = \"Example\")]\nfn probe() -> int { let rom = 1; return rom; }\n"
-                        + "implements Updatable for Demo using demo { fn update() {} }\n";
+                        + "implements Updatable for Demo using demo { fn on_update() {} }\n";
         final var tokens = new PbsSemanticTokenProvider().tokenize(source);
 
         assertRole(source, tokens, "@core:scene/arena", "core", PbsSemanticKind.MODULE);

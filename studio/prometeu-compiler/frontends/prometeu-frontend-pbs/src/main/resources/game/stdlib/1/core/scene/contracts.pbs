@@ -1,20 +1,20 @@
 [Doc(markdown = """
     A behaviour that participates in updates.
 
-    The framework calls `update()` while the behaviour is active.
+    The framework calls `on_update()` while the behaviour is active.
 """)]
 declare contract Updatable {
     [Doc(markdown = """Advance this behaviour’s update work.""")]
-    fn update();
+    fn on_update();
 }
 [Doc(markdown = """
     A behaviour that participates in drawing.
 
-    The framework calls `blit()` while the behaviour is active.
+    The framework calls `on_blit()` while the behaviour is active.
 """)]
 declare contract Blitable {
     [Doc(markdown = """Draw this behaviour.""")]
-    fn blit();
+    fn on_blit();
 }
 
 
@@ -25,7 +25,7 @@ declare contract Blitable {
 """)]
 declare contract Initializable {
     [Doc(markdown = """Advance initialization; return complete, pending, or a failure code.""")]
-    fn initialize() -> int;
+    fn on_initialize() -> int;
 }
 [Doc(markdown = """
     A behaviour with a preparation stage.
@@ -34,8 +34,12 @@ declare contract Initializable {
 """)]
 declare contract Preparable {
     [Doc(markdown = """Advance preparation; return complete, pending, or a failure code.""")]
-    fn prepare() -> int;
+    fn on_prepare() -> int;
 }
+[Doc(markdown = """Called synchronously when a behaviour becomes effectively active. Return zero on success.""")]
+declare contract Enableable { fn on_enable() -> int; }
+[Doc(markdown = """Called synchronously when a behaviour ceases to be effectively active. Return zero on success.""")]
+declare contract Disableable { fn on_disable() -> int; }
 [Doc(markdown = """
     A behaviour with a cleanup stage.
 
@@ -43,5 +47,5 @@ declare contract Preparable {
 """)]
 declare contract Cleanable {
     [Doc(markdown = """Advance cleanup for the highest lifecycle stage reached.""")]
-    fn cleanup(reached: int) -> int;
+    fn on_cleanup(reached: int) -> int;
 }

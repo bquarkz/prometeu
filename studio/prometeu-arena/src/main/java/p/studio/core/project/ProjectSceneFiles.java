@@ -282,6 +282,32 @@ public final class ProjectSceneFiles {
             return mode.booleanValue();
         }
 
+        private static List<TilemapBinding> tilemaps(ObjectNode document) {
+            var data = document.get("tilemaps");
+            if (data == null) return List.of();
+            if (!data.isArray()) throw new IllegalArgumentException("Expected tilemaps array");
+            var result = new ArrayList<TilemapBinding>();
+            for (var entry : data) {
+                var slot = entry.path("slot");
+                var layer = entry.path("layer");
+                var x = entry.path("x");
+                var y = entry.path("y");
+                if (!slot.isIntegralNumber()
+                        || !slot.canConvertToInt()
+                        || !layer.isIntegralNumber()
+                        || !layer.canConvertToInt()
+                        || !x.isIntegralNumber()
+                        || !x.canConvertToInt()
+                        || !y.isIntegralNumber()
+                        || !y.canConvertToInt())
+                    throw new IllegalArgumentException("Invalid tilemap binding");
+                result.add(
+                        new TilemapBinding(
+                                slot.intValue(), layer.intValue(), x.intValue(), y.intValue()));
+            }
+            return List.copyOf(result);
+        }
+
         @Override
         public List<BankOption> bankOptions() {
             return ArenaBankOptions.read(path.getParent().getParent(), Set.of());
@@ -325,7 +351,8 @@ public final class ProjectSceneFiles {
                     schemas.declarations(),
                     autoEnter(document),
                     banks(document),
-                    ui(document));
+                    ui(document),
+                    tilemaps(document));
         }
 
         private static List<GameObjectUI> ui(ObjectNode document) {

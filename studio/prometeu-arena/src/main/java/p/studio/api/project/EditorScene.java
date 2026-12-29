@@ -25,7 +25,17 @@ public interface EditorScene extends GameObjectDocument {
             Map<String, ArenaBehaviourProvider.Schema> catalog,
             boolean autoEnter,
             List<Bank> banks,
-            List<GameObjectUI> ui) {
+            List<GameObjectUI> ui,
+            List<TilemapBinding> tilemaps) {
+        public Composition(
+                Arena arena,
+                Map<String, ArenaBehaviourProvider.Schema> catalog,
+                boolean autoEnter,
+                List<Bank> banks,
+                List<GameObjectUI> ui) {
+            this(arena, catalog, autoEnter, banks, ui, List.of());
+        }
+
         public Composition(
                 Arena arena,
                 Map<String, ArenaBehaviourProvider.Schema> catalog,
@@ -37,6 +47,17 @@ public interface EditorScene extends GameObjectDocument {
         public Composition {
             java.util.Objects.requireNonNull(arena);
             ui = List.copyOf(ui);
+            tilemaps = List.copyOf(tilemaps);
+            if (tilemaps.stream().map(TilemapBinding::layer).distinct().count() != tilemaps.size())
+                throw new IllegalArgumentException("Duplicate tilemap layer");
+        }
+    }
+
+    /** A compositor layer bound to a tilemap bank installed in an Arena bank slot. */
+    record TilemapBinding(int slot, int layer, int x, int y) {
+        public TilemapBinding {
+            if (slot < 0 || layer < 0 || layer >= 8)
+                throw new IllegalArgumentException("Invalid tilemap slot or layer");
         }
     }
 

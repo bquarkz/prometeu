@@ -707,7 +707,7 @@ impl HostRunner {
         self.studio_wait_for_save(disposable, Instant::now() + Duration::from_secs(2))
             .map_err(StudioStopError::Refused)?;
 
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(7);
         let mut stop = self.firmware.os.vm().request_play_stop();
         let coordinated = stop != PlayStopState::Unregistered;
         while stop == PlayStopState::Requested {

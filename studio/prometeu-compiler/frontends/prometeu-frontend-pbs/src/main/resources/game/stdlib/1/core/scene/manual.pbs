@@ -1,4 +1,7 @@
 import { Assets } from @sdk:asset;
+import { Log } from @sdk:log;
+
+[StoragePrimitive(name = "fail")] fn __manual_scene_failure() {}
 
 declare const BANK_PENDING: int = 0;
 declare const BANK_LOADING: int = 1;
@@ -10,14 +13,14 @@ declare const BANK_ACTIVE: int = 8;
 [Doc(markdown = """
     Defines the gameplay hooks used by a manually driven scene.
 
-    - `prepare()` prepares gameplay after the bank is committed.
-    - `play_frame()` runs a frame and reports whether gameplay can continue.
+    - `on_prepare()` prepares gameplay after the bank is committed.
+    - `on_play_frame()` runs a frame and reports whether gameplay can continue.
 """)]
 declare contract ArenaGameplay {
     [Doc(markdown = """Prepare gameplay after the scene’s bank is committed. Return whether preparation succeeded.""")]
-    fn prepare() -> bool;
+    fn on_prepare() -> bool;
     [Doc(markdown = """Run one gameplay frame. Return whether gameplay can continue.""")]
-    fn play_frame() -> bool;
+    fn on_play_frame() -> bool;
 }
 
 [Doc(markdown = """
@@ -26,12 +29,12 @@ declare contract ArenaGameplay {
     Call `load()` to request the bank, then call `advance()` each frame. Inspect `state()`, `bank_progress()`, and the failure accessors to follow the transition.
 """)]
 declare struct ManualScene(phase: ScenePhase, loading_handle: int, progress: int,
-    commit_requested: bool, error_code: int, error_stage: str) {
+    commit_requested: bool, entering: bool, error_code: int, error_stage: str) {
     ctor make() {
         this.phase = ScenePhase.Idle;
         this.loading_handle = 0;
         this.progress = 0;
-        this.commit_requested = false;
+        this.commit_requested = false; this.entering = false;
         this.error_code = 0;
         this.error_stage = "";
     }
@@ -52,6 +55,12 @@ declare struct ManualScene(phase: ScenePhase, loading_handle: int, progress: int
         Returns the recorded failure code.
     """)]
     fn failure_code() -> int { return this.error_code; }
+    fn __fail(stage: str, code: int) {
+        this.error_stage = stage; this.error_code = code; this.phase = ScenePhase.Failed;
+        let fields = new array<str>(2); fields[0] = Log.text_field("stage", stage); fields[1] = Log.int32_field("code", code);
+        let logged = Log.event(4, "scene.manual.failed", "scene", "Manual Scene failed at {stage} ({code})", 0, fields);
+        __manual_scene_failure();
+    }
 
     [Doc(markdown = """
         Starts loading `bank` into `slot` when the scene is idle.
@@ -63,9 +72,7 @@ declare struct ManualScene(phase: ScenePhase, loading_handle: int, progress: int
                 this.loading_handle = request.loading_handle;
                 this.phase = ScenePhase.Loading;
             } else {
-                this.error_stage = "load";
-                this.error_code = request.status;
-                this.phase = ScenePhase.LoadFailed;
+                this.__fail("load", request.status);
             }
         }
     }
@@ -80,37 +87,30 @@ declare struct ManualScene(phase: ScenePhase, loading_handle: int, progress: int
             let observed = Assets.backlog_position(this.loading_handle);
             this.progress = observed.progress;
             if observed.status != 0 {
-                this.error_stage = "poll";
-                this.error_code = observed.status;
-                this.phase = ScenePhase.LoadFailed;
+                this.__fail("poll", observed.status);
             } else if observed.state == BANK_COMMITTED {
-                if game.prepare() { this.phase = ScenePhase.Ready; }
-                else { this.phase = ScenePhase.PrepareFailed; }
+                if game.on_prepare() { this.phase = ScenePhase.Ready; }
+                else { this.__fail("prepare", -1); }
             } else if observed.state == BANK_READY {
                 if !this.commit_requested {
                     let code = Assets.commit(this.loading_handle);
                     if code == 0 { this.commit_requested = true; }
                     else {
-                        this.error_stage = "commit";
-                        this.error_code = code;
-                        this.phase = ScenePhase.LoadFailed;
+                        this.__fail("commit", code);
                     }
                 }
             } else if observed.state != BANK_PENDING && observed.state != BANK_LOADING
             && observed.state != BANK_QUEUED && observed.state != BANK_ACTIVE {
-                this.error_stage = "state";
-                this.error_code = observed.state;
-                this.phase = ScenePhase.LoadFailed;
+                this.__fail("state", observed.state);
             }
             return;
         }
         if this.phase == ScenePhase.Ready {
-            if release { this.phase = ScenePhase.Entering; }
-            return;
+            if this.entering { this.phase = ScenePhase.Active; this.entering = false; }
+            else { if release { this.entering = true; } return; }
         }
-        if this.phase == ScenePhase.Entering { this.phase = ScenePhase.Active; }
         if this.phase == ScenePhase.Active {
-            if !game.play_frame() { this.phase = ScenePhase.GameplayFailed; }
+            if !game.on_play_frame() { this.__fail("gameplay", -1); }
         }
     }
 }

@@ -36,6 +36,62 @@ class PbsArenaSchemaProjectionTest {
             """;
 
     @Test
+    void managedSceneReachesBackend(@TempDir Path root) throws IOException {
+        writeProject(root);
+        Files.writeString(root.resolve("prometeu.json"), MANIFEST.formatted(PBS));
+        try {
+            compile(root, true);
+            fail("backend must not run");
+        } catch (BuildException e) {
+            fail(
+                    e.getDiagnostics().stream()
+                            .map(issue -> issue.getCode() + ": " + issue.getMessage())
+                            .toList()
+                            .toString());
+        } catch (AssertionError expected) {
+            assertEquals("backend must not run", expected.getMessage());
+        }
+    }
+
+    @Test
+    void managedSceneAcceptsActivationHooks(@TempDir Path root) throws IOException {
+        writeProject(root);
+        Files.writeString(root.resolve("prometeu.json"), MANIFEST.formatted(PBS));
+        Files.writeString(
+                root.resolve("scenes/Lab.json"),
+                "{\"gameObjects\":[{\"id\":\"a\",\"name\":\"Actor\",\"behaviours\":[\"Actor\"]}]}");
+        Files.writeString(
+                root.resolve("src/main.pbs"),
+                "fn frame() -> void { let definition = assets.lab; }");
+        var game = Files.createDirectories(root.resolve("src/game"));
+        Files.writeString(game.resolve("mod.barrel"), "pub struct Actor; pub rom ActorDef;");
+        Files.writeString(
+                game.resolve("main.pbs"),
+                """
+                import { Enableable, Disableable } from @core:scene;
+                import { GameObject, Behaviour } from @core:scene/arena;
+                [Behaviour(name="Actor")] rom ActorDef {}
+                declare struct Actor with Behaviour(owner: GameObject, settings: ActorDef) {
+                    ctor attach(owner: GameObject, settings: ActorDef) { this.owner = owner; this.settings = settings; }
+                }
+                implements Enableable for Actor using actor { fn on_enable() -> int { return 0; } }
+                implements Disableable for Actor using actor { fn on_disable() -> int { return 0; } }
+                """);
+        try {
+            compile(root, true);
+            fail("backend must not run");
+        } catch (BuildException e) {
+            fail(
+                    e.getDiagnostics().stream()
+                            .map(issue -> issue.getCode() + ": " + issue.getMessage())
+                            .toList()
+                            .toString());
+        } catch (AssertionError expected) {
+            assertEquals("backend must not run", expected.getMessage());
+        }
+    }
+
+    @Test
     void fallbackRejectsMissingRequiredPrefabReference(@TempDir Path root) throws IOException {
         writeProject(root);
         var prefab = root.resolve("prefabs/00000000-0000-0000-0000-000000000001.json");

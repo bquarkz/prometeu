@@ -28,7 +28,7 @@ declare struct ArenaBackground with Behaviour(settings: ArenaBackgroundDef) {
 }
 
 implements Blitable for ArenaBackground using background {
-    fn blit() {
+    fn on_blit() {
         Composer.set_background(background.color());
         Gfx.draw_square(20, 66, 600, 268, Color.rgb(37, 57, 79), Color.rgb(13, 23, 40));
         for y: int from 76 until 328 step 13 {

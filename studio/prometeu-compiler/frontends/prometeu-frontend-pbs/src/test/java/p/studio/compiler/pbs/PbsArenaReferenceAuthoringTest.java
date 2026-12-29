@@ -60,6 +60,61 @@ class PbsArenaReferenceAuthoringTest {
     @TempDir Path project;
 
     @Test
+    void publishesTilemapBindingsSeparatelyFromBanks() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        var id = UUID.randomUUID();
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                "{\"gameObjects\":[],\"banks\":[{\"tilemap_uuid\":\""
+                        + id
+                        + "\",\"slot\":3}],\"tilemaps\":[{\"slot\":3,\"layer\":7,\"x\":-12,\"y\":17}]}");
+        var scene =
+                new Addressable(
+                        "assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        var tilemap =
+                new Addressable(
+                        "assets.map",
+                        12,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "scene_bank",
+                        true,
+                        Map.of(),
+                        Map.of());
+        var target =
+                new FESurfaceContext.AssetTarget(12, true, null, tilemap.address(), "scene_bank");
+        var surface =
+                new FESurfaceContext(
+                        ReadOnlyList.from(scene, tilemap),
+                        ReadOnlyList.empty(),
+                        Map.of(id.toString(), List.of(target)));
+        var assets = new PbsArenaRomAuthoring(project, surface).project().assets().asList();
+        assertEquals(
+                List.of(Map.of("slot", 3, "layer", 7, "x", -12, "y", 17)),
+                assets.stream()
+                        .filter(a -> "SceneTilemapDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+        assertEquals(
+                List.of(Map.of("assetId", 12, "slot", 3, "family", "scene_bank")),
+                assets.stream()
+                        .filter(a -> "SceneBankDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+    }
+
+    @Test
+    void rejectsTilemapBindingWithoutMatchingBankSlot() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        Files.writeString(
+                Files.createDirectory(project.resolve("scenes")).resolve("Lab.json"),
+                "{\"gameObjects\":[],\"tilemaps\":[{\"slot\":3,\"layer\":7,\"x\":0,\"y\":0}]}");
+        var failure = assertThrows(IllegalArgumentException.class, this::projectArena);
+        assertTrue(failure.getMessage().contains("requires one tilemap bank at slot 3"));
+    }
+
+    @Test
     void prefabChildPositionOverrideIsPublishedIntoTheSceneRom() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
         var scene = ProjectSceneFiles.create(project, "Lab");

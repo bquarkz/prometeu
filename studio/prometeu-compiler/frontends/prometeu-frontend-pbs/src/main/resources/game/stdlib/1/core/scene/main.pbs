@@ -2,5 +2,6 @@ import { GameObjectDef } from @core:scene/arena;
 import { GameObjectUIDef } from @core:scene/ui;
 
 rom SceneBankDef { assetId: int; slot: int; family: str }
-rom SceneDef { name: str; objects: rom_array<GameObjectDef>; slots: rom_map<str, int>; autoEnter: int; banks: rom_array<SceneBankDef>; ui: rom_array<GameObjectUIDef> }
+rom SceneTilemapDef { slot: int; layer: int; x: int; y: int }
+rom SceneDef { name: str; objects: rom_array<GameObjectDef>; slots: rom_map<str, int>; autoEnter: int; banks: rom_array<SceneBankDef>; tilemaps: rom_array<SceneTilemapDef>; ui: rom_array<GameObjectUIDef> }
 rom ScenePlayDef { initial: rom_array<SceneDef> }
