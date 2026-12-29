@@ -22,6 +22,8 @@ import p.animation.AnimationSource;
 import p.animation.GlyphBankLayout;
 import p.studio.AppMode;
 import p.studio.api.project.ScenePlayComposition;
+import p.studio.compiler.irbackend.protobuf.IRBackendProtobufCodec;
+import p.studio.compiler.lifecycle.LifecycleAssemblerService;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.BuildingIssueSink;
 import p.studio.compiler.messages.FESurfaceContext;
@@ -2079,12 +2081,14 @@ class PbsFrontendPhaseServiceTest {
                 """
                 import { NativeScene } from @core:scene/native;
                 import { Transform2D } from @core:scene/arena;
+                import { Camera2D } from @core:scene/arena;
                 import { Vec2 } from @core:math;
                 fn move(original: Transform2D) {
                     let alias = original;
                     alias.position_write(new Vec2(3.0, 4.0));
                     let value = original.position_read();
                 }
+                fn change_camera(camera: Camera2D) -> bool { return camera.set_priority(20); }
                 [Frame] fn frame() -> void {}
                 """);
         Files.writeString(barrel, "pub fn frame() -> void;");
@@ -2348,9 +2352,42 @@ class PbsFrontendPhaseServiceTest {
             final var barrel = module.resolve("mod.barrel");
             Files.writeString(
                     source,
-                    mode == 2 ? "[Frame] fn frame() -> void {}\n" : "fn helper() -> void {}\n");
+                    """
+                    import { GameObject, Behaviour, Camera2D } from @core:scene/arena;
+                    import { Updatable } from @core:scene;
+                    import { Vec2 } from @core:math;
+                    [Behaviour(name="CameraProbe")] rom CameraProbeDef { [BehaviourRef(target="Camera2D")] camera: int; }
+                    declare struct CameraProbe with Behaviour(pub owner: GameObject, pub mut camera: optional Camera2D, pub mut ticks: int) {
+                        ctor attach(owner: GameObject, settings: CameraProbeDef) { this.owner = owner; this.camera = none; this.ticks = 0; }
+                    }
+                    implements Updatable for CameraProbe using probe {
+                        fn update() {
+                            probe.owner.transform.position_write(new Vec2(32.5, -15.5));
+                            probe.ticks += 1;
+                            if let camera = probe.camera {
+                                if probe.ticks == 10 { if camera.set_priority(101) { probe.owner.set_active(false); } }
+                                if probe.ticks == 11 { if camera.set_priority(-1) { probe.owner.set_active(false); } }
+                                if probe.ticks == 20 { let _changed = camera.set_priority(10); }
+                                if probe.ticks == 40 { let _changed = camera.set_priority(50); }
+                            }
+                            if probe.ticks == 80 { probe.owner.set_active(false); }
+                        }
+                    }
+                    [Behaviour(name="BackupProbe")] rom BackupProbeDef {}
+                    declare struct BackupProbe with Behaviour(pub owner: GameObject, pub mut ticks: int) {
+                        ctor attach(owner: GameObject, settings: BackupProbeDef) { this.owner = owner; this.ticks = 0; }
+                    }
+                    implements Updatable for BackupProbe using probe {
+                        fn update() { probe.ticks += 1; if probe.ticks == 100 { probe.owner.set_active(false); } }
+                    }
+                    """
+                            + (mode == 2
+                                    ? "[Frame] fn frame() -> void {}\n"
+                                    : "fn helper() -> void {}\n"));
             Files.writeString(
-                    barrel, mode == 2 ? "pub fn frame() -> void;" : "pub fn helper() -> void;");
+                    barrel,
+                    "pub rom CameraProbeDef; pub struct CameraProbe; pub rom BackupProbeDef; pub struct BackupProbe; "
+                            + (mode == 2 ? "pub fn frame() -> void;" : "pub fn helper() -> void;"));
             final var projects = new ProjectTable();
             final var files = new FileTable(1);
             final var project =
@@ -2371,7 +2408,155 @@ class PbsFrontendPhaseServiceTest {
                                             "assets.generated.scenePlay",
                                             1,
                                             "ScenePlayDef",
-                                            Map.of("initial", List.of()))));
+                                            Map.of(
+                                                    "initial",
+                                                    List.of(
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    5, true, "SceneDef"),
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    9, true, "SceneDef")))),
+                                    new Addressable(
+                                            "assets.generated.cameraConfig",
+                                            2,
+                                            "Camera2DDef",
+                                            Map.of("priority", 50)),
+                                    new Addressable(
+                                            "assets.generated.cameraPosition",
+                                            3,
+                                            "Vec2Def",
+                                            Map.of("x", 0, "y", 0)),
+                                    new Addressable(
+                                            "assets.generated.cameraObject",
+                                            4,
+                                            "GameObjectDef",
+                                            Map.of(
+                                                    "id",
+                                                    "camera",
+                                                    "name",
+                                                    "Camera",
+                                                    "parent",
+                                                    0,
+                                                    "behaviours",
+                                                    Map.of("Camera2D", 0),
+                                                    "configs",
+                                                    Map.of(
+                                                            "Camera2DDef",
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    2, true, "Camera2DDef")),
+                                                    "behaviourCount",
+                                                    1,
+                                                    "localPosition",
+                                                    new FESurfaceContext.AssetTarget(
+                                                            3, true, "Vec2Def"))),
+                                    new Addressable(
+                                            "assets.generated.cameraScene",
+                                            5,
+                                            "SceneDef",
+                                            Map.of(
+                                                    "name",
+                                                    "Camera test",
+                                                    "objects",
+                                                    List.of(
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    10, true, "GameObjectDef"),
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    4, true, "GameObjectDef")),
+                                                    "slots",
+                                                    Map.of("rig", 0, "camera", 1),
+                                                    "autoEnter",
+                                                    1,
+                                                    "banks",
+                                                    List.of(),
+                                                    "ui",
+                                                    List.of())),
+                                    new Addressable(
+                                            "assets.generated.cameraProbe",
+                                            6,
+                                            "CameraProbeDef",
+                                            Map.of("camera", 1)),
+                                    new Addressable(
+                                            "assets.generated.backupObject",
+                                            7,
+                                            "GameObjectDef",
+                                            Map.of(
+                                                    "id",
+                                                    "backup",
+                                                    "name",
+                                                    "Backup",
+                                                    "parent",
+                                                    -1,
+                                                    "behaviours",
+                                                    Map.of("Camera2D", 0, "BackupProbe", 1),
+                                                    "configs",
+                                                    Map.of(
+                                                            "Camera2DDef",
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    8, true, "Camera2DDef"),
+                                                            "BackupProbeDef",
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    12, true, "BackupProbeDef")),
+                                                    "behaviourCount",
+                                                    2,
+                                                    "localPosition",
+                                                    new FESurfaceContext.AssetTarget(
+                                                            11, true, "Vec2Def"))),
+                                    new Addressable(
+                                            "assets.generated.backupConfig",
+                                            8,
+                                            "Camera2DDef",
+                                            Map.of("priority", 20)),
+                                    new Addressable(
+                                            "assets.generated.backupScene",
+                                            9,
+                                            "SceneDef",
+                                            Map.of(
+                                                    "name",
+                                                    "Backup scene",
+                                                    "objects",
+                                                    List.of(
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    7, true, "GameObjectDef")),
+                                                    "slots",
+                                                    Map.of("backup", 0),
+                                                    "autoEnter",
+                                                    1,
+                                                    "banks",
+                                                    List.of(),
+                                                    "ui",
+                                                    List.of())),
+                                    new Addressable(
+                                            "assets.generated.cameraRig",
+                                            10,
+                                            "GameObjectDef",
+                                            Map.of(
+                                                    "id",
+                                                    "rig",
+                                                    "name",
+                                                    "Rig",
+                                                    "parent",
+                                                    -1,
+                                                    "behaviours",
+                                                    Map.of("CameraProbe", 0),
+                                                    "configs",
+                                                    Map.of(
+                                                            "CameraProbeDef",
+                                                            new FESurfaceContext.AssetTarget(
+                                                                    6, true, "CameraProbeDef")),
+                                                    "behaviourCount",
+                                                    1,
+                                                    "localPosition",
+                                                    new FESurfaceContext.AssetTarget(
+                                                            3, true, "Vec2Def"))),
+                                    new Addressable(
+                                            "assets.generated.backupPosition",
+                                            11,
+                                            "Vec2Def",
+                                            Map.of("x", 70, "y", 40)),
+                                    new Addressable(
+                                            "assets.generated.backupProbe",
+                                            12,
+                                            "BackupProbeDef",
+                                            Map.of())));
             var bankId = UUID.fromString("12345678-1234-1234-1234-123456789abc");
             var fingerprint = "a".repeat(64);
             var animation =
@@ -2436,6 +2621,20 @@ class PbsFrontendPhaseServiceTest {
                     ir.getReservedMetadata().hostMethodBindings().stream()
                             .anyMatch(h -> h.abiModule().equals("scene_arena")),
                     "Core scene ABI must be present in mode " + mode);
+            assertTrue(
+                    ir.getReservedMetadata().hostMethodBindings().stream()
+                            .anyMatch(h ->
+                                    h.abiModule().equals("camera_queue")
+                                            && h.abiMethod().equals("register")),
+                    "Camera queue ABI must be present in mode " + mode);
+            if (mode == 1 && System.getenv("PROMETEU_CAMERA_IR") != null) {
+                var codec = new IRBackendProtobufCodec();
+                var assembled =
+                        new LifecycleAssemblerService().assemble(ir, BuildingIssueSink.empty());
+                Files.write(
+                        Path.of(System.getenv("PROMETEU_CAMERA_IR")),
+                        codec.encode(assembled, "core-v1"));
+            }
             var captured = ConsumedSources.capture(files, 1_000_000, 1024, 16_000_000);
             var generated =
                     captured.stream()

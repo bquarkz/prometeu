@@ -182,12 +182,13 @@ final class SceneViewPanel extends BorderPane {
                             var namesByObject =
                                     new java.util.HashMap<SceneViewGeometry.Key, String>();
                             var positions = new java.util.HashMap<SceneViewGeometry.Key, long[]>();
+                            var cameras = new java.util.HashSet<SceneViewGeometry.Key>();
                             var ancestors =
                                     new java.util.HashMap<
                                             SceneViewGeometry.Key, Set<SceneViewGeometry.Key>>();
                             for (var scene : loaded.scenes())
                                 if (scene.composition() != null)
-                                    for (var root : scene.composition().arena().gameObjects())
+                                    for (var root : scene.composition().arena().gameObjects()) {
                                         collectNames(
                                                 scene.document().name(),
                                                 root,
@@ -197,9 +198,12 @@ final class SceneViewPanel extends BorderPane {
                                                 positions,
                                                 ancestors,
                                                 Set.of());
+                                        collectCameras(scene.document().name(), root, cameras);
+                                    }
                             this.ancestors = java.util.Map.copyOf(ancestors);
                             canvas.setObjectNames(namesByObject);
                             canvas.setWorldPositions(positions);
+                            canvas.setCameraObjects(cameras);
                             canvas.setAncestors(ancestors);
                             var names =
                                     loaded.scenes().stream()
@@ -438,5 +442,14 @@ final class SceneViewPanel extends BorderPane {
         next.add(key);
         for (var child : object.children())
             collectNames(scene, child, x, y, result, positions, ancestors, Set.copyOf(next));
+    }
+
+    static void collectCameras(
+            String scene,
+            p.studio.api.project.EditorScene.GameObject object,
+            Set<SceneViewGeometry.Key> result) {
+        if (object.behaviours().contains("Camera2D"))
+            result.add(new SceneViewGeometry.Key(scene, object.id()));
+        for (var child : object.children()) collectCameras(scene, child, result);
     }
 }

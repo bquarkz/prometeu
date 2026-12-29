@@ -937,6 +937,17 @@ class PbsArenaReferenceAuthoringTest {
     }
 
     @Test
+    void camera2dIsAnArenaBehaviourWithBoundedPriority() {
+        var camera = new PbsArenaBehaviours().discover(project, 1, "Game").get("Camera2D");
+        assertNotNull(camera);
+        assertEquals(ArenaBehaviourProvider.Domain.ARENA, camera.domain());
+        assertEquals(0, camera.fields().get("priority").minimum());
+        assertEquals(100, camera.fields().get("priority").maximum());
+        assertEquals(0, camera.fields().get("priority").defaultValue());
+        assertEquals(EditorScene.IntegerControl.SLIDER, camera.fields().get("priority").control());
+    }
+
+    @Test
     void annotatedVectorRoundTripsAndPrefabOverridesRemainAtomic() throws Exception {
         Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
         Files.writeString(

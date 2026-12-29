@@ -36,6 +36,11 @@ public interface ExecutionController extends AutoCloseable {
         return null;
     }
 
+    default java.util.concurrent.CompletionStage<CameraObservation> cameraObservation() {
+        return java.util.concurrent.CompletableFuture.failedFuture(
+                new UnsupportedOperationException("Camera observation unavailable"));
+    }
+
     default void input(ExecutionInput input) {}
 
     default void selectDebugFrame(long frame) {

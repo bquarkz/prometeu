@@ -1066,6 +1066,88 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         game.setId("project-play");
         viewport.setMinHeight(64);
         var execution = project.executionSession();
+        var cameraList = new ListView<CameraObservation.Entry>();
+        cameraList.setId("play-camera-list");
+        cameraList.setCellFactory(ignored ->
+                new ListCell<>() {
+                    @Override
+                    protected void updateItem(CameraObservation.Entry entry, boolean empty) {
+                        super.updateItem(entry, empty);
+                        setText(
+                                empty || entry == null
+                                        ? null
+                                        : (entry.selected() ? "● " : "  ")
+                                                + entry.object()
+                                                + " — "
+                                                + entry.scene()
+                                                + " #"
+                                                + entry.sceneInstance()
+                                                + " ("
+                                                + entry.priority()
+                                                + ")");
+                    }
+                });
+        var cameraTitle = new Label();
+        c.bindText(cameraTitle, "play.cameras");
+        var cameraPanel = new VBox(cameraTitle, cameraList);
+        cameraPanel.setId("play-camera-panel");
+        cameraPanel.setMinWidth(80);
+        VBox.setVgrow(cameraList, Priority.ALWAYS);
+        var gameArea = new SplitPane(game);
+        gameArea.setId("play-camera-split");
+        var showCameras = new ToggleButton();
+        showCameras.setId("play-show-cameras");
+        StudioIconButton.configure(showCameras, CodeIcon.CAMERA, c, "play.cameras");
+        localControls.getChildren().add(showCameras);
+        var cameraBusy = new AtomicBoolean();
+        var cameraFailure = new AtomicBoolean();
+        Runnable pollCameras =
+                () -> {
+                    if (!showCameras.isSelected() || c.isClosed()) return;
+                    var state = execution.snapshot().state();
+                    if (state != ExecutionState.RUNNING && state != ExecutionState.PAUSED) {
+                        cameraList.getItems().clear();
+                        cameraFailure.set(false);
+                        return;
+                    }
+                    var source = controller;
+                    if (source == null || !cameraBusy.compareAndSet(false, true)) return;
+                    source.cameraObservation()
+                            .whenComplete((snapshot, failure) ->
+                                    Platform.runLater(() -> {
+                                        cameraBusy.set(false);
+                                        if (c.isClosed()
+                                                || !showCameras.isSelected()
+                                                || controller != source) return;
+                                        if (failure != null) {
+                                            if (cameraFailure.compareAndSet(false, true))
+                                                execution.appendRuntimeLog(
+                                                        ExecutionLogSeverity.WARN,
+                                                        "Camera observation unavailable: "
+                                                                + failure.getMessage());
+                                        } else {
+                                            cameraFailure.set(false);
+                                            cameraList.getItems().setAll(snapshot.cameras());
+                                        }
+                                    }));
+                };
+        var cameraTimer =
+                new javafx.animation.Timeline(
+                        new javafx.animation.KeyFrame(
+                                Duration.millis(500), e -> pollCameras.run()));
+        cameraTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        showCameras.setOnAction(e -> {
+            if (showCameras.isSelected()) {
+                gameArea.getItems().add(0, cameraPanel);
+                gameArea.setDividerPositions(.25);
+                pollCameras.run();
+                cameraTimer.play();
+            } else {
+                cameraTimer.stop();
+                gameArea.getItems().remove(cameraPanel);
+            }
+        });
+        c.onClose(cameraTimer::stop);
         var gameplayLogs = new ExecutionLogConsole(c, execution, executor);
         var workspaceLogs = new ExecutionLogConsole(c, execution, executor, "code-execution-");
         var logOwner = project;
@@ -1105,7 +1187,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         executionPanel.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         executionPanel.setMinHeight(0);
         executionPanel.setId("gameplay-execution-panel");
-        var split = new SplitPane(game, executionPanel);
+        var split = new SplitPane(gameArea, executionPanel);
         split.setId("gameplay-split");
         split.getStyleClass().addAll("studio-gameplay-split", "studio-workspace-split");
         split.setOrientation(javafx.geometry.Orientation.VERTICAL);

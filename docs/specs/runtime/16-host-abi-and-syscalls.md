@@ -468,3 +468,16 @@ Version 1 of `scene_arena` exposes the following scene-capability bindings. Refe
 | 0x7032 | entity_belongs | arena, entity | status, bool |
 
 Requests stage local activation for publication. Admission applies the requested state for a dynamically admitted entity. The existing `entity_set_active` binding retains its immediate behavior.
+
+### Virtual camera queue host bindings
+
+Version 1 of `camera_queue` requires the Scene capability and owns a per-session collection of virtual camera registrations. It does not modify the compositor. Names are observation metadata and are not identity; their combined UTF-8 length is limited to 4096 bytes. Entity references and registration tokens are valid only in their owning session.
+
+| ID | Name | Arguments | Returns |
+| --- | --- | --- | --- |
+| 0x7033 | register | entity, i32 priority, scene name, object name, i32 scene instance | status, i64 registration |
+| 0x7034 | unregister | i64 registration | status |
+| 0x7035 | set_priority | i64 registration, i32 priority | status |
+| 0x7036 | selected | none | status, entity reference |
+
+Priorities are integers from 0 to 100. Invalid priorities, duplicate owners, invalid references, capacity and resource failures leave queue contents unchanged. A successful registration receives a new monotonic order; changing priority does not change it. The highest priority wins; the existing selection retains control on a tie, otherwise the earliest registration wins. `selected` returns status 1 with null when empty, and status 2 with null for an invalid selected entity. Queue changes never call `composer.set_camera`. The managed Scene lifecycle registers eligible behaviours and applies the selected world position between update and blit.

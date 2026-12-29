@@ -37,6 +37,8 @@ message Envelope {
     DebugStop debug_frame_stopped = 38;
     DebugStop debug_step_failed = 39;
     DebugStop debug_source_stopped = 40;
+    CameraRead camera_read = 41;
+    CameraPage camera_page = 42;
   }
 }
 message Empty {}
@@ -54,6 +56,16 @@ message Hello { bytes session = 1; bytes token = 2; uint32 role = 3; }
 message Ready {
   uint32 width = 1; uint32 height = 2; uint32 fps = 3; uint32 format = 4;
   bytes program_sha256 = 5; bool structured_logs = 6; string runtime_version = 7;
+  bool camera_observation = 8;
+}
+message CameraRead { uint64 revision = 1; uint32 start = 2; }
+message CameraEntry {
+  string scene_name = 1; string object_name = 2; sint32 scene_instance = 3;
+  uint32 priority = 4; uint64 registration = 5; bool selected = 6;
+}
+message CameraPage {
+  uint64 revision = 1; uint32 start = 2; uint32 total = 3;
+  repeated CameraEntry entries = 4; bool stale = 5;
 }
 message Result {
   // Command: start = 3, pause = 4, resume = 5, stop = 6.

@@ -184,6 +184,16 @@ impl HeadlessHost {
         self.firmware.os.vm().telemetry_snapshot()
     }
 
+    #[cfg(feature = "resource-diagnostics")]
+    pub fn diagnostic_camera_position(&self) -> (i32, i32) {
+        self.platform.hardware.frame_composer.camera()
+    }
+
+    #[cfg(feature = "resource-diagnostics")]
+    pub fn diagnostic_camera_count(&mut self) -> usize {
+        self.firmware.os.vm().camera_snapshot().1.len()
+    }
+
     /// Inspect paused VM frames without advancing the game.
     pub fn active_inspection_frames(
         &mut self,

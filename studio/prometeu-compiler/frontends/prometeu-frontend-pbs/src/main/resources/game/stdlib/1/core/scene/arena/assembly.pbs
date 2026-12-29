@@ -170,11 +170,11 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
 [SdkNativeLiveBehaviour] declare struct LiveBehaviour(pub name: str, pub instance: BehaviourRef, pub updater: optional Updatable,
     pub painter: optional Blitable, initializer: optional Initializable,
     preparer: optional Preparable, cleaner: optional Cleanable,
-    enabled: bool, requestedEnabled: bool, reached: int, trackPaint: bool, pub paintCalls: int,
+    enabled: bool, requestedEnabled: bool, reached: int, trackPaint: bool, pub paintCalls: int, camera: optional Camera2D,
     initialized: bool, prepared: bool, cleaned: bool, nativePainter: optional SpriteRenderer, activationArena: optional Arena, activationSeal: optional ArenaStructureSeal, activationQueued: bool) {
     ctor make(name: str, instance: BehaviourRef, updater: optional Updatable, painter: optional Blitable,
         initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) {
-        this.name = name; this.instance = instance; this.updater = updater; this.painter = painter; this.nativePainter = none;
+        this.name = name; this.instance = instance; this.updater = updater; this.painter = painter; this.nativePainter = none; this.camera = none;
         this.initializer = initializer; this.preparer = preparer; this.cleaner = cleaner;
         this.enabled = true; this.requestedEnabled = true; this.reached = REACHED_CONSTRUCTION;
         this.trackPaint = false; this.paintCalls = 0;
@@ -195,6 +195,9 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
         Returns the published enabled state.
     """)]
     fn set_native_painter(seal: ArenaStructureSeal, actor: SpriteRenderer) { this.nativePainter = some(actor); }
+    fn set_camera(seal: ArenaStructureSeal, actor: Camera2D) { this.camera = some(actor); }
+    fn __is_camera() -> bool { return this.camera.hasSome(); }
+    fn __sync_camera(active: bool, sceneName: str, sceneInstance: int) { if let camera = this.camera { camera.__sync_camera(active && this.enabled, sceneName, sceneInstance); } }
     fn is_enabled() -> bool { return this.enabled; }
     [Doc(markdown = """
         Publishes the requested enabled state.
@@ -241,6 +244,7 @@ declare struct DynamicTicket(arena: Arena, definition: GameObjectDef, parent: op
     """)]
     fn cleanup() -> int {
         if this.cleaned { return STAGE_COMPLETE; }
+        this.__sync_camera(false, "", 0);
         let status = STAGE_COMPLETE;
         if let hook = this.cleaner { status = hook.cleanup(this.reached); }
         this.cleaned = status != STAGE_PENDING;
@@ -295,6 +299,11 @@ declare struct ObjectBehaviours(pub owner: GameObject, slots: array<LiveBehaviou
         }
     }
     fn slot_count() -> long { return this.slots.length; }
+    fn __sync_cameras(active: bool, sceneName: str, sceneInstance: int) {
+        for i: long from (0 as long) until this.slots.length { if let slot = this.slots[i] {
+            if slot.__is_camera() { slot.__sync_camera(active && this.owner.effective_active(), sceneName, sceneInstance); }
+        } }
+    }
     fn slot_at(index: long) -> optional LiveBehaviour {
         if index < (0 as long) || index >= this.slots.length { return none; }
         return this.slots[index];
@@ -695,6 +704,12 @@ declare contract ArenaAssembly {
     fn update() {
         let frame = this.prepared; let count = this.preparedCount;
         for i: long from (0 as long) until count { if let group = frame[i] { group.run(); } }
+    }
+    fn __sync_cameras(active: bool) {
+        for i: long from (0 as long) until this.attached.length { if let group = this.attached[i] { group.__sync_cameras(active, this.definitionName, this.identity); } }
+        for i: long from (0 as long) until this.dynamicTickets.length { if let ticket = this.dynamicTickets[i] {
+            if let group = ticket.__group(this.seal) { group.__sync_cameras(active && ticket.state() == DYNAMIC_ACTIVE, this.definitionName, this.identity); }
+        } }
     }
     [Doc(markdown = """
         Runs drawing hooks for the arena’s eligible behaviours.
@@ -1154,4 +1169,11 @@ fn create_renderer_behaviour(name: str, actor: SpriteRenderer, updater: optional
     let seal = new ArenaStructureSeal();
     if !actor.__claim_behaviour(seal) { __native_scene_failure(); }
     slot.set_native_painter(seal, actor); return slot;
+}
+
+fn create_camera_behaviour(name: str, actor: Camera2D, updater: optional Updatable, painter: optional Blitable, initializer: optional Initializable, preparer: optional Preparable, cleaner: optional Cleanable) -> LiveBehaviour {
+    let instance: BehaviourRef = actor;
+    let slot = new LiveBehaviour.make(name, instance, updater, painter, initializer, preparer, cleaner);
+    let seal = new ArenaStructureSeal();
+    slot.set_camera(seal, actor); return slot;
 }

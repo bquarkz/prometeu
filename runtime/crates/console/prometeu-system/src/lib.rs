@@ -33,8 +33,9 @@ pub use services::process;
 pub use services::task;
 pub use services::vm_runtime::DebugPauseReason;
 pub use services::vm_runtime::{
-    LatestRenderFrameStore, PlayStopState, RenderWorkerConfig, RenderWorkerController,
-    RenderWorkerHandoff, RenderWorkerHandoffWait, RenderWorkerOwnership, VirtualMachineRuntime,
+    CameraSnapshotEntry, LatestRenderFrameStore, PlayStopState, RenderWorkerConfig,
+    RenderWorkerController, RenderWorkerHandoff, RenderWorkerHandoffWait, RenderWorkerOwnership,
+    VirtualMachineRuntime,
 };
 pub use services::vm_session;
 pub use services::windows;

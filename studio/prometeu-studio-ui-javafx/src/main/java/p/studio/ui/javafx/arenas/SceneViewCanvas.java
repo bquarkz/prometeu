@@ -29,6 +29,7 @@ final class SceneViewCanvas extends Region {
     private Set<String> visibleScenes = Set.of();
     private Map<SceneViewGeometry.Key, String> objectNames = Map.of();
     private Map<SceneViewGeometry.Key, long[]> worldPositions = Map.of();
+    private Set<SceneViewGeometry.Key> cameraObjects = Set.of();
     private Map<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>> ancestors = Map.of();
     private String activeScene;
     private double centerX, centerY, zoom = 1, inactiveOpacity = .5;
@@ -331,6 +332,11 @@ final class SceneViewCanvas extends Region {
                 .toList();
     }
 
+    void setCameraObjects(Set<SceneViewGeometry.Key> cameras) {
+        cameraObjects = Set.copyOf(cameras);
+        draw();
+    }
+
     private SceneViewGeometry.Bounds selectionBounds() {
         long left = Long.MAX_VALUE,
                 top = Long.MAX_VALUE,
@@ -384,6 +390,15 @@ final class SceneViewCanvas extends Region {
                     sprite.height() * zoom);
         }
         g.setGlobalAlpha(1);
+        g.setStroke(selectionColor);
+        g.setLineWidth(1);
+        for (var key : selection) {
+            if (!cameraObjects.contains(key) || !visibleScenes.contains(key.scene())) continue;
+            var point = worldPositions.get(key);
+            if (point == null) continue;
+            int dx = moving ? dragX : 0, dy = moving ? dragY : 0;
+            g.strokeRect(screenX(point[0] + dx), screenY(point[1] + dy), 640 * zoom, 360 * zoom);
+        }
         var box = selectionBounds();
         if (box != null) {
             int dx = moving ? dragX : 0, dy = moving ? dragY : 0;

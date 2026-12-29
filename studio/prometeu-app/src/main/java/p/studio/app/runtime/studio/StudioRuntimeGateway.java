@@ -239,6 +239,7 @@ public final class StudioRuntimeGateway implements RuntimeGateway {
                             height,
                             expected,
                             version,
+                            fields.getCameraObservation(),
                             diagnostics,
                             logs,
                             io);

@@ -662,6 +662,14 @@ impl HostRunner {
         self.firmware.os.frame_index()
     }
 
+    pub(crate) fn studio_cameras(&mut self) -> (u64, Vec<prometeu_system::CameraSnapshotEntry>) {
+        self.firmware.os.vm().camera_snapshot()
+    }
+
+    pub(crate) fn studio_camera_revision(&mut self) -> u64 {
+        self.firmware.os.vm().camera_revision()
+    }
+
     pub(crate) fn studio_frame(
         &mut self,
         previous: Option<(RenderOwnership, prometeu_hal::FrameId)>,

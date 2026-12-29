@@ -130,10 +130,13 @@ final class PrefabView extends BorderPane {
         var names = new HashMap<SceneViewGeometry.Key, String>();
         var positions = new HashMap<SceneViewGeometry.Key, long[]>();
         var parents = new HashMap<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>>();
+        var cameras = new java.util.HashSet<SceneViewGeometry.Key>();
         SceneViewPanel.collectNames(id, root, 0, 0, names, positions, parents, Set.of());
+        SceneViewPanel.collectCameras(id, root, cameras);
         ancestors = Map.copyOf(parents);
         canvas.setObjectNames(names);
         canvas.setWorldPositions(positions);
+        canvas.setCameraObjects(cameras);
         canvas.setAncestors(ancestors);
         if (changed) {
             selection = List.of();

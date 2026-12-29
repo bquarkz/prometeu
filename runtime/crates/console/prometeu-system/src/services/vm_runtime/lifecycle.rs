@@ -14,6 +14,7 @@ impl VirtualMachineRuntime {
         let atomic_telemetry = Arc::new(AtomicTelemetry::new(logs_count));
         Self {
             scene_arena: scene_arena::SceneArenaStore::default(),
+            camera_queue: camera_queue::CameraQueue::new(&Default::default()),
             play_stop: PlayStopState::default(),
             tick_index: 0,
             logical_frame_index: 0,
@@ -154,6 +155,7 @@ impl VirtualMachineRuntime {
 
     pub(crate) fn clear_cartridge_state(&mut self) {
         self.scene_arena.clear();
+        self.camera_queue = camera_queue::CameraQueue::new(&Default::default());
         self.play_stop = PlayStopState::default();
         self.logical_frame_index = 0;
         self.logical_frame_active = false;
@@ -192,6 +194,7 @@ impl VirtualMachineRuntime {
         *vm = VirtualMachine::default();
         self.clear_cartridge_state();
         self.scene_arena.bind_budget(vm.session_resource_budget());
+        self.camera_queue = camera_queue::CameraQueue::new(&vm.session_resource_budget());
     }
 
     pub fn set_render_runtime_capabilities(&mut self, capabilities: RenderRuntimeCapabilities) {
@@ -272,6 +275,7 @@ impl VirtualMachineRuntime {
 
         let initialized = vm.initialize(cartridge.program.clone());
         self.scene_arena.bind_budget(vm.session_resource_budget());
+        self.camera_queue = camera_queue::CameraQueue::new(&vm.session_resource_budget());
         match initialized {
             Ok(_) => {
                 if let Some(count) = cartridge.memcard_slots {

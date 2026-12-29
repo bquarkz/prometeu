@@ -1,6 +1,7 @@
 //! Real process qualification: no window, slow consumer, pause and broken IPC.
 use prometeu_host_desktop_winit::studio::wire::pb::{self, envelope::Payload};
 use prometeu_host_desktop_winit::studio::wire::*;
+use prometeu_test_support::camera_workload::CameraCartridge;
 use prometeu_test_support::log_workload::LogCartridge;
 use sha2::{Digest, Sha256};
 use std::io::{self, BufRead, Write};
@@ -114,6 +115,7 @@ impl Session {
             panic!("expected ready: {:?}", session.logs.lock().unwrap())
         };
         assert!(ready.structured_logs);
+        assert!(ready.camera_observation);
         assert_eq!(ready.width, 640);
         assert_eq!(ready.program_sha256, program_sha256);
         session
@@ -184,6 +186,170 @@ impl Session {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+#[test]
+fn camera_observation_reports_an_empty_queue_from_the_live_host() {
+    let mut session = Session::start();
+    session.command(START, 1);
+    session.writer.send(2, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+    let response = session.control.receive().unwrap();
+    assert_eq!(response.request, 2);
+    let Some(Payload::CameraPage(page)) = response.payload else { panic!("expected camera page") };
+    assert_ne!(page.revision, 0);
+    assert_eq!(page.total, 0);
+    assert!(page.entries.is_empty());
+    session.command(STOP, 3);
+    assert!(matches!(session.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
+    assert!(session.exit().success());
+}
+
+#[test]
+fn camera_observation_reads_a_live_virtual_camera() {
+    let cart = CameraCartridge::new();
+    let mut session = Session::start_for(cart.path());
+    session.command(START, 1);
+    let frame = session.frame();
+    session.ack(&frame);
+    session.writer.send(2, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+    let response = session.control.receive().unwrap();
+    let Some(Payload::CameraPage(page)) = response.payload else { panic!("expected camera page") };
+    assert_eq!(page.total, 1);
+    assert_eq!(page.entries[0].scene_name, "Room");
+    assert_eq!(page.entries[0].object_name, "Follow");
+    assert_eq!(page.entries[0].priority, 42);
+    assert!(page.entries[0].selected);
+    session.command(STOP, 3);
+    assert!(matches!(session.control.receive().unwrap().payload, Some(Payload::Stopped(_))));
+    assert!(session.exit().success());
+}
+
+#[test]
+#[ignore = "requires PROMETEU_CAMERA_PBX from the generated Camera2D Scene fixture"]
+fn camera_observation_reads_compiled_scene_camera() {
+    let path = std::env::var_os("PROMETEU_CAMERA_PBX").expect("PROMETEU_CAMERA_PBX");
+    let cart = CameraCartridge::from_pbx(std::path::Path::new(&path));
+    let mut session = Session::start_for(cart.path());
+    session.command(START, 1);
+    let mut found = false;
+    for request in 2..40 {
+        let frame = session.frame();
+        session.ack(&frame);
+        session.writer.send(request, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+        let response = session.control.receive().unwrap();
+        let Some(Payload::CameraPage(page)) = response.payload else {
+            panic!("expected camera page: {:?}", session.logs.lock().unwrap())
+        };
+        if page.total == 2 {
+            assert_eq!(page.entries[0].scene_name, "Camera test");
+            assert_eq!(page.entries[0].object_name, "Camera");
+            assert_eq!(page.entries[0].priority, 50);
+            assert!(page.entries[0].selected);
+            assert_eq!(page.entries[1].object_name, "Backup");
+            assert_eq!(page.entries[1].scene_name, "Backup scene");
+            assert_eq!(page.entries[1].priority, 20);
+            assert!(!page.entries[1].selected);
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "no active camera: {:?}", session.logs.lock().unwrap());
+}
+
+#[test]
+#[ignore = "requires PROMETEU_CAMERA_PBX from the generated Camera2D Scene fixture"]
+fn compiled_scene_priority_changes_are_visible_during_play() {
+    let path = std::env::var_os("PROMETEU_CAMERA_PBX").expect("PROMETEU_CAMERA_PBX");
+    let cart = CameraCartridge::from_pbx(std::path::Path::new(&path));
+    let mut session = Session::start_for(cart.path());
+    session.command(START, 1);
+    let mut seen_backup = false;
+    let mut seen_restore = false;
+    for request in 2..160 {
+        let frame = session.frame();
+        session.ack(&frame);
+        session.writer.send(request, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+        let response = session.control.receive().unwrap();
+        let Some(Payload::CameraPage(page)) = response.payload else {
+            panic!("expected camera page: {:?}", session.logs.lock().unwrap())
+        };
+        if let Some(selected) = page.entries.iter().find(|camera| camera.selected) {
+            if selected.object_name == "Backup" {
+                seen_backup = true;
+            }
+            if seen_backup && selected.object_name == "Camera" {
+                seen_restore = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        seen_backup && seen_restore,
+        "camera priority transition missing: {:?}",
+        session.logs.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires PROMETEU_CAMERA_PBX from the generated Camera2D Scene fixture"]
+fn compiled_scene_removes_camera_when_parent_becomes_inactive() {
+    let path = std::env::var_os("PROMETEU_CAMERA_PBX").expect("PROMETEU_CAMERA_PBX");
+    let cart = CameraCartridge::from_pbx(std::path::Path::new(&path));
+    let mut session = Session::start_for(cart.path());
+    session.command(START, 1);
+    let mut saw_both = false;
+    let mut removed = false;
+    for request in 2..200 {
+        let frame = session.frame();
+        session.ack(&frame);
+        session.writer.send(request, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+        let response = session.control.receive().unwrap();
+        let Some(Payload::CameraPage(page)) = response.payload else {
+            panic!("expected camera page: {:?}", session.logs.lock().unwrap())
+        };
+        saw_both |= page.total == 2;
+        if saw_both && page.total == 1 && page.entries[0].object_name == "Backup" {
+            assert!(page.entries[0].selected);
+            removed = true;
+            break;
+        }
+    }
+    assert!(
+        saw_both && removed,
+        "inactive parent did not remove camera: {:?}",
+        session.logs.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires PROMETEU_CAMERA_PBX from the generated Camera2D Scene fixture"]
+fn compiled_scene_reports_empty_after_all_cameras_become_inactive() {
+    let path = std::env::var_os("PROMETEU_CAMERA_PBX").expect("PROMETEU_CAMERA_PBX");
+    let cart = CameraCartridge::from_pbx(std::path::Path::new(&path));
+    let mut session = Session::start_for(cart.path());
+    session.command(START, 1);
+    let mut saw_both = false;
+    let mut saw_empty = false;
+    for request in 2..220 {
+        let frame = session.frame();
+        session.ack(&frame);
+        session.writer.send(request, Payload::CameraRead(pb::CameraRead::new())).unwrap();
+        let response = session.control.receive().unwrap();
+        let Some(Payload::CameraPage(page)) = response.payload else {
+            panic!("expected camera page: {:?}", session.logs.lock().unwrap())
+        };
+        saw_both |= page.total == 2;
+        if saw_both && page.total == 0 {
+            assert!(page.entries.is_empty());
+            saw_empty = true;
+            break;
+        }
+    }
+    assert!(
+        saw_both && saw_empty,
+        "queue did not become empty: {:?}",
+        session.logs.lock().unwrap()
+    );
 }
 impl Drop for Session {
     fn drop(&mut self) {

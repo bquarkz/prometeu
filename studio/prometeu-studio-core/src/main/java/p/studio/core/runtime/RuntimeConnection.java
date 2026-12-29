@@ -3,6 +3,11 @@ package p.studio.core.runtime;
 import java.util.concurrent.CompletableFuture;
 
 public interface RuntimeConnection extends AutoCloseable {
+    default CompletableFuture<p.studio.api.execution.CameraObservation> cameraObservation() {
+        return CompletableFuture.failedFuture(
+                new UnsupportedOperationException("Camera observation unavailable"));
+    }
+
     enum DebugStopReason {
         BREAKPOINT,
         FRAME_COMPLETE,

@@ -532,6 +532,28 @@ final class InteractiveExecutionController implements ExecutionController {
     }
 
     @Override
+    public CompletionStage<p.studio.api.execution.CameraObservation> cameraObservation() {
+        synchronized (monitor) {
+            Attempt current = attempt;
+            if (current == null || current.connection == null || current.stopping)
+                return CompletableFuture.failedFuture(
+                        new IllegalStateException("No active Play session"));
+            var connection = current.connection;
+            return connection
+                    .cameraObservation()
+                    .thenApply(value -> {
+                        synchronized (monitor) {
+                            if (attempt != current
+                                    || current.connection != connection
+                                    || current.stopping)
+                                throw new CancellationException("Stale camera observation");
+                        }
+                        return value;
+                    });
+        }
+    }
+
+    @Override
     public CompletionStage<DebugInspection.Memory> debugMemory(
             boolean globals, int start, int count) {
         synchronized (monitor) {

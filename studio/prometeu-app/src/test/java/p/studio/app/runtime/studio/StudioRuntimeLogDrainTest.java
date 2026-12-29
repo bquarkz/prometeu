@@ -32,6 +32,86 @@ class StudioRuntimeLogDrainTest {
             DEBUG_REQUEST = Envelope.PayloadCase.DEBUG_REQUEST;
 
     @Test
+    void cameraObservationCollectsConsistentPages() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture", true)) {
+            var observed = peer.connection.cameraObservation();
+            var first = peer.nextDebugControl(Envelope.PayloadCase.CAMERA_READ);
+            assertEquals(0, first.getCameraRead().getRevision());
+            peer.writer.send(
+                    Envelope.newBuilder()
+                            .setRequest(first.getRequest())
+                            .setCameraPage(
+                                    CameraPage.newBuilder()
+                                            .setRevision(7)
+                                            .setTotal(2)
+                                            .addEntries(
+                                                    CameraEntry.newBuilder()
+                                                            .setSceneName("Room")
+                                                            .setObjectName("Follow")
+                                                            .setPriority(20)
+                                                            .setRegistration(2)
+                                                            .setSelected(true))));
+            var second = peer.nextDebugControl(Envelope.PayloadCase.CAMERA_READ);
+            assertEquals(7, second.getCameraRead().getRevision());
+            assertEquals(1, second.getCameraRead().getStart());
+            peer.writer.send(
+                    Envelope.newBuilder()
+                            .setRequest(second.getRequest())
+                            .setCameraPage(
+                                    CameraPage.newBuilder()
+                                            .setRevision(7)
+                                            .setStart(1)
+                                            .setTotal(2)
+                                            .addEntries(
+                                                    CameraEntry.newBuilder()
+                                                            .setSceneName("Menu")
+                                                            .setObjectName("Camera")
+                                                            .setRegistration(1))));
+            var snapshot = observed.get(2, TimeUnit.SECONDS);
+            assertEquals(2, snapshot.cameras().size());
+            assertEquals("Follow", snapshot.cameras().getFirst().object());
+            assertTrue(snapshot.cameras().getFirst().selected());
+            assertEquals("Menu", snapshot.cameras().get(1).scene());
+        }
+    }
+
+    @Test
+    void cameraObservationRestartsIfQueueChangesBetweenPages() throws Exception {
+        try (var peer = new Peer(entry -> {}, "fixture", true)) {
+            var observed = peer.connection.cameraObservation();
+            var first = peer.nextDebugControl(Envelope.PayloadCase.CAMERA_READ);
+            peer.writer.send(
+                    Envelope.newBuilder()
+                            .setRequest(first.getRequest())
+                            .setCameraPage(
+                                    CameraPage.newBuilder()
+                                            .setRevision(7)
+                                            .setTotal(2)
+                                            .addEntries(
+                                                    CameraEntry.newBuilder()
+                                                            .setRegistration(1)
+                                                            .setSelected(true))));
+            var second = peer.nextDebugControl(Envelope.PayloadCase.CAMERA_READ);
+            peer.writer.send(
+                    Envelope.newBuilder()
+                            .setRequest(second.getRequest())
+                            .setCameraPage(
+                                    CameraPage.newBuilder()
+                                            .setRevision(8)
+                                            .setStart(1)
+                                            .setStale(true)));
+            var restart = peer.nextDebugControl(Envelope.PayloadCase.CAMERA_READ);
+            assertEquals(0, restart.getCameraRead().getRevision());
+            assertEquals(0, restart.getCameraRead().getStart());
+            peer.writer.send(
+                    Envelope.newBuilder()
+                            .setRequest(restart.getRequest())
+                            .setCameraPage(CameraPage.newBuilder().setRevision(8)));
+            assertTrue(observed.get(2, TimeUnit.SECONDS).cameras().isEmpty());
+        }
+    }
+
+    @Test
     void malformedCorrelatedResultFailsThePendingCommand() throws Exception {
         try (var peer = new Peer(entry -> {})) {
             var start = peer.connection.startExecution();
@@ -523,6 +603,11 @@ class StudioRuntimeLogDrainTest {
         }
 
         Peer(java.util.function.Consumer<RuntimeLogEntry> sink, String version) throws Exception {
+            this(sink, version, false);
+        }
+
+        Peer(java.util.function.Consumer<RuntimeLogEntry> sink, String version, boolean cameras)
+                throws Exception {
             try (var listener = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
                 clientControl =
                         new Socket(InetAddress.getLoopbackAddress(), listener.getLocalPort());
@@ -545,6 +630,7 @@ class StudioRuntimeLogDrainTest {
                             1,
                             "ab".repeat(32),
                             version,
+                            cameras,
                             diagnostic -> {},
                             sink,
                             io);

@@ -461,6 +461,18 @@ impl<'a> VmFacade<'a> {
             .unwrap_or_else(|| self.os.vm_runtime.atomic_telemetry.snapshot())
     }
 
+    pub fn camera_snapshot(&self) -> (u64, Vec<crate::CameraSnapshotEntry>) {
+        self.active_session()
+            .map(|session| session.runtime.camera_snapshot())
+            .unwrap_or_else(|| self.os.vm_runtime.camera_snapshot())
+    }
+
+    pub fn camera_revision(&self) -> u64 {
+        self.active_session()
+            .map(|session| session.runtime.camera_revision())
+            .unwrap_or_else(|| self.os.vm_runtime.camera_revision())
+    }
+
     pub fn start_render_worker<B, S>(&mut self, config: RenderWorkerConfig, backend: B, sink: S)
     where
         B: RenderWorkerBackend,

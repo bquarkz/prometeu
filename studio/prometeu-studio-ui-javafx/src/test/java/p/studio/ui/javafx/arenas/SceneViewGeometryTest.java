@@ -2,10 +2,42 @@ package p.studio.ui.javafx.arenas;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import p.studio.api.project.EditorScene;
 
 class SceneViewGeometryTest {
+    @Test
+    void cameraGuideFindsNestedCameraObjectsAcrossScenes() {
+        var camera =
+                new EditorScene.GameObject(
+                        "camera",
+                        "Camera",
+                        new EditorScene.Transform(4, 5),
+                        List.of("Camera2D"),
+                        List.of(),
+                        Map.of());
+        var root =
+                new EditorScene.GameObject(
+                        "root",
+                        "Root",
+                        new EditorScene.Transform(1, 2),
+                        List.of(),
+                        List.of(camera),
+                        Map.of());
+        var found = new HashSet<SceneViewGeometry.Key>();
+        SceneViewPanel.collectCameras("room", root, found);
+        SceneViewPanel.collectCameras("prefab", root, found);
+        assertEquals(
+                Set.of(
+                        new SceneViewGeometry.Key("room", "camera"),
+                        new SceneViewGeometry.Key("prefab", "camera")),
+                found);
+    }
+
     @Test
     void pickingUsesUnattenuatedAlphaOrderingAndOnlyActiveScene() {
         var bottom = sprite("a", "bottom", 0, 0, new int[] {0xff010203, 0x01000000}, 1, 0, 1);

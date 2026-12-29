@@ -224,6 +224,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
     let mut debug_step_deadline: Option<Instant> = None;
     let mut source_step: Option<SourceStep> = None;
     let mut last_frame = None;
+    let mut camera_cache: Option<(u64, Vec<prometeu_system::CameraSnapshotEntry>)> = None;
     let mut error_kind = "host";
     let mut stop_deadline = None;
     let outcome = (|| -> io::Result<()> {
@@ -257,6 +258,23 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             state,
                             ..Default::default()
                         }),
+                    )?;
+                    continue;
+                }
+                if let Some(Payload::CameraRead(payload)) = &message.payload {
+                    if request_id == 0 || request_id <= last_request || !ready {
+                        return Err(invalid("Invalid camera observation request"));
+                    }
+                    last_request = request_id;
+                    let revision = runner.studio_camera_revision();
+                    if camera_cache.as_ref().is_none_or(|(cached, _)| *cached != revision) {
+                        camera_cache = Some(runner.studio_cameras());
+                    }
+                    let (revision, cameras) =
+                        camera_cache.as_ref().expect("camera snapshot cached");
+                    transport.send(
+                        request_id,
+                        Payload::CameraPage(camera_page(*revision, cameras, payload)),
                     )?;
                     continue;
                 }
@@ -488,6 +506,7 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
                             format: RGBA8,
                             program_sha256: digest.to_vec(),
                             structured_logs: true,
+                            camera_observation: true,
                             runtime_version: format!(
                                 "{}+studio-debug-typed-v1",
                                 prometeu_hal::PRODUCT_VERSION
@@ -626,6 +645,40 @@ pub(crate) fn run(mut runner: HostRunner, boot: Bootstrap) -> io::Result<()> {
     outcome
 }
 
+fn camera_page(
+    revision: u64,
+    cameras: &[prometeu_system::CameraSnapshotEntry],
+    request: &pb::CameraRead,
+) -> pb::CameraPage {
+    let stale = request.revision != 0 && request.revision != revision;
+    let entries = if stale {
+        Vec::new()
+    } else {
+        cameras
+            .iter()
+            .skip(request.start as usize)
+            .take(8)
+            .map(|camera| pb::CameraEntry {
+                scene_name: camera.scene_name.clone(),
+                object_name: camera.object_name.clone(),
+                scene_instance: camera.scene_instance,
+                priority: u32::from(camera.priority),
+                registration: camera.registration,
+                selected: camera.selected,
+                ..Default::default()
+            })
+            .collect()
+    };
+    pb::CameraPage {
+        revision,
+        start: request.start,
+        total: cameras.len() as u32,
+        entries,
+        stale,
+        ..Default::default()
+    }
+}
+
 fn debug_error(epoch: u64, message: &str) -> pb::DebugResponse {
     pb::DebugResponse {
         epoch,
@@ -644,6 +697,39 @@ fn debug_accepted(epoch: u64) -> pb::DebugResponse {
 #[cfg(test)]
 mod terminal_tests {
     use super::*;
+
+    #[test]
+    fn camera_pages_are_bounded_and_reject_stale_revisions() {
+        let cameras: Vec<_> = (0..10)
+            .map(|i| prometeu_system::CameraSnapshotEntry {
+                scene_name: "room".into(),
+                object_name: format!("camera-{i}"),
+                scene_instance: 1,
+                priority: 10,
+                registration: i + 1,
+                selected: i == 0,
+            })
+            .collect();
+        let first = camera_page(
+            7,
+            &cameras,
+            &pb::CameraRead { revision: 0, start: 0, ..Default::default() },
+        );
+        assert_eq!(first.entries.len(), 8);
+        let second = camera_page(
+            7,
+            &cameras,
+            &pb::CameraRead { revision: 7, start: 8, ..Default::default() },
+        );
+        assert_eq!(second.entries.len(), 2);
+        let stale = camera_page(
+            8,
+            &cameras,
+            &pb::CameraRead { revision: 7, start: 8, ..Default::default() },
+        );
+        assert!(stale.stale);
+        assert!(stale.entries.is_empty());
+    }
 
     #[test]
     fn synthetic_controls_cover_startup_pause_resume_and_stop() {

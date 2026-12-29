@@ -110,4 +110,5 @@ mod tests {
 pub mod memcard_fixture;
 pub mod program;
 
+pub mod camera_workload;
 pub mod log_workload;

@@ -75,6 +75,10 @@ pub enum Syscall {
     SceneEntityActiveEffectiveRead = 0x7030,
     SceneEntityActiveRetiredRead = 0x7031,
     SceneEntityBelongs = 0x7032,
+    CameraRegister = 0x7033,
+    CameraUnregister = 0x7034,
+    CameraSetPriority = 0x7035,
+    CameraSelected = 0x7036,
     // 0x7f06 is reserved (retired entity sprite binding).
     // 0x0001 is permanently reserved (retired system.has_cart v1).
     SystemPlayRegister = 0x0010,

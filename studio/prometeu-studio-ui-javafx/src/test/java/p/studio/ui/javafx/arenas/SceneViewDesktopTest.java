@@ -96,6 +96,48 @@ class SceneViewDesktopTest {
     }
 
     @Test
+    void cameraGuideAppearsOnlyWhenCameraIsSelected() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    var camera = new SceneViewGeometry.Key("scene", "camera");
+                    canvas.setScene("scene", Set.of("scene"), 1, List.of());
+                    canvas.setWorldPositions(Map.of(camera, new long[] {-200, -100}));
+                    canvas.setCameraObjects(Set.of(camera));
+                    canvas.setViewport(new SceneViewCanvas.Viewport(0, 0, .25));
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 400, 300));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    return window;
+                });
+        try {
+            int before =
+                    fx(() ->
+                            stage.getScene()
+                                    .getRoot()
+                                    .snapshot(null, new WritableImage(400, 300))
+                                    .getPixelReader()
+                                    .getArgb(200, 125));
+            int after =
+                    fx(() -> {
+                        var canvas = (SceneViewCanvas) stage.getScene().getRoot();
+                        canvas.setSelection(List.of(new SceneViewGeometry.Key("scene", "camera")));
+                        return canvas.snapshot(null, new WritableImage(400, 300))
+                                .getPixelReader()
+                                .getArgb(200, 125);
+                    });
+            assertNotEquals(before, after);
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
     void rulerTicksDoNotDrawIntoCanvasEvenWithSelectedGizmo() throws Exception {
         var stage =
                 fx(() -> {

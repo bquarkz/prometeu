@@ -46,6 +46,22 @@ impl DerefMut for VmRuntimeHost<'_> {
 }
 
 impl VmRuntimeHost<'_> {
+    fn log_camera_registration_failure(&mut self, scene: &str, object: &str, code: i32) {
+        let body = LogBody::native(
+            "camera.register_failed",
+            "camera",
+            "Camera registration failed for {scene} / {object} (code {code})",
+            [
+                ("scene", LogValue::String(scene.chars().take(128).collect())),
+                ("object", LogValue::String(object.chars().take(128).collect())),
+                ("code", LogValue::Int32(code)),
+            ],
+            0,
+        );
+        let elapsed = self.log_service.elapsed_ms();
+        let frame = self.runtime.logical_frame_index;
+        self.log_service.emit(elapsed, frame, LogLevel::Error, LogSource::Vm, body);
+    }
     fn emit_sprite_args_value(
         platform: &mut dyn RuntimePlatform,
         args: &[Value],
@@ -248,6 +264,10 @@ impl VmRuntimeHost<'_> {
         matches!(
             syscall,
             Syscall::ScenePaint
+                | Syscall::CameraRegister
+                | Syscall::CameraUnregister
+                | Syscall::CameraSetPriority
+                | Syscall::CameraSelected
                 | Syscall::GfxClear
                 | Syscall::GfxFillRect
                 | Syscall::GfxDrawLine
@@ -343,6 +363,10 @@ impl NativeInterface for VmRuntimeHost<'_> {
         if matches!(
             syscall,
             Syscall::SceneLoadingEpoch
+                | Syscall::CameraRegister
+                | Syscall::CameraUnregister
+                | Syscall::CameraSetPriority
+                | Syscall::CameraSelected
                 | Syscall::SceneEntitySetActive
                 | Syscall::SceneEntityActiveRequest
                 | Syscall::SceneEntityActivePublish
@@ -403,6 +427,77 @@ impl NativeInterface for VmRuntimeHost<'_> {
                 _ => Err(VmFault::Trap(TRAP_TYPE, "expected boolean".into())),
             };
             match syscall {
+                Syscall::CameraRegister => {
+                    let owner = native_ref(0)?;
+                    let priority = int32(1)?;
+                    let scene_name = match args.get(2) {
+                        Some(Value::String(value)) => value.as_ref(),
+                        _ => return Err(VmFault::Trap(TRAP_TYPE, "expected scene name".into())),
+                    };
+                    let object_name = match args.get(3) {
+                        Some(Value::String(value)) => value.as_ref(),
+                        _ => return Err(VmFault::Trap(TRAP_TYPE, "expected object name".into())),
+                    };
+                    let scene_instance = int32(4)?;
+                    if !self.scene_arena.entity_effective_active(owner).unwrap_or(false) {
+                        self.log_camera_registration_failure(scene_name, object_name, 1);
+                        ret.push_i32(1);
+                        ret.push_int(0);
+                    } else {
+                        match self.camera_queue.register(
+                            owner,
+                            priority,
+                            scene_name,
+                            object_name,
+                            scene_instance,
+                        ) {
+                            Ok(registration) => {
+                                ret.push_i32(0);
+                                ret.push_int(registration as i64);
+                            }
+                            Err(error) => {
+                                let status = error.status();
+                                self.log_camera_registration_failure(
+                                    scene_name,
+                                    object_name,
+                                    status,
+                                );
+                                ret.push_i32(status);
+                                ret.push_int(0);
+                            }
+                        }
+                    }
+                }
+                Syscall::CameraUnregister => {
+                    let registration = u64::try_from(expect_int(args, 0)?).unwrap_or(0);
+                    ret.push_i32(
+                        self.camera_queue
+                            .unregister(registration)
+                            .map_or_else(|e| e.status(), |_| 0),
+                    );
+                }
+                Syscall::CameraSetPriority => {
+                    let registration = u64::try_from(expect_int(args, 0)?).unwrap_or(0);
+                    ret.push_i32(
+                        self.camera_queue
+                            .set_priority(registration, int32(1)?)
+                            .map_or_else(|e| e.status(), |_| 0),
+                    );
+                }
+                Syscall::CameraSelected => match self.camera_queue.selected() {
+                    Some(owner) if self.scene_arena.entity_effective_active(owner).is_ok() => {
+                        ret.push_i32(0);
+                        ret.push_native_ref(owner);
+                    }
+                    Some(_) => {
+                        ret.push_i32(2);
+                        ret.push_null();
+                    }
+                    None => {
+                        ret.push_i32(1);
+                        ret.push_null();
+                    }
+                },
                 Syscall::SceneEntityActiveRequest => {
                     let status = self
                         .scene_arena
@@ -935,6 +1030,10 @@ impl NativeInterface for VmRuntimeHost<'_> {
             | Syscall::SceneRendererRelease
             | Syscall::SceneTransformRead
             | Syscall::SceneWorldPosition
+            | Syscall::CameraRegister
+            | Syscall::CameraUnregister
+            | Syscall::CameraSetPriority
+            | Syscall::CameraSelected
             | Syscall::SceneTransformWrite => unreachable!(),
             Syscall::SystemPlayRegister => {
                 if self.play_stop == PlayStopState::Unregistered {
@@ -1765,6 +1864,77 @@ mod log_tests {
         ) -> Result<Arc<str>, VmFault> {
             unreachable!("emit does not return guest strings")
         }
+    }
+
+    #[test]
+    fn camera_selection_returns_entity_and_rejects_stale_scene_reference() {
+        let mut runtime = VirtualMachineRuntime::new(None);
+        runtime.current_cartridge_app_mode = AppMode::Game;
+        let arena = runtime.scene_arena.open_native().unwrap();
+        let owner = runtime.scene_arena.create_entity_native(arena, 0, None, [2.0, 3.0]).unwrap();
+        let mut logs = LogService::new(4096);
+        let mut fs = VirtualFS::new();
+        let mut fs_state = FsState::Unmounted;
+        let mut memcard = MemcardService::new();
+        let mut files = HashMap::new();
+        let mut next = 1;
+        let mut host = VmRuntimeHost {
+            runtime: &mut runtime,
+            log_service: &mut logs,
+            fs: &mut fs,
+            fs_state: &mut fs_state,
+            memcard: &mut memcard,
+            open_files: &mut files,
+            next_handle: &mut next,
+        };
+        let mut platform = TestPlatform::new();
+        let mut context = HostContext::new(Some(&mut platform));
+        let mut strings = NoStrings;
+        let mut stack = Vec::with_capacity(2);
+        let mut result = HostReturn::new(&mut stack, 2, &mut strings);
+        host.syscall(
+            Syscall::CameraRegister as u32,
+            &[
+                Value::NativeRef(owner),
+                Value::Int32(5),
+                Value::String(Arc::from("room")),
+                Value::String(Arc::from("camera")),
+                Value::Int32(1),
+            ],
+            &mut result,
+            &mut context,
+        )
+        .unwrap();
+        assert_eq!(stack.len(), 2);
+        stack.clear();
+        let mut result = HostReturn::new(&mut stack, 2, &mut strings);
+        host.syscall(Syscall::CameraSelected as u32, &[], &mut result, &mut context).unwrap();
+        assert!(stack.contains(&Value::NativeRef(owner)));
+        assert_eq!(platform.local_hardware().frame_composer.camera(), (0, 0));
+        let mut context = HostContext::new(Some(&mut platform));
+        host.runtime.scene_arena.close_native(arena).unwrap();
+        stack.clear();
+        let mut result = HostReturn::new(&mut stack, 2, &mut strings);
+        host.syscall(Syscall::CameraSelected as u32, &[], &mut result, &mut context).unwrap();
+        assert!(stack.contains(&Value::Int32(2)));
+        assert!(stack.contains(&Value::Null));
+        stack.clear();
+        let mut result = HostReturn::new(&mut stack, 2, &mut strings);
+        host.syscall(
+            Syscall::CameraRegister as u32,
+            &[
+                Value::NativeRef(owner),
+                Value::Int32(5),
+                Value::String(Arc::from("room")),
+                Value::String(Arc::from("camera")),
+                Value::Int32(1),
+            ],
+            &mut result,
+            &mut context,
+        )
+        .unwrap();
+        assert!(stack.contains(&Value::Int32(1)));
+        assert_eq!(host.log_service.get_recent(1)[0].body.name(), "camera.register_failed");
     }
 
     #[test]

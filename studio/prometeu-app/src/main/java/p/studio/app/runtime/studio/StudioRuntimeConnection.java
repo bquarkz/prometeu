@@ -31,6 +31,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private final String programSha256;
     private final boolean debugWireAvailable;
     private final boolean debugWriteAvailable;
+    private final boolean cameraObservationAvailable;
     private final Map<String, String> runtimeLogContext;
     private final Consumer<RuntimeDiagnostic> diagnostics;
     private final CompletableFuture<Void> terminalControl = new CompletableFuture<>();
@@ -54,6 +55,8 @@ final class StudioRuntimeConnection implements RuntimeConnection {
     private final ArrayBlockingQueue<Packet> outgoing = new ArrayBlockingQueue<>(256);
     private final ConcurrentMap<Long, Pending> pending = new ConcurrentHashMap<>();
     private final ConcurrentMap<Long, PendingDebug> pendingDebug = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Long, CompletableFuture<CameraPage>> pendingCameras =
+            new ConcurrentHashMap<>();
     private final AtomicBoolean closing = new AtomicBoolean(), failed = new AtomicBoolean();
     private final AtomicBoolean pauseAcknowledgementPending = new AtomicBoolean();
     private final AtomicLong epoch = new AtomicLong(1);
@@ -107,6 +110,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             int height,
             String programSha256,
             String runtimeVersion,
+            boolean cameraObservationAvailable,
             Consumer<RuntimeDiagnostic> diagnostics,
             Consumer<RuntimeLogEntry> logs,
             ExecutorService executor)
@@ -124,6 +128,7 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         this.programSha256 = programSha256;
         this.diagnostics = diagnostics;
         this.debugWireAvailable = runtimeVersion.endsWith("+studio-debug-typed-v1");
+        this.cameraObservationAvailable = cameraObservationAvailable;
         this.debugWriteAvailable = debugWireAvailable;
         runtimeLogContext = Map.of("runtimeVersion", runtimeVersion);
         writer = new Writer(control.getOutputStream());
@@ -170,11 +175,14 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             pending.clear();
             var abandonedDebug = List.copyOf(pendingDebug.values());
             pendingDebug.clear();
+            var abandonedCameras = List.copyOf(pendingCameras.values());
+            pendingCameras.clear();
             executor.execute(() -> {
                 var exited = new IOException("Runtime exited");
                 for (Pending command : abandoned) command.result().completeExceptionally(exited);
                 for (PendingDebug command : abandonedDebug)
                     command.result().completeExceptionally(exited);
+                for (var camera : abandonedCameras) camera.completeExceptionally(exited);
                 logs.accept(
                         RuntimeLogEntry.named(
                                 code == 0 ? ExecutionLogSeverity.INFO : ExecutionLogSeverity.ERROR,
@@ -495,6 +503,76 @@ final class StudioRuntimeConnection implements RuntimeConnection {
         if (!outgoing.offer(packet)) fail(new IOException("Runtime control queue saturated"));
     }
 
+    @Override
+    public CompletableFuture<CameraObservation> cameraObservation() {
+        if (!cameraObservationAvailable)
+            return CompletableFuture.failedFuture(
+                    new UnsupportedOperationException("Camera observation unavailable"));
+        return cameraPages(0, 0, new ArrayList<>(), 2);
+    }
+
+    private CompletableFuture<CameraObservation> cameraPages(
+            long revision, int start, ArrayList<CameraObservation.Entry> entries, int retries) {
+        CompletableFuture<CameraPage> response;
+        long id;
+        synchronized (workerAdmission) {
+            if (closing.get() || failed.get())
+                return CompletableFuture.failedFuture(new IOException("Runtime connection closed"));
+            id = requestSequence.incrementAndGet();
+            response = new CompletableFuture<>();
+            pendingCameras.put(id, response);
+            enqueue(
+                    new Packet(
+                            Envelope.newBuilder()
+                                    .setRequest(id)
+                                    .setCameraRead(
+                                            CameraRead.newBuilder()
+                                                    .setRevision(revision)
+                                                    .setStart(start))));
+        }
+        long requestId = id;
+        response.orTimeout(3, TimeUnit.SECONDS)
+                .whenComplete((unused, failure) -> pendingCameras.remove(requestId, response));
+        return response.thenCompose(page -> {
+            if (page.getStale()) {
+                if (retries == 0)
+                    return CompletableFuture.failedFuture(
+                            new IOException("Camera list changed during observation"));
+                return cameraPages(0, 0, new ArrayList<>(), retries - 1);
+            }
+            if (page.getRevision() == 0
+                    || (revision != 0 && page.getRevision() != revision)
+                    || page.getStart() != start
+                    || page.getTotal() < 0
+                    || page.getTotal() > 4096
+                    || page.getEntriesCount() > 8
+                    || start + page.getEntriesCount() > page.getTotal()
+                    || (page.getEntriesCount() == 0 && start < page.getTotal()))
+                return CompletableFuture.failedFuture(
+                        new IOException("Invalid camera observation"));
+            for (var entry : page.getEntriesList()) {
+                if (entry.getPriority() > 100 || entry.getRegistration() == 0)
+                    return CompletableFuture.failedFuture(new IOException("Invalid camera entry"));
+                entries.add(
+                        new CameraObservation.Entry(
+                                entry.getSceneName(),
+                                entry.getObjectName(),
+                                entry.getSceneInstance(),
+                                entry.getPriority(),
+                                entry.getRegistration(),
+                                entry.getSelected()));
+            }
+            int next = start + page.getEntriesCount();
+            if (next < page.getTotal())
+                return cameraPages(page.getRevision(), next, entries, retries);
+            long selected = entries.stream().filter(CameraObservation.Entry::selected).count();
+            if ((!entries.isEmpty() && selected != 1) || (entries.isEmpty() && selected != 0))
+                return CompletableFuture.failedFuture(new IOException("Invalid selected camera"));
+            return CompletableFuture.completedFuture(
+                    new CameraObservation(page.getRevision(), entries));
+        });
+    }
+
     private void writeLoop() {
         try {
             while (!closing.get() && !failed.get()) {
@@ -517,6 +595,10 @@ final class StudioRuntimeConnection implements RuntimeConnection {
                 lastControl = System.nanoTime();
                 switch (m.getPayloadCase()) {
                     case RESULT -> result(m);
+                    case CAMERA_PAGE -> {
+                        var waiting = pendingCameras.remove(m.getRequest());
+                        if (waiting != null) waiting.complete(m.getCameraPage());
+                    }
                     case DEBUG_RESPONSE -> debugResponse(m);
                     case DEBUG_STOPPED,
                             DEBUG_FRAME_STOPPED,
@@ -1092,11 +1174,14 @@ final class StudioRuntimeConnection implements RuntimeConnection {
             pending.clear();
             var abandonedDebug = List.copyOf(pendingDebug.values());
             pendingDebug.clear();
+            var abandonedCameras = List.copyOf(pendingCameras.values());
+            pendingCameras.clear();
             executor.execute(() -> {
                 stopped.completeExceptionally(why);
                 for (Pending command : abandoned) command.result().completeExceptionally(why);
                 for (PendingDebug command : abandonedDebug)
                     command.result().completeExceptionally(why);
+                for (var camera : abandonedCameras) camera.completeExceptionally(why);
             });
             closeSockets();
             frames.close();

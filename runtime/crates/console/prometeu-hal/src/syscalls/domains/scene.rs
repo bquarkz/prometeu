@@ -1,6 +1,23 @@
 use crate::syscalls::{Syscall, SyscallRegistryEntry, caps};
 
 pub(crate) const ENTRIES: &[SyscallRegistryEntry] = &[
+    SyscallRegistryEntry::builder(Syscall::CameraRegister, "camera_queue", "register")
+        .args(5)
+        .rets(2)
+        .caps(caps::SCENE)
+        .may_allocate(),
+    SyscallRegistryEntry::builder(Syscall::CameraUnregister, "camera_queue", "unregister")
+        .args(1)
+        .rets(1)
+        .caps(caps::SCENE),
+    SyscallRegistryEntry::builder(Syscall::CameraSetPriority, "camera_queue", "set_priority")
+        .args(2)
+        .rets(1)
+        .caps(caps::SCENE),
+    SyscallRegistryEntry::builder(Syscall::CameraSelected, "camera_queue", "selected")
+        .args(0)
+        .rets(2)
+        .caps(caps::SCENE),
     SyscallRegistryEntry::builder(
         Syscall::SceneEntityActiveRequest,
         "scene_arena",

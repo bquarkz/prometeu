@@ -1,4 +1,4 @@
-import { GameObject, GameObjectDef, ArenaAssembly, BindingIssue, ObjectBehaviours } from @core:scene/arena;
+import { GameObject, GameObjectDef, ArenaAssembly, BindingIssue, ObjectBehaviours, apply_camera } from @core:scene/arena;
 import { GameObjectUI, BehaviourUIDef, BehaviourUISlot, UIAssembly } from @core:scene/ui;
 import { PlayLifecycle } from @sdk:play_lifecycle;
 
@@ -224,7 +224,7 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
         // Seal every admitted instance before running a transition that may call game code.
         for i: long from (0 as long) until frame.length {
             if let item = frame[i] {
-                if this.stopping { item.unload(); }
+                if this.stopping { item.arena.__sync_cameras(false); item.unload(); }
                 item.__snapshot_commands(this.seal);
             }
         }
@@ -240,8 +240,15 @@ declare struct PlaySession(pub mut binder: SceneBinder, initial: array<LiveScene
                 if let item = frame[i] { if item.active_for_paint() { item.arena.__advance_dynamic(); } }
             }
             for i: long from (0 as long) until frame.length {
+                if let item = frame[i] { item.arena.__sync_cameras(item.active_for_paint()); }
+            }
+            for i: long from (0 as long) until frame.length {
                 if let item = frame[i] { item.update(); }
             }
+            for i: long from (0 as long) until frame.length {
+                if let item = frame[i] { item.arena.__sync_cameras(item.active_for_paint()); }
+            }
+            apply_camera();
             for i: long from (0 as long) until frame.length {
                 if let item = frame[i] { item.blit(); }
             }

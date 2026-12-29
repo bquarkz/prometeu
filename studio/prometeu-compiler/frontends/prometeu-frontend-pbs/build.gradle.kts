@@ -6,6 +6,8 @@ plugins {
 
 dependencies {
     testImplementation(project(":prometeu-studio-language-intelligence"))
+    testImplementation(project(":prometeu-compiler:prometeu-irbackend-protobuf"))
+    testImplementation(project(":prometeu-compiler:prometeu-build-pipeline"))
     implementation(project(":prometeu-infra"))
     implementation(project(":prometeu-arena"))
 

@@ -6,6 +6,8 @@ use std::{env, fs};
 fn main() {
     let pbx = env::args().nth(1).expect("path to compiled PBS scene-native-ref PBX");
     let frame_oracle = env::args().any(|arg| arg == "--frame-oracle");
+    let camera_empty_oracle = env::args().any(|arg| arg == "--camera-empty-oracle");
+    let camera_oracle = camera_empty_oracle || env::args().any(|arg| arg == "--camera-oracle");
     let expected_int = env::args()
         .find_map(|arg| {
             arg.strip_prefix("--expected-int=").map(|v| v.parse::<i32>().expect("expected int"))
@@ -14,15 +16,43 @@ fn main() {
     let root = env::temp_dir().join(format!("prometeu-scene-pbs-{}", std::process::id()));
     fs::create_dir(&root).expect("create fixture directory");
     fs::copy(pbx, root.join("program.pbx")).expect("copy PBX");
+    if camera_oracle {
+        fs::copy("test-cartridges/stress-console/assets.pa", root.join("assets.pa"))
+            .expect("copy assets");
+    }
+    let capabilities = if camera_oracle {
+        "\"system\",\"scene\",\"composer\",\"asset\",\"bank\",\"log\",\"gfx2d\",\"gfxui\""
+    } else {
+        "\"scene\",\"gfx2d\""
+    };
     let manifest = format!(
-        "{{\"magic\":\"PMTU\",\"cartridge_version\":2,\"app_id\":\"00000000-0000-4000-8000-0000000003e9\",\"identity_sha256\":\"{}\",\"title\":\"Scene PBS probe\",\"app_version\":\"1.0.0\",\"app_mode\":\"Game\",\"capabilities\":[\"scene\",\"gfx2d\"]}}",
-        "0".repeat(64)
+        "{{\"magic\":\"PMTU\",\"cartridge_version\":2,\"app_id\":\"00000000-0000-4000-8000-0000000003e9\",\"identity_sha256\":\"{}\",\"title\":\"Scene PBS probe\",\"app_version\":\"1.0.0\",\"app_mode\":\"Game\",\"capabilities\":[{}]}}",
+        "0".repeat(64),
+        capabilities
     );
     fs::write(root.join("manifest.json"), manifest).expect("write manifest");
     let mut host = HeadlessHost::new();
     let packed = root.join("fixture.pgc");
     prometeu_hal::pgc_writer::publish(&root, &packed, 1, None).expect("publish PGC");
     host.boot(packed.to_string_lossy().into_owned()).expect("boot");
+    if camera_oracle {
+        #[cfg(feature = "resource-diagnostics")]
+        {
+            for _ in 0..if camera_empty_oracle { 150 } else { 60 } {
+                host.advance_frame().expect("advance camera fixture");
+            }
+            if camera_empty_oracle {
+                assert_eq!(host.diagnostic_camera_count(), 0);
+                assert_eq!(host.diagnostic_camera_position(), (70, 40));
+            } else {
+                assert_eq!(host.diagnostic_camera_position(), (32, -16));
+            }
+            println!("PBS scene Camera2D applied to compositor");
+            return;
+        }
+        #[cfg(not(feature = "resource-diagnostics"))]
+        panic!("camera oracle requires resource-diagnostics");
+    }
     #[cfg(feature = "resource-diagnostics")]
     let app = host.get_state().app_id;
     #[cfg(feature = "resource-diagnostics")]

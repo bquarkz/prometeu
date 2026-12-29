@@ -40,6 +40,7 @@ public enum CodeIcon {
     CLIPBOARD,
     FORMAT,
     DEBUG,
+    CAMERA,
     FILES,
     FILE,
     ENTRY,

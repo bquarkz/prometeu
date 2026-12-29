@@ -1,0 +1,60 @@
+import { SceneRef } from @sdk:scene;
+import { Composer } from @sdk:composer;
+import { mathf } from @sdk:mathf;
+
+declare host NativeCameraQueue {
+    [Host(module = "camera_queue", name = "register", version = 1)] [Capability(name = "scene")]
+    fn register(owner: SceneRef, priority: int, sceneName: str, objectName: str, sceneInstance: int) -> (status: int, registration: long);
+    [Host(module = "camera_queue", name = "unregister", version = 1)] [Capability(name = "scene")]
+    fn unregister(registration: long) -> int;
+    [Host(module = "camera_queue", name = "set_priority", version = 1)] [Capability(name = "scene")]
+    fn set_priority(registration: long, priority: int) -> int;
+    [Host(module = "camera_queue", name = "selected", version = 1)] [Capability(name = "scene")]
+    fn selected() -> (status: int, owner: SceneRef);
+}
+
+declare host NativeCameraTransform {
+    [Host(module = "scene_arena", name = "world_position", version = 1)] [Capability(name = "scene")]
+    fn world_position(reference: SceneRef) -> (status: int, x: float, y: float);
+}
+
+[Behaviour(name="Camera2D")]
+rom Camera2DDef {
+    [Field(initial=0, label_en="Priority")] [Range(min=0, max=100)] priority: int;
+}
+
+declare struct Camera2D with Behaviour(pub owner: GameObject, priority: int, registration: long) {
+    ctor attach(owner: GameObject, settings: Camera2DDef) {
+        this.owner = owner; this.priority = settings.priority; this.registration = -1 as long;
+    }
+    fn priority_read() -> int { return this.priority; }
+    fn set_priority(priority: int) -> bool {
+        if priority < 0 || priority > 100 { return false; }
+        if this.registration >= (0 as long) {
+            if NativeCameraQueue.set_priority(this.registration, priority) != 0 { return false; }
+        }
+        this.priority = priority; return true;
+    }
+    fn __sync_camera(active: bool, sceneName: str, sceneInstance: int) {
+        if active && this.registration < (0 as long) {
+            let registered = NativeCameraQueue.register(this.owner.transform.__native(), this.priority, sceneName, this.owner.definition.name, sceneInstance);
+            if registered.status != 0 { __camera_failure(); }
+            this.registration = registered.registration;
+        } else if !active && this.registration >= (0 as long) {
+            let status = NativeCameraQueue.unregister(this.registration);
+            if status != 0 { __camera_failure(); }
+            this.registration = -1 as long;
+        }
+    }
+}
+
+fn apply_camera() {
+        let selected = NativeCameraQueue.selected();
+        if selected.status == 0 {
+            let point = NativeCameraTransform.world_position(selected.owner);
+            if point.status != 0 { __camera_failure(); }
+            Composer.set_camera(mathf.to_i32(mathf.round(point.x)), mathf.to_i32(mathf.round(point.y)));
+        } else if selected.status != 1 { __camera_failure(); }
+}
+
+[StoragePrimitive(name = "fail")] fn __camera_failure() {}

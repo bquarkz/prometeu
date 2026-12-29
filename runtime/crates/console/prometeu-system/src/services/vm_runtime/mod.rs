@@ -1,6 +1,7 @@
 use prometeu_hal::title_identity::AppId;
 #[cfg(test)]
 mod async_render_contract_tests;
+mod camera_queue;
 mod dispatch;
 mod frame_scheduler;
 mod lifecycle;
@@ -19,6 +20,7 @@ mod tick;
 
 use crate::CrashReport;
 use crate::os::GameLifecycleEvent;
+pub use camera_queue::CameraSnapshotEntry;
 pub use frame_scheduler::FrameScheduler;
 use prometeu_bytecode::string_materialization_count;
 use prometeu_hal::app_mode::AppMode;
@@ -55,6 +57,7 @@ pub enum DebugPauseReason {
 
 pub struct VirtualMachineRuntime {
     scene_arena: scene_arena::SceneArenaStore,
+    camera_queue: camera_queue::CameraQueue,
     pub(crate) play_stop: PlayStopState,
     pub tick_index: u64,
     pub logical_frame_index: u64,
@@ -95,6 +98,14 @@ impl VirtualMachineRuntime {
     pub const SLICE_PER_TICK: u64 = 250_000;
     pub const MAX_LOG_LEN: usize = 256;
     pub const MAX_LOGS_PER_FRAME: u32 = 10;
+
+    pub fn camera_snapshot(&self) -> (u64, Vec<CameraSnapshotEntry>) {
+        (self.camera_queue.revision(), self.camera_queue.snapshot())
+    }
+
+    pub fn camera_revision(&self) -> u64 {
+        self.camera_queue.revision()
+    }
 
     pub fn new(cap_config: Option<CertificationConfig>) -> Self {
         Self::new_with_log_counter(cap_config, Arc::new(AtomicU32::new(0)))

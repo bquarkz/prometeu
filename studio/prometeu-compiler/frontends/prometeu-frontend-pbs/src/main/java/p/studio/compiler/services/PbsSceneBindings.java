@@ -147,7 +147,7 @@ final class PbsSceneBindings {
                 new StringBuilder(
                         """
                         import { SceneDef, Updatable, Blitable, Initializable, Preparable, Cleanable, LiveScene, SceneBinder } from @core:scene;
-                        import { GameObjectDef, GameObject, BehaviourRef, LiveBehaviour, ObjectBehaviours, ArenaAssembly, BindingIssue, DynamicFactory, create_renderer_behaviour } from @core:scene/arena;
+                        import { GameObjectDef, GameObject, BehaviourRef, LiveBehaviour, ObjectBehaviours, ArenaAssembly, BindingIssue, DynamicFactory, create_renderer_behaviour, create_camera_behaviour } from @core:scene/arena;
                         import { BehaviourUIDef, GameObjectUI, BehaviourUISlot, BehaviourUIRef, UIAssembly } from @core:scene/ui;
                         """);
         var indices = new LinkedHashMap<String, Integer>();
@@ -178,6 +178,14 @@ final class PbsSceneBindings {
                                 .pathSegments()
                                 .equals(ReadOnlyList.from("scene", "arena"));
         int rendererIndex = bindRenderer ? indices.get("SpriteRenderer") : -1;
+        var camera = entries.get("Camera2D");
+        boolean bindCamera =
+                camera != null
+                        && PbsSourceNames.project(camera.module().project()).equals("core")
+                        && camera.module()
+                                .pathSegments()
+                                .equals(ReadOnlyList.from("scene", "arena"));
+        int cameraIndex = bindCamera ? indices.get("Camera2D") : -1;
         if (bindRenderer)
             code.append("import { create_sprite_renderer } from @core:scene/arena;\n");
         var uiRetained = new HashSet<String>();
@@ -374,6 +382,10 @@ final class PbsSceneBindings {
                 code.append(
                         "slots[i] = create_renderer_behaviour(\"%s\", actor, %s);\n"
                                 .formatted(name, arguments));
+            else if (bindCamera && index == cameraIndex)
+                code.append(
+                        "slots[i] = create_camera_behaviour(\"%s\", actor, %s);\n"
+                                .formatted(name, arguments));
             else
                 code.append(
                         "slots[i] = new LiveBehaviour.make(\"%s\", keep, %s);\n"
@@ -457,6 +469,9 @@ final class PbsSceneBindings {
         code.append("fn validate(record: GameObjectDef) -> optional BindingIssue {\n");
         code.append(
                 "let binder: ArenaAssembly = dynamic.assembly; if let issue = binder.validate(record) { return some(issue); }\n");
+        if (bindCamera)
+            code.append(
+                    "if record.behaviourCount == 1 && record.behaviours[\"Camera2D\"].hasSome() { return none; }\n");
         code.append(
                 "if record.behaviourCount != 2 || !record.behaviours[\"SpriteRenderer\"].hasSome() { return some(new BindingIssue(-1, \"\", \"dynamic behaviours\")); }\n");
         code.append("let supported = 0;\n");
