@@ -112,6 +112,16 @@ public final class PbsFrontendProvider implements FrontendProvider {
 
     @Override
     public FESurfaceContext projectAuthoredRom(
+            Path root, FESurfaceContext surface, java.util.Map<Path, String> scenes) {
+        return new PbsArenaRomAuthoring(
+                        surface,
+                        p.studio.core.project.ProjectSceneFiles.captured(
+                                root, arenaBehaviours, scenes))
+                .project();
+    }
+
+    @Override
+    public FESurfaceContext projectAuthoredRom(
             Path root,
             FESurfaceContext surface,
             java.util.List<p.studio.compiler.services.FrontendSourceDocument> sources) {

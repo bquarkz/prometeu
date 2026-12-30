@@ -267,6 +267,24 @@ public final class DefaultProjectSessionFactory implements ProjectSessionFactory
                         () -> ready.get() && !automation.snapshot().closed(),
                         automation,
                         execution);
+        if (documents.orElse(null) instanceof ProjectDocumentAdapter adapter
+                && adapter.scenes() != null) {
+            var scenes = adapter.scenes();
+            access.registerSceneCapture(
+                    project.rootPath(),
+                    () -> {
+                        adapter.pendingSceneOperations().toCompletableFuture().join();
+                        try {
+                            return scenes.captureCurrent().scenes().entrySet().stream()
+                                    .collect(
+                                            java.util.stream.Collectors.toUnmodifiableMap(
+                                                    java.util.Map.Entry::getKey,
+                                                    entry -> entry.getValue().contents()));
+                        } catch (java.io.IOException failure) {
+                            throw new java.io.UncheckedIOException(failure);
+                        }
+                    });
+        }
         try {
             if (documents.isPresent()) {
                 final var editor = documents.orElseThrow();

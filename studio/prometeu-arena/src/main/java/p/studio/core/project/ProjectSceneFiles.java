@@ -26,6 +26,7 @@ import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.GameObjectDocument;
+import p.studio.api.project.SceneStorage;
 import p.studio.api.project.SceneTilemap;
 
 public final class ProjectSceneFiles {
@@ -101,6 +102,53 @@ public final class ProjectSceneFiles {
         return list(projectRoot, (project, descriptor) -> captured);
     }
 
+    /** Construct read-only Scene views over a build's captured authoring contents. */
+    public static List<EditorScene> capturedWithSchemas(
+            Path projectRoot,
+            Map<String, ArenaBehaviourProvider.Schema> schemas,
+            Map<Path, String> capturedScenes) {
+        var capturedSchemas = Map.copyOf(schemas);
+        return captured(projectRoot, (project, descriptor) -> capturedSchemas, capturedScenes);
+    }
+
+    public static List<EditorScene> captured(
+            Path projectRoot, ArenaBehaviourProvider provider, Map<Path, String> capturedScenes) {
+        return captured(projectRoot, BehaviourSchemas.forProvider(provider), capturedScenes);
+    }
+
+    private static List<EditorScene> captured(
+            Path projectRoot, BehaviourSchemas.Source source, Map<Path, String> capturedScenes) {
+        return capturedScenes.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .<EditorScene>map(entry -> {
+                    var relative = entry.getKey();
+                    if (relative.isAbsolute()
+                            || relative.getNameCount() != 2
+                            || !relative.getName(0).toString().equals("scenes")
+                            || !relative.getFileName().toString().endsWith(".json")
+                            || relative.getFileName().toString().startsWith("."))
+                        throw new IllegalArgumentException(
+                                "Invalid captured Scene path: " + relative);
+                    var contents = Objects.requireNonNull(entry.getValue());
+                    return new SceneFile(
+                            projectRoot.resolve(relative),
+                            source,
+                            new SceneStorage() {
+                                @Override
+                                public String read() {
+                                    return contents;
+                                }
+
+                                @Override
+                                public void replace(String expected, String replacement) {
+                                    throw new UnsupportedOperationException(
+                                            "Captured Scene is read-only");
+                                }
+                            });
+                })
+                .toList();
+    }
+
     private static List<EditorScene> list(Path projectRoot, BehaviourSchemas.Source schemas) {
         Path directory = projectRoot.resolve("scenes");
         try (var entries = Files.list(directory)) {
@@ -118,7 +166,57 @@ public final class ProjectSceneFiles {
         }
     }
 
-    record SceneFile(Path path, BehaviourSchemas.Source schemaSource) implements EditorScene {
+    /** Binds an existing project Scene to a session-owned conditional content authority. */
+    public static EditorScene withStorage(EditorScene scene, SceneStorage storage) {
+        if (!(scene instanceof SceneFile file))
+            throw new IllegalArgumentException("Expected a project Scene");
+        if (file.path().getParent() == null
+                || !file.path().getParent().getFileName().toString().equals("scenes"))
+            throw new IllegalArgumentException("Expected a Scene in the scenes directory");
+        return new SceneFile(file.path(), file.schemaSource(), Objects.requireNonNull(storage));
+    }
+
+    record SceneFile(
+            Path path,
+            BehaviourSchemas.Source schemaSource,
+            SceneStorage storage,
+            p.studio.api.project.PrefabSceneCoordinator coordinator)
+            implements EditorScene {
+        SceneFile(Path path, BehaviourSchemas.Source schemaSource, SceneStorage storage) {
+            this(path, schemaSource, storage, null);
+        }
+
+        @Override
+        public p.studio.api.project.DocumentHistory history() {
+            return storage == null ? EditorScene.super.history() : storage.history(this);
+        }
+
+        SceneFile(Path path, BehaviourSchemas.Source schemaSource) {
+            this(path, schemaSource, null, null);
+        }
+
+        private record EditDocument(String before, ObjectNode value) {}
+
+        private EditDocument forEdit() throws IOException {
+            if (storage == null) return new EditDocument(null, readDocument(path));
+            var before = storage.read();
+            var parsed = JSON.readTree(before);
+            if (!(parsed instanceof ObjectNode root) || !root.path("gameObjects").isArray())
+                throw new InvalidDocument("Expected a gameObjects array in " + path);
+            return new EditDocument(before, root);
+        }
+
+        private void publishEdit(EditDocument edit) throws IOException {
+            if (storage == null) {
+                publish(path, edit.value(), true);
+                return;
+            }
+            SceneFile.migrateUI(edit.value().path("ui"));
+            storage.replace(
+                    edit.before(),
+                    JSON.writerWithDefaultPrettyPrinter().writeValueAsString(edit.value()));
+        }
+
         @Override
         public boolean equals(Object other) {
             return other instanceof SceneFile arena && path.equals(arena.path);
@@ -136,7 +234,12 @@ public final class ProjectSceneFiles {
         }
 
         private ObjectNode read() {
-            return readDocument(path);
+            if (storage == null) return readDocument(path);
+            try {
+                return forEdit().value();
+            } catch (IOException failure) {
+                throw new UncheckedIOException("Reading " + path, failure);
+            }
         }
 
         private BehaviourSchemas schemas() {
@@ -152,7 +255,7 @@ public final class ProjectSceneFiles {
             if (Files.isSymbolicLink(path.getParent()) || Files.isSymbolicLink(path))
                 throw new IllegalArgumentException("Invalid authoring path " + path);
             try {
-                var contents = Files.readString(path);
+                var contents = storage == null ? Files.readString(path) : storage.read();
                 var document = JSON.readTree(contents);
                 if (!(document instanceof ObjectNode root) || !root.path("gameObjects").isArray())
                     throw new IllegalArgumentException("Expected a gameObjects array in " + path);
@@ -173,6 +276,19 @@ public final class ProjectSceneFiles {
                 try {
                     operation.get();
                     return new RecordedChange(before, revision(), changes.before, changes.after);
+                } catch (RuntimeException failure) {
+                    Revision after;
+                    try {
+                        after = revision();
+                    } catch (RuntimeException unavailable) {
+                        failure.addSuppressed(unavailable);
+                        throw failure;
+                    }
+                    if (!before.equals(after))
+                        throw new GameObjectDocument.InterruptedChange(
+                                new RecordedChange(before, after, changes.before, changes.after),
+                                failure);
+                    throw failure;
                 } finally {
                     PrefabSceneCleanup.end();
                 }
@@ -180,12 +296,75 @@ public final class ProjectSceneFiles {
         }
 
         @Override
+        public boolean isCurrentRevision(Revision expected) {
+            synchronized (ProjectSceneFiles.class) {
+                return revision().equals(expected);
+            }
+        }
+
+        @Override
+        public boolean isTilemapTransition(
+                RecordedChange change,
+                List<SceneTilemap> expected,
+                List<SceneTilemap> replacement) {
+            if (!change.beforeScenes().isEmpty() || !change.afterScenes().isEmpty()) return false;
+            try {
+                var before = JSON.readTree(change.before().contents());
+                var after = JSON.readTree(change.after().contents());
+                if (!(before instanceof ObjectNode oldRoot)
+                        || !(after instanceof ObjectNode newRoot)) return false;
+                if (!authoredTilemaps(oldRoot).equals(expected)
+                        || !authoredTilemaps(newRoot).equals(replacement)) return false;
+                oldRoot.remove("authoredTilemaps");
+                newRoot.remove("authoredTilemaps");
+                return oldRoot.equals(newRoot)
+                        && change.before().resolved().equals(change.after().resolved());
+            } catch (IOException | RuntimeException invalid) {
+                return false;
+            }
+        }
+
+        @Override
+        public boolean isPositionTransition(RecordedChange change, List<PositionChange> positions) {
+            if (!change.beforeScenes().isEmpty()
+                    || !change.afterScenes().isEmpty()
+                    || positions == null
+                    || positions.isEmpty()) return false;
+            try {
+                var before = JSON.readTree(change.before().contents());
+                var after = JSON.readTree(change.after().contents());
+                if (!(before instanceof ObjectNode oldRoot)
+                        || !(after instanceof ObjectNode newRoot)
+                        || !(oldRoot.get("gameObjects") instanceof ArrayNode roots)) return false;
+                applyPositionChanges(roots, change.before().resolved(), positions);
+                migrateUI(oldRoot.path("ui"));
+                return oldRoot.equals(newRoot);
+            } catch (IOException | RuntimeException invalid) {
+                return false;
+            }
+        }
+
+        @Override
         public void restoreChange(RecordedChange change, boolean undo) {
+            if (coordinator != null) {
+                coordinator.execute(() -> {
+                    restoreChangeUncoordinated(change, undo);
+                    return null;
+                });
+                return;
+            }
+            restoreChangeUncoordinated(change, undo);
+        }
+
+        private void restoreChangeUncoordinated(RecordedChange change, boolean undo) {
             synchronized (ProjectSceneFiles.class) {
                 var expected = undo ? change.after() : change.before();
                 var target = undo ? change.before() : change.after();
                 var oldScenes = undo ? change.afterScenes() : change.beforeScenes();
                 var newScenes = undo ? change.beforeScenes() : change.afterScenes();
+                if (storage != null && (!oldScenes.isEmpty() || !newScenes.isEmpty()))
+                    throw new IllegalStateException(
+                            "Cross-document Scene history requires coordinated publication");
                 PrefabSceneCleanup.check(path, oldScenes);
                 restoreRevision(expected, target);
                 try {
@@ -217,6 +396,10 @@ public final class ProjectSceneFiles {
                     if (!resolved.equals(target.resolved()))
                         throw new IllegalStateException(
                                 "Prefab source or behaviour schema changed since the edit");
+                    if (storage != null) {
+                        storage.replace(expected.contents(), target.contents());
+                        return;
+                    }
                     var temp = Files.createTempFile(path.getParent(), ".scene-history-", ".tmp");
                     try {
                         Files.writeString(temp, target.contents());
@@ -345,7 +528,13 @@ public final class ProjectSceneFiles {
         public List<GameObject> replaceTilemaps(
                 List<SceneTilemap> expected, List<SceneTilemap> replacement) {
             synchronized (ProjectSceneFiles.class) {
-                var document = read();
+                EditDocument edit;
+                try {
+                    edit = forEdit();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                var document = edit.value();
                 if (!authoredTilemaps(document).equals(expected))
                     throw new IllegalStateException("Tilemaps changed since the edit");
                 validateTilemaps(replacement);
@@ -353,7 +542,7 @@ public final class ProjectSceneFiles {
                 var maps = document.putArray("authoredTilemaps");
                 for (var map : replacement) maps.add(JSON.valueToTree(map));
                 try {
-                    publish(path, document, true);
+                    publishEdit(edit);
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
@@ -374,10 +563,16 @@ public final class ProjectSceneFiles {
         @Override
         public void setAutoEnter(boolean value) {
             synchronized (ProjectSceneFiles.class) {
-                var document = read();
+                EditDocument edit;
+                try {
+                    edit = forEdit();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                var document = edit.value();
                 document.put("autoEnter", value);
                 try {
-                    publish(path, document, true);
+                    publishEdit(edit);
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
@@ -490,10 +685,16 @@ public final class ProjectSceneFiles {
         public void setUI(List<GameObjectUI> components) {
             synchronized (ProjectSceneFiles.class) {
                 validateUI(components, new HashSet<>());
-                var document = read();
+                EditDocument edit;
+                try {
+                    edit = forEdit();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                var document = edit.value();
                 document.set("ui", JSON.valueToTree(components));
                 try {
-                    publish(path, document, true);
+                    publishEdit(edit);
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
@@ -545,7 +746,13 @@ public final class ProjectSceneFiles {
         public List<GameObject> createPrefab(String objectId, String name) {
             synchronized (ProjectSceneFiles.class) {
                 var library = library();
-                var document = read();
+                final EditDocument edit;
+                try {
+                    edit = forEdit();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                var document = edit.value();
                 var roots = document.withArray("gameObjects");
                 var schemas = schemas();
                 var before = objects(roots, new HashSet<>(), schemas, library);
@@ -558,18 +765,22 @@ public final class ProjectSceneFiles {
                                 requireObject(before, objectId),
                                 overrides,
                                 schemas);
+                boolean accepted = false;
                 try {
                     var link = library.linkOriginal(prefab, local.node());
                     if (!overrides.isEmpty()) link.set("fieldOverrides", overrides);
                     local.siblings().set(local.index(), link);
                     var result = objects(roots, new HashSet<>(), schemas, library);
-                    publish(path, document, true);
+                    publishEdit(edit);
+                    accepted = true;
                     return result;
                 } catch (RuntimeException | IOException failure) {
-                    try {
-                        Files.delete(library.path(prefab.id()));
-                    } catch (IOException cleanup) {
-                        failure.addSuppressed(cleanup);
+                    if (!accepted) {
+                        try {
+                            Files.delete(library.path(prefab.id()));
+                        } catch (IOException cleanup) {
+                            failure.addSuppressed(cleanup);
+                        }
                     }
                     if (failure instanceof IOException io) throw new UncheckedIOException(io);
                     throw (RuntimeException) failure;
@@ -745,37 +956,51 @@ public final class ProjectSceneFiles {
         @Override
         public List<GameObject> remove(String id) {
             if (path.getParent().endsWith("prefabs"))
-                return PrefabSceneCleanup.remove(
-                        this,
-                        id,
-                        () ->
-                                mutate(
-                                        this,
-                                        (roots, schemas, before) -> {
-                                            var object = locate(roots, id);
-                                            if (object.siblings() == roots)
-                                                throw new IllegalArgumentException(
-                                                        "Cannot remove the prefab root");
-                                            object.siblings().remove(object.index());
-                                        }));
+                return coordinator == null
+                        ? removePrefabChild(id)
+                        : coordinator.execute(() -> removePrefabChild(id));
             return mutate(
                     this,
                     (roots, schemas, before) -> {
                         var object = locate(roots, id);
-                        if (path.getParent().endsWith("prefabs") && object.siblings() == roots)
-                            throw new IllegalArgumentException("Cannot remove the prefab root");
                         object.siblings().remove(object.index());
                     });
+        }
+
+        private List<GameObject> removePrefabChild(String id) {
+            return PrefabSceneCleanup.remove(
+                    this,
+                    id,
+                    () ->
+                            mutate(
+                                    this,
+                                    (roots, schemas, before) -> {
+                                        var object = locate(roots, id);
+                                        if (object.siblings() == roots)
+                                            throw new IllegalArgumentException(
+                                                    "Cannot remove the prefab root");
+                                        object.siblings().remove(object.index());
+                                    }));
         }
 
         @Override
         public boolean deleteIfEmpty() {
             synchronized (ProjectSceneFiles.class) {
-                var document = read();
+                final EditDocument edit;
+                try {
+                    edit = forEdit();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                var document = edit.value();
                 if (!document.get("gameObjects").isEmpty()
                         || !ui(document).isEmpty()
                         || !authoredTilemaps(document).isEmpty()) return false;
                 try {
+                    if (storage != null) {
+                        storage.delete(edit.before());
+                        return true;
+                    }
                     Files.delete(path);
                     return true;
                 } catch (IOException failure) {
@@ -964,60 +1189,56 @@ public final class ProjectSceneFiles {
             if (requested.isEmpty()) return load();
             return mutate(
                     this,
-                    (roots, schemas, before) -> {
-                        var ids = new HashSet<String>();
-                        for (var change : requested) {
-                            Objects.requireNonNull(change.previous());
-                            Objects.requireNonNull(change.position());
-                            if (!ids.add(change.previous().id()))
-                                throw new IllegalArgumentException("Duplicate position target");
-                            var current = requireObject(before, change.previous().id());
-                            if (!Objects.equals(current.prefab(), change.previous().prefab())
-                                    || !Objects.equals(
-                                            current.transform(), change.previous().transform())
-                                    || !Objects.equals(
-                                            current.positionInheritance(),
-                                            change.previous().positionInheritance()))
-                                throw new IllegalStateException(
-                                        "GameObject position has changed on disk");
-                            if (change.ancestors() != null
-                                    && !matchesAncestors(
-                                            before, current.id(), change.ancestors(), List.of()))
-                                throw new IllegalStateException(
-                                        "GameObject ancestry has changed on disk");
-                            if (change.resetOverride()
-                                    && (current.positionInheritance() == null
-                                            || !current.positionInheritance().overridden()))
-                                throw new IllegalArgumentException(
-                                        "Expected a prefab position override");
-                        }
-                        for (var change : requested) {
-                            var current = requireObject(before, change.previous().id());
-                            var link = current.prefab();
-                            var node =
-                                    locate(roots, link == null ? current.id() : link.instanceId())
-                                            .node();
-                            if (link != null && !link.root()) {
-                                var overrides = node.withObjectProperty("positionOverrides");
-                                if (change.resetOverride()) {
-                                    overrides.remove(link.sourceId());
-                                    if (overrides.isEmpty()) node.remove("positionOverrides");
-                                } else {
-                                    overrides
-                                            .putObject(link.sourceId())
-                                            .put("x", change.position().x())
-                                            .put("y", change.position().y());
-                                }
-                            } else {
-                                var data = node.withObjectProperty("transform");
-                                data.remove("x");
-                                data.remove("y");
-                                data.putObject("position")
-                                        .put("x", change.position().x())
-                                        .put("y", change.position().y());
-                            }
-                        }
-                    });
+                    (roots, schemas, before) -> applyPositionChanges(roots, before, requested));
+        }
+
+        private static void applyPositionChanges(
+                ArrayNode roots, List<GameObject> before, List<PositionChange> requested) {
+            var ids = new HashSet<String>();
+            for (var change : requested) {
+                Objects.requireNonNull(change.previous());
+                Objects.requireNonNull(change.position());
+                if (!ids.add(change.previous().id()))
+                    throw new IllegalArgumentException("Duplicate position target");
+                var current = requireObject(before, change.previous().id());
+                if (!Objects.equals(current.prefab(), change.previous().prefab())
+                        || !Objects.equals(current.transform(), change.previous().transform())
+                        || !Objects.equals(
+                                current.positionInheritance(),
+                                change.previous().positionInheritance()))
+                    throw new IllegalStateException("GameObject position has changed on disk");
+                if (change.ancestors() != null
+                        && !matchesAncestors(before, current.id(), change.ancestors(), List.of()))
+                    throw new IllegalStateException("GameObject ancestry has changed on disk");
+                if (change.resetOverride()
+                        && (current.positionInheritance() == null
+                                || !current.positionInheritance().overridden()))
+                    throw new IllegalArgumentException("Expected a prefab position override");
+            }
+            for (var change : requested) {
+                var current = requireObject(before, change.previous().id());
+                var link = current.prefab();
+                var node = locate(roots, link == null ? current.id() : link.instanceId()).node();
+                if (link != null && !link.root()) {
+                    var overrides = node.withObjectProperty("positionOverrides");
+                    if (change.resetOverride()) {
+                        overrides.remove(link.sourceId());
+                        if (overrides.isEmpty()) node.remove("positionOverrides");
+                    } else {
+                        overrides
+                                .putObject(link.sourceId())
+                                .put("x", change.position().x())
+                                .put("y", change.position().y());
+                    }
+                } else {
+                    var data = node.withObjectProperty("transform");
+                    data.remove("x");
+                    data.remove("y");
+                    data.putObject("position")
+                            .put("x", change.position().x())
+                            .put("y", change.position().y());
+                }
+            }
         }
 
         @Override
@@ -1251,7 +1472,13 @@ public final class ProjectSceneFiles {
     private static synchronized List<EditorScene.GameObject> mutate(
             SceneFile arena, Mutation change) {
         var path = arena.path();
-        var document = arena.read();
+        SceneFile.EditDocument edit;
+        try {
+            edit = arena.forEdit();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        var document = edit.value();
         var original = document.deepCopy();
         var roots = (ArrayNode) document.get("gameObjects");
         var schemas = arena.schemas();
@@ -1261,7 +1488,7 @@ public final class ProjectSceneFiles {
         var result = objects(roots, new HashSet<>(), schemas, library);
         if (document.equals(original)) return result;
         try {
-            publish(path, document, true);
+            arena.publishEdit(edit);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

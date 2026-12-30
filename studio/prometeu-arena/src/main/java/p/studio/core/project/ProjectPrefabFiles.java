@@ -18,6 +18,7 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     private final Path project;
     private final ProjectPrefabs library;
     private final BehaviourSchemas.Source schemaSource;
+    private final p.studio.api.project.PrefabSceneCoordinator coordinator;
 
     public ProjectPrefabFiles(Path project) {
         this(project, BehaviourSchemas.MANIFEST_LANGUAGE);
@@ -28,9 +29,24 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     }
 
     private ProjectPrefabFiles(Path project, BehaviourSchemas.Source schemaSource) {
+        this(project, schemaSource, null);
+    }
+
+    public ProjectPrefabFiles(
+            Path project,
+            ArenaBehaviourProvider provider,
+            p.studio.api.project.PrefabSceneCoordinator coordinator) {
+        this(project, BehaviourSchemas.forProvider(provider), coordinator);
+    }
+
+    private ProjectPrefabFiles(
+            Path project,
+            BehaviourSchemas.Source schemaSource,
+            p.studio.api.project.PrefabSceneCoordinator coordinator) {
         this.schemaSource = schemaSource;
         this.project = project;
         this.library = new ProjectPrefabs(project.resolve("prefabs"));
+        this.coordinator = coordinator;
     }
 
     @Override
@@ -42,7 +58,7 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     public GameObjectDocument open(Prefab prefab) {
         var path = library.path(prefab.id());
         ProjectPrefabs.descriptor(prefab.id(), ProjectSceneFiles.readDocument(path));
-        return new ProjectSceneFiles.SceneFile(path, schemaSource);
+        return new ProjectSceneFiles.SceneFile(path, schemaSource, null, coordinator);
     }
 
     @Override
@@ -60,6 +76,11 @@ public final class ProjectPrefabFiles implements ProjectPrefabLibrary {
     /** Return the referencing Arenas, or delete an unreferenced prefab and return an empty list. */
     @Override
     public List<String> remove(Prefab prefab) {
+        if (coordinator != null) return coordinator.execute(() -> removeUncoordinated(prefab));
+        return removeUncoordinated(prefab);
+    }
+
+    private List<String> removeUncoordinated(Prefab prefab) {
         synchronized (ProjectSceneFiles.class) {
             var references = new ArrayList<String>();
             var id = prefab.id().toString();

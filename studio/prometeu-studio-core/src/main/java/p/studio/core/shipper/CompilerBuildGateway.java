@@ -62,6 +62,20 @@ public interface CompilerBuildGateway {
         return compile(project, selection, outputDirectory, logSink, nativeScene);
     }
 
+    default CompilerBuildOutput compile(
+            ProjectReference project,
+            BuildSelection selection,
+            Path outputDirectory,
+            Consumer<String> logSink,
+            boolean nativeScene,
+            ProjectLocalStudioSetup setup,
+            Map<Path, String> capturedScenes) {
+        if (capturedScenes != null)
+            throw new UnsupportedOperationException(
+                    "Captured Scenes are not supported by this compiler");
+        return compile(project, selection, outputDirectory, logSink, nativeScene, setup);
+    }
+
     record CompilerBuildOutput(
             Path bytecodeArtifact,
             List<String> requiredCapabilities,

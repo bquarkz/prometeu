@@ -34,6 +34,12 @@ public interface FrontendProvider {
         throw new UnsupportedOperationException("Captured authoring projection is not available");
     }
 
+    /** Project authoring from a fixed set of Scene source documents. */
+    default FESurfaceContext projectAuthoredRom(
+            Path projectRoot, FESurfaceContext surface, Map<Path, String> scenes) {
+        throw new UnsupportedOperationException("Captured Scene projection is not available");
+    }
+
     default List<DataModel> dataModels(List<Path> projects, int stdlib, AppMode target) {
         return List.of();
     }

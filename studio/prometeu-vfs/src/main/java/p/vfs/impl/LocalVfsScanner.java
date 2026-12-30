@@ -11,6 +11,12 @@ import java.util.function.BooleanSupplier;
 import p.vfs.api.VfsEntryKind;
 
 final class LocalVfsScanner {
+    static final class ChangedDuringScan extends IOException {
+        ChangedDuringScan(Path path) {
+            super("File changed while scanning: " + path);
+        }
+    }
+
     private final Path root;
     private final LocalVfsOptions options;
     private final LocalVfsPaths paths;
@@ -83,7 +89,7 @@ final class LocalVfsScanner {
                                         || !attrs.lastModifiedTime()
                                                 .equals(after.lastModifiedTime())
                                         || !Objects.equals(attrs.fileKey(), after.fileKey())))
-                            throw new IOException("File changed while scanning: " + file);
+                            throw new ChangedDuringScan(file);
                         result.put(
                                 relative,
                                 new ScannedEntry(

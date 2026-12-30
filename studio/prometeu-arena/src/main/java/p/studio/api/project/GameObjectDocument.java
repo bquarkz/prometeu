@@ -12,6 +12,11 @@ import p.studio.api.project.EditorScene.Transform;
 
 /** GameObject operations shared by Arena and prefab source inspectors. */
 public interface GameObjectDocument {
+    /** Session-backed documents may provide a shared history for all their consumers. */
+    default DocumentHistory history() {
+        return new DocumentHistory(this);
+    }
+
     /** A saved authoring document cannot be interpreted as a GameObject document. */
     final class InvalidDocument extends IllegalArgumentException {
         public InvalidDocument(String message, Throwable cause) {
@@ -43,6 +48,25 @@ public interface GameObjectDocument {
             beforeScenes = Map.copyOf(beforeScenes);
             afterScenes = Map.copyOf(afterScenes);
         }
+    }
+
+    /** A local operation failed after a revision could be observed. */
+    final class InterruptedChange extends RuntimeException {
+        private final RecordedChange change;
+
+        public InterruptedChange(RecordedChange change, RuntimeException cause) {
+            super(cause.getMessage(), cause);
+            this.change = change;
+        }
+
+        public RecordedChange change() {
+            return change;
+        }
+    }
+
+    /** Confirm that a captured revision remains the current document state. */
+    default boolean isCurrentRevision(Revision revision) {
+        return false;
     }
 
     default RecordedChange recordChange(Supplier<List<GameObject>> operation) {

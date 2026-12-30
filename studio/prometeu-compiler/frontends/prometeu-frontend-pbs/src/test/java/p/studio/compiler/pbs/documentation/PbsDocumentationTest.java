@@ -61,7 +61,8 @@ class PbsDocumentationTest {
                                 "assets/workshop/asset.json",
                                 "assets/workshop/animations.studio.json",
                                 "assets/workshop/beacon_on.png",
-                                "assets/room/scene-bank.pack-request.json")));
+                                "assets/terrain/asset.json",
+                                "scenes/Beacon Workshop.json")));
         assertNull(loader.getResource(prefix + "assets/.prometeu/cache.json"));
         assertFalse(
                 references.contains(

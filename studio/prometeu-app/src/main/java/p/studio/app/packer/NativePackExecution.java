@@ -45,11 +45,22 @@ public final class NativePackExecution implements PackExecution {
 
     @Override
     public PackWorkspaceResult pack(PackWorkspaceRequest request, ProjectLocalStudioSetup setup) {
-        return workspace.withProject(request.project(), () -> packLocked(request, setup));
+        return pack(request, setup, null);
+    }
+
+    @Override
+    public PackWorkspaceResult pack(
+            PackWorkspaceRequest request,
+            ProjectLocalStudioSetup setup,
+            java.util.Map<Path, String> capturedScenes) {
+        var captured = capturedScenes == null ? null : java.util.Map.copyOf(capturedScenes);
+        return workspace.withProject(request.project(), () -> packLocked(request, setup, captured));
     }
 
     private PackWorkspaceResult packLocked(
-            PackWorkspaceRequest request, ProjectLocalStudioSetup setup) {
+            PackWorkspaceRequest request,
+            ProjectLocalStudioSetup setup,
+            java.util.Map<Path, String> capturedScenes) {
         long start = System.nanoTime();
         Path snapshot = null;
         try {
@@ -72,7 +83,7 @@ public final class NativePackExecution implements PackExecution {
                         diagnostics);
             }
             Path original = request.project().rootPath();
-            var before = inputFiles(original);
+            var before = inputFiles(original, capturedScenes != null);
             snapshot = Files.createTempDirectory("prometeu-pack-snapshot-").toRealPath();
             for (var entry : before.entrySet()) {
                 Path source = original.resolve(entry.getKey()),
@@ -80,9 +91,30 @@ public final class NativePackExecution implements PackExecution {
                 Files.createDirectories(destination.getParent());
                 Files.copy(source, destination);
             }
-            if (!before.equals(inputFiles(original)) || !before.equals(inputFiles(snapshot)))
+            if (!before.equals(inputFiles(original, capturedScenes != null))
+                    || !before.equals(inputFiles(snapshot, capturedScenes != null)))
                 throw new IOException(
                         "Project asset inputs changed while capturing the pack snapshot");
+            if (capturedScenes != null) {
+                var existing = snapshot.resolve("scenes");
+                if (Files.exists(existing))
+                    try (var paths = Files.walk(existing)) {
+                        for (var path : paths.sorted(java.util.Comparator.reverseOrder()).toList())
+                            Files.delete(path);
+                    }
+                for (var entry : capturedScenes.entrySet()) {
+                    var path = entry.getKey();
+                    if (path.isAbsolute()
+                            || path.getNameCount() != 2
+                            || !path.getName(0).toString().equals("scenes")
+                            || !path.getFileName().toString().endsWith(".json")
+                            || path.getFileName().toString().startsWith("."))
+                        throw new IOException("Invalid captured Scene path: " + path);
+                    var destination = snapshot.resolve(path);
+                    Files.createDirectories(destination.getParent());
+                    Files.writeString(destination, entry.getValue());
+                }
+            }
             // Derived maps exist only inside this immutable pack snapshot. Bound the
             // in-memory JSON staging to a fraction of the available JVM heap.
             long maxMapCells = Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L);
@@ -319,10 +351,12 @@ public final class NativePackExecution implements PackExecution {
                 List.of(diagnostic));
     }
 
-    private static java.util.SortedMap<Path, String> inputFiles(Path root) throws IOException {
+    private static java.util.SortedMap<Path, String> inputFiles(Path root, boolean skipScenes)
+            throws IOException {
         var files = new TreeMap<Path, String>();
         Path projectReal = root.toRealPath();
         for (String name : List.of("assets", "sources", "scenes", "prometeu.json")) {
+            if (skipScenes && name.equals("scenes")) continue;
             Path input = root.resolve(name);
             if (!Files.exists(input, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
             Path boundary = input.toRealPath();

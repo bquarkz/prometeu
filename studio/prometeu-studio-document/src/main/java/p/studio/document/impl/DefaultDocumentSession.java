@@ -508,6 +508,13 @@ public final class DefaultDocumentSession implements AutoCloseable {
 
     /** Refreshes all origins and reconciles their documents on the session worker. */
     public java.util.concurrent.CompletableFuture<Void> reconcileAll() {
+        return reconcileMatching(key -> true);
+    }
+
+    /** Refreshes origins while reconciling only the selected documents. */
+    public java.util.concurrent.CompletableFuture<Void> reconcileMatching(
+            java.util.function.Predicate<DocumentKey> include) {
+        java.util.Objects.requireNonNull(include);
         var result = new java.util.concurrent.CompletableFuture<Void>();
         synchronized (this) {
             if (closed || closing) {
@@ -531,6 +538,7 @@ public final class DefaultDocumentSession implements AutoCloseable {
                                         documents.entrySet().stream()
                                                 .filter(e ->
                                                         e.getKey().origin().equals(origin.getKey()))
+                                                .filter(e -> include.test(e.getKey()))
                                                 .map(Map.Entry::getValue)
                                                 .toArray(DefaultTextDocument[]::new);
                             }

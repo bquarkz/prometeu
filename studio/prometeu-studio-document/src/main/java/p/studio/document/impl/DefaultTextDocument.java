@@ -15,7 +15,6 @@ import p.vfs.api.VfsEntry;
 import p.vfs.api.VfsEntryKind;
 
 final class DefaultTextDocument implements TextDocument {
-    private static final long MAX_BYTES = 4L * 1024 * 1024;
     private volatile long stateStamp;
 
     long stateStamp() {
@@ -208,9 +207,11 @@ final class DefaultTextDocument implements TextDocument {
             if (before.degraded()
                     || candidate == null
                     || candidate.kind() != VfsEntryKind.FILE
-                    || candidate.size() > MAX_BYTES) throw new IOException("Source unavailable");
+                    || candidate.size() > origin.limitFor(key.path()))
+                throw new IOException("Source unavailable");
             var bytes = vfs.read(path);
-            if (bytes.length > MAX_BYTES) throw new IOException("Source exceeds size limit");
+            if (bytes.length > origin.limitFor(key.path()))
+                throw new IOException("Source exceeds size limit");
             var after = vfs.snapshot();
             var latest = after.entries().get(path);
             if (!after.degraded()
@@ -321,7 +322,8 @@ final class DefaultTextDocument implements TextDocument {
                                                 && base[2] == (byte) 0xbf
                                         ? 3
                                         : 0)
-                        > MAX_BYTES) throw new IOException("Text exceeds size limit");
+                        > origin.limitFor(key.path()))
+                    throw new IOException("Text exceeds size limit");
             } catch (CharacterCodingException failure) {
                 throw new IOException("Text contains invalid Unicode", failure);
             }
@@ -353,7 +355,16 @@ final class DefaultTextDocument implements TextDocument {
         draftQueued = true;
         if (!draftWriting) {
             draftWriting = true;
-            draftWorker.execute(this::drainDrafts);
+            try {
+                draftWorker.execute(this::drainDrafts);
+            } catch (java.util.concurrent.RejectedExecutionException failure) {
+                // The text revision has already been accepted. Report the failed
+                // checkpoint through the document state instead of making callers
+                // believe that the edit itself did not happen.
+                draftWriting = false;
+                draftFailure = new IOException("Draft checkpoint could not be scheduled", failure);
+                notifyAll();
+            }
         }
     }
 
@@ -375,9 +386,12 @@ final class DefaultTextDocument implements TextDocument {
                 synchronized (this) {
                     draftFailure = null;
                 }
-            } catch (IOException failure) {
+            } catch (IOException | RuntimeException failure) {
                 synchronized (this) {
-                    draftFailure = failure;
+                    draftFailure =
+                            failure instanceof IOException io
+                                    ? io
+                                    : new IOException("Draft checkpoint failed", failure);
                 }
             }
             synchronized (this) {

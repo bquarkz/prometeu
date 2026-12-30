@@ -8,12 +8,15 @@ record ProjectDocumentOwned(
         LocalVfs filesystem,
         p.studio.document.impl.TransactionalRecoveryStore recovery,
         p.studio.core.project.ProjectSourceFileReader files,
-        String language)
+        String language,
+        SceneDocumentRegistry scenes,
+        java.util.concurrent.ExecutorService sceneWorker)
         implements AutoCloseable {
     ProjectDocumentAdapter adapter(
             java.util.function.Supplier<p.studio.api.automation.ManualLease> manual,
             InstalledDocumentOrigins installed) {
         var adapter = new ProjectDocumentAdapter(documents, manual, installed);
+        adapter.configureScenes(scenes);
         adapter.configureDraftPublication(recovery, files, language);
         adapter.onSessionClose(this::close);
         return adapter;
@@ -30,10 +33,11 @@ record ProjectDocumentOwned(
 
     @Override
     public void close() {
-        try {
-            documents.close();
-        } finally {
-            filesystem.close();
-        }
+        if (scenes.isClosed()) return;
+        scenes.prepareClose().join();
+        documents.close();
+        scenes.close();
+        sceneWorker.shutdown();
+        filesystem.close();
     }
 }

@@ -442,11 +442,20 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             packer.validatePackWorkspace(
                     new ValidatePackWorkspaceRequest(
                             new PackerProjectContext(project.name(), project.rootPath())));
-            var inputs = inputHashes(project.rootPath());
-            var result = prepareInto(project, selection, stage, sink, projectSetup.apply(project));
+            var capturedScenes = captureScenes(project);
+            var inputs = inputHashes(project.rootPath(), capturedScenes);
+            var result =
+                    prepareInto(
+                            project,
+                            selection,
+                            stage,
+                            sink,
+                            projectSetup.apply(project),
+                            java.util.Optional.empty(),
+                            capturedScenes);
             if (!result.success()) return result;
             checkCancelled();
-            if (!inputs.equals(inputHashes(project.rootPath())))
+            if (!inputs.equals(inputHashes(project.rootPath(), capturedScenes)))
                 throw new IllegalStateException(
                         "Test build inputs changed before publication; build is not qualified");
             verifyConsumedSources(result, selection);
@@ -631,7 +640,8 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             packer.initWorkspace(
                     new p.packer.messages.InitWorkspaceRequest(
                             new PackerProjectContext(project.name(), project.rootPath())));
-            var inputs = inputHashes(project.rootPath());
+            var capturedScenes = captureScenes(project);
+            var inputs = inputHashes(project.rootPath(), capturedScenes);
             stage = Files.createTempDirectory(home, "production-");
             final BuildSelection effectiveSelection;
             try {
@@ -641,7 +651,13 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             }
             var result =
                     prepareInto(
-                            project, effectiveSelection, stage, sink, effectiveSetup, nativeScene);
+                            project,
+                            effectiveSelection,
+                            stage,
+                            sink,
+                            effectiveSetup,
+                            nativeScene,
+                            capturedScenes);
             if (!result.success()) return result;
             verifyConsumedSources(result, effectiveSelection);
             checkCancelled();
@@ -653,7 +669,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             return packer.withProject(
                     new PackerProjectContext(project.name(), project.rootPath()),
                     () -> {
-                        if (!inputs.equals(inputHashes(project.rootPath())))
+                        if (!inputs.equals(inputHashes(project.rootPath(), capturedScenes)))
                             throw new IOException(
                                     "Project assets changed before production publication");
                         var edits =
@@ -739,6 +755,30 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             Consumer<ShipperLogEntry> sink,
             p.studio.api.project.ProjectLocalStudioSetup effectiveSetup,
             java.util.Optional<CompilerBuildGateway.NativeSceneTarget> nativeScene) {
+        return prepareInto(
+                project,
+                selection,
+                outputRoot,
+                sink,
+                effectiveSetup,
+                nativeScene,
+                captureScenes(project));
+    }
+
+    private java.util.Map<Path, String> captureScenes(ProjectReference project) {
+        return access instanceof p.studio.core.project.ProjectAccessRegistry registry
+                ? registry.captureScenes(project.rootPath())
+                : null;
+    }
+
+    private ShipperPrepareResult prepareInto(
+            ProjectReference project,
+            p.studio.api.automation.BuildSelection selection,
+            Path outputRoot,
+            Consumer<ShipperLogEntry> sink,
+            p.studio.api.project.ProjectLocalStudioSetup effectiveSetup,
+            java.util.Optional<CompilerBuildGateway.NativeSceneTarget> nativeScene,
+            java.util.Map<Path, String> capturedScenes) {
         Objects.requireNonNull(project);
         Objects.requireNonNull(sink);
         var logs = new ArrayList<ShipperLogEntry>();
@@ -758,7 +798,8 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                             outputRoot,
                             message -> emit(logs, sink, compilerLog(message, project.rootPath())),
                             nativeScene.isPresent(),
-                            effectiveSetup);
+                            effectiveSetup,
+                            capturedScenes);
             inputs =
                     build.context().isEmpty()
                             ? java.util.Map.of(
@@ -930,7 +971,8 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                                             outputRoot,
                                             AssetBuildQualification.contract(capacity),
                                             p.studio.api.assets.SoundBanks.MAX_DECODED_BYTES),
-                                    effectiveSetup);
+                                    effectiveSetup,
+                                    capturedScenes);
             checkCancelled();
             emit(logs, sink, logFor(packed.status(), ShipperLogSource.PACK, packed.summary()));
             if (packed.status() != PackerOperationStatus.SUCCESS) {
@@ -1300,7 +1342,8 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
             throw new IOException("Build output escapes the project");
     }
 
-    private java.util.Map<String, String> inputHashes(Path root) throws IOException {
+    private java.util.Map<String, String> inputHashes(
+            Path root, java.util.Map<Path, String> capturedScenes) throws IOException {
         Path canonicalRoot = root.toRealPath();
         var hashes = new java.util.TreeMap<String, String>();
         hashes.put("prometeu.json", digest(Files.readAllBytes(root.resolve("prometeu.json"))));
@@ -1319,6 +1362,7 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                 }
             }
         for (String folder : List.of("scenes", "behaviours", "prefabs")) {
+            if (capturedScenes != null && folder.equals("scenes")) continue;
             var directory = root.resolve(folder);
             if (!Files.isDirectory(directory, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
             try (var files = Files.newDirectoryStream(directory, "*.json")) {
@@ -1329,6 +1373,11 @@ public final class StudioShipperService implements Shipper, SavedProjectPreparat
                 }
             }
         }
+        if (capturedScenes != null)
+            capturedScenes.forEach((path, value) ->
+                    hashes.put(
+                            path.toString(),
+                            digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         return java.util.Collections.unmodifiableMap(hashes);
     }
 

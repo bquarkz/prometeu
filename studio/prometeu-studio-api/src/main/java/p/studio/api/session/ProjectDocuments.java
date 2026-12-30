@@ -8,14 +8,55 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import p.studio.api.project.ProjectSourceReader;
 
 /** One session's editable project files. File reads and saves run on a worker. */
 public interface ProjectDocuments {
+    default void setSceneOperationBarrier(Supplier<CompletionStage<Void>> barrier) {}
+
+    /** Saves the accepted Scene revisions. */
+    default CompletionStage<Void> saveScenes() {
+        return CompletableFuture.failedFuture(
+                new UnsupportedOperationException("Scene saving is unavailable"));
+    }
+
+    default CompletionStage<Boolean> hasUnsavedScenes() {
+        return CompletableFuture.completedFuture(false);
+    }
+
+    default CompletionStage<Void> discardSceneChanges() {
+        return CompletableFuture.failedFuture(
+                new UnsupportedOperationException("Discarding Scene changes is unavailable"));
+    }
+
+    record SceneConflict(String name, long revision, String localText, String externalText) {}
+
+    enum SceneConflictChoice {
+        KEEP_LOCAL,
+        LOAD_EXTERNAL
+    }
+
+    default CompletionStage<List<SceneConflict>> sceneConflicts() {
+        return CompletableFuture.completedFuture(List.of());
+    }
+
+    default CompletionStage<Void> resolveSceneConflict(
+            SceneConflict conflict, SceneConflictChoice choice) {
+        return CompletableFuture.failedFuture(
+                new UnsupportedOperationException("Scene conflict resolution is unavailable"));
+    }
+
+    /** Waits for Scene publication and fails if a Scene needs attention before project close. */
+    default CompletionStage<Void> prepareSceneClose() {
+        return CompletableFuture.completedFuture(null);
+    }
+
     /** Supplies explicit UI approval for line-ending conversions during automation handoff. */
     default void setHandoffConversionConfirmation(
             Function<List<String>, CompletionStage<Boolean>> confirmation) {}

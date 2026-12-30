@@ -21,6 +21,7 @@ public final class ProjectAccessRegistry implements ProjectAccess {
             p.studio.api.execution.ExecutionSession execution) {}
 
     private final Map<Path, Entry> projects = new HashMap<>();
+    private final Map<Path, Supplier<Map<Path, String>>> sceneCaptures = new HashMap<>();
 
     public record Images(
             p.studio.api.assets.ImageLibrary library, p.studio.api.assets.ImageDrafts drafts) {}
@@ -62,9 +63,27 @@ public final class ProjectAccessRegistry implements ProjectAccess {
             throw new IllegalStateException("Project already open: " + key);
         return () -> {
             synchronized (this) {
-                if (projects.remove(key, entry)) images.remove(key);
+                if (projects.remove(key, entry)) {
+                    images.remove(key);
+                    sceneCaptures.remove(key);
+                }
             }
         };
+    }
+
+    public synchronized void registerSceneCapture(Path root, Supplier<Map<Path, String>> capture) {
+        var key = canonical(root);
+        if (!projects.containsKey(key) || sceneCaptures.putIfAbsent(key, capture) != null)
+            throw new IllegalStateException("Scene capture requires one registered project");
+    }
+
+    /** Returns null for a project without an editor document session. */
+    public Map<Path, String> captureScenes(Path root) {
+        Supplier<Map<Path, String>> capture;
+        synchronized (this) {
+            capture = sceneCaptures.get(canonical(root));
+        }
+        return capture == null ? null : Map.copyOf(capture.get());
     }
 
     public synchronized void registerImages(

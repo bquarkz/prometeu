@@ -76,6 +76,76 @@ final class ProjectDocumentAdapter implements ProjectDocuments {
     private final java.util.Map<ProjectDocumentBinding, Runnable> highlightSubscriptions =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final DefaultDocumentSession documents;
+    private SceneDocumentRegistry sceneRegistry;
+    private volatile java.util.function.Supplier<java.util.concurrent.CompletionStage<Void>>
+            sceneOperations = () -> java.util.concurrent.CompletableFuture.completedFuture(null);
+
+    @Override
+    public void setSceneOperationBarrier(
+            java.util.function.Supplier<java.util.concurrent.CompletionStage<Void>> barrier) {
+        sceneOperations = java.util.Objects.requireNonNull(barrier);
+    }
+
+    java.util.concurrent.CompletionStage<Void> pendingSceneOperations() {
+        return sceneOperations.get();
+    }
+
+    void configureScenes(SceneDocumentRegistry scenes) {
+        sceneRegistry = java.util.Objects.requireNonNull(scenes);
+    }
+
+    SceneDocumentRegistry scenes() {
+        return sceneRegistry;
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Void> saveScenes() {
+        return pendingSceneOperations()
+                .thenCompose(ignored ->
+                        sceneRegistry == null
+                                ? java.util.concurrent.CompletableFuture.completedFuture(null)
+                                : sceneRegistry.publishOpenScenes());
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Boolean> hasUnsavedScenes() {
+        return pendingSceneOperations()
+                .thenApply(ignored -> sceneRegistry != null && sceneRegistry.hasUnsavedScenes());
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Void> discardSceneChanges() {
+        return pendingSceneOperations()
+                .thenCompose(ignored ->
+                        sceneRegistry == null
+                                ? java.util.concurrent.CompletableFuture.completedFuture(null)
+                                : sceneRegistry.discardChanges());
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Void> prepareSceneClose() {
+        return pendingSceneOperations()
+                .thenCompose(ignored ->
+                        sceneRegistry == null
+                                ? java.util.concurrent.CompletableFuture.completedFuture(null)
+                                : sceneRegistry.prepareClose());
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<java.util.List<SceneConflict>> sceneConflicts() {
+        return sceneRegistry == null
+                ? java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of())
+                : sceneRegistry.conflicts();
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Void> resolveSceneConflict(
+            SceneConflict conflict, SceneConflictChoice choice) {
+        return sceneRegistry == null
+                ? ProjectDocuments.super.resolveSceneConflict(conflict, choice)
+                : sceneRegistry.resolve(conflict, choice);
+    }
+
     private volatile java.util.Set<Path> documentationIndices = java.util.Set.of();
     private final HighlightProjectSourceVersions highlightSourceVersions =
             new HighlightProjectSourceVersions();

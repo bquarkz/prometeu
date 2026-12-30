@@ -127,7 +127,15 @@ public final class LocalVfs implements Vfs {
     synchronized VfsSnapshot reconcile(boolean full, Set<Path> dirty) throws IOException {
         ensureOpen();
         try {
-            Map<Path, ScannedEntry> observed = scanner.scan(full, dirty);
+            Map<Path, ScannedEntry> observed = null;
+            for (int attempt = 0; attempt < 4; attempt++) {
+                try {
+                    observed = scanner.scan(full, dirty);
+                    break;
+                } catch (LocalVfsScanner.ChangedDuringScan changed) {
+                    if (attempt == 3) throw changed;
+                }
+            }
             Map<Path, VfsEntry> entries = new HashMap<>();
             boolean changed = observed.size() != scanned.size();
             for (var item : observed.entrySet()) {

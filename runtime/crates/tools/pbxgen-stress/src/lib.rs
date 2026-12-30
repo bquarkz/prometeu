@@ -240,7 +240,7 @@ fn build_tilemap_bank(layer_index: usize) -> TilemapBank {
         for y in 0..STRESS_TILEMAP_TILE_H {
             for x in 0..STRESS_TILEMAP_TILE_W {
                 // Static authored star field; particle randomness belongs to the guest RNG.
-                let star = (x * 73 + y * 151 + x * y * 13 + layer_index * 31) % 173 == 0;
+                let star = (x * 73 + y * 151 + x * y * 13 + layer_index * 31).is_multiple_of(173);
                 if layer_index == 0 || star {
                     tiles[y * STRESS_TILEMAP_TILE_W + x] = Tile {
                         active: true,

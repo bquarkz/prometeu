@@ -23,6 +23,17 @@ public interface EditorScene extends GameObjectDocument {
         throw new UnsupportedOperationException();
     }
 
+    /** Whether a captured change contains exactly the requested tilemap replacement. */
+    default boolean isTilemapTransition(
+            RecordedChange change, List<SceneTilemap> expected, List<SceneTilemap> replacement) {
+        return false;
+    }
+
+    /** Whether a captured change contains exactly the requested position updates. */
+    default boolean isPositionTransition(RecordedChange change, List<PositionChange> positions) {
+        return false;
+    }
+
     default boolean autoEnter() {
         return true;
     }

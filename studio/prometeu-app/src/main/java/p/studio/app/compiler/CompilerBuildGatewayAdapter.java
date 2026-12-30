@@ -108,6 +108,18 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
             Consumer<String> logSink,
             boolean nativeScene,
             p.studio.api.project.ProjectLocalStudioSetup setup) {
+        return compile(project, selection, outputDirectory, logSink, nativeScene, setup, null);
+    }
+
+    @Override
+    public CompilerBuildOutput compile(
+            ProjectReference project,
+            p.studio.api.automation.BuildSelection selection,
+            Path outputDirectory,
+            Consumer<String> logSink,
+            boolean nativeScene,
+            p.studio.api.project.ProjectLocalStudioSetup setup,
+            Map<Path, String> capturedScenes) {
         BuilderPipelineService pipeline = injectedPipeline;
         if (pipeline == null) {
             Path executable;
@@ -157,6 +169,7 @@ public final class CompilerBuildGatewayAdapter implements CompilerBuildGateway {
         var context = BuilderPipelineContext.fromConfig(config);
         context.glyphBankLayoutSource = layouts;
         context.scenePlay = selection.scenePlay();
+        context.capturedScenes = capturedScenes == null ? null : Map.copyOf(capturedScenes);
         context.experimentalNativeScene = nativeScene;
         var analysisId = UUID.randomUUID().toString();
         try {

@@ -161,6 +161,20 @@ class NativePackExecutionTest {
                         1,
                         List.of(new Cell(-1, 2, "wall", "p", false, false)));
         scene.replaceTilemaps(List.of(), List.of(map));
+        var capturedScene = Files.readString(project.resolve("scenes/Map.json"));
+        var newer =
+                new SceneTilemap(
+                        map.id(),
+                        map.name(),
+                        map.glyphBank(),
+                        map.tileSize(),
+                        map.layer(),
+                        map.x(),
+                        map.y(),
+                        map.parallaxX(),
+                        map.parallaxY(),
+                        List.of(new Cell(-1, 2, "newer", "p", false, false)));
+        scene.replaceTilemaps(List.of(map), List.of(newer));
         script(
                 install,
                 "while [ $# -gt 0 ]; do if [ \"$1\" = --project ]; then project=$2; fi; if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n"
@@ -175,7 +189,8 @@ class NativePackExecutionTest {
                 new NativePackExecution(settings(), new ObjectMapper(), workspace(false))
                         .pack(
                                 new PackWorkspaceRequest(new PackerProjectContext("game", project)),
-                                new ProjectLocalStudioSetup(install.toString(), null));
+                                new ProjectLocalStudioSetup(install.toString(), null),
+                                Map.of(Path.of("scenes/Map.json"), capturedScene));
         assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.summary());
         var request = new ObjectMapper().readTree(root.resolve("request.json").toFile());
         assertEquals(
@@ -184,6 +199,7 @@ class NativePackExecutionTest {
                 "wall",
                 request.path("layers").get(0).path("tiles").get(0).path("artifact_id").asText());
         assertEquals(before, Files.readString(registry));
+        assertTrue(Files.readString(project.resolve("scenes/Map.json")).contains("newer"));
         assertFalse(Files.exists(project.resolve("assets/__scene_tilemaps")));
     }
 

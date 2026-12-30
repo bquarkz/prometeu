@@ -21,13 +21,20 @@ public class FrontendPhasePipelineStage implements PipelineStage {
         final var issues = BuildingIssueSink.empty();
         ctx.assetSurface = null;
         try {
+            var loader = new AssetSurfaceContextLoader(ctx.glyphBankLayoutSource);
             ctx.assetSurface =
-                    new AssetSurfaceContextLoader(ctx.glyphBankLayoutSource)
-                            .load(
+                    ctx.capturedScenes == null
+                            ? loader.load(
                                     ctx.resolvedWorkspace.mainProject().getRootPath(),
                                     provider,
                                     ctx.scenePlay,
-                                    ctx.allowIncompleteAuthoring);
+                                    ctx.allowIncompleteAuthoring)
+                            : loader.load(
+                                    ctx.resolvedWorkspace.mainProject().getRootPath(),
+                                    provider,
+                                    ctx.scenePlay,
+                                    ctx.allowIncompleteAuthoring,
+                                    ctx.capturedScenes);
             if (ctx.experimentalNativeScene)
                 ctx.assetSurface = ctx.assetSurface.withExperimentalNativeScene();
         } catch (IllegalArgumentException | IllegalStateException failure) {

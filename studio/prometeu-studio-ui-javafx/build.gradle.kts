@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":prometeu-studio-api"))
     implementation(project(":prometeu-studio-language-intelligence"))
     testImplementation(project(":prometeu-studio-core"))
+    testImplementation(project(":prometeu-studio-document"))
     testImplementation(libs.jackson.databind)
     implementation(libs.richtextfx)
     implementation(libs.slf4j.api)
@@ -55,6 +56,7 @@ tasks.register<JavaExec>("gallery") {
 tasks.named<Test>("test") { exclude("**/FoundationDesktopTest.class", "**/BankSheetsDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/PlayComponentsDesktopTest.class") }
 tasks.named<Test>("test") { exclude("**/DebugInspectionViewDesktopTest.class") }
+tasks.named<Test>("test") { exclude("**/SceneConflictCloseDesktopTest.class") }
 tasks.register<Test>("playComponentsDesktopTest") {
     group = "verification"
     description = "Checks JavaFX playback and execution console components on a desktop."
@@ -84,6 +86,7 @@ tasks.register<Test>("desktopTest") {
     include("**/FoundationDesktopTest.class", "**/BankSheetsDesktopTest.class")
     include("**/SpritePivotDialogDesktopTest.class")
     include("**/SceneViewDesktopTest.class")
+    include("**/SceneConflictCloseDesktopTest.class")
     include("**/BehaviourRepairDesktopTest.class")
     include("**/CodeCurrentLineDesktopTest.class")
     // JavaFX cannot restart after Platform.exit(); each class owns its toolkit.

@@ -9,6 +9,8 @@ import java.lang.reflect.Proxy;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +20,7 @@ import p.packer.dtos.PackerPackValidationAssetDTO;
 import p.packer.messages.*;
 import p.packer.messages.diagnostics.PackerDiagnosticCategory;
 import p.packer.messages.diagnostics.PackerDiagnosticSeverity;
+import p.studio.api.automation.BuildSelection;
 import p.studio.api.diagnostic.DiagnosticValues;
 import p.studio.api.diagnostic.StudioDiagnostic;
 import p.studio.api.execution.ExecutionLogEntry;
@@ -25,10 +28,94 @@ import p.studio.api.execution.ExecutionLogQuery;
 import p.studio.api.operation.*;
 import p.studio.api.project.*;
 import p.studio.api.shipper.*;
+import p.studio.core.assets.PackExecution;
 import p.studio.core.execution.DefaultExecutionSession;
+import p.studio.core.project.ProjectAccessRegistry;
+import p.studio.core.project.ProjectSceneFiles;
 
 class StructuredShipperTest {
     @TempDir Path root;
+
+    @Test
+    void compilerAndPackReceiveSameCapturedScenesAfterLaterEdit() throws Exception {
+        Files.writeString(
+                root.resolve("prometeu.json"),
+                "{\"manifest_version\":2,\"app_id\":\"12345678-1234-4234-8234-1234deadbeef\",\"identity_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}");
+        var scene = ProjectSceneFiles.create(root, "Lab");
+        var scenePath = root.resolve("scenes/Lab.json");
+        var captured = Map.of(Path.of("scenes/Lab.json"), Files.readString(scenePath));
+        var received = new AtomicReference<Map<Path, String>>();
+        var access = new ProjectAccessRegistry();
+        var registration = access.register(root, () -> null);
+        access.registerSceneCapture(root, () -> captured);
+        var compiler =
+                new CompilerBuildGateway() {
+                    @Override
+                    public CompilerBuildOutput compile(
+                            ProjectReference project, Consumer<String> log) {
+                        throw new AssertionError("Expected captured Scene build");
+                    }
+
+                    @Override
+                    public CompilerBuildOutput compile(
+                            ProjectReference project,
+                            BuildSelection selection,
+                            Path output,
+                            Consumer<String> log,
+                            boolean nativeScene,
+                            ProjectLocalStudioSetup setup,
+                            Map<Path, String> scenes) {
+                        assertEquals(captured, scenes);
+                        scene.add(null, "later", "Later");
+                        return new CompilerBuildOutput(null, List.of());
+                    }
+                };
+        var packer =
+                (PackerWorkspaceService)
+                        Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class[] {PackerWorkspaceService.class},
+                                (proxy, method, args) -> {
+                                    if (method.getName().equals("validatePackWorkspace"))
+                                        return new ValidatePackWorkspaceResult(
+                                                PackerOperationStatus.SUCCESS, "valid", List.of());
+                                    throw new AssertionError(method.getName());
+                                });
+        var execution =
+                new PackExecution() {
+                    @Override
+                    public PackWorkspaceResult pack(
+                            PackWorkspaceRequest request, ProjectLocalStudioSetup setup) {
+                        throw new AssertionError("Expected captured Scene pack");
+                    }
+
+                    @Override
+                    public PackWorkspaceResult pack(
+                            PackWorkspaceRequest request,
+                            ProjectLocalStudioSetup setup,
+                            Map<Path, String> scenes) {
+                        received.set(scenes);
+                        throw new IllegalStateException("Pack inspected");
+                    }
+                };
+        var executor =
+                new OperationExecutor() {
+                    @Override
+                    public <R> OperationHandle<R> submit(String summary, Callable<R> work) {
+                        throw new AssertionError();
+                    }
+                };
+        try {
+            var service =
+                    new StudioShipperService(compiler, packer, new ObjectMapper(), executor, access)
+                            .withPackExecution(execution);
+            service.prepareNow(project(), ignored -> {});
+            assertEquals(captured, received.get());
+            assertTrue(Files.readString(scenePath).contains("later"));
+        } finally {
+            registration.unsubscribe();
+        }
+    }
 
     @Test
     void compilerLevelsAndComponentsBecomeStructuredLogFields() {

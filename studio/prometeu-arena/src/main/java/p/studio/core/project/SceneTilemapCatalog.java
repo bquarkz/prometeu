@@ -34,7 +34,13 @@ public final class SceneTilemapCatalog {
     /** Emit each derived asset separately so staging many scenes does not retain every map. */
     public static void writeSnapshotFiles(
             Path projectRoot, long maxCells, BiConsumer<Path, byte[]> write) {
-        var assets = read(projectRoot);
+        writeSnapshotFiles(projectRoot, maxCells, read(projectRoot), write);
+    }
+
+    /** Emit tilemaps from the same immutable catalog used by a build's compiler. */
+    public static void writeSnapshotFiles(
+            Path projectRoot, long maxCells, List<Asset> assets, BiConsumer<Path, byte[]> write) {
+        assets = List.copyOf(assets);
         if (assets.isEmpty()) return;
         var registry = projectRoot.resolve("assets/.prometeu/index.json");
         try {
@@ -113,6 +119,15 @@ public final class SceneTilemapCatalog {
 
     /** Does not alter the project registry or authoring documents. */
     public static List<Asset> read(Path projectRoot) {
+        var scenes = new TreeMap<String, List<SceneTilemap>>();
+        for (var scene : ProjectSceneFiles.list(projectRoot))
+            scenes.put(scene.name(), List.copyOf(scene.authoredTilemaps()));
+        return read(projectRoot, scenes);
+    }
+
+    /** Build the catalog from captured Scene contents instead of rereading Scene files. */
+    public static List<Asset> read(Path projectRoot, Map<String, List<SceneTilemap>> scenes) {
+        if (scenes.values().stream().allMatch(List::isEmpty)) return List.of();
         var registry = projectRoot.resolve("assets/.prometeu/index.json");
         var existingIds = new HashSet<Integer>();
         var identities = new HashSet<UUID>();
@@ -142,12 +157,12 @@ public final class SceneTilemapCatalog {
         }
         record Entry(String scene, SceneTilemap map) {}
         var maps = new ArrayList<Entry>();
-        for (var scene : ProjectSceneFiles.list(projectRoot)) {
-            for (var map : scene.authoredTilemaps()) {
+        for (var scene : scenes.entrySet()) {
+            for (var map : scene.getValue()) {
                 if (!identities.add(map.id()))
                     throw new IllegalArgumentException(
                             "Duplicate tilemap or asset identity " + map.id());
-                if (!map.cells().isEmpty()) maps.add(new Entry(scene.name(), map));
+                if (!map.cells().isEmpty()) maps.add(new Entry(scene.getKey(), map));
             }
         }
         maps.sort(Comparator.comparing(entry -> entry.map().id().toString()));

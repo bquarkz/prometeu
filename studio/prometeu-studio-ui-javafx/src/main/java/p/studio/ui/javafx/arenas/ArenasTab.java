@@ -34,6 +34,15 @@ public final class ArenasTab extends Tab {
                 new ArenaHierarchy(
                         context, dialogContext, project, worker, report, inspector, openPrefab);
         hierarchy.sceneView(workArea);
+        project.documents()
+                .ifPresent(documents -> {
+                    documents.setSceneOperationBarrier(() ->
+                            workArea.pendingFill()
+                                    .thenCompose(ignored -> hierarchy.pendingWrite()));
+                    context.onClose(() ->
+                            documents.setSceneOperationBarrier(() ->
+                                    java.util.concurrent.CompletableFuture.completedFuture(null)));
+                });
         workArea.onRowsChanged(hierarchy::sceneViewChanged);
         workArea.onSelection(hierarchy::selectFromSceneView);
         workArea.onMove(hierarchy::moveFromSceneView);
@@ -72,10 +81,13 @@ public final class ArenasTab extends Tab {
         split.addEventFilter(
                 javafx.scene.input.KeyEvent.KEY_PRESSED,
                 event -> {
-                    if (!event.isShortcutDown()
-                            || event.getTarget() instanceof javafx.scene.control.TextInputControl)
+                    if (!event.isShortcutDown()) return;
+                    if (event.getCode() == javafx.scene.input.KeyCode.S) {
+                        workArea.saveScenes();
+                        event.consume();
+                    } else if (event.getTarget() instanceof javafx.scene.control.TextInputControl) {
                         return;
-                    if (event.getCode() == javafx.scene.input.KeyCode.Z) {
+                    } else if (event.getCode() == javafx.scene.input.KeyCode.Z) {
                         hierarchy.history(event.isShiftDown());
                         event.consume();
                     } else if (event.getCode() == javafx.scene.input.KeyCode.Y) {

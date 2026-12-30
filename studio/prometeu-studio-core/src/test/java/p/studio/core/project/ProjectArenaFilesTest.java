@@ -6,14 +6,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,6 +35,7 @@ import p.studio.api.project.EditorScene.Placement;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.EditorScene.UIRect;
+import p.studio.api.project.GameObjectDocument.InterruptedChange;
 import p.studio.api.project.GameObjectDocument.InvalidDocument;
 import p.studio.api.project.GameObjectDocument.PositionAncestor;
 import p.studio.api.project.GameObjectDocument.PositionChange;
@@ -73,6 +78,121 @@ class ProjectArenaFilesTest {
         assertTrue(scene.authoredTilemaps().isEmpty());
         history.undo();
         assertEquals(List.of(map), scene.authoredTilemaps());
+    }
+
+    @Test
+    void interruptedUndoAndRedoCanBeConfirmedWithoutRepeatingRestore() {
+        var source = ProjectSceneFiles.create(project, "History recovery");
+        var failAfterRestore = new AtomicBoolean();
+        var scene =
+                (EditorScene)
+                        Proxy.newProxyInstance(
+                                EditorScene.class.getClassLoader(),
+                                new Class<?>[] {EditorScene.class},
+                                (proxy, method, args) -> {
+                                    try {
+                                        var result = method.invoke(source, args);
+                                        if (method.getName().equals("restoreChange")
+                                                && failAfterRestore.getAndSet(false))
+                                            throw new IllegalStateException(
+                                                    "injected after restore");
+                                        return result;
+                                    } catch (InvocationTargetException failure) {
+                                        throw failure.getCause();
+                                    }
+                                });
+        var history = new DocumentHistory(scene);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(), "Map", UUID.randomUUID(), 8, 0, 0, 0, 1, 1, List.of());
+        history.execute(() -> scene.replaceTilemaps(List.of(), List.of(map)));
+        failAfterRestore.set(true);
+        assertThrows(IllegalStateException.class, history::undo);
+        assertTrue(history.matchesPending(false, true));
+        assertTrue(history.confirmPending(false));
+        assertFalse(history.canUndo());
+        assertTrue(history.canRedo());
+        assertTrue(scene.authoredTilemaps().isEmpty());
+        failAfterRestore.set(true);
+        assertThrows(IllegalStateException.class, history::redo);
+        assertTrue(history.matchesPending(true, true));
+        assertTrue(history.confirmPending(true));
+        assertEquals(List.of(map), scene.authoredTilemaps());
+        history.undo();
+        assertTrue(scene.authoredTilemaps().isEmpty());
+    }
+
+    @Test
+    void interruptedMovementIsConfirmedOnlyForExactCurrentTransition() {
+        var scene = ProjectSceneFiles.create(project, "Movement");
+        scene.add(null, "object", "Object");
+        var history = new DocumentHistory(scene);
+        var changes =
+                List.of(new PositionChange(scene.load().getFirst(), new Transform(7, 9), false));
+        var interrupted =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                history.execute(() -> {
+                                    scene.movePositions(changes);
+                                    throw new IllegalStateException("after movement");
+                                }));
+        assertTrue(scene.isPositionTransition(interrupted.change(), changes));
+        assertTrue(history.confirmApplied(interrupted.change()));
+        history.undo();
+        assertEquals(Transform.IDENTITY, scene.load().getFirst().transform());
+
+        var other = ProjectSceneFiles.create(project, "Changed");
+        other.add(null, "object", "Object");
+        var otherHistory = new DocumentHistory(other);
+        var otherChanges =
+                List.of(new PositionChange(other.load().getFirst(), new Transform(7, 9), false));
+        var stale =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                otherHistory.execute(() -> {
+                                    other.movePositions(otherChanges);
+                                    throw new IllegalStateException("after movement");
+                                }));
+        assertTrue(other.isPositionTransition(stale.change(), otherChanges));
+        other.add(null, "later", "Later edit");
+        assertFalse(otherHistory.confirmApplied(stale.change()));
+        assertFalse(otherHistory.canUndo());
+    }
+
+    @Test
+    void interruptedTilemapHistoryRejectsChangedOrUnrelatedRevisions() {
+        var scene = ProjectSceneFiles.create(project, "Maps");
+        var history = new DocumentHistory(scene);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(), "Map", UUID.randomUUID(), 8, 0, 0, 0, 1, 1, List.of());
+        var interrupted =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                history.execute(() -> {
+                                    scene.replaceTilemaps(List.of(), List.of(map));
+                                    throw new IllegalStateException("after edit");
+                                }));
+        assertTrue(scene.isTilemapTransition(interrupted.change(), List.of(), List.of(map)));
+        scene.add(null, "later", "Later edit");
+        assertFalse(history.confirmApplied(interrupted.change()));
+        assertFalse(history.canUndo());
+
+        var second = ProjectSceneFiles.create(project, "Other");
+        var secondHistory = new DocumentHistory(second);
+        var unrelated =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                secondHistory.execute(() -> {
+                                    second.replaceTilemaps(List.of(), List.of(map));
+                                    second.add(null, "extra", "Extra edit");
+                                    throw new IllegalStateException("after unrelated edit");
+                                }));
+        assertFalse(second.isTilemapTransition(unrelated.change(), List.of(), List.of(map)));
     }
 
     @Test
@@ -346,6 +466,24 @@ class ProjectArenaFilesTest {
                 "wall",
                 request.path("layers").get(0).path("tiles").get(0).path("artifact_id").asText());
         assertEquals(registryContent, Files.readString(registry));
+
+        // A pack using the captured catalog must not pick up a later Scene edit.
+        var capturedScenes = Map.of(scene.name(), List.copyOf(scene.authoredTilemaps()));
+        scene.replaceTilemaps(List.of(two, one), List.of());
+        assertEquals(catalog, SceneTilemapCatalog.read(project, capturedScenes));
+        var capturedFiles = new HashMap<Path, byte[]>();
+        SceneTilemapCatalog.writeSnapshotFiles(project, 1, catalog, capturedFiles::put);
+        var capturedRequest = mapper.readTree(capturedFiles.get(requestPath));
+        assertEquals(
+                "wall",
+                capturedRequest
+                        .path("layers")
+                        .get(0)
+                        .path("tiles")
+                        .get(0)
+                        .path("artifact_id")
+                        .asText());
+        assertTrue(SceneTilemapCatalog.read(project).isEmpty());
     }
 
     @Test
@@ -622,6 +760,47 @@ class ProjectArenaFilesTest {
         assertThrows(IllegalStateException.class, history::redo);
         assertEquals(externallyEdited, Files.readString(path));
         assertTrue(history.canRedo());
+    }
+
+    @Test
+    void interruptedPrefabChildMovementRespectsSourceRevision() {
+        var scene = ProjectSceneFiles.create(project, "Prefab recovery");
+        scene.add(null, "root", "Root");
+        scene.add("root", "child", "Child");
+        var instance = scene.createPrefab("root", "Rig").getFirst();
+        var source = instance.prefab().asset();
+        var child = instance.children().getFirst();
+        var history = new DocumentHistory(scene);
+        var changes = List.of(new PositionChange(child, new Transform(4, 5), false));
+        var interrupted =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                history.execute(() -> {
+                                    scene.movePositions(changes);
+                                    throw new IllegalStateException("after movement");
+                                }));
+        assertTrue(scene.isPositionTransition(interrupted.change(), changes));
+        assertTrue(history.confirmApplied(interrupted.change()));
+        history.undo();
+        assertFalse(
+                scene.load().getFirst().children().getFirst().positionInheritance().overridden());
+
+        var current = scene.load().getFirst().children().getFirst();
+        var next = List.of(new PositionChange(current, new Transform(6, 7), false));
+        var stale =
+                assertThrows(
+                        InterruptedChange.class,
+                        () ->
+                                history.execute(() -> {
+                                    scene.movePositions(next);
+                                    throw new IllegalStateException("after movement");
+                                }));
+        var sourceChild = scene.loadPrefab(source).children().getFirst();
+        scene.editPrefab(source, sourceChild, sourceChild.name(), new Transform(10, 11), Map.of());
+        assertFalse(history.confirmApplied(stale.change()));
+        assertEquals(
+                new Transform(6, 7), scene.load().getFirst().children().getFirst().transform());
     }
 
     @Test

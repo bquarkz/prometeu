@@ -14,8 +14,8 @@ import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.GameObjectDocument.BankOption;
 import p.studio.api.project.ScenePlayCompositions;
 import p.studio.api.project.SceneTilemap;
+import p.studio.api.project.SceneTilemapLayout;
 import p.studio.api.session.ProjectSession;
-import p.studio.core.project.SceneTilemapPacking;
 
 /** Resolves authored scenes into immutable pixel data off the JavaFX thread. */
 record SceneViewSnapshot(
@@ -147,7 +147,7 @@ record SceneViewSnapshot(
         var pictures = new HashMap<List<String>, SceneViewGeometry.TilePixels>();
         for (var map : document.authoredTilemaps()) {
             try {
-                SceneTilemapPacking.layout(
+                SceneTilemapLayout.layout(
                         map, Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L));
             } catch (IllegalArgumentException invalid) {
                 errors.add(

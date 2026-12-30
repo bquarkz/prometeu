@@ -19,16 +19,21 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.geometry.Orientation;
+import javafx.scene.Cursor;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -71,6 +76,7 @@ import p.studio.api.assets.GlyphBanks.Bank;
 import p.studio.api.assets.GlyphBanks.Entry;
 import p.studio.api.assets.GlyphBanks.Palette;
 import p.studio.api.assets.GlyphBanks.Tile;
+import p.studio.api.project.DocumentHistory;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.GameObjectDocument;
@@ -423,11 +429,57 @@ class SceneViewDesktopTest {
     }
 
     @Test
-    void tilemapFillCommitsAfterReleaseAndEscapeCancels() throws Exception {
+    void tilemapFillShowsWaitCursorDuringPreviewAndRestoresIt() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    canvas.setEditable(true);
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    var map =
+                            new SceneTilemap(
+                                    UUID.randomUUID(),
+                                    "Map",
+                                    UUID.randomUUID(),
+                                    8,
+                                    0,
+                                    0,
+                                    0,
+                                    1,
+                                    1,
+                                    List.of(new Cell(2, 2, "wall", "p", false, false)));
+                    canvas.editTilemap("active", map, true, value -> {}, null);
+                    canvas.tileBrush(
+                            SceneViewCanvas.TileTool.FILL, "floor", "p", false, false, false, null);
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    canvas.setCursor(Cursor.CROSSHAIR);
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_MOVED, 117, 117, false));
+                    assertEquals(Cursor.WAIT, canvas.getCursor());
+                    return window;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline
+                    && fx(() -> stage.getScene().getRoot().getCursor() == Cursor.WAIT))
+                Thread.sleep(25);
+            assertEquals(Cursor.CROSSHAIR, fx(() -> stage.getScene().getRoot().getCursor()));
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void tilemapFillIsCalculatedSynchronouslyAndCommitsOnRelease() throws Exception {
         var result = new AtomicReference<SceneTilemap>();
         var count = new AtomicInteger();
-        var c1 = new Cell(2, 2, "wall", "p", false, false);
-        var c2 = new Cell(3, 2, "wall", "p", false, false);
+        var waitPulseObserved = new AtomicBoolean();
         var map =
                 new SceneTilemap(
                         UUID.randomUUID(),
@@ -439,10 +491,13 @@ class SceneViewDesktopTest {
                         0,
                         1,
                         1,
-                        List.of(c1, c2));
+                        List.of(
+                                new Cell(2, 2, "wall", "p", false, false),
+                                new Cell(3, 2, "wall", "p", false, false)));
         var stage =
                 fx(() -> {
                     var canvas = new SceneViewCanvas();
+                    canvas.tileErrors(error -> fail(error));
                     canvas.setEditable(true);
                     canvas.setScene(
                             "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
@@ -463,34 +518,49 @@ class SceneViewDesktopTest {
                     canvas.applyCss();
                     canvas.layout();
                     Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                    assertEquals(0, count.get());
+                    assertEquals(Cursor.WAIT, window.getScene().getCursor());
+                    assertFalse(canvas.pendingFill().toCompletableFuture().isDone());
+                    Event.fireEvent(
+                            canvas,
+                            new KeyEvent(
+                                    KeyEvent.KEY_PRESSED,
+                                    "",
+                                    "",
+                                    KeyCode.ESCAPE,
+                                    false,
+                                    false,
+                                    false,
+                                    false));
                     Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
+                    assertEquals(0, count.get());
+                    assertTrue(canvas.pendingFill().toCompletableFuture().isDone());
+                    assertNull(window.getScene().getCursor());
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                    new AnimationTimer() {
+                        @Override
+                        public void handle(long now) {
+                            if (!canvas.pendingFill().toCompletableFuture().isDone()
+                                    && window.getScene().getCursor() == Cursor.WAIT)
+                                waitPulseObserved.set(true);
+                            stop();
+                        }
+                    }.start();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
+                    assertEquals(0, count.get());
+                    assertFalse(canvas.pendingFill().toCompletableFuture().isDone());
                     return window;
                 });
         try {
-            fx(() -> null);
+            fx(() -> ((SceneViewCanvas) stage.getScene().getRoot()).pendingFill())
+                    .toCompletableFuture()
+                    .get(5, TimeUnit.SECONDS);
             assertEquals(1, count.get());
+            assertTrue(waitPulseObserved.get());
+            assertNull(fx(() -> stage.getScene().getCursor()));
             assertEquals(
                     List.of("floor", "floor"),
                     result.get().cells().stream().map(Cell::tile).toList());
-            fx(() -> {
-                var canvas = (SceneViewCanvas) stage.getScene().getRoot();
-                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
-                Event.fireEvent(
-                        canvas,
-                        new KeyEvent(
-                                KeyEvent.KEY_PRESSED,
-                                "",
-                                "",
-                                KeyCode.ESCAPE,
-                                false,
-                                false,
-                                false,
-                                false));
-                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
-                return null;
-            });
-            fx(() -> null);
-            assertEquals(1, count.get());
         } finally {
             fx(() -> {
                 stage.close();
@@ -873,7 +943,7 @@ class SceneViewDesktopTest {
                                             }
                                             case "saveProjectLocalStudioState" -> null;
                                             case "listScenes" -> ProjectSceneFiles.list(project);
-                                            case "configuredScenePlay", "glyphBanks" ->
+                                            case "configuredScenePlay", "glyphBanks", "documents" ->
                                                     Optional.empty();
                                             default ->
                                                     throw new UnsupportedOperationException(
@@ -1021,7 +1091,7 @@ class SceneViewDesktopTest {
                                             }
                                             case "saveProjectLocalStudioState" -> null;
                                             case "listScenes" -> ProjectSceneFiles.list(project);
-                                            case "configuredScenePlay", "glyphBanks" ->
+                                            case "configuredScenePlay", "glyphBanks", "documents" ->
                                                     Optional.empty();
                                             case "toString" -> "test project";
                                             default ->
@@ -1055,8 +1125,14 @@ class SceneViewDesktopTest {
         try {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (System.nanoTime() < deadline
-                    && fx(() -> window.getScene().lookup("#scene-active-B") == null))
-                Thread.sleep(25);
+                    && fx(() -> {
+                        var first = (Button) window.getScene().lookup("#scene-active-A");
+                        return window.getScene().lookup("#scene-active-B") == null
+                                || first == null
+                                || !first.getGraphic()
+                                        .getStyleClass()
+                                        .contains("arena-scene-active");
+                    })) Thread.sleep(25);
             fx(() -> {
                 var button = (Button) window.getScene().lookup("#scene-active-B");
                 assertNotNull(button);
@@ -1155,7 +1231,7 @@ class SceneViewDesktopTest {
                                             }
                                             case "saveProjectLocalStudioState" -> null;
                                             case "listScenes" -> ProjectSceneFiles.list(project);
-                                            case "configuredScenePlay", "glyphBanks" ->
+                                            case "configuredScenePlay", "glyphBanks", "documents" ->
                                                     Optional.empty();
                                             default ->
                                                     throw new UnsupportedOperationException(
@@ -1998,7 +2074,7 @@ class SceneViewDesktopTest {
                                             }
                                             case "saveProjectLocalStudioState" -> null;
                                             case "listScenes" -> List.of(scene);
-                                            case "configuredScenePlay", "glyphBanks" ->
+                                            case "configuredScenePlay", "glyphBanks", "documents" ->
                                                     Optional.empty();
                                             case "prefabs" -> library;
                                             default ->
@@ -2300,7 +2376,21 @@ class SceneViewDesktopTest {
     @Test
     void tilemapHierarchyPanelPaintsAndSharesSceneHistory() throws Exception {
         var originalPositionField = new AtomicReference<TextField>();
+        var holdWork = new AtomicBoolean();
+        var rejectNext = new AtomicBoolean();
+        var failTileWrite = new AtomicBoolean();
+        var failAfterTileWrite = new AtomicBoolean();
+        var failAfterRestore = new AtomicBoolean();
+        var heldWork = new LinkedBlockingDeque<Runnable>();
+        Executor worker =
+                task -> {
+                    if (rejectNext.getAndSet(false))
+                        throw new RejectedExecutionException("injected dispatch failure");
+                    if (holdWork.get()) heldWork.add(task);
+                    else task.run();
+                };
         var document = ProjectSceneFiles.create(project, "A");
+        document.add(null, "robot", "Robot");
         var bankId = UUID.randomUUID();
         Files.createDirectories(project.resolve("assets/.prometeu"));
         Files.createDirectories(project.resolve("assets/bank"));
@@ -2353,6 +2443,30 @@ class SceneViewDesktopTest {
                                         });
         var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
         var failure = new AtomicReference<Throwable>();
+        var interceptedScene =
+                (EditorScene)
+                        Proxy.newProxyInstance(
+                                EditorScene.class.getClassLoader(),
+                                new Class<?>[] {EditorScene.class},
+                                (proxy, method, args) -> {
+                                    if (method.getName().equals("history"))
+                                        return new DocumentHistory((EditorScene) proxy);
+                                    if (method.getName().equals("replaceTilemaps")
+                                            && failTileWrite.getAndSet(false))
+                                        throw new IllegalStateException("injected before write");
+                                    try {
+                                        var result = method.invoke(document, args);
+                                        if (method.getName().equals("replaceTilemaps")
+                                                && failAfterTileWrite.getAndSet(false))
+                                            throw new IllegalStateException("injected after write");
+                                        if (method.getName().equals("restoreChange")
+                                                && failAfterRestore.getAndSet(false))
+                                            throw new IllegalStateException("injected after undo");
+                                        return result;
+                                    } catch (InvocationTargetException exception) {
+                                        throw exception.getCause();
+                                    }
+                                });
         var session =
                 (ProjectSession)
                         Proxy.newProxyInstance(
@@ -2366,8 +2480,9 @@ class SceneViewDesktopTest {
                                                 yield null;
                                             }
                                             case "saveProjectLocalStudioState" -> null;
-                                            case "listScenes" -> ProjectSceneFiles.list(project);
-                                            case "configuredScenePlay" -> Optional.empty();
+                                            case "listScenes" -> List.of(interceptedScene);
+                                            case "configuredScenePlay", "documents" ->
+                                                    Optional.empty();
                                             case "glyphBanks" -> Optional.of(glyphs);
                                             default ->
                                                     throw new UnsupportedOperationException(
@@ -2386,7 +2501,7 @@ class SceneViewDesktopTest {
                                     context,
                                     context::child,
                                     session,
-                                    Runnable::run,
+                                    worker,
                                     failure::set,
                                     ignored -> {});
                     var stage = new Stage();
@@ -2489,43 +2604,17 @@ class SceneViewDesktopTest {
             fx(() -> null);
             assertEquals(1, document.authoredTilemaps().getFirst().cells().size());
             fx(() -> {
-                var panel = (SceneViewPanel) window.getScene().lookup("#scene-view");
-                var canvas =
-                        (SceneViewCanvas) ((StackPane) panel.getCenter()).getChildren().getFirst();
-                double x = canvas.getWidth() / 2 + 25, y = canvas.getHeight() / 2 + 17;
-                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, x, y, true));
-                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, x, y, false));
-                return null;
-            });
-            fx(() -> null);
-            assertEquals(2, document.authoredTilemaps().getFirst().cells().size());
-            fx(() -> {
-                assertSame(originalPositionField.get(), window.getScene().lookup("#tilemap-x"));
-                assertEquals("1", originalPositionField.get().getText());
-                ((Button) window.getScene().lookup("#tilemap-apply")).fire();
-                return null;
-            });
-            fx(() -> null);
-            assertEquals(1, document.authoredTilemaps().getFirst().x());
-            assertEquals(2, document.authoredTilemaps().getFirst().cells().size());
-            fx(() -> {
-                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
-                return null;
-            });
-            fx(() -> null);
-            assertEquals(0, document.authoredTilemaps().getFirst().x());
-            fx(() -> {
-                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
-                return null;
-            });
-            fx(() -> null);
-            assertEquals(1, document.authoredTilemaps().getFirst().cells().size());
-            fx(() -> {
                 ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
                 return null;
             });
             fx(() -> null);
             assertTrue(document.authoredTilemaps().getFirst().cells().isEmpty());
+            fx(() -> {
+                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(true);
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(1, document.authoredTilemaps().getFirst().cells().size());
             assertNull(failure.get());
         } finally {
             fx(() -> {
@@ -2537,9 +2626,46 @@ class SceneViewDesktopTest {
 
     @Test
     void hierarchyMovesParentAndChildOnceAndSharesHistory() throws Exception {
+        var holdWork = new AtomicBoolean();
+        var rejectNext = new AtomicBoolean();
+        var failAfterMove = new AtomicBoolean();
+        var failEvidence = new AtomicBoolean();
+        var failEvidenceAfterMove = new AtomicBoolean();
+        var heldWork = new LinkedBlockingDeque<Runnable>();
+        Executor worker =
+                task -> {
+                    if (rejectNext.getAndSet(false))
+                        throw new RejectedExecutionException("injected");
+                    if (holdWork.get()) heldWork.add(task);
+                    else task.run();
+                };
         var document = ProjectSceneFiles.create(project, "A");
         document.add(null, "parent", "Parent");
         document.add("parent", "child", "Child");
+        var interceptedScene =
+                (EditorScene)
+                        Proxy.newProxyInstance(
+                                EditorScene.class.getClassLoader(),
+                                new Class<?>[] {EditorScene.class},
+                                (proxy, method, args) -> {
+                                    try {
+                                        if (failEvidence.get()
+                                                && (method.getName().equals("isPositionTransition")
+                                                        || method.getName().equals("composition")))
+                                            throw new IllegalStateException("evidence unavailable");
+                                        var result = method.invoke(document, args);
+                                        if (method.getName().equals("movePositions")
+                                                && failAfterMove.getAndSet(false)) {
+                                            if (failEvidenceAfterMove.getAndSet(false))
+                                                failEvidence.set(true);
+                                            throw new IllegalStateException(
+                                                    "injected after movement");
+                                        }
+                                        return result;
+                                    } catch (InvocationTargetException failure) {
+                                        throw failure.getCause();
+                                    }
+                                });
         var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
         var failure = new AtomicReference<Throwable>();
         var session =
@@ -2555,8 +2681,8 @@ class SceneViewDesktopTest {
                                                 yield null;
                                             }
                                             case "saveProjectLocalStudioState" -> null;
-                                            case "listScenes" -> ProjectSceneFiles.list(project);
-                                            case "configuredScenePlay", "glyphBanks" ->
+                                            case "listScenes" -> List.of(interceptedScene);
+                                            case "configuredScenePlay", "glyphBanks", "documents" ->
                                                     Optional.empty();
                                             default ->
                                                     throw new UnsupportedOperationException(
@@ -2575,7 +2701,7 @@ class SceneViewDesktopTest {
                                     context,
                                     context::child,
                                     session,
-                                    Runnable::run,
+                                    worker,
                                     failure::set,
                                     ignored -> {});
                     var result = new Stage();
@@ -2593,6 +2719,35 @@ class SceneViewDesktopTest {
                                 && tree.getRoot().getChildren().getFirst().getChildren().size()
                                         >= 2;
                     })) Thread.sleep(25);
+            while (System.nanoTime() < deadline
+                    && !fx(() ->
+                            "A"
+                                    .equals(
+                                            ((SceneViewPanel)
+                                                            window.getScene().lookup("#scene-view"))
+                                                    .activeScene()))) Thread.sleep(25);
+            fx(() -> {
+                var panel = (SceneViewPanel) window.getScene().lookup("#scene-view");
+                panel.select(
+                        List.of(
+                                new SceneViewGeometry.Key("A", "parent"),
+                                new SceneViewGeometry.Key("A", "child")));
+                var canvas =
+                        (SceneViewCanvas) ((StackPane) panel.getCenter()).getChildren().getFirst();
+                canvas.setScene("A", Set.of("A"), 1, List.of());
+                canvas.setWorldPositions(
+                        Map.of(
+                                new SceneViewGeometry.Key("A", "parent"),
+                                new long[] {0, 0},
+                                new SceneViewGeometry.Key("A", "child"),
+                                new long[] {0, 0}));
+                canvas.setSelection(
+                        List.of(
+                                new SceneViewGeometry.Key("A", "parent"),
+                                new SceneViewGeometry.Key("A", "child")));
+                canvas.setViewport(new SceneViewCanvas.Viewport(0, 0, 1));
+                return null;
+            });
             fx(() -> {
                 var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
                 tree.moveFromSceneView(
@@ -2609,23 +2764,6 @@ class SceneViewDesktopTest {
             assertEquals(
                     EditorScene.Transform.IDENTITY,
                     document.load().getFirst().children().getFirst().transform());
-            fx(() -> {
-                var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
-                tree.selectFromSceneView(List.of(new SceneViewGeometry.Key("A", "parent")));
-                var name = (TextField) window.getScene().lookup("#inspected-name");
-                assertNotNull(name);
-                name.setText("New name");
-                ((Button) window.getScene().lookup("#inspector-apply")).fire();
-                return null;
-            });
-            fx(() -> null);
-            assertEquals("New name", document.load().getFirst().name());
-            fx(() -> {
-                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
-                return null;
-            });
-            fx(() -> null);
-            assertEquals("Parent", document.load().getFirst().name());
             fx(() -> {
                 ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
                 return null;

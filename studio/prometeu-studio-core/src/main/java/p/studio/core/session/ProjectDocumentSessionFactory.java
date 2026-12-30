@@ -10,6 +10,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import p.studio.api.project.ArenaBehaviourProvider;
 import p.studio.core.project.ProjectSourceFileReader;
 import p.studio.document.api.DocumentOrigin;
 import p.studio.document.impl.DefaultDocumentSession;
@@ -49,7 +51,10 @@ final class ProjectDocumentSessionFactory {
         var filesystem = openDocumentVfs(root);
         try {
             var reader = new ProjectSourceFileReader(root);
-            var publisher = new ProjectDocumentPublisher(filesystem, reader, language);
+            var publisher =
+                    new ProjectRoutedDocumentPublisher(
+                            new ProjectDocumentPublisher(filesystem, reader, language),
+                            new ProjectSceneDocumentPublisher(filesystem, root));
             var origins = new HashMap<>(additionalOrigins);
             if (installed != null
                     && origins.putIfAbsent(
@@ -62,16 +67,35 @@ final class ProjectDocumentSessionFactory {
                             != null)
                 throw new IllegalArgumentException("Installed origin is reserved");
             if (origins.putIfAbsent(
-                            "project", new DocumentOrigin(filesystem, false, publisher, _ -> {}))
+                            "project",
+                            new DocumentOrigin(
+                                    filesystem,
+                                    false,
+                                    publisher,
+                                    _ -> {},
+                                    path ->
+                                            ProjectSceneDocumentPublisher.handles(path)
+                                                    ? 32L * 1024 * 1024
+                                                    : DocumentOrigin.DEFAULT_TEXT_BYTE_LIMIT))
                     != null) throw new IllegalArgumentException("Project origin is reserved");
             var recovery = new TransactionalRecoveryStore(storage.resolve(projectIdentity(root)));
             var drafts = new TransactionalDraftStore(recovery);
+            var documents = new DefaultDocumentSession(origins, drafts);
+            var sceneWorker =
+                    Executors.newSingleThreadExecutor(task -> {
+                        var thread = new Thread(task, "scene-publication");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+            var scenes =
+                    new SceneDocumentRegistry(
+                            root,
+                            ArenaBehaviourProvider.forLanguage(language),
+                            documents,
+                            filesystem,
+                            sceneWorker);
             return new ProjectDocumentOwned(
-                    new DefaultDocumentSession(origins, drafts),
-                    filesystem,
-                    recovery,
-                    reader,
-                    language);
+                    documents, filesystem, recovery, reader, language, scenes, sceneWorker);
         } catch (IOException | RuntimeException failure) {
             filesystem.close();
             throw failure;
@@ -82,7 +106,14 @@ final class ProjectDocumentSessionFactory {
         return LocalVfs.open(
                 root,
                 LocalVfsOptions.defaults()
-                        .excluding(path -> ".studio".equalsIgnoreCase(path.getName(0).toString())));
+                        .excluding(path -> {
+                            if (".studio".equalsIgnoreCase(path.getName(0).toString())) return true;
+                            String name = path.getFileName().toString();
+                            return name.endsWith(".tmp")
+                                    && (name.startsWith(".scene-")
+                                            || name.startsWith(".prefab-cleanup-")
+                                            || name.startsWith(".vfs-"));
+                        }));
     }
 
     private static String projectIdentity(Path root) {

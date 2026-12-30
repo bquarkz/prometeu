@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import p.animation.AnimationCodec;
 import p.animation.AnimationDocument;
 import p.animation.AnimationRevision;
@@ -28,11 +29,13 @@ import p.animation.AnimationValidator;
 import p.animation.GlyphBankLayoutSource;
 import p.assets.AssetNamespace;
 import p.packer.messages.assets.PublishedBankMembers;
+import p.studio.api.project.EditorScene;
 import p.studio.api.project.ScenePlayComposition;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.services.FrontendProvider;
 import p.studio.compiler.services.FrontendSourceDocument;
+import p.studio.core.project.ProjectSceneFiles;
 import p.studio.core.project.SceneTilemapCatalog;
 import p.studio.utilities.structures.ReadOnlyList;
 
@@ -74,7 +77,23 @@ public final class AssetSurfaceContextLoader {
             ScenePlayComposition scenePlay,
             boolean allowIncompleteAuthoring) {
         return loadInternal(
-                projectRoot, provider, scenePlay, allowIncompleteAuthoring, false, null);
+                projectRoot, provider, scenePlay, allowIncompleteAuthoring, false, null, null);
+    }
+
+    public FESurfaceContext load(
+            Path projectRoot,
+            FrontendProvider provider,
+            ScenePlayComposition scenePlay,
+            boolean allowIncompleteAuthoring,
+            Map<Path, String> capturedScenes) {
+        return loadInternal(
+                projectRoot,
+                provider,
+                scenePlay,
+                allowIncompleteAuthoring,
+                false,
+                null,
+                Map.copyOf(capturedScenes));
     }
 
     public FESurfaceContext loadForSourceDiagnostics(
@@ -88,7 +107,8 @@ public final class AssetSurfaceContextLoader {
             ScenePlayComposition scenePlay,
             List<FrontendSourceDocument> sources) {
         return new FESurfaceContext(
-                loadInternal(projectRoot, provider, scenePlay, false, true, sources).assets());
+                loadInternal(projectRoot, provider, scenePlay, false, true, sources, null)
+                        .assets());
     }
 
     private FESurfaceContext loadInternal(
@@ -97,7 +117,8 @@ public final class AssetSurfaceContextLoader {
             ScenePlayComposition scenePlay,
             boolean allowIncompleteAuthoring,
             boolean sourceDiagnostics,
-            List<FrontendSourceDocument> sources) {
+            List<FrontendSourceDocument> sources,
+            Map<Path, String> capturedScenes) {
         Objects.requireNonNull(provider, "provider");
         final var registryPath =
                 Objects.requireNonNull(projectRoot, "projectRoot")
@@ -311,7 +332,21 @@ public final class AssetSurfaceContextLoader {
                     }
                 }
             }
-            for (var generated : SceneTilemapCatalog.read(projectRoot)) {
+            var maps =
+                    capturedScenes == null
+                            ? null
+                            : ProjectSceneFiles.capturedWithSchemas(
+                                            projectRoot, Map.of(), capturedScenes)
+                                    .stream()
+                                    .collect(
+                                            Collectors.toUnmodifiableMap(
+                                                    EditorScene::name,
+                                                    EditorScene::authoredTilemaps));
+            var sceneAssets =
+                    maps == null
+                            ? SceneTilemapCatalog.read(projectRoot)
+                            : SceneTilemapCatalog.read(projectRoot, maps);
+            for (var generated : sceneAssets) {
                 var uuid = generated.map().id().toString();
                 var address = AssetNamespace.SCENE_BANK.address(generated.root());
                 indexTarget(targets, uuid, generated.assetId(), true, null, address, "scene_bank");
@@ -338,9 +373,11 @@ public final class AssetSurfaceContextLoader {
                     && addressables.stream().noneMatch(asset -> !asset.authoring().isEmpty()))
                 return surface;
             try {
-                return sourceDiagnostics && sources != null
-                        ? provider.projectAuthoredRom(projectRoot, surface, sources)
-                        : provider.projectAuthoredRom(projectRoot, surface);
+                return capturedScenes != null
+                        ? provider.projectAuthoredRom(projectRoot, surface, capturedScenes)
+                        : sourceDiagnostics && sources != null
+                                ? provider.projectAuthoredRom(projectRoot, surface, sources)
+                                : provider.projectAuthoredRom(projectRoot, surface);
             } catch (IllegalArgumentException | UncheckedIOException failure) {
                 if (allowIncompleteAuthoring) return surface;
                 throw new AssetReadException("E_ROM_AUTHORING", failure.getMessage(), failure);

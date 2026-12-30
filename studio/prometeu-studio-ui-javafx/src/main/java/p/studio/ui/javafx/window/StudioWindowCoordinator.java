@@ -81,6 +81,7 @@ public final class StudioWindowCoordinator implements AutoCloseable {
     private final CompletableFuture<Void> shutdown = new CompletableFuture<>();
     private boolean exitPlatform;
     private boolean documentClosePending;
+    private Runnable refreshSceneDocuments = () -> {};
     private SourceReadPump activeDocumentRequests;
     private CompletableFuture<Void> exitAttempt;
     private final ProjectCatalog catalog;
@@ -1253,6 +1254,8 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         var arenas =
                 new ArenasTab(
                         c, () -> resources.child(c), project, executor, this::error, prefabs::open);
+        refreshSceneDocuments = arenas::refreshInstances;
+        c.onClose(() -> refreshSceneDocuments = () -> {});
         prefabs.onSourceChanged(arenas::refreshInstances);
         var codeWorkspace = codeWorkspace(c, project, workspaceLogs);
         var code = new Tab(c.text("code.title"), codeWorkspace);
@@ -3214,6 +3217,189 @@ public final class StudioWindowCoordinator implements AutoCloseable {
             abandonProjectClose(null);
             return;
         }
+        prepareScenesForClose();
+    }
+
+    private void prepareScenesForClose() {
+        documentClosePending = true;
+        var documents = project.documents().orElse(null);
+        if (documents == null) {
+            documentClosePending = false;
+            confirmCodeDocumentClose();
+            return;
+        }
+        documents
+                .hasUnsavedScenes()
+                .whenCompleteAsync(
+                        (dirty, failure) -> {
+                            documentClosePending = false;
+                            if (failure != null) {
+                                abandonProjectClose(failure);
+                            } else if (Boolean.TRUE.equals(dirty)) {
+                                confirmSaveScenesForClose(documents);
+                            } else {
+                                prepareCleanScenesForClose();
+                            }
+                        },
+                        Platform::runLater);
+    }
+
+    private void confirmSaveScenesForClose(ProjectDocuments documents) {
+        var save =
+                new ButtonType(
+                        context.text("scene.close.unsaved.save"), ButtonBar.ButtonData.OK_DONE);
+        var discard =
+                new ButtonType(
+                        context.text("scene.close.unsaved.discard"), ButtonBar.ButtonData.OTHER);
+        var cancel =
+                new ButtonType(context.text("settings.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        var dialog = new Alert(Alert.AlertType.CONFIRMATION, "", save, discard, cancel);
+        dialog.initOwner(stage);
+        dialog.setTitle(context.text("scene.close.unsaved.title"));
+        dialog.setHeaderText(context.text("scene.close.unsaved.header"));
+        dialog.getDialogPane().setId("scene-close-unsaved-dialog");
+        dialog.getDialogPane().lookupButton(save).setId("scene-close-unsaved-save");
+        dialog.getDialogPane().lookupButton(discard).setId("scene-close-unsaved-discard");
+        dialog.getDialogPane().lookupButton(cancel).setId("scene-close-unsaved-cancel");
+        var appearance = resources.child(context);
+        appearance.attach(dialog.getDialogPane());
+        dialog.setOnHidden(event -> {
+            appearance.close();
+            if (dialog.getResult() != save && dialog.getResult() != discard) {
+                abandonProjectClose(null);
+                return;
+            }
+            documentClosePending = true;
+            (dialog.getResult() == save ? documents.saveScenes() : documents.discardSceneChanges())
+                    .whenCompleteAsync(
+                            (ignored, failure) -> {
+                                documentClosePending = false;
+                                if (failure != null)
+                                    reviewSceneCloseFailure(
+                                            failure.getCause() == null
+                                                    ? failure
+                                                    : failure.getCause());
+                                else prepareScenesForClose();
+                            },
+                            Platform::runLater);
+        });
+        dialog.show();
+    }
+
+    private void prepareCleanScenesForClose() {
+        documentClosePending = true;
+        var sceneClose =
+                project.documents()
+                        .map(p.studio.api.session.ProjectDocuments::prepareSceneClose)
+                        .orElseGet(() -> CompletableFuture.completedFuture(null));
+        sceneClose.whenCompleteAsync(
+                (ignored, failure) -> {
+                    documentClosePending = false;
+                    if (failure != null) {
+                        reviewSceneCloseFailure(
+                                failure.getCause() == null ? failure : failure.getCause());
+                        return;
+                    }
+                    confirmCodeDocumentClose();
+                },
+                Platform::runLater);
+    }
+
+    private void reviewSceneCloseFailure(Throwable failure) {
+        var documents = project.documents().orElse(null);
+        if (documents == null) {
+            abandonProjectClose(failure);
+            return;
+        }
+        documentClosePending = true;
+        documents
+                .sceneConflicts()
+                .whenCompleteAsync(
+                        (conflicts, lookupFailure) -> {
+                            documentClosePending = false;
+                            if (lookupFailure != null || conflicts == null || conflicts.isEmpty()) {
+                                abandonProjectClose(
+                                        lookupFailure == null ? failure : lookupFailure);
+                                return;
+                            }
+                            showSceneConflict(documents, conflicts.getFirst());
+                        },
+                        Platform::runLater);
+    }
+
+    private void showSceneConflict(
+            ProjectDocuments documents, ProjectDocuments.SceneConflict conflict) {
+        var keep =
+                new ButtonType(
+                        context.text("scene.close.conflict.keep"), ButtonBar.ButtonData.OTHER);
+        var load =
+                new ButtonType(
+                        context.text("scene.close.conflict.load"), ButtonBar.ButtonData.OTHER);
+        var cancel =
+                new ButtonType(context.text("settings.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        var dialog = new Alert(Alert.AlertType.WARNING, "", keep, load, cancel);
+        dialog.initOwner(stage);
+        dialog.setTitle(context.text("scene.close.conflict.title"));
+        dialog.setHeaderText(context.text("scene.close.conflict.header", conflict.name()));
+        var local = new TextArea(sceneConflictPreview(conflict.localText()));
+        var disk = new TextArea(sceneConflictPreview(conflict.externalText()));
+        local.setEditable(false);
+        disk.setEditable(false);
+        var tabs =
+                new TabPane(
+                        new Tab(context.text("scene.close.conflict.local"), local),
+                        new Tab(context.text("scene.close.conflict.disk"), disk));
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.setPrefSize(680, 340);
+        dialog.getDialogPane().setContent(tabs);
+        dialog.getDialogPane().setId("scene-close-conflict-dialog");
+        dialog.getDialogPane().lookupButton(keep).setId("scene-close-keep-local");
+        dialog.getDialogPane().lookupButton(load).setId("scene-close-use-disk");
+        var appearance = resources.child(context);
+        appearance.attach(dialog.getDialogPane());
+        ((Button) dialog.getDialogPane().lookupButton(keep)).setDefaultButton(false);
+        ((Button) dialog.getDialogPane().lookupButton(load)).setDefaultButton(false);
+        ((Button) dialog.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+        documentClosePending = true;
+        dialog.setOnHidden(event -> {
+            appearance.close();
+            documentClosePending = false;
+            var decision = dialog.getResult();
+            if (decision != keep && decision != load) {
+                abandonProjectClose(null);
+                return;
+            }
+            documentClosePending = true;
+            documents
+                    .resolveSceneConflict(
+                            conflict,
+                            decision == keep
+                                    ? ProjectDocuments.SceneConflictChoice.KEEP_LOCAL
+                                    : ProjectDocuments.SceneConflictChoice.LOAD_EXTERNAL)
+                    .whenCompleteAsync(
+                            (ignored, failure) -> {
+                                documentClosePending = false;
+                                if (failure != null) {
+                                    abandonProjectClose(failure);
+                                    return;
+                                }
+                                refreshSceneDocuments.run();
+                                prepareScenesForClose();
+                            },
+                            Platform::runLater);
+        });
+        dialog.show();
+    }
+
+    private String sceneConflictPreview(String text) {
+        if (text == null) return "";
+        int limit = 65536;
+        return text.length() <= limit
+                ? text
+                : text.substring(0, limit) + "\n" + context.text("scene.close.conflict.truncated");
+    }
+
+    private void confirmCodeDocumentClose() {
         if (activeCodeWorkspace == null) {
             closeProjectAfterDocuments();
             return;

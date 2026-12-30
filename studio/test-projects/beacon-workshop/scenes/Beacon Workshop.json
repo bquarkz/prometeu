@@ -137,8 +137,10 @@
     "id" : "robot",
     "name" : "Robot",
     "transform" : {
-      "x" : 64,
-      "y" : 672
+      "position" : {
+        "x" : 640,
+        "y" : 668
+      }
     },
     "behaviours" : [ "RobotActor", "SpriteRenderer" ],
     "behaviourProperties" : {

@@ -23,6 +23,7 @@ import javafx.scene.paint.Color;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.Placement;
+import p.studio.api.project.GameObjectDocument.InterruptedChange;
 import p.studio.api.project.ScenePlayComposition;
 import p.studio.api.project.ScenePlayCompositions;
 import p.studio.api.session.ProjectSession;
@@ -39,10 +40,16 @@ final class ArenaHierarchy extends TreeView<String> {
     private final Consumer<Throwable> report;
     private final GameObjectInspector inspector;
     private final SimpleBooleanProperty writing = new SimpleBooleanProperty();
+    private volatile CompletableFuture<Void> pendingWrite = CompletableFuture.completedFuture(null);
+    private final SimpleBooleanProperty blockingWriting = new SimpleBooleanProperty();
     private final SimpleBooleanProperty listing = new SimpleBooleanProperty();
 
     javafx.beans.value.ObservableBooleanValue writingProperty() {
-        return writing;
+        return blockingWriting;
+    }
+
+    java.util.concurrent.CompletionStage<Void> pendingWrite() {
+        return pendingWrite;
     }
 
     private final SimpleBooleanProperty sceneLocked = new SimpleBooleanProperty();
@@ -254,69 +261,166 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     void moveFromSceneView(SceneViewCanvas.Move move) {
-        if (sceneView == null || move.objects().isEmpty()) return;
+        try {
+            var action = prepareMove(move);
+            try {
+                sceneView.acknowledgeMove(move);
+            } catch (RuntimeException failure) {
+                action.cancel().run();
+                throw failure;
+            }
+            action.commit().run();
+        } catch (RuntimeException failure) {
+            report.accept(failure);
+            if (sceneView != null) sceneView.reload();
+        }
+    }
+
+    SceneViewCanvas.PreparedMove prepareMove(SceneViewCanvas.Move move) {
+        if (sceneView == null || move.objects().isEmpty())
+            throw new SceneViewCanvas.SceneEditRejected("Selection is unavailable");
         var name = sceneView.activeScene();
-        if (name == null || sceneView.isLocked(name)) return;
+        if (name == null
+                || sceneView.isLocked(name)
+                || move.objects().stream().anyMatch(key -> !key.scene().equals(name)))
+            throw new SceneViewCanvas.SceneEditRejected("Scene is unavailable");
         var row =
                 getRoot().getChildren().stream()
                         .filter(item ->
                                 item instanceof ArenaItem arena && arena.file.name().equals(name))
                         .map(item -> (ArenaItem) item)
                         .findFirst()
-                        .orElse(null);
-        if (row == null) return;
+                        .orElseThrow(() ->
+                                new SceneViewCanvas.SceneEditRejected("Scene is unavailable"));
         var selectedIds =
                 move.objects().stream()
-                        .filter(key -> key.scene().equals(name))
                         .map(SceneViewGeometry.Key::object)
                         .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        var before = row.projectedObjects;
+        if (before == null)
+            before =
+                    row.branch.getChildren().stream()
+                            .filter(ObjectItem.class::isInstance)
+                            .map(ObjectItem.class::cast)
+                            .map(item -> item.object)
+                            .toList();
         var changes = new ArrayList<p.studio.api.project.GameObjectDocument.PositionChange>();
+        var found = new HashSet<String>();
+        for (var root : before)
+            collectMoveChanges(root, selectedIds, false, List.of(), move, changes, found);
+        if (!found.equals(selectedIds))
+            throw new SceneViewCanvas.SceneEditRejected("Selection is unavailable");
+        var requested = List.copyOf(changes);
+        var positions = new HashMap<String, EditorScene.Transform>();
+        requested.forEach(change -> positions.put(change.previous().id(), change.position()));
+        var previous = before;
+        var projected = before.stream().map(object -> projectPositions(object, positions)).toList();
+        row.projectedObjects = projected;
         try {
-            for (var id : selectedIds) {
-                var item = findObjectRow(row, id);
-                if (item == null) throw new IllegalStateException("Selected object is unavailable");
-                boolean parentSelected = false;
-                for (var parent = item.getParent(); parent != null; parent = parent.getParent())
-                    if (parent instanceof ObjectItem ancestor
-                            && selectedIds.contains(ancestor.object.id())) parentSelected = true;
-                if (parentSelected) continue;
-                var current = item.object;
-                var ancestors =
-                        new ArrayList<p.studio.api.project.GameObjectDocument.PositionAncestor>();
-                for (var parent = item.getParent(); parent != null; parent = parent.getParent())
-                    if (parent instanceof ObjectItem ancestor)
-                        ancestors.addFirst(
-                                new p.studio.api.project.GameObjectDocument.PositionAncestor(
-                                        ancestor.object));
-                var next =
-                        new EditorScene.Transform(
-                                Math.addExact(current.transform().x(), move.dx()),
-                                Math.addExact(current.transform().y(), move.dy()));
+            projected.forEach(object -> updateMovedObjects(row, object));
+        } catch (RuntimeException failure) {
+            row.projectedObjects = previous;
+            try {
+                previous.forEach(object -> updateMovedObjects(row, object));
+            } catch (RuntimeException rollback) {
+                failure.addSuppressed(rollback);
+            }
+            throw failure;
+        }
+        return new SceneViewCanvas.PreparedMove(
+                () -> applyMove(row, move, selectedIds, requested),
+                () -> {
+                    if (row.projectedObjects == projected) {
+                        row.projectedObjects = previous;
+                        previous.forEach(object -> updateMovedObjects(row, object));
+                    }
+                });
+    }
+
+    private void applyMove(
+            ArenaItem row,
+            SceneViewCanvas.Move move,
+            Set<String> selectedIds,
+            List<p.studio.api.project.GameObjectDocument.PositionChange> requested) {
+        applyCanvasEdit(
+                () -> {
+                    if (!requested.isEmpty())
+                        row.history.execute(() -> row.file.movePositions(requested));
+                },
+                () -> {
+                    var observed =
+                            new ArrayList<p.studio.api.project.GameObjectDocument.PositionChange>();
+                    var found = new HashSet<String>();
+                    for (var root : row.file.composition().arena().gameObjects())
+                        collectMoveChanges(
+                                root, selectedIds, false, List.of(), move, observed, found);
+                    return found.equals(selectedIds) && observed.equals(requested);
+                },
+                failure ->
+                        failure instanceof InterruptedChange interrupted
+                                && row.file.isPositionTransition(interrupted.change(), requested)
+                                && row.file.isCurrentRevision(interrupted.change().after()),
+                failure ->
+                        failure instanceof InterruptedChange interrupted
+                                && row.file.isPositionTransition(interrupted.change(), requested)
+                                && row.history.confirmApplied(interrupted.change()));
+    }
+
+    private static GameObject projectPositions(
+            GameObject object, Map<String, EditorScene.Transform> positions) {
+        var position = positions.get(object.id());
+        var inheritance = object.positionInheritance();
+        if (position != null
+                && inheritance != null
+                && object.prefab() != null
+                && !object.prefab().root())
+            inheritance = new EditorScene.PositionInheritance(inheritance.source(), true);
+        var children =
+                object.children().stream()
+                        .map(child -> projectPositions(child, positions))
+                        .toList();
+        return new GameObject(
+                object.id(),
+                object.name(),
+                position == null ? object.transform() : position,
+                object.behaviours(),
+                children,
+                object.properties(),
+                object.prefab(),
+                object.declaredBehaviours(),
+                object.instanceBehaviours(),
+                object.references(),
+                object.vectors(),
+                object.issues(),
+                inheritance);
+    }
+
+    private static void collectMoveChanges(
+            GameObject object,
+            Set<String> selected,
+            boolean parentSelected,
+            List<p.studio.api.project.GameObjectDocument.PositionAncestor> ancestors,
+            SceneViewCanvas.Move move,
+            List<p.studio.api.project.GameObjectDocument.PositionChange> changes,
+            Set<String> found) {
+        boolean selectedHere = selected.contains(object.id());
+        if (selectedHere) {
+            found.add(object.id());
+            if (!parentSelected)
                 changes.add(
                         new p.studio.api.project.GameObjectDocument.PositionChange(
-                                current, next, false, ancestors));
-            }
-        } catch (RuntimeException failure) {
-            report.accept(failure);
-            sceneView.reload();
-            return;
+                                object,
+                                new EditorScene.Transform(
+                                        Math.addExact(object.transform().x(), move.dx()),
+                                        Math.addExact(object.transform().y(), move.dy())),
+                                false,
+                                ancestors));
         }
-        if (!changes.isEmpty())
-            write(
-                    () -> {
-                        row.history.execute(() -> row.file.movePositions(changes));
-                        return readTree(row.file);
-                    },
-                    tree -> {
-                        var saved = tree.composition();
-                        row.maps = tree.maps();
-                        row.behaviours = saved.catalog();
-                        row.ui = saved.ui();
-                        for (var object : saved.arena().gameObjects())
-                            updateMovedObjects(row, object);
-                        if (sceneView != null) sceneView.reload();
-                    });
-        else sceneView.reload();
+        var path = new ArrayList<>(ancestors);
+        path.add(new p.studio.api.project.GameObjectDocument.PositionAncestor(object));
+        for (var child : object.children())
+            collectMoveChanges(
+                    child, selected, parentSelected || selectedHere, path, move, changes, found);
     }
 
     private void updateMovedObjects(ArenaItem arena, GameObject object) {
@@ -343,6 +447,10 @@ final class ArenaHierarchy extends TreeView<String> {
         this.worker = worker;
         this.report = report;
         this.inspector = inspector;
+        writing.addListener((observable, before, active) -> {
+            if (active) pendingWrite = new CompletableFuture<>();
+            else pendingWrite.complete(null);
+        });
         setId("arena-hierarchy");
         getStyleClass().add("arena-object-tree");
         setShowRoot(false);
@@ -444,13 +552,9 @@ final class ArenaHierarchy extends TreeView<String> {
                                                     arena.file.name(), item.map.id().toString())
                                             && !sceneView.isLocked(arena.file.name()),
                                     changed -> {
-                                        if (!arena.maps.contains(item.map)) {
-                                            report.accept(
-                                                    new IllegalStateException(
-                                                            "Tilemap changed since the edit"));
-                                            sceneView.reload();
-                                            return;
-                                        }
+                                        if (!arena.maps.contains(item.map))
+                                            throw new SceneViewCanvas.SceneEditRejected(
+                                                    "Tilemap changed since the edit");
                                         var expected = List.copyOf(arena.maps);
                                         var next =
                                                 expected.stream()
@@ -1112,28 +1216,39 @@ final class ArenaHierarchy extends TreeView<String> {
             TilemapItem item,
             List<p.studio.api.project.SceneTilemap> expected,
             List<p.studio.api.project.SceneTilemap> next) {
-        if (sceneView != null && sceneView.isLocked(arena.file.name())) return;
-        write(
-                () -> {
-                    arena.history.execute(() -> arena.file.replaceTilemaps(expected, next));
-                    return arena.file.authoredTilemaps();
-                },
-                saved -> {
-                    arena.maps = saved;
-                    var updated =
-                            saved.stream()
-                                    .filter(map -> map.id().equals(item.map.id()))
-                                    .findFirst()
-                                    .orElse(null);
-                    if (updated != null) {
-                        item.map = updated;
-                        if (selected() == item) {
-                            inspector.updateTilemapContents(updated);
-                            if (sceneView != null) sceneView.updateTilemapContents(updated);
-                        }
-                    }
-                    if (sceneView != null) sceneView.reload();
-                });
+        if (sceneView != null && sceneView.isLocked(arena.file.name()))
+            throw new SceneViewCanvas.SceneEditRejected("Scene is locked");
+        var before = item.map;
+        var updated =
+                next.stream()
+                        .filter(map -> map.id().equals(before.id()))
+                        .findFirst()
+                        .orElseThrow(() ->
+                                new SceneViewCanvas.SceneEditRejected("Tilemap is unavailable"));
+        applyCanvasEdit(
+                () -> arena.history.execute(() -> arena.file.replaceTilemaps(expected, next)),
+                () -> arena.file.authoredTilemaps().equals(expected),
+                failure ->
+                        failure instanceof InterruptedChange interrupted
+                                && arena.file.isTilemapTransition(
+                                        interrupted.change(), expected, next)
+                                && arena.file.isCurrentRevision(interrupted.change().after()),
+                failure ->
+                        failure instanceof InterruptedChange interrupted
+                                && arena.file.isTilemapTransition(
+                                        interrupted.change(), expected, next)
+                                && arena.history.confirmApplied(interrupted.change()));
+        arena.maps = next;
+        item.map = updated;
+        try {
+            if (selected() == item) inspector.updateTilemapContents(updated);
+            if (sceneView != null) sceneView.acknowledgeTilemap(arena.file.name(), before, updated);
+        } catch (RuntimeException failure) {
+            // The command is already queued. A projection failure must not make
+            // its caller submit the same edit again.
+            report.accept(failure);
+            if (sceneView != null) sceneView.reload();
+        }
     }
 
     void history(boolean redo) {
@@ -1239,20 +1354,114 @@ final class ArenaHierarchy extends TreeView<String> {
                 && object.children().stream().allMatch(ArenaHierarchy::canExtract);
     }
 
+    private void enqueueHistory(ArenaItem arena, boolean redo) {
+        var savedTree = new java.util.concurrent.atomic.AtomicReference<SceneTree>();
+        var historyCompleted = new java.util.concurrent.atomic.AtomicBoolean();
+        applyCanvasEdit(
+                () -> {
+                    if (redo) arena.history.redo();
+                    else arena.history.undo();
+                    historyCompleted.set(true);
+                    savedTree.set(readTree(arena.file));
+                },
+                () -> !historyCompleted.get() && arena.history.matchesPending(redo, false),
+                failure -> historyCompleted.get() || arena.history.matchesPending(redo, true),
+                failure -> {
+                    var captured = readTree(arena.file);
+                    if (!historyCompleted.get() && !arena.history.confirmPending(redo))
+                        return false;
+                    historyCompleted.set(true);
+                    savedTree.set(captured);
+                    return true;
+                },
+                () -> {
+                    var tree = savedTree.get();
+                    arena.maps = tree.maps();
+                    arena.projectedObjects = tree.composition().arena().gameObjects();
+                    arena.projectedObjects.forEach(object -> updateMovedObjects(arena, object));
+                    for (var child : arena.tileBranch.getChildren()) {
+                        if (!(child instanceof TilemapItem item)) continue;
+                        var updated =
+                                arena.maps.stream()
+                                        .filter(map -> map.id().equals(item.map.id()))
+                                        .findFirst()
+                                        .orElse(null);
+                        if (updated == null) continue;
+                        item.map = updated;
+                        if (selected() == item) {
+                            inspector.updateTilemapContents(updated);
+                            if (sceneView != null) sceneView.updateTilemapContents(updated);
+                        }
+                    }
+                });
+    }
+
+    private void applyCanvasEdit(Runnable edit) {
+        applyCanvasEdit(edit, null, null, null, () -> {});
+    }
+
+    private void applyCanvasEdit(
+            Runnable edit,
+            java.util.function.BooleanSupplier unchanged,
+            java.util.function.Predicate<RuntimeException> matches,
+            java.util.function.Predicate<RuntimeException> confirm) {
+        applyCanvasEdit(edit, unchanged, matches, confirm, () -> {});
+    }
+
+    private void applyCanvasEdit(
+            Runnable edit,
+            java.util.function.BooleanSupplier unchanged,
+            java.util.function.Predicate<RuntimeException> matches,
+            java.util.function.Predicate<RuntimeException> confirm,
+            Runnable onSuccess) {
+        if (sceneView != null) sceneView.deferProjection(true);
+        try {
+            try {
+                edit.run();
+            } catch (RuntimeException failure) {
+                boolean confirmed = false;
+                if (matches != null && confirm != null) {
+                    try {
+                        confirmed = matches.test(failure) && confirm.test(failure);
+                    } catch (RuntimeException inspectionFailure) {
+                        failure.addSuppressed(inspectionFailure);
+                    }
+                }
+                if (!confirmed) {
+                    report.accept(failure);
+                    var rejected = new SceneViewCanvas.SceneEditRejected(failure.getMessage());
+                    rejected.initCause(failure);
+                    throw rejected;
+                }
+            }
+            try {
+                onSuccess.run();
+            } catch (RuntimeException failure) {
+                report.accept(failure);
+            }
+        } finally {
+            if (sceneView != null) sceneView.deferProjection(false);
+            refreshInstances();
+        }
+    }
+
     private <T> void write(Supplier<T> work, Consumer<T> success) {
         if (writing.get()) {
             if (sceneView != null) sceneView.reload();
             return;
         }
         writing.set(true);
+        blockingWriting.set(true);
         read(
                 work,
                 value -> {
                     writing.set(false);
+                    blockingWriting.set(false);
                     success.accept(value);
                 },
                 failure -> {
                     writing.set(false);
+                    blockingWriting.set(false);
                     report.accept(failure);
                     refreshInstances();
                 });
@@ -1272,6 +1481,7 @@ final class ArenaHierarchy extends TreeView<String> {
         final TreeItem<String> tileBranch = new TilemapBranchItem();
         final TreeItem<String> uiBranch = new UIBranchItem();
         List<p.studio.api.project.SceneTilemap> maps = List.of();
+        List<GameObject> projectedObjects;
         Set<Integer> reservedLayers = Set.of();
         List<EditorScene.GameObjectUI> ui = List.of();
         Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviours = Map.of();
@@ -1285,7 +1495,7 @@ final class ArenaHierarchy extends TreeView<String> {
         ArenaItem(EditorScene arena) {
             super(arena.name());
             file = arena;
-            history = new p.studio.api.project.DocumentHistory(arena);
+            history = arena.history();
             getChildren().add(message("arenas.loading"));
             expandedProperty()
                     .addListener((obs, before, expanded) -> {
@@ -1331,6 +1541,7 @@ final class ArenaHierarchy extends TreeView<String> {
 
         void populate(
                 List<GameObject> objects, Set<String> expanded, Map<String, ObjectItem> index) {
+            projectedObjects = List.copyOf(objects);
             empty.set(objects.isEmpty() && ui.isEmpty() && maps.isEmpty());
             branch.getChildren()
                     .setAll(objects.stream().map(o -> new ObjectItem(o, expanded, index)).toList());
@@ -1872,6 +2083,7 @@ final class ArenaHierarchy extends TreeView<String> {
                 }
             });
             setOnContextMenuRequested(e -> {
+                if (writing.get()) return;
                 if (getTreeItem() == null) getSelectionModel().clearSelection();
                 else getSelectionModel().select(getTreeItem());
                 menu.getItems().setAll(actions());
@@ -1879,6 +2091,7 @@ final class ArenaHierarchy extends TreeView<String> {
                 e.consume();
             });
             setOnDragDetected(e -> {
+                if (writing.get()) return;
                 var rowOwner = owner(getTreeItem());
                 if (rowOwner != null
                         && sceneView != null
@@ -2038,6 +2251,7 @@ final class ArenaHierarchy extends TreeView<String> {
                     active.setAccessibleText(context.text("sceneView.activate"));
                     active.setTooltip(new Tooltip(context.text("sceneView.activate")));
                     active.setOnAction(event -> {
+                        if (writing.get()) return;
                         if (!sceneView.isActive(sceneName)) getSelectionModel().clearSelection();
                         sceneView.activate(sceneName);
                     });
@@ -2048,7 +2262,9 @@ final class ArenaHierarchy extends TreeView<String> {
                     lockControl.setAccessibleText(context.text("sceneView.lock"));
                     lockControl.setTooltip(new Tooltip(context.text("sceneView.lock")));
                     lockControl.setDisable(sceneView.isActive(sceneName));
-                    lockControl.setOnAction(event -> sceneView.toggleLocked(sceneName));
+                    lockControl.setOnAction(event -> {
+                        if (!writing.get()) sceneView.toggleLocked(sceneName);
+                    });
                     active.getStyleClass().add("arena-scene-view-control");
                     icons.getChildren().add(active);
                     configureVisibility(
@@ -2152,7 +2368,9 @@ final class ArenaHierarchy extends TreeView<String> {
             visibility.setTooltip(new Tooltip(label));
             String semantic = visible && !inherited ? "EYE" : "EYE_OFF";
             visibility.setGraphic(hierarchyIcon(semantic));
-            visibility.setOnAction(event -> action.run());
+            visibility.setOnAction(event -> {
+                if (!writing.get()) action.run();
+            });
             requestLayout();
         }
 

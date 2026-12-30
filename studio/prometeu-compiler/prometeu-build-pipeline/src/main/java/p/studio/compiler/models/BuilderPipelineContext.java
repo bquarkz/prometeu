@@ -1,6 +1,7 @@
 package p.studio.compiler.models;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import p.animation.GlyphBankLayoutSource;
@@ -19,6 +20,7 @@ public class BuilderPipelineContext {
 
     public GlyphBankLayoutSource glyphBankLayoutSource;
     public ScenePlayComposition scenePlay;
+    public Map<Path, String> capturedScenes;
 
     /** Ephemeral selection for a verified runtime paired with generated ScenePlay. */
     public boolean experimentalNativeScene;

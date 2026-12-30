@@ -31,6 +31,7 @@ import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.LegacyLabelMigration;
 import p.studio.api.project.LegacyLabelMigration.Choice;
 import p.studio.api.project.SceneTilemap;
+import p.studio.compiler.PbsFrontendProvider;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.models.SourceKind;
@@ -128,6 +129,23 @@ class PbsArenaReferenceAuthoringTest {
                                 second.id().toString(),
                                 List.of(tmap2Target)));
         var assets = new PbsArenaRomAuthoring(surface, List.of(scene)).project().assets().asList();
+        var frozen = Files.readString(project.resolve("scenes/Lab.json"));
+        scene.replaceTilemaps(List.of(map, second), List.of());
+        var capturedAssets =
+                new PbsFrontendProvider()
+                        .projectAuthoredRom(
+                                project, surface, Map.of(Path.of("scenes/Lab.json"), frozen))
+                        .assets()
+                        .asList();
+        assertEquals(
+                assets.stream()
+                        .filter(a -> "SceneTilemapDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList(),
+                capturedAssets.stream()
+                        .filter(a -> "SceneTilemapDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
         assertEquals(
                 List.of(
                         Map.of("slot", 0, "layer", 3, "x", 16, "y", 32),

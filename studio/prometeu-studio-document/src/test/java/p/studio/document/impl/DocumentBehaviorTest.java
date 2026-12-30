@@ -9,9 +9,11 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import p.studio.document.api.*;
 import p.vfs.api.*;
 
@@ -138,6 +140,56 @@ final class DocumentBehaviorTest {
             assertEquals("disk\n", third.open(KEY).snapshot().text());
             assertFalse(third.open(KEY).snapshot().dirty());
         }
+    }
+
+    @Test
+    void unexpectedDraftStoreFailureIsObservableAndDoesNotHangPublication() throws Exception {
+        var vfs = new MemoryVfs("disk\n".getBytes(StandardCharsets.UTF_8));
+        DraftStore failing =
+                new DraftStore() {
+                    public Optional<Draft> load(DocumentKey key) {
+                        return Optional.empty();
+                    }
+
+                    public void save(DocumentKey key, Draft draft) {
+                        throw new IllegalStateException("injected");
+                    }
+
+                    public void remove(DocumentKey key) {}
+                };
+        var publisher = new Publisher(vfs);
+        var session = session(vfs, publisher, failing);
+        try {
+            var document = session.open(KEY);
+            assertTrue(document.replace(document.snapshot().revision(), "draft\n"));
+            assertThrows(
+                    IOException.class, () -> document.save(document.snapshot().revision(), true));
+            assertEquals("draft\n", document.snapshot().text());
+            assertNotNull(document.snapshot().recoveryError());
+            assertEquals(0, publisher.writes);
+        } finally {
+            assertThrows(UncheckedIOException.class, session::close);
+        }
+    }
+
+    @Test
+    void rejectedDraftWorkerPreservesAcceptedRevisionAndBlocksPublication() throws Exception {
+        var vfs = new MemoryVfs("disk\n".getBytes(StandardCharsets.UTF_8));
+        var publisher = new Publisher(vfs);
+        var session = session(vfs, publisher);
+        var document = (DefaultTextDocument) session.open(KEY);
+        var worker = DefaultTextDocument.class.getDeclaredField("draftWorker");
+        worker.setAccessible(true);
+        ((ExecutorService) worker.get(document)).shutdown();
+        var revision = document.snapshot().revision();
+        assertTrue(document.replace(revision, "draft\n"));
+        var state = document.snapshot();
+        assertEquals("draft\n", state.text());
+        assertEquals(revision + 1, state.revision());
+        assertNotNull(state.recoveryError());
+        assertThrows(IOException.class, () -> document.save(state.revision(), true));
+        assertEquals(0, publisher.writes);
+        assertThrows(UncheckedIOException.class, session::close);
     }
 
     @Test
@@ -373,6 +425,119 @@ final class DocumentBehaviorTest {
             assertTrue(document.snapshot().dirty());
         } finally {
             release.countDown();
+        }
+    }
+
+    @Test
+    void sceneShapedDocumentKeepsConsecutiveEditsWhilePublicationIsBlocked() throws Exception {
+        var original = "{\"gameObjects\":[],\"authoredTilemaps\":[]}";
+        var first = "{\"gameObjects\":[],\"authoredTilemaps\":[{\"cells\":[1]}]}";
+        var later = "{\"gameObjects\":[],\"authoredTilemaps\":[{\"cells\":[1,2]}]}";
+        var vfs = new MemoryVfs(original.getBytes(StandardCharsets.UTF_8));
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var publisher =
+                new Publisher(vfs) {
+                    @Override
+                    public Publication publish(
+                            DocumentKey key,
+                            VfsEntry expected,
+                            byte[] base,
+                            byte[] bytes,
+                            byte[] receipt,
+                            PublicationJournal journal)
+                            throws IOException {
+                        started.countDown();
+                        try {
+                            if (!release.await(5, TimeUnit.SECONDS))
+                                throw new IOException("timeout");
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException(error);
+                        }
+                        return super.publish(key, expected, base, bytes, receipt, journal);
+                    }
+                };
+        try (var session = session(vfs, publisher);
+                var executor = Executors.newSingleThreadExecutor()) {
+            var document = session.open(KEY);
+            assertTrue(document.replace(document.snapshot().revision(), first));
+            var saving = executor.submit(() -> document.save(document.snapshot().revision(), true));
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            assertTrue(document.replace(document.snapshot().revision(), later));
+            release.countDown();
+            assertEquals(SaveResult.SAVED, saving.get(5, TimeUnit.SECONDS));
+            assertEquals(first, new String(vfs.bytes, StandardCharsets.UTF_8));
+            assertEquals(later, document.snapshot().text());
+            assertTrue(document.snapshot().dirty());
+            assertEquals(SaveResult.SAVED, document.save(document.snapshot().revision(), true));
+            assertEquals(later, new String(vfs.bytes, StandardCharsets.UTF_8));
+            assertFalse(document.snapshot().dirty());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void existingTextDocumentRejectsSceneLargerThanFourMebibytes() throws Exception {
+        var scene =
+                "{\"gameObjects\":[],\"authoredTilemaps\":[],\"padding\":\""
+                        + "x".repeat(4 * 1024 * 1024)
+                        + "\"}";
+        var vfs = new MemoryVfs(scene.getBytes(StandardCharsets.UTF_8));
+        try (var session = session(vfs, new Publisher(vfs))) {
+            assertThrows(IOException.class, () -> session.open(KEY));
+        }
+    }
+
+    @Test
+    void originCanAdmitLargerStructuredDocumentWithoutChangingDefaultLimit() throws Exception {
+        var scene =
+                "{\"gameObjects\":[],\"authoredTilemaps\":[],\"padding\":\""
+                        + "x".repeat(4 * 1024 * 1024)
+                        + "\"}";
+        var vfs = new MemoryVfs(scene.getBytes(StandardCharsets.UTF_8));
+        var publisher = new Publisher(vfs);
+        var origin =
+                new DocumentOrigin(
+                        vfs,
+                        false,
+                        publisher,
+                        ignored -> {},
+                        path ->
+                                path.equals(PATH)
+                                        ? 8L * 1024 * 1024
+                                        : DocumentOrigin.DEFAULT_TEXT_BYTE_LIMIT);
+        try (var session =
+                new DefaultDocumentSession(Map.of("project", origin), new MemoryDrafts())) {
+            var document = session.open(KEY);
+            assertEquals(scene, document.snapshot().text());
+            var edited = scene.replace("authoredTilemaps", "authoredTilemaps2");
+            assertTrue(document.replace(document.snapshot().revision(), edited));
+            assertEquals(SaveResult.SAVED, document.save(document.snapshot().revision(), true));
+            assertEquals(edited, new String(vfs.bytes, StandardCharsets.UTF_8));
+            assertFalse(document.snapshot().dirty());
+        }
+        var defaultOrigin = new DocumentOrigin(vfs, false, publisher, ignored -> {});
+        assertEquals(4L * 1024 * 1024, defaultOrigin.limitFor(PATH));
+    }
+
+    @Test
+    void largeStructuredDraftCanBeRecoveredFromFileStore(@TempDir Path temporary) throws Exception {
+        var text = "{\"gameObjects\":[],\"padding\":\"" + "x".repeat(4 * 1024 * 1024) + "\"}";
+        var vfs = new MemoryVfs("{\"gameObjects\":[]}".getBytes(StandardCharsets.UTF_8));
+        var origin =
+                new DocumentOrigin(
+                        vfs, false, new Publisher(vfs), ignored -> {}, ignored -> 8L * 1024 * 1024);
+        var drafts = new FileDraftStore(temporary.resolve("drafts"));
+        try (var first = new DefaultDocumentSession(Map.of("project", origin), drafts)) {
+            var document = first.open(KEY);
+            assertTrue(document.replace(document.snapshot().revision(), text));
+        }
+        try (var reopened = new DefaultDocumentSession(Map.of("project", origin), drafts)) {
+            var document = reopened.open(KEY);
+            assertEquals(text, document.snapshot().text());
+            assertTrue(document.snapshot().dirty());
         }
     }
 

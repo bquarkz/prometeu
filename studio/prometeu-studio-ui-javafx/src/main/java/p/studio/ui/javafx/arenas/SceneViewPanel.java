@@ -36,6 +36,13 @@ final class SceneViewPanel extends BorderPane {
     private CompletableFuture<Void> saving = CompletableFuture.completedFuture(null);
     private List<SceneViewGeometry.Key> selection = List.of();
     private int revision;
+    private boolean projectionDeferred;
+
+    void deferProjection(boolean deferred) {
+        if (deferred && !projectionDeferred) revision++;
+        projectionDeferred = deferred;
+    }
+
     private java.util.Map<SceneViewGeometry.Key, Set<SceneViewGeometry.Key>> ancestors =
             java.util.Map.of();
 
@@ -91,7 +98,7 @@ final class SceneViewPanel extends BorderPane {
         this.context = context;
         this.project = project;
         this.worker = worker;
-        canvas.tileWorker(worker, report);
+        canvas.tileErrors(report);
         canvas.deferVisualCommit(() -> revision++);
         this.report = report;
         state = project.projectLocalStudioState().sceneViewState();
@@ -121,6 +128,10 @@ final class SceneViewPanel extends BorderPane {
                                         state.centerY(),
                                         value.doubleValue())));
         var undo = new javafx.scene.control.Button();
+        var save = new javafx.scene.control.Button();
+        save.setId("scene-view-save");
+        StudioIconButton.configure(save, CodeIcon.SAVE, context, "sceneView.save");
+        save.setOnAction(event -> saveScenes());
         undo.setId("scene-view-undo");
         StudioIconButton.configure(undo, CodeIcon.UNDO, context, "sceneView.undo");
         undo.setOnAction(event -> history.accept(false));
@@ -136,7 +147,7 @@ final class SceneViewPanel extends BorderPane {
         tileCommands.setId("tilemap-commands");
         tileCommands.managedProperty().bind(tileCommands.visibleProperty());
         tileCommands.setVisible(false);
-        toolbar.getItems().addAll(undo, redo, tileCommands, spacer, opacityLabel, opacity);
+        toolbar.getItems().addAll(save, undo, redo, tileCommands, spacer, opacityLabel, opacity);
         setTop(toolbar);
         configureTilePanel();
         canvas.addEventFilter(
@@ -180,6 +191,22 @@ final class SceneViewPanel extends BorderPane {
                                 viewport.centerY(),
                                 state.inactiveOpacity())));
         context.onClose(() -> revision++);
+    }
+
+    void saveScenes() {
+        project.documents()
+                .ifPresent(documents ->
+                        documents
+                                .saveScenes()
+                                .whenCompleteAsync(
+                                        (ignored, failure) -> {
+                                            if (failure != null)
+                                                report.accept(
+                                                        failure.getCause() == null
+                                                                ? failure
+                                                                : failure.getCause());
+                                        },
+                                        Platform::runLater));
     }
 
     private void configureTilePanel() {
@@ -336,7 +363,10 @@ final class SceneViewPanel extends BorderPane {
         restoringTiles = false;
         tilePanel.setDisable(!writable);
         setLeft(tilePanel);
-        canvas.editTilemap(scene, map, writable, value -> mapChanged.accept(value), this::pickTile);
+        // A confirmed asynchronous fill belongs to this selection even if the
+        // panel later selects a different document before its calculation ends.
+        var selectedMapChanged = mapChanged;
+        canvas.editTilemap(scene, map, writable, selectedMapChanged, this::pickTile);
         updateTileBrush();
         int requested = tileRevision;
         CompletableFuture.supplyAsync(
@@ -600,7 +630,107 @@ final class SceneViewPanel extends BorderPane {
         return state.activeScene();
     }
 
+    java.util.concurrent.CompletionStage<Void> pendingFill() {
+        return canvas.pendingFill();
+    }
+
+    /**
+     * Keep hit testing and rendering aligned with a committed local move while projection reloads.
+     */
+    void acknowledgeMove(SceneViewCanvas.Move move) {
+        var selected = Set.copyOf(move.objects());
+        var moved = new java.util.HashSet<SceneViewGeometry.Key>(selected);
+        ancestors.forEach((key, parents) -> {
+            if (parents.stream().anyMatch(selected::contains)) moved.add(key);
+        });
+        var sprites =
+                snapshot.sprites().stream()
+                        .map(sprite -> {
+                            if (!moved.contains(sprite.key())) return sprite;
+                            return new SceneViewGeometry.Sprite(
+                                    sprite.key(),
+                                    Math.addExact(sprite.x(), move.dx()),
+                                    Math.addExact(sprite.y(), move.dy()),
+                                    sprite.width(),
+                                    sprite.height(),
+                                    sprite.pixels(),
+                                    sprite.layer(),
+                                    sprite.priority(),
+                                    sprite.emissionOrder());
+                        })
+                        .toList();
+        snapshot =
+                new SceneViewSnapshot(
+                        snapshot.scenes(),
+                        sprites,
+                        snapshot.errors(),
+                        snapshot.failures(),
+                        snapshot.tilemaps());
+        canvas.shiftWorldPositions(moved, move.dx(), move.dy());
+        canvas.finishVisualCommit();
+        paint();
+    }
+
+    /** Update the selected map projection from its accepted local revision. */
+    void acknowledgeTilemap(
+            String scene,
+            p.studio.api.project.SceneTilemap before,
+            p.studio.api.project.SceneTilemap after) {
+        updateTilemapContents(after);
+        record Position(int x, int y) {}
+        var oldCells = new java.util.HashMap<Position, p.studio.api.project.SceneTilemap.Cell>();
+        before.cells().forEach(cell -> oldCells.put(new Position(cell.x(), cell.y()), cell));
+        var previous = new java.util.HashMap<Position, SceneViewGeometry.TilePixels>();
+        var tiles = new java.util.ArrayList<SceneViewGeometry.MapTile>();
+        for (var tile : snapshot.tilemaps()) {
+            if (tile.scene().equals(scene) && tile.map().equals(before.id())) {
+                previous.put(
+                        new Position(
+                                (int) (Math.floorDiv(tile.x(), before.tileSize()) - before.x()),
+                                (int) (Math.floorDiv(tile.y(), before.tileSize()) - before.y())),
+                        tile.image());
+            } else tiles.add(tile);
+        }
+        SceneViewGeometry.TilePixels painted = null;
+        for (var cell : after.cells()) {
+            var position = new Position(cell.x(), cell.y());
+            SceneViewGeometry.TilePixels image;
+            if (cell.equals(oldCells.get(position))) image = previous.get(position);
+            else {
+                if (painted == null) painted = canvas.pendingTilePixels();
+                if (painted == null)
+                    painted =
+                            new SceneViewGeometry.TilePixels(
+                                    after.tileSize(),
+                                    after.tileSize(),
+                                    new int
+                                            [Math.multiplyExact(
+                                                    after.tileSize(), after.tileSize())]);
+                image = painted;
+            }
+            if (image != null)
+                tiles.add(
+                        new SceneViewGeometry.MapTile(
+                                scene,
+                                after.id(),
+                                ((long) after.x() + cell.x()) * after.tileSize(),
+                                ((long) after.y() + cell.y()) * after.tileSize(),
+                                after.layer(),
+                                image));
+        }
+        snapshot =
+                new SceneViewSnapshot(
+                        snapshot.scenes(),
+                        snapshot.sprites(),
+                        snapshot.errors(),
+                        snapshot.failures(),
+                        tiles);
+        canvas.finishVisualCommit();
+        paint();
+    }
+
     void reload() {
+        if (projectionDeferred) return;
         int requested = ++revision;
         diagnosticsUpdating.run();
         CompletableFuture.supplyAsync(() -> SceneViewSnapshot.load(project), worker)

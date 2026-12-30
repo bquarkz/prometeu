@@ -151,7 +151,20 @@ public final class DefaultProjectSession implements ProjectSession {
             Optional<ProjectSourceCreation> sourceCreation) {
         this.project = Objects.requireNonNull(project, "project");
         this.arenaBehaviours = ArenaBehaviourProvider.forLanguage(project.languageId());
-        this.prefabs = new ProjectPrefabFiles(project.rootPath(), arenaBehaviours);
+        if (documents.orElse(null) instanceof ProjectDocumentAdapter adapter
+                && adapter.scenes() != null) {
+            var scenes = adapter.scenes();
+            this.prefabs =
+                    new ProjectPrefabFiles(
+                            project.rootPath(),
+                            arenaBehaviours,
+                            new p.studio.api.project.PrefabSceneCoordinator() {
+                                @Override
+                                public <T> T execute(java.util.function.Supplier<T> action) {
+                                    return scenes.coordinatePrefab(action);
+                                }
+                            });
+        } else this.prefabs = new ProjectPrefabFiles(project.rootPath(), arenaBehaviours);
         var tree = new ProjectFileTree(project.rootPath());
         this.files = cancelled -> tree.scan(() -> closed || cancelled.getAsBoolean());
         this.solution =
@@ -276,6 +289,14 @@ public final class DefaultProjectSession implements ProjectSession {
 
     @Override
     public java.util.List<p.studio.api.project.EditorScene> listScenes() {
+        if (documents.orElse(null) instanceof ProjectDocumentAdapter adapter
+                && adapter.scenes() != null) {
+            try {
+                return adapter.scenes().list();
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        }
         return p.studio.core.project.ProjectSceneFiles.list(project.rootPath(), arenaBehaviours);
     }
 
@@ -286,6 +307,14 @@ public final class DefaultProjectSession implements ProjectSession {
 
     @Override
     public p.studio.api.project.EditorScene createScene(String name) {
+        if (documents.orElse(null) instanceof ProjectDocumentAdapter adapter
+                && adapter.scenes() != null) {
+            try {
+                return adapter.scenes().create(name);
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        }
         return p.studio.core.project.ProjectSceneFiles.create(
                 project.rootPath(), name, arenaBehaviours);
     }
@@ -395,6 +424,8 @@ public final class DefaultProjectSession implements ProjectSession {
         if (closed) return;
         closing = true;
         try {
+            if (documents.orElse(null) instanceof ProjectDocumentAdapter adapter)
+                adapter.prepareSceneClose().toCompletableFuture().join();
             var cleanup = automation.closeAsync().toCompletableFuture().join();
             if (!cleanup.success()) throw new IllegalStateException(cleanup.diagnostic());
             RuntimeException failure = attempt(this::saveProjectLocalStudioState, null);
