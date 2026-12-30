@@ -1,14 +1,11 @@
 import { Behaviour, BehaviourRef, GameObject, SpriteRenderer } from @core:scene/arena;
 import { Updatable, Blitable, Preparable, Cleanable } from @core:scene;
 import { BehaviourUI, GameObjectUI, GlyphUI } from @core:scene/ui;
-import { Composer } from @sdk:composer;
 import { AnimationError } from @core:animation;
 import { Pad, Button } from @sdk:input;
 import { mathf } from @sdk:mathf;
 import { Log } from @sdk:log;
 
-[Behaviour(name="MapActor")]
-rom MapActorDef {}
 [Behaviour(name="CameraActor")]
 rom CameraActorDef { [BehaviourRef(target="RobotActor")] target: int; }
 [BehaviourUI(name="BeaconIndicatorUI")]
@@ -31,27 +28,6 @@ rom WorkshopDirectorDef {
     [BehaviourRef(target="BeaconActor")] beacon2: int;
     [BehaviourRef(target="BeaconActor")] beacon3: int;
     [BehaviourRef(target="ExitActor")] exit: int;
-}
-
-declare struct MapActor with Behaviour(pub mut binding: long = 0) {
-    ctor attach(owner: GameObject, settings: MapActorDef) {}
-}
-implements Blitable for MapActor using actor {
-    fn on_blit() {
-        if actor.binding == (0 as long) {
-            actor.binding = Composer.reserve_tilemap(0, 0, 0, 0);
-            let _status = Composer.enable_tilemap(actor.binding);
-        }
-    }
-}
-implements Cleanable for MapActor using actor {
-    fn on_cleanup(reached: int) -> int {
-        if actor.binding != (0 as long) {
-            let _status = Composer.release_tilemap(actor.binding);
-            actor.binding = 0;
-        }
-        return 0;
-    }
 }
 
 declare struct CameraActor with Behaviour(pub owner: GameObject, pub mut target: optional RobotActor) {

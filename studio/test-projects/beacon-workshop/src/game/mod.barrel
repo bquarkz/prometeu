@@ -6,8 +6,6 @@ pub struct BeaconActor;
 pub rom BeaconActorDef;
 pub struct ExitActor;
 pub rom ExitActorDef;
-pub struct MapActor;
-pub rom MapActorDef;
 pub struct CameraActor;
 pub rom CameraActorDef;
 pub struct EquipmentRackActor;

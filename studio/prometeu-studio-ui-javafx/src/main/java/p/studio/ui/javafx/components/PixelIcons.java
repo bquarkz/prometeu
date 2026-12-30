@@ -20,6 +20,16 @@ public final class PixelIcons {
 
     private static String builtinPath(String name) {
         return switch (name) {
+            case "TILE_ERASER" ->
+                    "M8 3h7v2h2v2h2v2h2v4h-2v2h-2v2h-2v2h-2v2H6v-2H4v-2H2v-4h2v-2h2V9h2V7h2V5H8zm2 4v2H8v2H6v2H4v2h2v2h2v2h4v-2h2v-2h2v-2h2V9h-2V7zm-2 4h2v2h2v2h2v2h-2v-2h-2v-2H8z";
+            case "TILE_FILL" ->
+                    "M8 2h2v2h2v2h2v2h2v2h2v4h-2v2H6v-2H4v-4h2V8h2V6H6V4h2zm2 6H8v2H6v2h10v-2h-2V8h-2V6h-2zm10 7h2v3h-2v2h-2v-2h-2v-3h2v-2h2zM3 20h12v2H3z";
+            case "TILE_FLIP_X" ->
+                    "M11 2h2v20h-2zM2 10h2V8h2V6h2v4h2v4H8v4H6v-2H4v-2H2zm20 0h-2V8h-2V6h-2v4h-2v4h2v4h2v-2h2v-2h2z";
+            case "TILE_FLIP_Y" ->
+                    "M2 11h20v2H2zM10 2h4v2h2v2h2v2h-4v2h-4V8H6V6h2V4h2zm0 20h4v-2h2v-2h2v-2h-4v-2h-4v2H6v2h2v2h2z";
+            case "TILE_GRID" ->
+                    "M2 2h20v20H2zm2 2v4h4V4zm6 0v4h4V4zm6 0v4h4V4zM4 10v4h4v-4zm6 0v4h4v-4zm6 0v4h4v-4zM4 16v4h4v-4zm6 0v4h4v-4zm6 0v4h4v-4z";
             case "EYE" ->
                     "M2 10h2V8h2V6h12v2h2v2h2v4h-2v2h-2v2H6v-2H4v-2H2zm4 0v4h2v2h8v-2h2v-4h-2V8H8v2zm4 0h4v4h-4z";
             case "EYE_OFF" ->

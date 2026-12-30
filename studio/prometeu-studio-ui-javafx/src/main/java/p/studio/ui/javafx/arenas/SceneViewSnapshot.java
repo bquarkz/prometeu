@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.UUID;
 import p.studio.api.assets.GlyphBanks;
 import p.studio.api.project.ArenaBehaviourProvider;
@@ -12,14 +13,17 @@ import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.GameObjectDocument.BankOption;
 import p.studio.api.project.ScenePlayCompositions;
+import p.studio.api.project.SceneTilemap;
 import p.studio.api.session.ProjectSession;
+import p.studio.core.project.SceneTilemapPacking;
 
 /** Resolves authored scenes into immutable pixel data off the JavaFX thread. */
 record SceneViewSnapshot(
         List<Scene> scenes,
         List<SceneViewGeometry.Sprite> sprites,
         List<AuthoringIssue> errors,
-        Map<String, Throwable> failures) {
+        Map<String, Throwable> failures,
+        List<SceneViewGeometry.MapTile> tilemaps) {
     record Scene(EditorScene document, EditorScene.Composition composition) {}
 
     private record BankData(GlyphBanks.Bank bank, Map<List<String>, GlyphBanks.Tile> tiles) {}
@@ -35,7 +39,7 @@ record SceneViewSnapshot(
             List<Scene> scenes,
             List<SceneViewGeometry.Sprite> sprites,
             List<AuthoringIssue> errors) {
-        this(scenes, sprites, errors, Map.of());
+        this(scenes, sprites, errors, Map.of(), List.of());
     }
 
     SceneViewSnapshot {
@@ -43,6 +47,7 @@ record SceneViewSnapshot(
         sprites = List.copyOf(sprites);
         errors = List.copyOf(errors);
         failures = Map.copyOf(failures);
+        tilemaps = List.copyOf(tilemaps);
     }
 
     static SceneViewSnapshot load(ProjectSession project) {
@@ -55,9 +60,11 @@ record SceneViewSnapshot(
         var scenes = new ArrayList<Scene>();
         var sprites = new ArrayList<SceneViewGeometry.Sprite>();
         var errors = new ArrayList<AuthoringIssue>();
+        var tiles = new ArrayList<SceneViewGeometry.MapTile>();
         var failures = new HashMap<String, Throwable>();
         var glyphs = project.glyphBanks().orElse(null);
         var banks = new HashMap<UUID, BankData>();
+        var occupiedLayers = new HashMap<Integer, List<Entry<String, SceneTilemap>>>();
         for (var entry : composition.scenes()) {
             if (!entry.loaded()) continue;
             var document = docs.get(entry.name());
@@ -68,6 +75,7 @@ record SceneViewSnapshot(
                 continue;
             }
             int spriteStart = sprites.size();
+            int tileStart = tiles.size();
             EditorScene.Composition scene;
             try {
                 scene = document.composition();
@@ -96,15 +104,157 @@ record SceneViewSnapshot(
                             sprites,
                             localErrors,
                             scene.catalog());
+                appendTilemaps(entry.name(), document, options, glyphs, tiles, localErrors);
+                for (var map : document.authoredTilemaps())
+                    if (!map.cells().isEmpty())
+                        occupiedLayers
+                                .computeIfAbsent(map.layer(), ignored -> new ArrayList<>())
+                                .add(Map.entry(entry.name(), map));
                 scenes.add(new Scene(document, scene));
                 errors.addAll(localErrors);
             } catch (RuntimeException failure) {
                 sprites.subList(spriteStart, sprites.size()).clear();
+                tiles.subList(tileStart, tiles.size()).clear();
                 scenes.add(new Scene(document, null));
                 failures.put(entry.name(), failure);
             }
         }
-        return new SceneViewSnapshot(scenes, SceneViewGeometry.ordered(sprites), errors, failures);
+        for (var layers : occupiedLayers.values()) {
+            if (layers.stream().map(Entry::getKey).distinct().count() < 2) continue;
+            for (var item : layers)
+                errors.add(
+                        new AuthoringIssue(
+                                item.getKey(),
+                                item.getValue().id().toString(),
+                                item.getValue().name(),
+                                "tilemapLayerConflict",
+                                "Tilemap",
+                                "layer",
+                                "local",
+                                Integer.toString(item.getValue().layer())));
+        }
+        return new SceneViewSnapshot(
+                scenes, SceneViewGeometry.ordered(sprites), errors, failures, tiles);
+    }
+
+    private static void appendTilemaps(
+            String scene,
+            EditorScene document,
+            List<BankOption> options,
+            GlyphBanks glyphs,
+            List<SceneViewGeometry.MapTile> out,
+            List<AuthoringIssue> errors) {
+        var pictures = new HashMap<List<String>, SceneViewGeometry.TilePixels>();
+        for (var map : document.authoredTilemaps()) {
+            try {
+                SceneTilemapPacking.layout(
+                        map, Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L));
+            } catch (IllegalArgumentException invalid) {
+                errors.add(
+                        new AuthoringIssue(
+                                scene,
+                                map.id().toString(),
+                                map.name(),
+                                "tilemapExtentInvalid",
+                                "Tilemap",
+                                "",
+                                "local",
+                                invalid.getMessage()));
+            }
+            var option =
+                    options.stream()
+                            .filter(value -> value.id().equals(map.glyphBank()))
+                            .findFirst()
+                            .orElse(null);
+            var bank =
+                    option == null || glyphs == null
+                            ? null
+                            : SpriteSelectionDialog.findBank(glyphs, option);
+            if (bank == null) {
+                errors.add(
+                        new AuthoringIssue(
+                                scene,
+                                map.id().toString(),
+                                map.name(),
+                                "tilemapBankMissing",
+                                "Tilemap",
+                                "",
+                                "local",
+                                ""));
+                continue;
+            }
+            if (bank.tileSize() != map.tileSize()) {
+                errors.add(
+                        new AuthoringIssue(
+                                scene,
+                                map.id().toString(),
+                                map.name(),
+                                "tilemapBankSize",
+                                "Tilemap",
+                                "",
+                                "local",
+                                ""));
+                continue;
+            }
+            for (var cell : map.cells()) {
+                var key =
+                        List.of(
+                                map.glyphBank().toString(),
+                                cell.tile(),
+                                cell.palette(),
+                                Boolean.toString(cell.flipX()),
+                                Boolean.toString(cell.flipY()));
+                var image = pictures.get(key);
+                if (image == null) {
+                    GlyphBanks.Tile tile;
+                    try {
+                        tile = glyphs.publishedPixels(bank, cell.tile(), cell.palette());
+                    } catch (GlyphBanks.PublishedResourceMissing missing) {
+                        errors.add(
+                                new AuthoringIssue(
+                                        scene,
+                                        map.id().toString(),
+                                        map.name(),
+                                        "tilemapResourceMissing",
+                                        "Tilemap",
+                                        "",
+                                        "local",
+                                        cell.x() + ", " + cell.y()));
+                        continue;
+                    }
+                    if (tile == null) {
+                        errors.add(
+                                new AuthoringIssue(
+                                        scene,
+                                        map.id().toString(),
+                                        map.name(),
+                                        "tilemapResourceMissing",
+                                        "Tilemap",
+                                        "",
+                                        "local",
+                                        cell.x() + ", " + cell.y()));
+                        continue;
+                    }
+                    var pixels = new int[tile.width() * tile.height()];
+                    for (int y = 0; y < tile.height(); y++)
+                        for (int x = 0; x < tile.width(); x++) {
+                            int sx = cell.flipX() ? tile.width() - 1 - x : x;
+                            int sy = cell.flipY() ? tile.height() - 1 - y : y;
+                            pixels[y * tile.width() + x] = tile.argb()[sy * tile.width() + sx];
+                        }
+                    image = new SceneViewGeometry.TilePixels(tile.width(), tile.height(), pixels);
+                    pictures.put(key, image);
+                }
+                out.add(
+                        new SceneViewGeometry.MapTile(
+                                scene,
+                                map.id(),
+                                ((long) map.x() + cell.x()) * map.tileSize(),
+                                ((long) map.y() + cell.y()) * map.tileSize(),
+                                map.layer(),
+                                image));
+            }
+        }
     }
 
     record PrefabProjection(List<SceneViewGeometry.Sprite> sprites, List<AuthoringIssue> errors) {

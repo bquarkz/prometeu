@@ -5,7 +5,7 @@ plugins {
 dependencies {
     implementation(project(":prometeu-asset-contracts"))
     implementation(project(":prometeu-packer:prometeu-packer-api"))
-    testImplementation(project(":prometeu-arena"))
+    implementation(project(":prometeu-arena"))
     implementation(project(":prometeu-animation"))
     api(project(":prometeu-infra"))
     implementation(project(":prometeu-compiler:prometeu-deps"))

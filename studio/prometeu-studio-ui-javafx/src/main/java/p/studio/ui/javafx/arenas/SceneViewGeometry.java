@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /** Pixel-space geometry shared by the scene view's painting and hit testing. */
 final class SceneViewGeometry {
@@ -45,6 +46,22 @@ final class SceneViewGeometry {
                     && localX < width
                     && localY < height
                     && (pixels[(int) localY * width + (int) localX] >>> 24) != 0;
+        }
+    }
+
+    record TilePixels(int width, int height, int[] pixels) {
+        TilePixels {
+            Objects.requireNonNull(pixels);
+            if (width <= 0 || height <= 0 || (long) width * height != pixels.length)
+                throw new IllegalArgumentException("Invalid tile dimensions");
+        }
+    }
+
+    record MapTile(String scene, UUID map, long x, long y, int layer, TilePixels image) {
+        MapTile {
+            Objects.requireNonNull(scene);
+            Objects.requireNonNull(map);
+            Objects.requireNonNull(image);
         }
     }
 

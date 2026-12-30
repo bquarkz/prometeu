@@ -56,6 +56,7 @@ dependencies {
     implementation(project(":prometeu-packer:prometeu-packer-v1"))
     implementation(project(":prometeu-studio-api"))
     implementation(project(":prometeu-studio-core"))
+    implementation(project(":prometeu-arena"))
     implementation(project(":prometeu-studio-ui-javafx"))
     implementation(libs.spring.boot)
     implementation(libs.javafx.controls)

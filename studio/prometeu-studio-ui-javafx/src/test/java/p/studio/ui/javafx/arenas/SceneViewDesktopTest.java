@@ -8,6 +8,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.event.EventType;
+import javafx.geometry.Orientation;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -33,19 +36,24 @@ import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
+import javafx.scene.control.Separator;
 import javafx.scene.control.Slider;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeView;
+import javafx.scene.image.ImageView;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
@@ -57,11 +65,19 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import p.studio.api.assets.AssetReference;
+import p.studio.api.assets.GlyphBanks;
+import p.studio.api.assets.GlyphBanks.Bank;
+import p.studio.api.assets.GlyphBanks.Entry;
+import p.studio.api.assets.GlyphBanks.Palette;
+import p.studio.api.assets.GlyphBanks.Tile;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.GameObjectDocument;
 import p.studio.api.project.ProjectLocalStudioState;
 import p.studio.api.project.ProjectPrefabLibrary;
+import p.studio.api.project.SceneTilemap;
+import p.studio.api.project.SceneTilemap.Cell;
 import p.studio.api.session.ProjectSession;
 import p.studio.core.project.ProjectPrefabFiles;
 import p.studio.core.project.ProjectSceneFiles;
@@ -93,6 +109,98 @@ class SceneViewDesktopTest {
         var task = new FutureTask<>(action);
         Platform.runLater(task);
         return task.get(15, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void releasedSpriteKeepsPreviewUntilSaveIsResolved() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    var key = new SceneViewGeometry.Key("active", "sprite");
+                    var pixels = new int[64];
+                    Arrays.fill(pixels, 0xffff0000);
+                    var sprite = new SceneViewGeometry.Sprite(key, 0, 0, 8, 8, pixels, 0, 0, 0);
+                    canvas.setScene("active", Set.of("active"), 1, List.of(sprite));
+                    canvas.setEditable(true);
+                    canvas.setSelection(List.of(key));
+                    canvas.deferVisualCommit(() -> {});
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 104, 104, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_DRAGGED, 124, 104, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 124, 104, false));
+                    var image = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(image.getPixelReader().getColor(126, 106).getRed() > .8);
+                    assertTrue(image.getPixelReader().getColor(106, 106).getRed() < .5);
+                    canvas.finishVisualCommit();
+                    canvas.setScene("active", Set.of("active"), 1, List.of(sprite));
+                    var restored = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(restored.getPixelReader().getColor(106, 106).getRed() > .8);
+                    return window;
+                });
+        fx(() -> {
+            stage.close();
+            return null;
+        });
+    }
+
+    @Test
+    void releasedTileKeepsPreviewUntilSaveIsResolved() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    var map =
+                            new SceneTilemap(
+                                    UUID.randomUUID(),
+                                    "Map",
+                                    UUID.randomUUID(),
+                                    8,
+                                    0,
+                                    0,
+                                    0,
+                                    1,
+                                    1,
+                                    List.of());
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    canvas.setEditable(true);
+                    canvas.editTilemap("active", map, true, ignored -> {}, null);
+                    var image = new WritableImage(8, 8);
+                    for (int y = 0; y < 8; y++)
+                        for (int x = 0; x < 8; x++)
+                            image.getPixelWriter().setArgb(x, y, 0xff00ff00);
+                    canvas.tileBrush(
+                            SceneViewCanvas.TileTool.BRUSH,
+                            "tile",
+                            "palette",
+                            false,
+                            false,
+                            false,
+                            image);
+                    canvas.deferVisualCommit(() -> {});
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
+                    var pending = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(pending.getPixelReader().getColor(120, 120).getGreen() > .5);
+                    canvas.finishVisualCommit();
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    var restored = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(restored.getPixelReader().getColor(120, 120).getGreen() < .5);
+                    return window;
+                });
+        fx(() -> {
+            stage.close();
+            return null;
+        });
     }
 
     @Test
@@ -164,6 +272,287 @@ class SceneViewDesktopTest {
                             stage.getScene().getRoot().snapshot(null, new WritableImage(200, 200)));
             assertEquals(0xff202327, image.getPixelReader().getArgb(100, 20));
             assertEquals(0xff202327, image.getPixelReader().getArgb(30, 100));
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void tilemapStrokeCommitsOnReleaseAndEscapeCancels() throws Exception {
+        var result = new AtomicReference<SceneTilemap>();
+        var count = new AtomicInteger();
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(), "Map", UUID.randomUUID(), 8, 0, 0, 0, 1, 1, List.of());
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    canvas.setEditable(true);
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    canvas.editTilemap(
+                            "active",
+                            map,
+                            true,
+                            value -> {
+                                result.set(value);
+                                count.incrementAndGet();
+                            },
+                            null);
+                    canvas.tileBrush(
+                            SceneViewCanvas.TileTool.BRUSH,
+                            "wall",
+                            "palette",
+                            true,
+                            false,
+                            false,
+                            null);
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_DRAGGED, 141, 117, true));
+                    assertEquals(0, count.get());
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 141, 117, false));
+                    assertEquals(1, count.get());
+                    assertEquals(
+                            List.of(2, 3, 4, 5),
+                            result.get().cells().stream().map(Cell::x).toList());
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 133, true));
+                    Event.fireEvent(
+                            canvas,
+                            new KeyEvent(
+                                    KeyEvent.KEY_PRESSED,
+                                    "",
+                                    "",
+                                    KeyCode.ESCAPE,
+                                    false,
+                                    false,
+                                    false,
+                                    false));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 133, false));
+                    assertEquals(1, count.get());
+                    return window;
+                });
+        fx(() -> {
+            stage.close();
+            return null;
+        });
+    }
+
+    @Test
+    void largeTilemapRemainsVisibleAfterViewportMoves() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    var image = new SceneViewGeometry.TilePixels(8, 8, new int[64]);
+                    Arrays.fill(image.pixels(), 0xff22cc44);
+                    var tiles = new ArrayList<SceneViewGeometry.MapTile>();
+                    var id = UUID.randomUUID();
+                    for (int y = 0; y < 256; y++)
+                        for (int x = 0; x < 256; x++)
+                            tiles.add(
+                                    new SceneViewGeometry.MapTile(
+                                            "active", id, x * 8L, y * 8L, 0, image));
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), tiles);
+                    canvas.setViewport(new SceneViewCanvas.Viewport(1000, 1000, 1));
+                    var first = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(first.getPixelReader().getColor(120, 120).getGreen() > .6);
+                    canvas.setViewport(new SceneViewCanvas.Viewport(1800, 1800, 1));
+                    var second = canvas.snapshot(null, new WritableImage(200, 200));
+                    assertTrue(second.getPixelReader().getColor(120, 120).getGreen() > .6);
+                    return window;
+                });
+        fx(() -> {
+            stage.close();
+            return null;
+        });
+    }
+
+    @Test
+    void tilemapFillOutsideBoundsShowsRejectionAndDoesNotEdit() throws Exception {
+        var count = new AtomicInteger();
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Map",
+                        UUID.randomUUID(),
+                        8,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(new Cell(2, 2, "wall", "p", false, false)));
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    canvas.setEditable(true);
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    canvas.editTilemap("active", map, true, value -> count.incrementAndGet(), null);
+                    canvas.tileBrush(
+                            SceneViewCanvas.TileTool.FILL, "floor", "p", false, false, false, null);
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_MOVED, 141, 141, false));
+                    var image = canvas.snapshot(null, new WritableImage(200, 200));
+                    var color = image.getPixelReader().getColor(144, 144);
+                    assertTrue(color.getRed() > .8 && color.getGreen() < .3, color.toString());
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 141, 141, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 141, 141, false));
+                    assertEquals(0, count.get());
+                    return window;
+                });
+        fx(() -> {
+            stage.close();
+            return null;
+        });
+    }
+
+    @Test
+    void tilemapFillCommitsAfterReleaseAndEscapeCancels() throws Exception {
+        var result = new AtomicReference<SceneTilemap>();
+        var count = new AtomicInteger();
+        var c1 = new Cell(2, 2, "wall", "p", false, false);
+        var c2 = new Cell(3, 2, "wall", "p", false, false);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Map",
+                        UUID.randomUUID(),
+                        8,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(c1, c2));
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    canvas.setEditable(true);
+                    canvas.setScene(
+                            "active", Set.of("active"), 1, List.of(), Set.of("active"), List.of());
+                    canvas.editTilemap(
+                            "active",
+                            map,
+                            true,
+                            value -> {
+                                result.set(value);
+                                count.incrementAndGet();
+                            },
+                            null);
+                    canvas.tileBrush(
+                            SceneViewCanvas.TileTool.FILL, "floor", "p", false, false, false, null);
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                    Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
+                    return window;
+                });
+        try {
+            fx(() -> null);
+            assertEquals(1, count.get());
+            assertEquals(
+                    List.of("floor", "floor"),
+                    result.get().cells().stream().map(Cell::tile).toList());
+            fx(() -> {
+                var canvas = (SceneViewCanvas) stage.getScene().getRoot();
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, 117, 117, true));
+                Event.fireEvent(
+                        canvas,
+                        new KeyEvent(
+                                KeyEvent.KEY_PRESSED,
+                                "",
+                                "",
+                                KeyCode.ESCAPE,
+                                false,
+                                false,
+                                false,
+                                false));
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, 117, 117, false));
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(1, count.get());
+        } finally {
+            fx(() -> {
+                stage.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void tilemapsAndSpritesFollowRuntimeLayerOrder() throws Exception {
+        var stage =
+                fx(() -> {
+                    var canvas = new SceneViewCanvas();
+                    var red =
+                            new SceneViewGeometry.Sprite(
+                                    new SceneViewGeometry.Key("active", "red"),
+                                    0,
+                                    0,
+                                    2,
+                                    1,
+                                    new int[] {0xffff0000, 0xffff0000},
+                                    0,
+                                    0,
+                                    0);
+                    var green =
+                            new SceneViewGeometry.Sprite(
+                                    new SceneViewGeometry.Key("active", "green"),
+                                    1,
+                                    0,
+                                    1,
+                                    1,
+                                    new int[] {0xff00ff00},
+                                    1,
+                                    0,
+                                    1);
+                    var image = new SceneViewGeometry.TilePixels(1, 1, new int[] {0xff0000ff});
+                    var tiles =
+                            List.of(
+                                    new SceneViewGeometry.MapTile(
+                                            "active", UUID.randomUUID(), 0, 0, 0, image),
+                                    new SceneViewGeometry.MapTile(
+                                            "active", UUID.randomUUID(), 1, 0, 0, image));
+                    canvas.setScene(
+                            "active",
+                            Set.of("active"),
+                            1,
+                            List.of(red, green),
+                            Set.of("active"),
+                            tiles);
+                    var window = new Stage();
+                    window.setScene(new Scene(canvas, 200, 200));
+                    window.show();
+                    canvas.applyCss();
+                    canvas.layout();
+                    return window;
+                });
+        try {
+            var image =
+                    fx(() ->
+                            stage.getScene().getRoot().snapshot(null, new WritableImage(200, 200)));
+            assertEquals(0xff0000ff, image.getPixelReader().getArgb(100, 100));
+            assertEquals(0xff00ff00, image.getPixelReader().getArgb(101, 100));
         } finally {
             fx(() -> {
                 stage.close();
@@ -529,13 +918,10 @@ class SceneViewDesktopTest {
                 var refresh = (Button) window.getScene().lookup("#scene-authoring-refresh");
                 var undo = (Button) window.getScene().lookup("#scene-view-undo");
                 var redo = (Button) window.getScene().lookup("#scene-view-redo");
-                var objects = (ToggleButton) window.getScene().lookup("#scene-view-objects");
                 var label = (Label) window.getScene().lookup("#scene-view-opacity-label");
                 assertTrue(toolbar.getItems().containsAll(List.of(toggle, refresh, undo, redo)));
-                assertTrue(
-                        toolbar.getItems().indexOf(refresh) < toolbar.getItems().indexOf(objects));
-                assertEquals(
-                        toolbar.getItems().indexOf(objects) + 1, toolbar.getItems().indexOf(label));
+                assertNull(window.getScene().lookup("#scene-view-objects"));
+                assertTrue(toolbar.getItems().indexOf(refresh) < toolbar.getItems().indexOf(label));
                 assertNotNull(toggle.getGraphic());
                 assertNotNull(refresh.getGraphic());
                 assertNotNull(undo.getGraphic());
@@ -1908,6 +2294,244 @@ class SceneViewDesktopTest {
                 return null;
             });
             worker.shutdownNow();
+        }
+    }
+
+    @Test
+    void tilemapHierarchyPanelPaintsAndSharesSceneHistory() throws Exception {
+        var originalPositionField = new AtomicReference<TextField>();
+        var document = ProjectSceneFiles.create(project, "A");
+        var bankId = UUID.randomUUID();
+        Files.createDirectories(project.resolve("assets/.prometeu"));
+        Files.createDirectories(project.resolve("assets/bank"));
+        Files.writeString(
+                project.resolve("assets/.prometeu/index.json"),
+                "{\"assets\":[{\"asset_uuid\":\"" + bankId + "\",\"root\":\"bank\"}]}");
+        Files.writeString(
+                project.resolve("assets/bank/asset.json"),
+                "{\"asset_uuid\":\"" + bankId + "\",\"type\":\"glyph_bank\"}");
+        var map = new SceneTilemap(UUID.randomUUID(), "Map", bankId, 8, 0, 0, 0, 1, 1, List.of());
+        document.replaceTilemaps(List.of(), List.of(map));
+        var bank =
+                new Bank(
+                        AssetReference.forRelativeAssetRoot("bank"),
+                        "Bank",
+                        project.resolve("assets/bank"),
+                        8,
+                        1,
+                        64,
+                        true);
+        var entry = new Entry("wall", 0, "wall.png", "", "", "Wall");
+        var palette =
+                new Palette(
+                        "palette",
+                        "Palette",
+                        List.of(0xff0000ffL, 0x00ff00ffL),
+                        true,
+                        true,
+                        "",
+                        List.of());
+        var glyphs =
+                (GlyphBanks)
+                        Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {GlyphBanks.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "list" -> List.of(bank);
+                                            case "entries" -> {
+                                                assertEquals(bank.reference(), args[0]);
+                                                yield List.of(entry);
+                                            }
+                                            case "palettes" -> List.of(palette);
+                                            case "positionsPixels" ->
+                                                    Map.of("wall", new GlyphBanks.Point(16, 8));
+                                            case "publishedPixels" -> new Tile(8, 8, new int[64]);
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "listScenes" -> ProjectSceneFiles.list(project);
+                                            case "configuredScenePlay" -> Optional.empty();
+                                            case "glyphBanks" -> Optional.of(glyphs);
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    var tab =
+                            new ArenasTab(
+                                    context,
+                                    context::child,
+                                    session,
+                                    Runnable::run,
+                                    failure::set,
+                                    ignored -> {});
+                    var stage = new Stage();
+                    stage.setScene(new Scene(new TabPane(tab), 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
+                        return tree != null
+                                && !tree.getRoot().getChildren().isEmpty()
+                                && tree.getRoot().getChildren().getFirst().getChildren().stream()
+                                        .anyMatch(i -> "Tilemaps".equals(i.getValue()));
+                    })) Thread.sleep(25);
+            fx(() -> {
+                var tree = (ArenaHierarchy) window.getScene().lookup("#arena-hierarchy");
+                var scene = tree.getRoot().getChildren().getFirst();
+                scene.setExpanded(true);
+                var branch =
+                        scene.getChildren().stream()
+                                .filter(i -> "Tilemaps".equals(i.getValue()))
+                                .findFirst()
+                                .orElseThrow();
+                branch.setExpanded(true);
+                tree.getSelectionModel().select(branch.getChildren().getFirst());
+                return null;
+            });
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> {
+                        var box = (ListView<?>) window.getScene().lookup("#tilemap-palette");
+                        return box != null && !box.getItems().isEmpty();
+                    })) Thread.sleep(25);
+            fx(() -> {
+                assertNull(window.getScene().lookup("#tilemap-tiles-title"));
+                assertNotNull(window.getScene().lookup("#tilemap-x-axis"));
+                assertNotNull(window.getScene().lookup("#tilemap-y-axis"));
+                assertNotNull(window.getScene().lookup("#tilemap-x-steps"));
+                assertNull(window.getScene().lookup("#tilemap-bank"));
+                var apply = (Button) window.getScene().lookup("#tilemap-apply");
+                var coordinate = (TextField) window.getScene().lookup("#tilemap-x");
+                assertFalse(apply.isVisible());
+                coordinate.setText("1");
+                assertTrue(apply.isVisible());
+                assertFalse(apply.isDisabled());
+                coordinate.setText("invalid");
+                assertTrue(apply.isDisabled());
+                coordinate.setText("0");
+                assertFalse(apply.isVisible());
+                coordinate.setText("1");
+                originalPositionField.set(coordinate);
+                assertNotNull(
+                        ((ToggleButton) window.getScene().lookup("#tilemap-flip-x")).getGraphic());
+                assertNotNull(
+                        ((ToggleButton) window.getScene().lookup("#tilemap-fill")).getTooltip());
+                var toolbar = (ToolBar) window.getScene().lookup("#scene-view-toolbar");
+                var commands = (HBox) window.getScene().lookup("#tilemap-commands");
+                assertTrue(toolbar.getItems().contains(commands));
+                assertTrue(commands.getChildren().getFirst() instanceof Separator);
+                assertTrue(
+                        commands.getChildren()
+                                .contains(window.getScene().lookup("#tilemap-brush")));
+                assertNull(window.getScene().lookup("#scene-view-objects"));
+                @SuppressWarnings("unchecked")
+                var box = (ListView<Palette>) window.getScene().lookup("#tilemap-palette");
+                window.getScene().getRoot().applyCss();
+                window.getScene().getRoot().layout();
+                var sections = (SplitPane) window.getScene().lookup("#tilemap-palette-sections");
+                assertEquals(Orientation.VERTICAL, sections.getOrientation());
+                assertSame(
+                        window.getScene().lookup("#tilemap-tiles"), sections.getItems().getFirst());
+                assertSame(box, sections.getItems().getLast());
+                var swatches = (FlowPane) box.lookup("#tilemap-palette-swatches");
+                assertNotNull(swatches);
+                assertEquals(2, swatches.getChildren().size());
+                var tile = (ToggleButton) window.getScene().lookup("#tilemap-tile-wall");
+                assertNotNull(tile);
+                assertEquals(80, tile.getLayoutX());
+                assertEquals(40, tile.getLayoutY());
+                assertNotNull(((ImageView) tile.getGraphic()).getImage());
+                assertNull(box.getSelectionModel().getSelectedItem());
+                box.getSelectionModel().select(palette);
+                tile.fire();
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> {
+                var panel = (SceneViewPanel) window.getScene().lookup("#scene-view");
+                var canvas =
+                        (SceneViewCanvas) ((StackPane) panel.getCenter()).getChildren().getFirst();
+                canvas.setViewport(new SceneViewCanvas.Viewport(0, 0, 1));
+                double x = canvas.getWidth() / 2 + 17, y = canvas.getHeight() / 2 + 17;
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, x, y, true));
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, x, y, false));
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(1, document.authoredTilemaps().getFirst().cells().size());
+            fx(() -> {
+                var panel = (SceneViewPanel) window.getScene().lookup("#scene-view");
+                var canvas =
+                        (SceneViewCanvas) ((StackPane) panel.getCenter()).getChildren().getFirst();
+                double x = canvas.getWidth() / 2 + 25, y = canvas.getHeight() / 2 + 17;
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_PRESSED, x, y, true));
+                Event.fireEvent(canvas, mouse(MouseEvent.MOUSE_RELEASED, x, y, false));
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(2, document.authoredTilemaps().getFirst().cells().size());
+            fx(() -> {
+                assertSame(originalPositionField.get(), window.getScene().lookup("#tilemap-x"));
+                assertEquals("1", originalPositionField.get().getText());
+                ((Button) window.getScene().lookup("#tilemap-apply")).fire();
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(1, document.authoredTilemaps().getFirst().x());
+            assertEquals(2, document.authoredTilemaps().getFirst().cells().size());
+            fx(() -> {
+                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(0, document.authoredTilemaps().getFirst().x());
+            fx(() -> {
+                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
+                return null;
+            });
+            fx(() -> null);
+            assertEquals(1, document.authoredTilemaps().getFirst().cells().size());
+            fx(() -> {
+                ((ArenaHierarchy) window.getScene().lookup("#arena-hierarchy")).history(false);
+                return null;
+            });
+            fx(() -> null);
+            assertTrue(document.authoredTilemaps().getFirst().cells().isEmpty());
+            assertNull(failure.get());
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
         }
     }
 

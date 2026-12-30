@@ -243,14 +243,50 @@ def prepare(root):
             "dependencies": [],
         },
     )
-    shutil.copytree(ROOT / "studio/test-projects/beacon-workshop/assets/room", assets / "room")
     shutil.copytree(
         ROOT / "studio/test-projects/beacon-workshop/assets/terrain", assets / "terrain"
     )
-    request = assets / "room/scene-bank.pack-request.json"
-    data = json.loads(request.read_text())
-    data["layers"][0]["glyph_asset_id"] = 100
-    write_json(request, data)
+    write_json(
+        assets / "room/asset.json",
+        {
+            "schema_version": 1,
+            "asset_uuid": "baec0001-2026-4000-8000-000000000002",
+            "name": "Lifecycle room",
+            "type": "scene_bank",
+            "preload": {"enabled": False},
+            "output": {"format": "SCENE/tilemap_v1", "codec": "NONE"},
+        },
+    )
+    write_json(
+        assets / "room/scene-bank.pack-request.json",
+        {
+            "schema_version": 1,
+            "format": "SCENE/tilemap_v1",
+            "version": 1,
+            "layers": [
+                {
+                    "active": True,
+                    "glyph_asset_id": 100,
+                    "tile_size": 32,
+                    "parallax_factor_x": 1.0,
+                    "parallax_factor_y": 1.0,
+                    "width": 40,
+                    "height": 24,
+                    "tiles": [
+                        {
+                            "active": True,
+                            "glyph_id": int(x in (0, 39) or y in (0, 23)),
+                            "palette_id": 0,
+                            "flip_x": False,
+                            "flip_y": False,
+                        }
+                        for y in range(24)
+                        for x in range(40)
+                    ],
+                }
+            ],
+        },
+    )
     write_json(
         assets / ".prometeu/index.json",
         {

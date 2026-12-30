@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import p.studio.api.localization.ModuleResources;
@@ -29,6 +30,7 @@ import p.studio.api.project.EditorScene.Vector2;
 import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.LegacyLabelMigration;
 import p.studio.api.project.LegacyLabelMigration.Choice;
+import p.studio.api.project.SceneTilemap;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.models.SourceKind;
@@ -58,6 +60,96 @@ class PbsArenaReferenceAuthoringTest {
             """;
 
     @TempDir Path project;
+
+    @Test
+    void authoredTilemapPublishesGlyphAndMapDependencies() throws Exception {
+        Files.writeString(project.resolve("prometeu.json"), "{\"language\":\"pbs\"}");
+        var scene = ProjectSceneFiles.create(project, "Lab");
+        var bankId = UUID.randomUUID();
+        var cell = new SceneTilemap.Cell(-1, 2, "wall", "palette", true, false);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(), "Map", bankId, 16, 3, 2, 0, 1, 1, List.of(cell));
+        var second =
+                new SceneTilemap(
+                        UUID.randomUUID(), "Second", bankId, 16, 4, 0, 0, 1, 1, List.of(cell));
+        scene.replaceTilemaps(List.of(), List.of(map, second));
+        var definition =
+                new Addressable(
+                        "assets.arenas.lab", 100, "SceneDef", Map.of(), Map.of("scene", "Lab"));
+        var glyph =
+                new Addressable(
+                        "assets.glyph.bank",
+                        2,
+                        null,
+                        Map.of("tile_size", "16x16"),
+                        Map.of(),
+                        "glyph_bank",
+                        true,
+                        Map.of(),
+                        Map.of("tile:wall", 0, "palette:palette", 0));
+        var tmap =
+                new Addressable(
+                        "assets.generated.map",
+                        3,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "scene_bank",
+                        true,
+                        Map.of(),
+                        Map.of());
+        var tmap2 =
+                new Addressable(
+                        "assets.generated.second",
+                        4,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        "scene_bank",
+                        true,
+                        Map.of(),
+                        Map.of());
+        var glyphTarget =
+                new FESurfaceContext.AssetTarget(2, true, null, glyph.address(), "glyph_bank");
+        var tmapTarget =
+                new FESurfaceContext.AssetTarget(3, true, null, tmap.address(), "scene_bank");
+        var tmap2Target =
+                new FESurfaceContext.AssetTarget(4, true, null, tmap2.address(), "scene_bank");
+        var surface =
+                new FESurfaceContext(
+                        ReadOnlyList.from(definition, glyph, tmap, tmap2),
+                        ReadOnlyList.empty(),
+                        Map.of(
+                                bankId.toString(),
+                                List.of(glyphTarget),
+                                map.id().toString(),
+                                List.of(tmapTarget),
+                                second.id().toString(),
+                                List.of(tmap2Target)));
+        var assets = new PbsArenaRomAuthoring(surface, List.of(scene)).project().assets().asList();
+        assertEquals(
+                List.of(
+                        Map.of("slot", 0, "layer", 3, "x", 16, "y", 32),
+                        Map.of("slot", 1, "layer", 4, "x", -16, "y", 32)),
+                assets.stream()
+                        .filter(a -> "SceneTilemapDef".equals(a.romModel()))
+                        .map(Addressable::romValues)
+                        .toList());
+        assertEquals(
+                Set.of("glyph_bank", "scene_bank"),
+                assets.stream()
+                        .filter(a -> "SceneBankDef".equals(a.romModel()))
+                        .map(a -> (String) a.romValues().get("family"))
+                        .collect(Collectors.toSet()));
+        assertEquals(
+                1,
+                assets.stream()
+                        .filter(a ->
+                                "SceneBankDef".equals(a.romModel())
+                                        && "glyph_bank".equals(a.romValues().get("family")))
+                        .count());
+    }
 
     @Test
     void publishesTilemapBindingsSeparatelyFromBanks() throws Exception {

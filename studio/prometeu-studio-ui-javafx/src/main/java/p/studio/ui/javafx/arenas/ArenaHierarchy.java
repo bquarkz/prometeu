@@ -213,6 +213,15 @@ final class ArenaHierarchy extends TreeView<String> {
             select(row);
             return;
         }
+        for (var candidate : row.tileBranch.getChildren()) {
+            if (candidate instanceof TilemapItem tile
+                    && tile.map.id().toString().equals(issue.objectId())) {
+                row.setExpanded(true);
+                row.tileBranch.setExpanded(true);
+                select(tile);
+                return;
+            }
+        }
         var item = findObjectRow(row, issue.objectId());
         if (item == null) {
             if (row.loaded && !row.getChildren().contains(row.branch)) {
@@ -289,14 +298,34 @@ final class ArenaHierarchy extends TreeView<String> {
             }
         } catch (RuntimeException failure) {
             report.accept(failure);
+            sceneView.reload();
             return;
         }
         if (!changes.isEmpty())
-            recordedChange(
-                    row,
-                    changes.getFirst().previous().id(),
-                    move.objects(),
-                    () -> row.file.movePositions(changes));
+            write(
+                    () -> {
+                        row.history.execute(() -> row.file.movePositions(changes));
+                        return readTree(row.file);
+                    },
+                    tree -> {
+                        var saved = tree.composition();
+                        row.maps = tree.maps();
+                        row.behaviours = saved.catalog();
+                        row.ui = saved.ui();
+                        for (var object : saved.arena().gameObjects())
+                            updateMovedObjects(row, object);
+                        if (sceneView != null) sceneView.reload();
+                    });
+        else sceneView.reload();
+    }
+
+    private void updateMovedObjects(ArenaItem arena, GameObject object) {
+        var item = findObjectRow(arena, object.id());
+        if (item != null) {
+            item.object = object;
+            if (selected() == item) inspector.updateObjectPosition(object);
+        }
+        for (var child : object.children()) updateMovedObjects(arena, child);
     }
 
     ArenaHierarchy(
@@ -376,7 +405,14 @@ final class ArenaHierarchy extends TreeView<String> {
                     sceneLocked.set(
                             selectedOwner != null
                                     && sceneView != null
-                                    && sceneView.isLocked(selectedOwner.file.name()));
+                                    && (sceneView.isLocked(selectedOwner.file.name())
+                                            || selected instanceof TilemapItem
+                                                    && (!sceneView.isActive(
+                                                                    selectedOwner.file.name())
+                                                            || !sceneView.isVisible(
+                                                                    selectedOwner.file.name()))));
+                    if (sceneView != null && !(selected instanceof TilemapItem))
+                        sceneView.selectTilemap(null, null, false, null);
                     if (selected instanceof ObjectItem item) {
                         var parent =
                                 item.getParent() instanceof ObjectItem object
@@ -395,6 +431,65 @@ final class ArenaHierarchy extends TreeView<String> {
                                 operation ->
                                         recordedChange(
                                                 arena, item.object.id(), List.of(), operation));
+                    } else if (selected instanceof TilemapItem item) {
+                        var arena = owner(item);
+                        if (sceneView != null)
+                            sceneView.selectTilemap(
+                                    arena.file.name(),
+                                    item.map,
+                                    sceneView.isActive(arena.file.name())
+                                            && sceneView.isVisible(arena.file.name())
+                                            && sceneView.isTilemapsVisible(arena.file.name())
+                                            && sceneView.isTilemapVisible(
+                                                    arena.file.name(), item.map.id().toString())
+                                            && !sceneView.isLocked(arena.file.name()),
+                                    changed -> {
+                                        if (!arena.maps.contains(item.map)) {
+                                            report.accept(
+                                                    new IllegalStateException(
+                                                            "Tilemap changed since the edit"));
+                                            sceneView.reload();
+                                            return;
+                                        }
+                                        var expected = List.copyOf(arena.maps);
+                                        var next =
+                                                expected.stream()
+                                                        .map(map ->
+                                                                map.id().equals(changed.id())
+                                                                        ? changed
+                                                                        : map)
+                                                        .toList();
+                                        recordTilePainting(arena, item, expected, next);
+                                    });
+                        var usedLayers = new HashSet<>(arena.reservedLayers);
+                        arena.maps.stream()
+                                .filter(map -> !map.id().equals(item.map.id()))
+                                .forEach(map -> usedLayers.add(map.layer()));
+                        inspector.showTilemap(
+                                item.map,
+                                usedLayers,
+                                changed -> {
+                                    if (!arena.maps.contains(item.map)) {
+                                        report.accept(
+                                                new IllegalStateException(
+                                                        "Tilemap changed since the edit"));
+                                        if (sceneView != null) sceneView.reload();
+                                        return;
+                                    }
+                                    var expected = List.copyOf(arena.maps);
+                                    var next =
+                                            expected.stream()
+                                                    .map(map ->
+                                                            map.id().equals(changed.id())
+                                                                    ? changed
+                                                                    : map)
+                                                    .toList();
+                                    recordedChange(
+                                            arena,
+                                            item.map.id().toString(),
+                                            List.of(),
+                                            () -> arena.file.replaceTilemaps(expected, next));
+                                });
                     } else if (selected instanceof UIItem item) {
                         var arena = owner(item);
                         inspector.showUI(
@@ -507,6 +602,18 @@ final class ArenaHierarchy extends TreeView<String> {
                 });
         add.setDisable(add.getItems().isEmpty());
         actions.add(add);
+        if (arena != null
+                && arena.loaded
+                && (selected == arena.tileBranch || selected instanceof TilemapItem)) {
+            var createMap =
+                    action(
+                            "newTilemap",
+                            arena.maps.size() < 8
+                                    && (sceneView == null || sceneView.isActive(arena.file.name())),
+                            () -> createTilemap(arena));
+            createMap.setGraphic(ArenaIcon.of("newObject", context));
+            actions.add(createMap);
+        }
         var parentId = selected instanceof ObjectItem object ? object.object.id() : null;
         if (arena != null
                 && arena.loaded
@@ -681,7 +788,9 @@ final class ArenaHierarchy extends TreeView<String> {
                             item.getParent() instanceof ObjectItem,
                             () -> move(item, item.getParent(), Placement.AFTER)));
         }
-        if (selected instanceof ObjectItem || selected instanceof ArenaItem) {
+        if (selected instanceof ObjectItem
+                || selected instanceof ArenaItem
+                || selected instanceof TilemapItem) {
             actions.add(new SeparatorMenuItem());
             var delete =
                     action(
@@ -739,6 +848,80 @@ final class ArenaHierarchy extends TreeView<String> {
         dialog.show();
     }
 
+    private void createTilemap(ArenaItem arena) {
+        var selected = selected();
+        var service = project.glyphBanks().orElse(null);
+        if (service == null) return;
+        read(
+                () ->
+                        service.list().stream()
+                                .filter(bank ->
+                                        bank.included()
+                                                && bank.registered()
+                                                && bank.reference().isAssetUuidReference()
+                                                && bank.specialization()
+                                                        == p.studio.api.assets.metadata
+                                                                .AssetStudioGlyphSpecialization
+                                                                .TILESET)
+                                .toList(),
+                banks -> {
+                    if (selected() != selected) return;
+                    var dialog =
+                            new ChoiceDialog<p.studio.api.assets.GlyphBanks.Bank>(
+                                    banks.isEmpty() ? null : banks.getFirst(), banks);
+                    var child = prepare(dialog, "newTilemap", "create");
+                    dialog.setContentText(
+                            child.text(banks.isEmpty() ? "tilemap.noBanks" : "tilemap.chooseBank"));
+                    dialog.getDialogPane().lookupButton(ButtonType.OK).setDisable(banks.isEmpty());
+                    dialog.setOnHidden(event -> {
+                        child.close();
+                        var bank = dialog.getResult();
+                        if (bank == null || context.isClosed() || selected() != selected) return;
+                        prompt(
+                                "newTilemap",
+                                bank.name(),
+                                name -> {
+                                    var expected = List.copyOf(arena.maps);
+                                    var used = new HashSet<Integer>();
+                                    expected.forEach(map -> used.add(map.layer()));
+                                    arena.reservedLayers.forEach(used::add);
+                                    int layer =
+                                            java.util.stream.IntStream.range(0, 8)
+                                                    .filter(i -> !used.contains(i))
+                                                    .findFirst()
+                                                    .orElse(-1);
+                                    if (layer < 0) {
+                                        report.accept(
+                                                new IllegalStateException(
+                                                        context.text("tilemap.noLayers")));
+                                        return;
+                                    }
+                                    var map =
+                                            new p.studio.api.project.SceneTilemap(
+                                                    UUID.randomUUID(),
+                                                    name,
+                                                    UUID.fromString(bank.reference().rawValue()),
+                                                    bank.tileSize(),
+                                                    layer,
+                                                    0,
+                                                    0,
+                                                    1,
+                                                    1,
+                                                    List.of());
+                                    var next = new ArrayList<>(expected);
+                                    next.add(map);
+                                    recordedChange(
+                                            arena,
+                                            map.id().toString(),
+                                            List.of(),
+                                            () -> arena.file.replaceTilemaps(expected, next));
+                                });
+                    });
+                    dialog.show();
+                },
+                report);
+    }
+
     private void confirmDelete(TreeItem<String> row) {
         var rowOwner = owner(row);
         if (rowOwner != null && sceneView != null && sceneView.isLocked(rowOwner.file.name()))
@@ -746,10 +929,15 @@ final class ArenaHierarchy extends TreeView<String> {
         if (row instanceof ArenaItem scene
                 && sceneView != null
                 && sceneView.isActive(scene.file.name())) return;
+        if (row instanceof TilemapItem
+                && rowOwner != null
+                && sceneView != null
+                && !sceneView.isActive(rowOwner.file.name())) return;
         if (row instanceof ObjectItem item && !item.movable()) return;
         if (writing.get() || listing.get()) return;
-        if (!(row instanceof ObjectItem || row instanceof ArenaItem arena && arena.empty.get()))
-            return;
+        if (!(row instanceof ObjectItem
+                || row instanceof TilemapItem
+                || row instanceof ArenaItem arena && arena.empty.get())) return;
         if (row instanceof ArenaItem selectedArena
                 && selectedArena.loaded
                 && composition.scenes().stream().filter(ScenePlayComposition.Row::loaded).count()
@@ -774,6 +962,13 @@ final class ArenaHierarchy extends TreeView<String> {
                 var parentId =
                         item.getParent() instanceof ObjectItem parent ? parent.object.id() : null;
                 change(arena, parentId, () -> arena.file.remove(item.object.id()));
+            } else if (row instanceof TilemapItem item) {
+                var arena = owner(item);
+                var expected = List.copyOf(arena.maps);
+                var next =
+                        expected.stream().filter(map -> !map.id().equals(item.map.id())).toList();
+                recordedChange(
+                        arena, null, List.of(), () -> arena.file.replaceTilemaps(expected, next));
             } else {
                 var arena = (ArenaItem) row;
                 write(
@@ -899,13 +1094,44 @@ final class ArenaHierarchy extends TreeView<String> {
         write(
                 () -> {
                     arena.history.execute(operation);
-                    return arena.file.composition();
+                    return readTree(arena.file);
                 },
-                saved -> {
+                tree -> {
+                    var saved = tree.composition();
+                    arena.maps = tree.maps();
                     arena.behaviours = saved.catalog();
                     arena.ui = saved.ui();
                     rebuild(arena, saved.arena().gameObjects(), focusId, true);
                     if (!selection.isEmpty()) selectFromSceneView(selection);
+                    if (sceneView != null) sceneView.reload();
+                });
+    }
+
+    private void recordTilePainting(
+            ArenaItem arena,
+            TilemapItem item,
+            List<p.studio.api.project.SceneTilemap> expected,
+            List<p.studio.api.project.SceneTilemap> next) {
+        if (sceneView != null && sceneView.isLocked(arena.file.name())) return;
+        write(
+                () -> {
+                    arena.history.execute(() -> arena.file.replaceTilemaps(expected, next));
+                    return arena.file.authoredTilemaps();
+                },
+                saved -> {
+                    arena.maps = saved;
+                    var updated =
+                            saved.stream()
+                                    .filter(map -> map.id().equals(item.map.id()))
+                                    .findFirst()
+                                    .orElse(null);
+                    if (updated != null) {
+                        item.map = updated;
+                        if (selected() == item) {
+                            inspector.updateTilemapContents(updated);
+                            if (sceneView != null) sceneView.updateTilemapContents(updated);
+                        }
+                    }
                     if (sceneView != null) sceneView.reload();
                 });
     }
@@ -927,14 +1153,18 @@ final class ArenaHierarchy extends TreeView<String> {
         var focus =
                 selected() instanceof ObjectItem item && owner(item) == target
                         ? item.object.id()
-                        : null;
+                        : selected() instanceof TilemapItem item && owner(item) == target
+                                ? item.map.id().toString()
+                                : null;
         write(
                 () -> {
                     if (redo) target.history.redo();
                     else target.history.undo();
-                    return target.file.composition();
+                    return readTree(target.file);
                 },
-                saved -> {
+                tree -> {
+                    var saved = tree.composition();
+                    target.maps = tree.maps();
                     target.behaviours = saved.catalog();
                     target.ui = saved.ui();
                     rebuild(target, saved.arena().gameObjects(), focus, true);
@@ -950,7 +1180,16 @@ final class ArenaHierarchy extends TreeView<String> {
         arena.walkVisible(arena, expanded);
         var index = new HashMap<String, ObjectItem>();
         arena.populate(objects, expanded, index);
-        if (focus) select(index.containsKey(focusId) ? index.get(focusId) : arena);
+        if (focus) {
+            var tile =
+                    arena.tileBranch.getChildren().stream()
+                            .filter(item ->
+                                    item instanceof TilemapItem map
+                                            && map.map.id().toString().equals(focusId))
+                            .findFirst()
+                            .orElse(null);
+            select(index.containsKey(focusId) ? index.get(focusId) : tile != null ? tile : arena);
+        }
     }
 
     void refreshInstances() {
@@ -959,9 +1198,10 @@ final class ArenaHierarchy extends TreeView<String> {
             if (!(entry instanceof ArenaItem arena) || !arena.loaded || !arena.requested) continue;
             int revision = ++arena.revision;
             read(
-                    arena.file::composition,
-                    saved -> {
+                    () -> readTree(arena.file),
+                    tree -> {
                         if (revision != arena.revision) return;
+                        var saved = tree.composition();
                         var row = selected();
                         if (owner(row) == arena && inspector.hasPendingEdits()) {
                             arena.sourceRefreshPending = true;
@@ -969,12 +1209,21 @@ final class ArenaHierarchy extends TreeView<String> {
                         }
                         arena.behaviours = saved.catalog();
                         arena.ui = saved.ui();
+                        arena.maps = tree.maps();
+                        arena.reservedLayers =
+                                saved.tilemaps().stream()
+                                        .map(EditorScene.TilemapBinding::layer)
+                                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
                         boolean focused = owner(row) == arena;
                         String uiId = row instanceof UIItem item ? item.component.id() : null;
                         rebuild(
                                 arena,
                                 saved.arena().gameObjects(),
-                                row instanceof ObjectItem item ? item.object.id() : null,
+                                row instanceof ObjectItem item
+                                        ? item.object.id()
+                                        : row instanceof TilemapItem tile
+                                                ? tile.map.id().toString()
+                                                : null,
                                 focused && uiId == null);
                         if (focused && uiId != null) {
                             var restored = findUIRow(arena.uiBranch, uiId);
@@ -991,7 +1240,10 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private <T> void write(Supplier<T> work, Consumer<T> success) {
-        if (writing.get()) return;
+        if (writing.get()) {
+            if (sceneView != null) sceneView.reload();
+            return;
+        }
         writing.set(true);
         read(
                 work,
@@ -1006,11 +1258,21 @@ final class ArenaHierarchy extends TreeView<String> {
                 });
     }
 
+    private record SceneTree(
+            EditorScene.Composition composition, List<p.studio.api.project.SceneTilemap> maps) {}
+
+    private static SceneTree readTree(EditorScene scene) {
+        return new SceneTree(scene.composition(), scene.authoredTilemaps());
+    }
+
     private final class ArenaItem extends TreeItem<String> {
         final EditorScene file;
         final p.studio.api.project.DocumentHistory history;
         final GameplayItem branch = new GameplayItem();
+        final TreeItem<String> tileBranch = new TilemapBranchItem();
         final TreeItem<String> uiBranch = new UIBranchItem();
+        List<p.studio.api.project.SceneTilemap> maps = List.of();
+        Set<Integer> reservedLayers = Set.of();
         List<EditorScene.GameObjectUI> ui = List.of();
         Map<String, p.studio.api.project.ArenaBehaviourProvider.Schema> behaviours = Map.of();
         final SimpleBooleanProperty empty = new SimpleBooleanProperty();
@@ -1038,9 +1300,17 @@ final class ArenaHierarchy extends TreeView<String> {
             int version = ++revision;
             getChildren().setAll(List.of(message("arenas.loading")));
             read(
-                    file::composition,
-                    composition -> {
+                    () -> readTree(file),
+                    tree -> {
                         if (revision == version) {
+                            var composition = tree.composition();
+                            maps = tree.maps();
+                            reservedLayers =
+                                    composition.tilemaps().stream()
+                                            .map(EditorScene.TilemapBinding::layer)
+                                            .collect(
+                                                    java.util.stream.Collectors
+                                                            .toUnmodifiableSet());
                             boolean inspecting = selected() == this;
                             ui = composition.ui();
                             behaviours = composition.catalog();
@@ -1061,11 +1331,12 @@ final class ArenaHierarchy extends TreeView<String> {
 
         void populate(
                 List<GameObject> objects, Set<String> expanded, Map<String, ObjectItem> index) {
-            empty.set(objects.isEmpty() && ui.isEmpty());
+            empty.set(objects.isEmpty() && ui.isEmpty() && maps.isEmpty());
             branch.getChildren()
                     .setAll(objects.stream().map(o -> new ObjectItem(o, expanded, index)).toList());
             uiBranch.getChildren().setAll(ui.stream().map(ArenaHierarchy::uiItem).toList());
-            getChildren().setAll(List.of(branch, uiBranch));
+            tileBranch.getChildren().setAll(maps.stream().map(TilemapItem::new).toList());
+            getChildren().setAll(List.of(tileBranch, branch, uiBranch));
             branch.setExpanded(true);
             if (!pendingViewSelection.isEmpty()
                     && pendingViewSelection.getFirst().scene().equals(file.name()))
@@ -1528,6 +1799,21 @@ final class ArenaHierarchy extends TreeView<String> {
         dialog.show();
     }
 
+    private static final class TilemapBranchItem extends TreeItem<String> {
+        TilemapBranchItem() {
+            super("Tilemaps");
+        }
+    }
+
+    private static final class TilemapItem extends TreeItem<String> {
+        p.studio.api.project.SceneTilemap map;
+
+        TilemapItem(p.studio.api.project.SceneTilemap map) {
+            super(map.name());
+            this.map = map;
+        }
+    }
+
     private static final class GameplayItem extends TreeItem<String> {
         GameplayItem() {
             super("Arena");
@@ -1535,7 +1821,7 @@ final class ArenaHierarchy extends TreeView<String> {
     }
 
     private static final class ObjectItem extends TreeItem<String> {
-        final GameObject object;
+        GameObject object;
 
         boolean movable() {
             return object.prefab() == null || object.prefab().root();
@@ -1789,8 +2075,34 @@ final class ArenaHierarchy extends TreeView<String> {
                 }
                 setGraphic(icons);
                 description = text + " · " + context.text("arenas." + state);
+            } else if (row instanceof TilemapBranchItem) {
+                var arena = owner(row);
+                if (sceneView != null && arena != null && arena.loaded) {
+                    var name = arena.file.name();
+                    configureVisibility(
+                            "tilemaps-visible-" + name,
+                            sceneView.isTilemapsVisible(name),
+                            false,
+                            () -> sceneView.toggleTilemapsVisible(name));
+                }
+                setGraphic(ArenaIcon.of("arena", context));
+                description = text;
             } else if (row instanceof GameplayItem || row instanceof UIBranchItem) {
                 setGraphic(ArenaIcon.of("arena", context));
+                description = text;
+            } else if (row instanceof TilemapItem item) {
+                var arena = owner(row);
+                if (sceneView != null && arena != null && arena.loaded) {
+                    var name = arena.file.name();
+                    var id = item.map.id().toString();
+                    boolean local = sceneView.isTilemapVisible(name, id);
+                    configureVisibility(
+                            "tilemap-visible-" + name + "-" + id,
+                            local,
+                            local && !sceneView.isTilemapsVisible(name),
+                            () -> sceneView.toggleTilemapVisible(name, id));
+                }
+                setGraphic(ArenaIcon.of("object", context));
                 description = text;
             } else if (row instanceof UIItem) {
                 setGraphic(ArenaIcon.of("object", context));

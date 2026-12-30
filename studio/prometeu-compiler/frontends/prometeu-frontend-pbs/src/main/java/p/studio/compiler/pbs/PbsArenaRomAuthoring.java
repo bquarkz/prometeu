@@ -11,10 +11,12 @@ import java.util.Map;
 import java.util.Set;
 import p.studio.api.project.ArenaBehaviourProvider;
 import p.studio.api.project.EditorScene;
+import p.studio.api.project.SceneTilemap;
 import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.ArenaBankPlan;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.core.project.ProjectSceneFiles;
+import p.studio.core.project.SceneTilemapPacking;
 import p.studio.utilities.structures.ReadOnlyList;
 
 /** Projects editor data into nominal PBS records. PbsRomWriter owns their binary representation. */
@@ -39,12 +41,16 @@ public final class PbsArenaRomAuthoring {
     private record ResolvedUI(
             EditorScene.GameObjectUI source, int parent, List<ResolvedBehaviourUI> behaviours) {}
 
+    private record GeneratedTilemap(
+            SceneTilemap map, FESurfaceContext.AssetTarget asset, int x, int y) {}
+
     private record ArenaContent(
             EditorScene.Composition composition,
             Map<String, EditorScene.GameObject> objects,
             Map<String, Integer> slots,
             Map<EditorScene.BehaviourReferenceProperty, ResolvedMember> members,
             List<ResolvedUI> ui,
+            List<GeneratedTilemap> generatedTilemaps,
             ArenaBankPlan.Requirements requirements) {}
 
     private int nextId = 1;
@@ -271,6 +277,52 @@ public final class PbsArenaRomAuthoring {
                                                         property.value()));
                         needs.put(member.bank().assetId(), member.bank());
                     });
+        var generated = new ArrayList<GeneratedTilemap>();
+        var usedLayers = new HashSet<Integer>();
+        composition.tilemaps().forEach(binding -> usedLayers.add(binding.layer()));
+        for (var map : arena.authoredTilemaps()) {
+            if (!usedLayers.add(map.layer()))
+                throw new IllegalArgumentException(
+                        arenaName
+                                + " → "
+                                + map.name()
+                                + ": duplicate tilemap layer "
+                                + map.layer());
+            if (map.cells().isEmpty()) continue;
+            var asset = surface.resolveTilemap(map.id());
+            var glyphTargets =
+                    surface.targetsByUuid().getOrDefault(map.glyphBank().toString(), List.of());
+            if (glyphTargets.size() != 1
+                    || !glyphTargets.getFirst().included()
+                    || !"glyph_bank".equals(glyphTargets.getFirst().bankFamily()))
+                throw new IllegalArgumentException(
+                        arenaName + " → " + map.name() + ": glyph bank unavailable");
+            var glyph = glyphTargets.getFirst();
+            var size = tileSizes.get(glyph.assetId());
+            if (!((map.tileSize() + "x" + map.tileSize()).equals(size)))
+                throw new IllegalArgumentException(
+                        arenaName + " → " + map.name() + ": glyph bank tile size changed");
+            for (var cell : map.cells()) {
+                var location =
+                        arenaName + " → " + map.name() + " (" + cell.x() + ", " + cell.y() + ")";
+                resolveMember(
+                        location,
+                        EditorScene.BankRoute.TILE,
+                        EditorScene.BehaviourReferenceTarget.member(map.glyphBank(), cell.tile()));
+                resolveMember(
+                        location,
+                        EditorScene.BankRoute.PALETTE,
+                        EditorScene.BehaviourReferenceTarget.member(
+                                map.glyphBank(), cell.palette()));
+            }
+            var packed =
+                    SceneTilemapPacking.layout(
+                                    map, Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L))
+                            .orElseThrow();
+            needs.put(asset.assetId(), asset);
+            needs.put(glyph.assetId(), glyph);
+            generated.add(new GeneratedTilemap(map, asset, packed.x(), packed.y()));
+        }
         var ui = new ArrayList<ResolvedUI>();
         var uiCatalog = arena.uiBehaviourCatalog();
         for (var component : composition.ui())
@@ -281,6 +333,7 @@ public final class PbsArenaRomAuthoring {
                 slots,
                 members,
                 ui,
+                generated,
                 new ArenaBankPlan.Requirements(authored, needs.values()));
     }
 
@@ -372,20 +425,35 @@ public final class PbsArenaRomAuthoring {
                         .map(bank -> bankRecord(bank.assetId(), bank.slot(), bank.family()))
                         .toList();
         var tilemaps =
-                composition.tilemaps().stream()
-                        .map(binding ->
-                                record(
-                                        "SceneTilemapDef",
-                                        Map.of(
-                                                "slot",
-                                                binding.slot(),
-                                                "layer",
-                                                binding.layer(),
-                                                "x",
-                                                binding.x(),
-                                                "y",
-                                                binding.y())))
-                        .toList();
+                new ArrayList<FESurfaceContext.AssetTarget>(
+                        composition.tilemaps().stream()
+                                .map(binding ->
+                                        record(
+                                                "SceneTilemapDef",
+                                                Map.of(
+                                                        "slot",
+                                                        binding.slot(),
+                                                        "layer",
+                                                        binding.layer(),
+                                                        "x",
+                                                        binding.x(),
+                                                        "y",
+                                                        binding.y())))
+                                .toList());
+        for (var generated : content.generatedTilemaps()) {
+            tilemaps.add(
+                    record(
+                            "SceneTilemapDef",
+                            Map.of(
+                                    "slot",
+                                    plan.slots().get(generated.asset().assetId()),
+                                    "layer",
+                                    generated.map().layer(),
+                                    "x",
+                                    generated.x(),
+                                    "y",
+                                    generated.y())));
+        }
         var ui = new ArrayList<FESurfaceContext.AssetTarget>();
         for (var component : content.ui()) {
             var attachments =

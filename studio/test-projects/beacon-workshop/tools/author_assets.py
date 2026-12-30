@@ -11,7 +11,6 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 BANK_UUID = "baec0001-2026-4000-8000-000000000001"
 TILESET_UUID = "baec0001-2026-4000-8000-000000000004"
-SCENE_UUID = "baec0001-2026-4000-8000-000000000002"
 PALETTE = [
     0x00000000,
     0x101C2AFF,
@@ -355,57 +354,6 @@ def generated():
     files["assets/workshop/animations.studio.json"] = json_bytes(
         dict(schema_version=1, bank_asset_uuid=BANK_UUID, bindings=binding, animators=animators)
     )
-    tiles = []
-    for y in range(24):
-        for x in range(40):
-            solid = x in (0, 39) or y in (0, 23) or (19 <= x <= 20 and 10 <= y <= 11)
-            tiles.append(
-                dict(
-                    active=True,
-                    glyph_id=1 if solid else 0,
-                    palette_id=0,
-                    flip_x=False,
-                    flip_y=False,
-                )
-            )
-    layer = dict(
-        active=True,
-        glyph_asset_id=4,
-        tile_size=32,
-        parallax_factor_x=1.0,
-        parallax_factor_y=1.0,
-        width=40,
-        height=24,
-        tiles=tiles,
-    )
-    files["assets/room/asset.json"] = json_bytes(
-        dict(
-            schema_version=1,
-            asset_uuid=SCENE_UUID,
-            name="Workshop room",
-            type="scene_bank",
-            preload=dict(enabled=False),
-            output=dict(format="SCENE/tilemap_v1", codec="NONE"),
-        )
-    )
-    inactive = dict(
-        active=False,
-        glyph_asset_id=4,
-        tile_size=32,
-        parallax_factor_x=1.0,
-        parallax_factor_y=1.0,
-        width=1,
-        height=1,
-        tiles=[dict(active=False, glyph_id=0, palette_id=0, flip_x=False, flip_y=False)],
-    )
-    files["assets/room/scene-bank.pack-request.json"] = json_bytes(
-        dict(
-            schema_version=1,
-            format="SCENE/tilemap_v1",
-            version=1,
-            layers=[layer],
-        )
-    )
     files["assets/arenas/workshop/asset.json"] = json_bytes(
         dict(
             schema_version=1,
@@ -422,7 +370,6 @@ def generated():
             next_asset_id=5,
             assets=[
                 dict(asset_id=1, asset_uuid=BANK_UUID, root="workshop", included_in_build=True),
-                dict(asset_id=2, asset_uuid=SCENE_UUID, root="room", included_in_build=True),
                 dict(
                     asset_id=3,
                     asset_uuid="baec0001-2026-4000-8000-000000000003",

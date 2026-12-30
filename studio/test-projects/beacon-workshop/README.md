@@ -19,16 +19,14 @@ animations, glyph bank and tilemap; it does not require an external ROM.
 ## Scene composition
 
 `scenes/Beacon Workshop.json` authors the robot, two drones, three beacons,
-exit, equipment rack, map, camera and director as GameObjects. The Scene loads the sprite glyph bank in graphics slot 0, the terrain glyph bank
-in graphics slot 1, and the scene tilemap in tilemap slot 0 and enters automatically. The Studio Play bootstrap
+exit, equipment rack, camera and director as GameObjects. The Scene owns the workshop tilemap and declares its glyph banks and generated tilemap as dependencies. The Studio Play bootstrap
 constructs, links, prepares, updates, draws and cleans up the behaviours through
 the Scene lifecycle. The director holds typed references to the actors in its
 own Scene instance; it does not use a global room singleton.
 
 `RobotActor` and each `DroneActor` own independent live movement and controller
 state. The robot's input buffer is configured on its `RobotActor` component.
-The beacon components retain separate activation state. `MapActor` binds the
-room tilemap. `CameraActor` follows the robot by moving its GameObject, while
+The beacon components retain separate activation state. `CameraActor` follows the robot by moving its GameObject, while
 the core `Camera2D` behaviour supplies the compositor camera; their GameObjects are
 visible in the Scene hierarchy. The director coordinates contacts, pulses, victory and restart after actor movement.
 A presentation behaviour asks the actors to update their renderers after those interactions,

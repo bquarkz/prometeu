@@ -73,6 +73,9 @@ final class GameObjectInspector extends ScrollPane {
     private BehaviourPicker picker;
     private boolean filling;
     private boolean draftChanged;
+    private boolean tileDraftChanged;
+    private p.studio.api.project.SceneTilemap inspectedTilemap;
+    private TextField inspectedTilemapX, inspectedTilemapY;
     private BiConsumer<String, String> openBehaviourSource = (module, type) -> {};
 
     private record ExpansionKey(
@@ -390,7 +393,124 @@ final class GameObjectInspector extends ScrollPane {
     }
 
     void clear() {
+        tileDraftChanged = false;
+        inspectedTilemap = null;
         show(null, null, null, null, List.of(), Map.of(), null);
+    }
+
+    void showTilemap(
+            p.studio.api.project.SceneTilemap map,
+            Set<Integer> unavailableLayers,
+            Consumer<p.studio.api.project.SceneTilemap> change) {
+        clear();
+        inspectedTilemap = map;
+        var name = input("tilemap-name");
+        name.setText(map.name());
+        var x = input("tilemap-x");
+        x.setText(Integer.toString(map.x()));
+        var y = input("tilemap-y");
+        y.setText(Integer.toString(map.y()));
+        inspectedTilemapX = x;
+        inspectedTilemapY = y;
+        var px = input("tilemap-parallax-x");
+        px.setText(Float.toString(map.parallaxX()));
+        var py = input("tilemap-parallax-y");
+        py.setText(Float.toString(map.parallaxY()));
+        var layer = new ComboBox<Integer>();
+        layer.setId("tilemap-layer");
+        for (int i = 0; i < 8; i++) if (!unavailableLayers.contains(i)) layer.getItems().add(i);
+        layer.getSelectionModel().select(Integer.valueOf(map.layer()));
+        var message = new StudioText(context, "tilemap.invalidValues");
+        message.getStyleClass().add("arena-invalid");
+        message.managedProperty().bind(message.visibleProperty());
+        var submit = new Button();
+        context.bindText(submit, "arenas.apply");
+        submit.setId("tilemap-apply");
+        submit.getStyleClass().add("arena-apply");
+        submit.setMaxWidth(Double.MAX_VALUE);
+        submit.managedProperty().bind(submit.visibleProperty());
+        Supplier<p.studio.api.project.SceneTilemap> draft =
+                () ->
+                        new p.studio.api.project.SceneTilemap(
+                                map.id(),
+                                name.getText().strip(),
+                                map.glyphBank(),
+                                map.tileSize(),
+                                java.util.Objects.requireNonNull(layer.getValue()),
+                                Integer.parseInt(x.getText().strip()),
+                                Integer.parseInt(y.getText().strip()),
+                                Float.parseFloat(px.getText().strip()),
+                                Float.parseFloat(py.getText().strip()),
+                                inspectedTilemap.cells());
+        Runnable changed =
+                () -> {
+                    boolean valid = true;
+                    try {
+                        tileDraftChanged = !draft.get().equals(inspectedTilemap);
+                    } catch (IllegalArgumentException | NullPointerException invalid) {
+                        valid = false;
+                        tileDraftChanged = true;
+                    }
+                    message.setVisible(!valid);
+                    submit.setVisible(tileDraftChanged || !valid);
+                    submit.setDisable(!valid || !tileDraftChanged);
+                };
+        for (var field : List.of(name, x, y, px, py)) {
+            ArenaMenus.installTextMenu(field, context);
+            field.textProperty().addListener((o, a, b) -> changed.run());
+            field.setOnAction(event -> {
+                if (submit.isVisible() && !submit.isDisabled()) submit.fire();
+            });
+        }
+        layer.valueProperty().addListener((o, a, b) -> changed.run());
+        submit.setOnAction(event -> {
+            try {
+                var value = draft.get();
+                tileDraftChanged = false;
+                change.accept(value);
+            } catch (IllegalArgumentException invalid) {
+                changed.run();
+            }
+        });
+        var details =
+                new VBox(
+                        8,
+                        property("tilemap.layer", layer),
+                        property("tilemap.parallax", pair(px, py)));
+        var identity =
+                new VBox(6, identityRow(name, valueForId(map.id().toString()), "tilemap-copy-id"));
+        identity.getStyleClass().add("arena-identity");
+        var position =
+                new VBox(
+                        property(
+                                "tilemap.position",
+                                vectorPair(x, y, Integer.MIN_VALUE, Integer.MAX_VALUE)));
+        position.getStyleClass().add("arena-property-group");
+        var tileFields =
+                new VBox(
+                        identity,
+                        section("arenas.transform", "transform", position),
+                        section("tilemap.title", "arena", details),
+                        message,
+                        submit);
+        tileFields.getStyleClass().add("studio-inspector-fields");
+        changed.run();
+        setContent(tileFields);
+    }
+
+    void updateTilemapContents(p.studio.api.project.SceneTilemap map) {
+        if (inspectedTilemap == null || !inspectedTilemap.id().equals(map.id())) return;
+        var old = inspectedTilemap;
+        boolean updateX = inspectedTilemapX.getText().equals(Integer.toString(old.x()));
+        boolean updateY = inspectedTilemapY.getText().equals(Integer.toString(old.y()));
+        inspectedTilemap = map;
+        if (updateX) inspectedTilemapX.setText(Integer.toString(map.x()));
+        if (updateY) inspectedTilemapY.setText(Integer.toString(map.y()));
+    }
+
+    private static Label valueForId(String id) {
+        var label = new Label(id);
+        return label;
     }
 
     void showUI(
@@ -1436,6 +1556,29 @@ final class GameObjectInspector extends ScrollPane {
         filling = false;
         validate();
         setContent(fields);
+    }
+
+    void updateObjectPosition(GameObject object) {
+        if (current == null || !current.id().equals(object.id())) return;
+        var previous = current;
+        boolean updateX = x.getText().equals(Integer.toString(previous.transform().x()));
+        boolean updateY = y.getText().equals(Integer.toString(previous.transform().y()));
+        current = object;
+        filling = true;
+        if (updateX) x.setText(Integer.toString(object.transform().x()));
+        if (updateY) y.setText(Integer.toString(object.transform().y()));
+        var inheritance = object.positionInheritance();
+        resetPosition.setVisible(inheritance != null && inheritance.overridden());
+        if (inheritance != null && object.prefab() != null) {
+            var source = inheritance.source();
+            resetPosition.setText(
+                    context.text(
+                            "arenas.resetField",
+                            object.prefab().asset().name(),
+                            source.x() + ", " + source.y()));
+        }
+        filling = false;
+        validate();
     }
 
     private BehaviourHeader behaviourRow(String type) {
@@ -2505,7 +2648,8 @@ final class GameObjectInspector extends ScrollPane {
     }
 
     boolean hasPendingEdits() {
-        return current != null ? draftChanged : uiCommit != null && uiCommit.isVisible();
+        return tileDraftChanged
+                || (current != null ? draftChanged : uiCommit != null && uiCommit.isVisible());
     }
 
     private void submit() {

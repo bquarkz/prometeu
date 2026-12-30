@@ -76,7 +76,10 @@ public final class ProjectLocalStudioStateStore {
                                         || entry.path("objectsVisible").booleanValue(),
                                 entry.path("locked").isBoolean()
                                         && entry.path("locked").booleanValue(),
-                                readBranchIds(entry.path("hiddenObjects"))));
+                                readBranchIds(entry.path("hiddenObjects")),
+                                !entry.path("tilemapsVisible").isBoolean()
+                                        || entry.path("tilemapsVisible").booleanValue(),
+                                readBranchIds(entry.path("hiddenTilemaps"))));
                 if (entries.size() == 4096) break;
             }
         }

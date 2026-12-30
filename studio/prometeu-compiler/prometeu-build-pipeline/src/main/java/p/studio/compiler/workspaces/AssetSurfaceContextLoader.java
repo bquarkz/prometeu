@@ -33,6 +33,7 @@ import p.studio.compiler.messages.Addressable;
 import p.studio.compiler.messages.FESurfaceContext;
 import p.studio.compiler.services.FrontendProvider;
 import p.studio.compiler.services.FrontendSourceDocument;
+import p.studio.core.project.SceneTilemapCatalog;
 import p.studio.utilities.structures.ReadOnlyList;
 
 public final class AssetSurfaceContextLoader {
@@ -309,6 +310,22 @@ public final class AssetSurfaceContextLoader {
                                         bank));
                     }
                 }
+            }
+            for (var generated : SceneTilemapCatalog.read(projectRoot)) {
+                var uuid = generated.map().id().toString();
+                var address = AssetNamespace.SCENE_BANK.address(generated.root());
+                indexTarget(targets, uuid, generated.assetId(), true, null, address, "scene_bank");
+                addressables.add(
+                        new Addressable(
+                                address,
+                                generated.assetId(),
+                                null,
+                                Map.of(),
+                                Map.of(),
+                                "scene_bank",
+                                true,
+                                Map.of(),
+                                Map.of()));
             }
             var surface =
                     new FESurfaceContext(

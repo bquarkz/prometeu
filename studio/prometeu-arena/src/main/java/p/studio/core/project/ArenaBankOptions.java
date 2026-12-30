@@ -3,6 +3,7 @@ package p.studio.core.project;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,13 @@ final class ArenaBankOptions {
                 String uuid = entry.path("asset_uuid").textValue();
                 if (!filter.isEmpty() && uuid != null && !filter.contains(UUID.fromString(uuid)))
                     continue;
-                var manifest = root.resolve(relative).resolve("asset.json").toRealPath();
+                Path manifest;
+                try {
+                    manifest = root.resolve(relative).resolve("asset.json").toRealPath();
+                } catch (NoSuchFileException missing) {
+                    // A removed bank remains a repairable authoring problem at its references.
+                    continue;
+                }
                 if (!manifest.startsWith(root))
                     throw new IOException("Asset manifest escapes project: " + relative);
                 var doc = json.readTree(manifest.toFile());

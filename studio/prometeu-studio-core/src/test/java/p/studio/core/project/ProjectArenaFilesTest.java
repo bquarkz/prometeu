@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,9 +35,318 @@ import p.studio.api.project.GameObjectDocument.InvalidDocument;
 import p.studio.api.project.GameObjectDocument.PositionAncestor;
 import p.studio.api.project.GameObjectDocument.PositionChange;
 import p.studio.api.project.ScenePlayComposition.Row;
+import p.studio.api.project.SceneTilemap;
+import p.studio.api.project.SceneTilemapEdits;
 
 class ProjectArenaFilesTest {
     @TempDir Path project;
+
+    @Test
+    void sceneTilemapsPersistAndShareDocumentHistory() throws Exception {
+        var scene = ProjectSceneFiles.create(project, "Maps");
+        var history = new DocumentHistory(scene);
+        var cell = new SceneTilemap.Cell(-2, 4, "wall", "original:workshop", true, false);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Terrain",
+                        UUID.randomUUID(),
+                        32,
+                        3,
+                        2,
+                        -1,
+                        1,
+                        0.5f,
+                        List.of(cell));
+        history.execute(() -> scene.replaceTilemaps(List.of(), List.of(map)));
+        assertEquals(List.of(map), scene.authoredTilemaps());
+        assertFalse(scene.deleteIfEmpty());
+        assertEquals(new SceneTilemap.Bounds(-2, 4, -2, 4), map.bounds().orElseThrow());
+        assertEquals(List.of(map), ProjectSceneFiles.list(project).getFirst().authoredTilemaps());
+        assertThrows(
+                IllegalStateException.class, () -> scene.replaceTilemaps(List.of(), List.of()));
+        history.undo();
+        assertEquals(List.of(), scene.authoredTilemaps());
+        history.redo();
+        assertEquals(List.of(map), scene.authoredTilemaps());
+        history.execute(() -> scene.replaceTilemaps(List.of(map), List.of()));
+        assertTrue(scene.authoredTilemaps().isEmpty());
+        history.undo();
+        assertEquals(List.of(map), scene.authoredTilemaps());
+    }
+
+    @Test
+    void tilemapsRejectDuplicateLayersAndPositions() {
+        var id = UUID.randomUUID();
+        var cell = new SceneTilemap.Cell(0, 0, "wall", "palette", false, false);
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new SceneTilemap(
+                                id,
+                                "Map",
+                                UUID.randomUUID(),
+                                16,
+                                0,
+                                0,
+                                0,
+                                1,
+                                1,
+                                List.of(cell, cell)));
+        var scene = ProjectSceneFiles.create(project, "Maps");
+        var first = new SceneTilemap(id, "First", UUID.randomUUID(), 16, 0, 0, 0, 1, 1, List.of());
+        var second =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Second",
+                        UUID.randomUUID(),
+                        16,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> scene.replaceTilemaps(List.of(), List.of(first, second)));
+        assertTrue(scene.authoredTilemaps().isEmpty());
+    }
+
+    @Test
+    void tilemapFillUsesFourNeighboursAndFullTileIdentity() {
+        var first = new SceneTilemap.Cell(0, 0, "wall", "p", false, false);
+        var same = new SceneTilemap.Cell(1, 0, "wall", "p", false, false);
+        var different = new SceneTilemap.Cell(2, 0, "wall", "p", true, false);
+        var diagonal = new SceneTilemap.Cell(2, 1, "wall", "p", false, false);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Map",
+                        UUID.randomUUID(),
+                        16,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(first, same, different, diagonal));
+        var region = SceneTilemapEdits.fillRegion(map, new SceneTilemapEdits.Position(0, 0), 10);
+        assertEquals(
+                Set.of(new SceneTilemapEdits.Position(0, 0), new SceneTilemapEdits.Position(1, 0)),
+                region);
+        assertTrue(
+                SceneTilemapEdits.fillRegion(map, new SceneTilemapEdits.Position(-1, 0), 10)
+                        .isEmpty());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> SceneTilemapEdits.fillRegion(map, new SceneTilemapEdits.Position(0, 0), 1));
+        assertEquals(
+                List.of(
+                        new SceneTilemapEdits.Position(-2, 0),
+                        new SceneTilemapEdits.Position(-1, 0),
+                        new SceneTilemapEdits.Position(0, 0)),
+                SceneTilemapEdits.line(
+                        new SceneTilemapEdits.Position(-2, 0),
+                        new SceneTilemapEdits.Position(0, 0),
+                        3));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        SceneTilemapEdits.line(
+                                new SceneTilemapEdits.Position(Integer.MIN_VALUE, 0),
+                                new SceneTilemapEdits.Position(Integer.MAX_VALUE, 0),
+                                1024));
+    }
+
+    @Test
+    void tilemapPackingNormalizesNegativeCellsAndChecksLimits() {
+        var first = new SceneTilemap.Cell(-2, -1, "wall", "p", true, false);
+        var last = new SceneTilemap.Cell(1, 0, "floor", "p", false, true);
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Map",
+                        UUID.randomUUID(),
+                        32,
+                        4,
+                        2,
+                        3,
+                        1,
+                        2.5f,
+                        List.of(first, last));
+        var result = SceneTilemapPacking.prepare(map, 8).orElseThrow();
+        assertEquals(4, result.layer());
+        assertEquals(0, result.x());
+        assertEquals(64, result.y());
+        var layer = result.request().layers().getFirst();
+        assertEquals(4, layer.width());
+        assertEquals(2, layer.height());
+        assertEquals(map.glyphBank().toString(), layer.glyphBankUuid());
+        assertEquals("wall", layer.tiles().getFirst().artifactId());
+        assertFalse(layer.tiles().get(1).active());
+        assertEquals("floor", layer.tiles().getLast().artifactId());
+        assertEquals(2.5f, layer.parallaxFactorY());
+        var edited =
+                SceneTilemapEdits.apply(
+                        map,
+                        Set.of(new SceneTilemapEdits.Position(-2, -1)),
+                        "floor",
+                        "new-palette",
+                        false,
+                        true);
+        assertEquals("wall", map.cells().getFirst().tile());
+        assertEquals("floor", edited.cells().getFirst().tile());
+        assertEquals("new-palette", edited.cells().getFirst().palette());
+        var erased =
+                SceneTilemapEdits.apply(
+                        edited,
+                        Set.of(new SceneTilemapEdits.Position(-2, -1)),
+                        null,
+                        null,
+                        false,
+                        false);
+        assertEquals(new SceneTilemap.Bounds(1, 0, 1, 0), erased.bounds().orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> SceneTilemapPacking.prepare(map, 7));
+        var empty =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Empty",
+                        UUID.randomUUID(),
+                        16,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of());
+        assertTrue(SceneTilemapPacking.prepare(empty, 0).isEmpty());
+        var far =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Far",
+                        UUID.randomUUID(),
+                        128,
+                        0,
+                        Integer.MAX_VALUE,
+                        0,
+                        1,
+                        1,
+                        List.of(first));
+        assertThrows(IllegalArgumentException.class, () -> SceneTilemapPacking.prepare(far, 1));
+    }
+
+    @Test
+    void largeSparseMapsAreStagedOneAtATimeWithoutSharingTheirBudget() throws Exception {
+        var registry = project.resolve("assets/.prometeu/index.json");
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, "{\"assets\":[]}");
+        var scene = ProjectSceneFiles.create(project, "Large maps");
+        var maps = new ArrayList<SceneTilemap>();
+        for (int layer = 0; layer < 4; layer++) {
+            maps.add(
+                    new SceneTilemap(
+                            UUID.randomUUID(),
+                            "Map " + layer,
+                            UUID.randomUUID(),
+                            16,
+                            layer,
+                            0,
+                            0,
+                            1,
+                            1,
+                            List.of(
+                                    new SceneTilemap.Cell(0, 0, "first", "p", false, false),
+                                    new SceneTilemap.Cell(511, 511, "last", "p", false, false))));
+        }
+        scene.replaceTilemaps(List.of(), maps);
+        var emitted = new AtomicInteger();
+        SceneTilemapCatalog.writeSnapshotFiles(
+                project,
+                512L * 512,
+                (path, content) -> {
+                    if (path.endsWith("scene-bank.pack-request.json")) {
+                        try {
+                            var root = new ObjectMapper().readTree(content);
+                            var layer = root.path("layers").get(0);
+                            assertEquals(512 * 512, layer.path("tiles").size());
+                            assertEquals(
+                                    "last",
+                                    layer.path("tiles")
+                                            .get(512 * 512 - 1)
+                                            .path("artifact_id")
+                                            .asText());
+                            emitted.incrementAndGet();
+                        } catch (IOException error) {
+                            throw new UncheckedIOException(error);
+                        }
+                    }
+                });
+        assertEquals(4, emitted.get());
+    }
+
+    @Test
+    void derivedTilemapCatalogIsDeterministicAndDoesNotMutateRegistry() throws Exception {
+        var registry = project.resolve("assets/.prometeu/index.json");
+        Files.createDirectories(registry.getParent());
+        var registryContent =
+                "{\"assets\":[{\"asset_id\":4,\"asset_uuid\":\"" + UUID.randomUUID() + "\"}]}";
+        Files.writeString(registry, registryContent);
+        var scene = ProjectSceneFiles.create(project, "Maps");
+        var bank = UUID.randomUUID();
+        var cell = new SceneTilemap.Cell(0, 0, "wall", "palette", false, false);
+        var one =
+                new SceneTilemap(
+                        UUID.fromString("00000000-0000-0000-0000-000000000001"),
+                        "One",
+                        bank,
+                        16,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(cell));
+        var two =
+                new SceneTilemap(
+                        UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                        "Two",
+                        bank,
+                        16,
+                        1,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(cell));
+        scene.replaceTilemaps(List.of(), List.of(two, one));
+        var catalog = SceneTilemapCatalog.read(project);
+        assertEquals(
+                List.of(one.id(), two.id()),
+                catalog.stream().map(asset -> asset.map().id()).toList());
+        assertEquals(
+                List.of(5, 6), catalog.stream().map(SceneTilemapCatalog.Asset::assetId).toList());
+        assertEquals(catalog, SceneTilemapCatalog.read(project));
+        assertEquals(registryContent, Files.readString(registry));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> SceneTilemapCatalog.snapshotFiles(project, 0));
+        var files = SceneTilemapCatalog.snapshotFiles(project, 1);
+        var mapper = new ObjectMapper();
+        var virtualIndex = mapper.readTree(files.get(Path.of("assets/.prometeu/index.json")));
+        assertEquals(3, virtualIndex.path("assets").size());
+        var requestPath =
+                Path.of("assets")
+                        .resolve(catalog.getFirst().root())
+                        .resolve("scene-bank.pack-request.json");
+        var request = mapper.readTree(files.get(requestPath));
+        assertEquals(
+                bank.toString(), request.path("layers").get(0).path("glyph_bank_uuid").asText());
+        assertEquals(
+                "wall",
+                request.path("layers").get(0).path("tiles").get(0).path("artifact_id").asText());
+        assertEquals(registryContent, Files.readString(registry));
+    }
 
     @Test
     void deletingPrefabSubtreeCleansInstanceMetadataAndUndoRestoresIt() throws Exception {

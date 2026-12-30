@@ -9,12 +9,6 @@
       "included_in_build": true
     },
     {
-      "asset_id": 2,
-      "asset_uuid": "baec0001-2026-4000-8000-000000000002",
-      "root": "room",
-      "included_in_build": true
-    },
-    {
       "asset_id": 3,
       "asset_uuid": "baec0001-2026-4000-8000-000000000003",
       "root": "arenas/workshop",

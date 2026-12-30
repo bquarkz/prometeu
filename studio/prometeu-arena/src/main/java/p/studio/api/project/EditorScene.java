@@ -12,6 +12,17 @@ import java.util.Set;
 public interface EditorScene extends GameObjectDocument {
     String name();
 
+    /** Tilemaps authored as part of this Scene, independent of runtime bank bindings. */
+    default List<SceneTilemap> authoredTilemaps() {
+        return List.of();
+    }
+
+    /** Replace one Scene's tilemaps, rejecting edits based on stale content. */
+    default List<GameObject> replaceTilemaps(
+            List<SceneTilemap> expected, List<SceneTilemap> replacement) {
+        throw new UnsupportedOperationException();
+    }
+
     default boolean autoEnter() {
         return true;
     }

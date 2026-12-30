@@ -456,10 +456,21 @@ public record ProjectLocalStudioState(
             boolean visible,
             boolean objectsVisible,
             boolean locked,
-            List<String> hiddenObjects) {
+            List<String> hiddenObjects,
+            boolean tilemapsVisible,
+            List<String> hiddenTilemaps) {
         public SceneViewEntry(
                 String name, boolean visible, boolean objectsVisible, boolean locked) {
-            this(name, visible, objectsVisible, locked, List.of());
+            this(name, visible, objectsVisible, locked, List.of(), true, List.of());
+        }
+
+        public SceneViewEntry(
+                String name,
+                boolean visible,
+                boolean objectsVisible,
+                boolean locked,
+                List<String> hiddenObjects) {
+            this(name, visible, objectsVisible, locked, hiddenObjects, true, List.of());
         }
 
         public SceneViewEntry {
@@ -469,6 +480,14 @@ public record ProjectLocalStudioState(
                     hiddenObjects == null
                             ? List.of()
                             : hiddenObjects.stream()
+                                    .filter(id -> id != null && !id.isBlank())
+                                    .distinct()
+                                    .limit(4096)
+                                    .toList();
+            hiddenTilemaps =
+                    hiddenTilemaps == null
+                            ? List.of()
+                            : hiddenTilemaps.stream()
                                     .filter(id -> id != null && !id.isBlank())
                                     .distinct()
                                     .limit(4096)

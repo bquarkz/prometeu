@@ -26,6 +26,7 @@ import p.studio.api.project.EditorScene.GameObject;
 import p.studio.api.project.EditorScene.PropertyKey;
 import p.studio.api.project.EditorScene.Transform;
 import p.studio.api.project.GameObjectDocument;
+import p.studio.api.project.SceneTilemap;
 
 public final class ProjectSceneFiles {
     static final ObjectMapper JSON = new ObjectMapper();
@@ -306,6 +307,58 @@ public final class ProjectSceneFiles {
                                 slot.intValue(), layer.intValue(), x.intValue(), y.intValue()));
             }
             return List.copyOf(result);
+        }
+
+        private static List<SceneTilemap> authoredTilemaps(ObjectNode document) {
+            var value = document.get("authoredTilemaps");
+            if (value == null) return List.of();
+            if (!value.isArray())
+                throw new IllegalArgumentException("Expected authoredTilemaps array");
+            var maps = new ArrayList<SceneTilemap>();
+            try {
+                for (var entry : value) maps.add(JSON.treeToValue(entry, SceneTilemap.class));
+            } catch (JsonProcessingException failure) {
+                throw new IllegalArgumentException("Invalid authored tilemap", failure);
+            }
+            validateTilemaps(maps);
+            return List.copyOf(maps);
+        }
+
+        private static void validateTilemaps(List<SceneTilemap> maps) {
+            var ids = new HashSet<java.util.UUID>();
+            var layers = new HashSet<Integer>();
+            for (var map : maps) {
+                if (!ids.add(map.id()))
+                    throw new IllegalArgumentException("Duplicate tilemap identity");
+                if (!layers.add(map.layer()))
+                    throw new IllegalArgumentException("Duplicate tilemap layer");
+            }
+            if (maps.size() > 8) throw new IllegalArgumentException("Too many tilemaps");
+        }
+
+        @Override
+        public List<SceneTilemap> authoredTilemaps() {
+            return authoredTilemaps(read());
+        }
+
+        @Override
+        public List<GameObject> replaceTilemaps(
+                List<SceneTilemap> expected, List<SceneTilemap> replacement) {
+            synchronized (ProjectSceneFiles.class) {
+                var document = read();
+                if (!authoredTilemaps(document).equals(expected))
+                    throw new IllegalStateException("Tilemaps changed since the edit");
+                validateTilemaps(replacement);
+                if (expected.equals(replacement)) return load();
+                var maps = document.putArray("authoredTilemaps");
+                for (var map : replacement) maps.add(JSON.valueToTree(map));
+                try {
+                    publish(path, document, true);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                return objects(document.get("gameObjects"), new HashSet<>(), schemas(), library());
+            }
         }
 
         @Override
@@ -719,7 +772,9 @@ public final class ProjectSceneFiles {
         public boolean deleteIfEmpty() {
             synchronized (ProjectSceneFiles.class) {
                 var document = read();
-                if (!document.get("gameObjects").isEmpty() || !ui(document).isEmpty()) return false;
+                if (!document.get("gameObjects").isEmpty()
+                        || !ui(document).isEmpty()
+                        || !authoredTilemaps(document).isEmpty()) return false;
                 try {
                     Files.delete(path);
                     return true;

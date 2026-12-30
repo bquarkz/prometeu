@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +21,9 @@ import p.packer.messages.*;
 import p.packer.services.PackerProjectWriteCoordinator;
 import p.studio.api.preferences.RuntimeSettingsStore;
 import p.studio.api.project.ProjectLocalStudioSetup;
+import p.studio.api.project.SceneTilemap;
+import p.studio.api.project.SceneTilemap.Cell;
+import p.studio.core.project.ProjectSceneFiles;
 
 class NativePackExecutionTest {
     @TempDir Path root;
@@ -128,6 +132,59 @@ class NativePackExecutionTest {
                         "--sound-decoded-byte-limit",
                         "100"),
                 args.subList(5, args.size()));
+    }
+
+    @Test
+    void packsSceneTilemapsInSnapshotWithoutPublishingDerivedSources() throws Exception {
+        assumeFalse(System.getProperty("os.name").startsWith("Windows"));
+        Path install = root.resolve("installation"), project = root.resolve("project");
+        var registry = project.resolve("assets/.prometeu/index.json");
+        Files.createDirectories(registry.getParent());
+        var bank = UUID.randomUUID();
+        Files.writeString(
+                registry,
+                "{\"schema_version\":1,\"next_asset_id\":2,\"assets\":[{\"asset_id\":1,\"asset_uuid\":\""
+                        + bank
+                        + "\",\"root\":\"glyph\",\"included_in_build\":true}]}");
+        var before = Files.readString(registry);
+        var scene = ProjectSceneFiles.create(project, "Map");
+        var map =
+                new SceneTilemap(
+                        UUID.randomUUID(),
+                        "Map",
+                        bank,
+                        16,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        List.of(new Cell(-1, 2, "wall", "p", false, false)));
+        scene.replaceTilemaps(List.of(), List.of(map));
+        script(
+                install,
+                "while [ $# -gt 0 ]; do if [ \"$1\" = --project ]; then project=$2; fi; if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n"
+                        + "cp \"$project/assets/__scene_tilemaps/"
+                        + map.id()
+                        + "/scene-bank.pack-request.json\" "
+                        + quote(root.resolve("request.json"))
+                        + "\n"
+                        + "mkdir -p \"$out\"; for f in assets.pa asset_table.json preload.json asset_table_metadata.json; do printf x > \"$out/$f\"; done\n"
+                        + "printf '%s' '{\"status\":\"SUCCESS\",\"summary\":\"packed\",\"packedAssetCount\":1,\"diagnostics\":[]}'");
+        var result =
+                new NativePackExecution(settings(), new ObjectMapper(), workspace(false))
+                        .pack(
+                                new PackWorkspaceRequest(new PackerProjectContext("game", project)),
+                                new ProjectLocalStudioSetup(install.toString(), null));
+        assertEquals(PackerOperationStatus.SUCCESS, result.status(), result.summary());
+        var request = new ObjectMapper().readTree(root.resolve("request.json").toFile());
+        assertEquals(
+                bank.toString(), request.path("layers").get(0).path("glyph_bank_uuid").asText());
+        assertEquals(
+                "wall",
+                request.path("layers").get(0).path("tiles").get(0).path("artifact_id").asText());
+        assertEquals(before, Files.readString(registry));
+        assertFalse(Files.exists(project.resolve("assets/__scene_tilemaps")));
     }
 
     @Test

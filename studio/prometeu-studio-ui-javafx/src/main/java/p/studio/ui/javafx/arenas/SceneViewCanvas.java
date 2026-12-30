@@ -25,6 +25,13 @@ final class SceneViewCanvas extends Region {
     private final Canvas canvas = new Canvas();
     private final Map<SceneViewGeometry.Sprite, WritableImage> images = new HashMap<>();
     private List<SceneViewGeometry.Sprite> sprites = List.of();
+    private List<SceneViewGeometry.MapTile> mapTiles = List.of();
+    private List<List<SceneViewGeometry.MapTile>> mapTilesByLayer =
+            java.util.stream.IntStream.range(0, 8)
+                    .mapToObj(ignored -> List.<SceneViewGeometry.MapTile>of())
+                    .toList();
+    private Set<String> tileVisibleScenes = Set.of();
+    private final Map<SceneViewGeometry.TilePixels, WritableImage> tileImages = new HashMap<>();
     private Set<SceneViewGeometry.Key> selection = Set.of();
     private Set<String> visibleScenes = Set.of();
     private Map<SceneViewGeometry.Key, String> objectNames = Map.of();
@@ -43,6 +50,51 @@ final class SceneViewCanvas extends Region {
     private Consumer<Move> onMove = ignored -> {};
     private Consumer<Viewport> onViewport = ignored -> {};
 
+    private enum PendingVisual {
+        NONE,
+        SPRITES,
+        TILE_MOVE,
+        TILE_PAINT
+    }
+
+    private PendingVisual pendingVisual = PendingVisual.NONE;
+    private TileTool pendingTileTool;
+    private javafx.scene.image.Image pendingTileImage;
+    private Set<SceneViewGeometry.Key> pendingSelection = Set.of();
+    private int pendingX, pendingY;
+    private boolean deferVisualCommit;
+    private Runnable onVisualCommit = () -> {};
+
+    enum TileTool {
+        BRUSH,
+        ERASER,
+        FILL
+    }
+
+    private p.studio.api.project.SceneTilemap editingMap;
+    private p.studio.api.project.SceneTilemap pendingMapUpdate;
+    private p.studio.api.project.SceneTilemap.Bounds editingBounds;
+    private String editingScene;
+    private TileTool tileTool = TileTool.BRUSH;
+    private String brushTile, brushPalette;
+    private boolean brushFlipX, brushFlipY, tileGrid, tileWritable, tilePainting, tileMoving;
+    private int tileMoveX, tileMoveY, tileMoveAxis;
+    private javafx.scene.image.Image brushImage;
+    private final Set<p.studio.api.project.SceneTilemapEdits.Position> tileGesture =
+            new LinkedHashSet<>();
+    private p.studio.api.project.SceneTilemapEdits.Position tileLast, tileHover;
+    private Consumer<p.studio.api.project.SceneTilemap> onTileChange = ignored -> {};
+    private Consumer<p.studio.api.project.SceneTilemap.Cell> onTilePick = ignored -> {};
+    private java.util.concurrent.Executor tileWorker = Runnable::run;
+    private long tileFillRevision;
+    private boolean tileFillPending;
+    private java.util.concurrent.CompletableFuture<
+                    Set<p.studio.api.project.SceneTilemapEdits.Position>>
+            tileFillFuture;
+    private Consumer<Throwable> tileError = ignored -> {};
+    private final javafx.animation.PauseTransition tileFillDebounce =
+            new javafx.animation.PauseTransition(javafx.util.Duration.millis(60));
+
     SceneViewCanvas() {
         getChildren().add(canvas);
         setFocusTraversable(true);
@@ -51,6 +103,40 @@ final class SceneViewCanvas extends Region {
         canvas.heightProperty().bind(heightProperty());
         widthProperty().addListener((o, a, b) -> draw());
         heightProperty().addListener((o, a, b) -> draw());
+        tileFillDebounce.setOnFinished(event -> {
+            if (editingMap != null
+                    && tileWritable
+                    && !tilePainting
+                    && tileTool == TileTool.FILL
+                    && brushTile != null
+                    && brushPalette != null
+                    && tileHover != null
+                    && !fillOutside(tileHover)) requestFill(tileHover);
+        });
+        setOnMouseMoved(event -> {
+            if (editingMap != null && tileWritable) {
+                var previous = tileHover;
+                tileHover = tilePosition(event.getX(), event.getY());
+                if (!java.util.Objects.equals(previous, tileHover)
+                        && !tilePainting
+                        && pendingVisual == PendingVisual.NONE
+                        && tileTool == TileTool.FILL) {
+                    tileFillRevision++;
+                    tileGesture.clear();
+                    tileFillDebounce.playFromStart();
+                }
+                draw();
+            }
+        });
+        setOnMouseExited(event -> {
+            tileHover = null;
+            tileFillDebounce.stop();
+            if (!tilePainting && pendingVisual != PendingVisual.TILE_PAINT) {
+                tileFillRevision++;
+                tileGesture.clear();
+            }
+            draw();
+        });
         setOnScroll(event -> {
             double previous = zoom;
             zoom = Math.clamp(zoom * Math.pow(1.0015, event.getDeltaY()), .05, 64);
@@ -64,6 +150,18 @@ final class SceneViewCanvas extends Region {
             if (event.getCode() == KeyCode.SPACE) {
                 space = true;
                 event.consume();
+            }
+            if (event.getCode() == KeyCode.ESCAPE && (tilePainting || tileMoving)) {
+                tilePainting = false;
+                tileMoving = false;
+                tileFillPending = false;
+                tileFillRevision++;
+                tileGesture.clear();
+                tileMoveX = 0;
+                tileMoveY = 0;
+                draw();
+                event.consume();
+                return;
             }
             if (event.getCode() == KeyCode.ESCAPE && (moving || selecting)) {
                 moving = false;
@@ -82,6 +180,13 @@ final class SceneViewCanvas extends Region {
                     if (!focused) {
                         space = false;
                         panning = false;
+                        tilePainting = false;
+                        tileMoving = false;
+                        tileFillPending = false;
+                        tileFillRevision++;
+                        if (pendingVisual != PendingVisual.TILE_PAINT) tileGesture.clear();
+                        tileMoveX = 0;
+                        tileMoveY = 0;
                         moving = false;
                         selecting = false;
                         dragX = 0;
@@ -91,6 +196,9 @@ final class SceneViewCanvas extends Region {
                 });
         setOnMousePressed(event -> {
             requestFocus();
+            if (pendingVisual != PendingVisual.NONE
+                    && event.getButton() != MouseButton.MIDDLE
+                    && !space) return;
             anchorX = event.getX();
             anchorY = event.getY();
             if (event.getButton() == MouseButton.MIDDLE
@@ -98,6 +206,49 @@ final class SceneViewCanvas extends Region {
                 panning = true;
                 initialCenterX = centerX;
                 initialCenterY = centerY;
+            } else if (editingMap != null && tileWritable && editable) {
+                if (event.getX() < 30 || event.getY() < 20) return;
+                var cell = tilePosition(event.getX(), event.getY());
+                if (event.getButton() == MouseButton.SECONDARY) {
+                    if (cell != null)
+                        editingMap.cells().stream()
+                                .filter(item -> item.x() == cell.x() && item.y() == cell.y())
+                                .findFirst()
+                                .ifPresent(onTilePick);
+                    event.consume();
+                    return;
+                }
+                if (event.getButton() != MouseButton.PRIMARY || cell == null) return;
+                double originX = screenX((long) editingMap.x() * editingMap.tileSize());
+                double originY = screenY((long) editingMap.y() * editingMap.tileSize());
+                double dx = event.getX() - originX, dy = event.getY() - originY;
+                if (Math.abs(dx) <= 6 && Math.abs(dy) <= 6) {
+                    tileMoving = true;
+                    tileMoveAxis = 0;
+                } else if (dx > 6 && dx < 30 && Math.abs(dy) <= 6) {
+                    tileMoving = true;
+                    tileMoveAxis = 1;
+                } else if (dy > 6 && dy < 30 && Math.abs(dx) <= 6) {
+                    tileMoving = true;
+                    tileMoveAxis = 2;
+                } else if (tileTool == TileTool.ERASER
+                        || brushTile != null && brushPalette != null) {
+                    if (tileTool == TileTool.FILL && fillOutside(cell)) {
+                        draw();
+                        event.consume();
+                        return;
+                    }
+                    tilePainting = true;
+                    tileGesture.clear();
+                    tileLast = cell;
+                    if (tileTool == TileTool.FILL) {
+                        tileFillDebounce.stop();
+                        requestFill(cell);
+                    } else tileGesture.add(cell);
+                }
+                draw();
+                event.consume();
+                return;
             } else if (event.getButton() == MouseButton.PRIMARY && editable) {
                 if (event.getX() < 30 || event.getY() < 20) return;
                 var box = selectionBounds();
@@ -154,6 +305,26 @@ final class SceneViewCanvas extends Region {
             if (panning) {
                 centerX = initialCenterX - (event.getX() - anchorX) / zoom;
                 centerY = initialCenterY - (event.getY() - anchorY) / zoom;
+            } else if (tileMoving) {
+                tileMoveX =
+                        (int) Math.round((event.getX() - anchorX) / zoom / editingMap.tileSize());
+                tileMoveY =
+                        (int) Math.round((event.getY() - anchorY) / zoom / editingMap.tileSize());
+                if (tileMoveAxis == 1) tileMoveY = 0;
+                if (tileMoveAxis == 2) tileMoveX = 0;
+            } else if (tilePainting && tileTool != TileTool.FILL) {
+                var cell = tilePosition(event.getX(), event.getY());
+                if (cell != null && tileLast != null) {
+                    try {
+                        tileGesture.addAll(
+                                p.studio.api.project.SceneTilemapEdits.line(
+                                        tileLast, cell, tileBudget()));
+                        tileLast = cell;
+                    } catch (IllegalArgumentException tooLarge) {
+                        tilePainting = false;
+                        tileGesture.clear();
+                    }
+                }
             } else if (moving) {
                 dragX = (int) Math.round((event.getX() - anchorX) / zoom);
                 dragY = (int) Math.round((event.getY() - anchorY) / zoom);
@@ -168,8 +339,65 @@ final class SceneViewCanvas extends Region {
         });
         setOnMouseReleased(event -> {
             if (panning) onViewport.accept(new Viewport(centerX, centerY, zoom));
-            if (moving && (dragX != 0 || dragY != 0))
+            if (tileMoving && (tileMoveX != 0 || tileMoveY != 0)) {
+                try {
+                    var map = editingMap;
+                    beginVisualCommit(PendingVisual.TILE_MOVE, tileMoveX, tileMoveY);
+                    onTileChange.accept(
+                            new p.studio.api.project.SceneTilemap(
+                                    map.id(),
+                                    map.name(),
+                                    map.glyphBank(),
+                                    map.tileSize(),
+                                    map.layer(),
+                                    Math.addExact(map.x(), tileMoveX),
+                                    Math.addExact(map.y(), tileMoveY),
+                                    map.parallaxX(),
+                                    map.parallaxY(),
+                                    map.cells()));
+                } catch (ArithmeticException ignored) {
+                }
+            }
+            boolean awaitingFill = tilePainting && tileTool == TileTool.FILL && tileFillPending;
+            if (awaitingFill) {
+                var pending = tileFillFuture;
+                var map = editingMap;
+                var callback = onTileChange;
+                var tile = brushTile;
+                var palette = brushPalette;
+                boolean flipX = brushFlipX, flipY = brushFlipY;
+                tileFillRevision++;
+                tileFillPending = false;
+                pending.whenCompleteAsync(
+                        (region, failure) -> {
+                            if (failure != null) {
+                                tileError.accept(
+                                        failure.getCause() == null ? failure : failure.getCause());
+                                return;
+                            }
+                            if (region.isEmpty()) return;
+                            var updated =
+                                    p.studio.api.project.SceneTilemapEdits.apply(
+                                            map, region, tile, palette, flipX, flipY);
+                            if (!updated.equals(map)) {
+                                tileGesture.clear();
+                                tileGesture.addAll(region);
+                                beginVisualCommit(PendingVisual.TILE_PAINT, 0, 0);
+                                callback.accept(updated);
+                                draw();
+                            }
+                        },
+                        javafx.application.Platform::runLater);
+            } else if (tilePainting && !tileGesture.isEmpty()) commitTileGesture();
+            tilePainting = false;
+            tileMoving = false;
+            if (pendingVisual != PendingVisual.TILE_PAINT) tileGesture.clear();
+            tileMoveX = 0;
+            tileMoveY = 0;
+            if (moving && (dragX != 0 || dragY != 0)) {
+                beginVisualCommit(PendingVisual.SPRITES, dragX, dragY);
                 onMove.accept(new Move(List.copyOf(selection), dragX, dragY));
+            }
             if (selecting && selectionDragged) {
                 long left = Math.min(worldX(anchorX), worldX(event.getX()));
                 long top = Math.min(worldY(anchorY), worldY(event.getY()));
@@ -197,7 +425,7 @@ final class SceneViewCanvas extends Region {
             draw();
         });
         setOnContextMenuRequested(event -> {
-            if (!editable || event.getX() < 30 || event.getY() < 20) return;
+            if (editingMap != null || !editable || event.getX() < 30 || event.getY() < 20) return;
             var candidates =
                     SceneViewGeometry.at(
                             selectableSprites(),
@@ -229,6 +457,40 @@ final class SceneViewCanvas extends Region {
 
     void onMove(Consumer<Move> listener) {
         onMove = listener;
+    }
+
+    void deferVisualCommit(Runnable started) {
+        deferVisualCommit = true;
+        onVisualCommit = started;
+    }
+
+    private void beginVisualCommit(PendingVisual kind, int x, int y) {
+        if (!deferVisualCommit) return;
+        pendingVisual = kind;
+        if (kind == PendingVisual.TILE_PAINT) {
+            pendingTileTool = tileTool;
+            pendingTileImage = brushImage;
+        }
+        pendingSelection = kind == PendingVisual.SPRITES ? Set.copyOf(selection) : Set.of();
+        pendingX = x;
+        pendingY = y;
+        onVisualCommit.run();
+    }
+
+    void finishVisualCommit() {
+        pendingVisual = PendingVisual.NONE;
+        pendingTileTool = null;
+        pendingTileImage = null;
+        pendingSelection = Set.of();
+        pendingX = 0;
+        pendingY = 0;
+        tileGesture.clear();
+        if (pendingMapUpdate != null) {
+            editingMap = pendingMapUpdate;
+            editingBounds = editingMap.bounds().orElse(null);
+            pendingMapUpdate = null;
+        }
+        draw();
     }
 
     void onViewport(Consumer<Viewport> listener) {
@@ -273,6 +535,52 @@ final class SceneViewCanvas extends Region {
             Set<String> visible,
             double opacity,
             List<SceneViewGeometry.Sprite> items) {
+        setScene(active, visible, opacity, items, Set.of(), List.of());
+    }
+
+    void setScene(
+            String active,
+            Set<String> visible,
+            double opacity,
+            List<SceneViewGeometry.Sprite> items,
+            Set<String> tileVisible,
+            List<SceneViewGeometry.MapTile> tiles) {
+        tileVisibleScenes = Set.copyOf(tileVisible);
+        mapTiles =
+                tiles.stream()
+                        .sorted(
+                                java.util.Comparator.comparingInt(SceneViewGeometry.MapTile::layer)
+                                        .thenComparingInt(
+                                                tile -> tile.scene().equals(active) ? 1 : 0))
+                        .toList();
+        mapTilesByLayer =
+                java.util.stream.IntStream.range(0, 8)
+                        .mapToObj(layer ->
+                                mapTiles.stream().filter(tile -> tile.layer() == layer).toList())
+                        .toList();
+        tileImages
+                .keySet()
+                .retainAll(
+                        mapTiles.stream()
+                                .map(SceneViewGeometry.MapTile::image)
+                                .collect(java.util.stream.Collectors.toSet()));
+        for (var tile : mapTiles)
+            tileImages.computeIfAbsent(
+                    tile.image(),
+                    image -> {
+                        var result = new WritableImage(image.width(), image.height());
+                        result.getPixelWriter()
+                                .setPixels(
+                                        0,
+                                        0,
+                                        image.width(),
+                                        image.height(),
+                                        PixelFormat.getIntArgbInstance(),
+                                        image.pixels(),
+                                        0,
+                                        image.width());
+                        return result;
+                    });
         if (!java.util.Objects.equals(activeScene, active)
                 || active == null
                 || !visible.contains(active)) {
@@ -308,6 +616,131 @@ final class SceneViewCanvas extends Region {
             }
         }
         draw();
+    }
+
+    void editTilemap(
+            String scene,
+            p.studio.api.project.SceneTilemap map,
+            boolean writable,
+            Consumer<p.studio.api.project.SceneTilemap> changed,
+            Consumer<p.studio.api.project.SceneTilemap.Cell> picked) {
+        tileFillDebounce.stop();
+        tileFillRevision++;
+        tileFillPending = false;
+        editingScene = scene;
+        editingMap = map;
+        pendingMapUpdate = null;
+        editingBounds = map == null ? null : map.bounds().orElse(null);
+        tileWritable = writable;
+        onTileChange = changed == null ? ignored -> {} : changed;
+        onTilePick = picked == null ? ignored -> {} : picked;
+        tilePainting = false;
+        tileMoving = false;
+        tileGesture.clear();
+        tileHover = null;
+        tileMoveX = 0;
+        tileMoveY = 0;
+        draw();
+    }
+
+    void updateTilemapContents(p.studio.api.project.SceneTilemap map) {
+        if (editingMap == null || !editingMap.id().equals(map.id())) return;
+        if (pendingVisual != PendingVisual.NONE) {
+            pendingMapUpdate = map;
+            return;
+        }
+        editingMap = map;
+        editingBounds = map.bounds().orElse(null);
+        draw();
+    }
+
+    void tileBrush(
+            TileTool tool,
+            String tile,
+            String palette,
+            boolean flipX,
+            boolean flipY,
+            boolean grid,
+            javafx.scene.image.Image image) {
+        if (tileTool != tool && !tilePainting) {
+            tileFillDebounce.stop();
+            tileFillRevision++;
+            tileFillPending = false;
+            if (pendingVisual != PendingVisual.TILE_PAINT) tileGesture.clear();
+        }
+        tileTool = tool;
+        brushTile = tile;
+        brushPalette = palette;
+        brushFlipX = flipX;
+        brushFlipY = flipY;
+        tileGrid = grid;
+        brushImage = image;
+        draw();
+    }
+
+    void tileWorker(java.util.concurrent.Executor worker, Consumer<Throwable> errors) {
+        tileWorker = java.util.Objects.requireNonNull(worker);
+        tileError = java.util.Objects.requireNonNull(errors);
+    }
+
+    private void commitTileGesture() {
+        if (editingMap == null || tileGesture.isEmpty()) return;
+        var updated =
+                p.studio.api.project.SceneTilemapEdits.apply(
+                        editingMap,
+                        tileGesture,
+                        tileTool == TileTool.ERASER ? null : brushTile,
+                        tileTool == TileTool.ERASER ? null : brushPalette,
+                        brushFlipX,
+                        brushFlipY);
+        if (!updated.equals(editingMap)) {
+            beginVisualCommit(PendingVisual.TILE_PAINT, 0, 0);
+            onTileChange.accept(updated);
+        }
+    }
+
+    private void requestFill(p.studio.api.project.SceneTilemapEdits.Position cell) {
+        var map = editingMap;
+        long revision = ++tileFillRevision;
+        tileFillPending = true;
+        tileGesture.clear();
+        tileFillFuture =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () ->
+                                p.studio.api.project.SceneTilemapEdits.fillRegion(
+                                        map, cell, tileBudget()),
+                        tileWorker);
+        tileFillFuture.whenCompleteAsync(
+                (region, failure) -> {
+                    if (revision != tileFillRevision
+                            || editingMap != map
+                            || tileTool != TileTool.FILL) return;
+                    tileFillPending = false;
+                    if (failure != null) {
+                        tileGesture.clear();
+                        draw();
+                        return;
+                    }
+                    tileGesture.clear();
+                    tileGesture.addAll(region);
+                    draw();
+                },
+                javafx.application.Platform::runLater);
+    }
+
+    private static int tileBudget() {
+        return (int)
+                Math.min(Integer.MAX_VALUE, Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L));
+    }
+
+    private p.studio.api.project.SceneTilemapEdits.Position tilePosition(double x, double y) {
+        long col = Math.floorDiv(worldX(x), editingMap.tileSize()) - editingMap.x();
+        long row = Math.floorDiv(worldY(y), editingMap.tileSize()) - editingMap.y();
+        if (col < Integer.MIN_VALUE
+                || col > Integer.MAX_VALUE
+                || row < Integer.MIN_VALUE
+                || row > Integer.MAX_VALUE) return null;
+        return new p.studio.api.project.SceneTilemapEdits.Position((int) col, (int) row);
     }
 
     private long worldX(double x) {
@@ -374,20 +807,149 @@ final class SceneViewCanvas extends Region {
         g.setFill(Color.web("#202327"));
         g.fillRect(0, 0, getWidth(), getHeight());
         g.setImageSmoothing(false);
-        for (var sprite : sprites) {
-            if (!visibleScenes.contains(sprite.key().scene())) continue;
-            boolean isSelected =
-                    moving
-                            && (selection.contains(sprite.key())
-                                    || ancestors.getOrDefault(sprite.key(), Set.of()).stream()
-                                            .anyMatch(selection::contains));
-            g.setGlobalAlpha(sprite.key().scene().equals(activeScene) ? 1 : inactiveOpacity);
-            g.drawImage(
-                    images.get(sprite),
-                    screenX((double) sprite.x() + (isSelected ? dragX : 0)),
-                    screenY((double) sprite.y() + (isSelected ? dragY : 0)),
-                    sprite.width() * zoom,
-                    sprite.height() * zoom);
+        for (int layer = 0; layer < 8; layer++) {
+            for (var sprite : sprites) {
+                if (sprite.layer() != layer || !visibleScenes.contains(sprite.key().scene()))
+                    continue;
+                var movingSelection =
+                        pendingVisual == PendingVisual.SPRITES ? pendingSelection : selection;
+                boolean isSelected =
+                        (moving || pendingVisual == PendingVisual.SPRITES)
+                                && (movingSelection.contains(sprite.key())
+                                        || ancestors.getOrDefault(sprite.key(), Set.of()).stream()
+                                                .anyMatch(movingSelection::contains));
+                g.setGlobalAlpha(sprite.key().scene().equals(activeScene) ? 1 : inactiveOpacity);
+                g.drawImage(
+                        images.get(sprite),
+                        screenX(
+                                (double) sprite.x()
+                                        + (isSelected ? (moving ? dragX : pendingX) : 0)),
+                        screenY(
+                                (double) sprite.y()
+                                        + (isSelected ? (moving ? dragY : pendingY) : 0)),
+                        sprite.width() * zoom,
+                        sprite.height() * zoom);
+            }
+            for (var tile : mapTilesByLayer.get(layer)) {
+                if (!tileVisibleScenes.contains(tile.scene())) continue;
+                boolean current =
+                        editingMap != null
+                                && editingMap.id().equals(tile.map())
+                                && tile.scene().equals(editingScene);
+                if (current
+                        && (tilePainting || pendingVisual == PendingVisual.TILE_PAINT)
+                        && tileGesture.contains(
+                                new p.studio.api.project.SceneTilemapEdits.Position(
+                                        (int) Math.floorDiv(tile.x(), editingMap.tileSize())
+                                                - editingMap.x(),
+                                        (int) Math.floorDiv(tile.y(), editingMap.tileSize())
+                                                - editingMap.y()))) continue;
+                double left =
+                        screenX(
+                                tile.x()
+                                        + (current
+                                                        && (tileMoving
+                                                                || pendingVisual
+                                                                        == PendingVisual.TILE_MOVE)
+                                                ? (long) (tileMoving ? tileMoveX : pendingX)
+                                                        * editingMap.tileSize()
+                                                : 0));
+                double top =
+                        screenY(
+                                tile.y()
+                                        + (current
+                                                        && (tileMoving
+                                                                || pendingVisual
+                                                                        == PendingVisual.TILE_MOVE)
+                                                ? (long) (tileMoving ? tileMoveY : pendingY)
+                                                        * editingMap.tileSize()
+                                                : 0));
+                double width = tile.image().width() * zoom, height = tile.image().height() * zoom;
+                if (left + width <= 0
+                        || top + height <= 0
+                        || left >= getWidth()
+                        || top >= getHeight()) continue;
+                g.setGlobalAlpha(tile.scene().equals(activeScene) ? 1 : inactiveOpacity);
+                g.drawImage(tileImages.get(tile.image()), left, top, width, height);
+            }
+        }
+        g.setGlobalAlpha(1);
+        if (editingMap != null && tileWritable && tileVisibleScenes.contains(editingScene)) {
+            int size = editingMap.tileSize();
+            if (tileGrid) {
+                double step = size * zoom;
+                int multiple = Math.max(1, (int) Math.ceil(8 / step));
+                double screenStep = step * multiple;
+                double ox = screenX((long) editingMap.x() * size);
+                double oy = screenY((long) editingMap.y() * size);
+                double startX = ox - Math.floor(ox / screenStep) * screenStep;
+                double startY = oy - Math.floor(oy / screenStep) * screenStep;
+                g.setStroke(Color.rgb(255, 255, 255, .18));
+                g.setLineWidth(1);
+                for (double x = startX; x < getWidth(); x += screenStep)
+                    g.strokeLine(x, 20, x, getHeight());
+                for (double y = startY; y < getHeight(); y += screenStep)
+                    g.strokeLine(30, y, getWidth(), y);
+            }
+            var preview = new LinkedHashSet<>(tileGesture);
+            if (!tilePainting
+                    && pendingVisual == PendingVisual.NONE
+                    && tileTool != TileTool.FILL
+                    && tileHover != null) preview.add(tileHover);
+            g.setGlobalAlpha(.65);
+            var previewTool =
+                    pendingVisual == PendingVisual.TILE_PAINT ? pendingTileTool : tileTool;
+            var previewImage =
+                    pendingVisual == PendingVisual.TILE_PAINT ? pendingTileImage : brushImage;
+            for (var cell : preview) {
+                double x = screenX(((long) editingMap.x() + cell.x()) * size);
+                double y = screenY(((long) editingMap.y() + cell.y()) * size);
+                if (previewTool != TileTool.ERASER && previewImage != null)
+                    g.drawImage(previewImage, x, y, size * zoom, size * zoom);
+                else {
+                    g.setStroke(Color.WHITE);
+                    g.strokeRect(x, y, size * zoom, size * zoom);
+                }
+            }
+            g.setGlobalAlpha(1);
+            if (!tilePainting
+                    && tileTool == TileTool.FILL
+                    && tileHover != null
+                    && fillOutside(tileHover)) {
+                double left = screenX(((long) editingMap.x() + tileHover.x()) * size);
+                double top = screenY(((long) editingMap.y() + tileHover.y()) * size);
+                double side = size * zoom;
+                g.setStroke(Color.RED);
+                g.setLineWidth(2);
+                g.strokeRect(left, top, side, side);
+                g.strokeLine(left, top, left + side, top + side);
+                g.strokeLine(left + side, top, left, top + side);
+            }
+            double x =
+                    screenX(
+                            ((long) editingMap.x()
+                                            + (pendingVisual == PendingVisual.TILE_MOVE
+                                                    ? pendingX
+                                                    : tileMoveX))
+                                    * size);
+            double y =
+                    screenY(
+                            ((long) editingMap.y()
+                                            + (pendingVisual == PendingVisual.TILE_MOVE
+                                                    ? pendingY
+                                                    : tileMoveY))
+                                    * size);
+            g.setLineWidth(2);
+            g.setStroke(Color.RED);
+            g.strokeLine(x, y, x + 24, y);
+            g.setFill(Color.RED);
+            g.fillPolygon(new double[] {x + 29, x + 21, x + 21}, new double[] {y, y - 4, y + 4}, 3);
+            g.setStroke(Color.LIMEGREEN);
+            g.strokeLine(x, y, x, y + 24);
+            g.setFill(Color.LIMEGREEN);
+            g.fillPolygon(new double[] {x, x - 4, x + 4}, new double[] {y + 29, y + 21, y + 21}, 3);
+            g.setFill(Color.WHITE);
+            g.fillRect(x - 3, y - 3, 6, 6);
         }
         g.setGlobalAlpha(1);
         g.setStroke(selectionColor);
@@ -396,12 +958,14 @@ final class SceneViewCanvas extends Region {
             if (!cameraObjects.contains(key) || !visibleScenes.contains(key.scene())) continue;
             var point = worldPositions.get(key);
             if (point == null) continue;
-            int dx = moving ? dragX : 0, dy = moving ? dragY : 0;
+            int dx = moving ? dragX : pendingVisual == PendingVisual.SPRITES ? pendingX : 0,
+                    dy = moving ? dragY : pendingVisual == PendingVisual.SPRITES ? pendingY : 0;
             g.strokeRect(screenX(point[0] + dx), screenY(point[1] + dy), 640 * zoom, 360 * zoom);
         }
         var box = selectionBounds();
         if (box != null) {
-            int dx = moving ? dragX : 0, dy = moving ? dragY : 0;
+            int dx = moving ? dragX : pendingVisual == PendingVisual.SPRITES ? pendingX : 0,
+                    dy = moving ? dragY : pendingVisual == PendingVisual.SPRITES ? pendingY : 0;
             g.setStroke(selectionColor);
             g.setLineWidth(1);
             double sx = screenX(box.left() + dx), sy = screenY(box.top() + dy);
@@ -426,6 +990,16 @@ final class SceneViewCanvas extends Region {
                     Math.abs(dragY - anchorY));
         }
         drawRulers();
+    }
+
+    boolean fillOutside(p.studio.api.project.SceneTilemapEdits.Position cell) {
+        if (editingMap == null) return true;
+        var bounds = editingBounds;
+        return bounds == null
+                || cell.x() < bounds.minX()
+                || cell.x() > bounds.maxX()
+                || cell.y() < bounds.minY()
+                || cell.y() > bounds.maxY();
     }
 
     private void drawRulers() {

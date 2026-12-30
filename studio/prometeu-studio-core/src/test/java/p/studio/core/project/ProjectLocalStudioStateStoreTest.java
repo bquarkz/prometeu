@@ -51,7 +51,13 @@ final class ProjectLocalStudioStateStoreTest {
                         "Arena",
                         List.of(
                                 new ProjectLocalStudioState.SceneViewEntry(
-                                        "Arena", true, false, false, List.of("parent", "child"))),
+                                        "Arena",
+                                        true,
+                                        false,
+                                        false,
+                                        List.of("parent", "child"),
+                                        false,
+                                        List.of("hidden-map"))),
                         2,
                         -10,
                         7,

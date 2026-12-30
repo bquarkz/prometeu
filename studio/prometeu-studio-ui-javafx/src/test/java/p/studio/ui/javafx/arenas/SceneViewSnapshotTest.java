@@ -16,6 +16,8 @@ import p.studio.api.assets.GlyphBanks;
 import p.studio.api.project.ArenaBehaviourProvider.Schema;
 import p.studio.api.project.EditorScene;
 import p.studio.api.project.GameObjectDocument;
+import p.studio.api.project.SceneTilemap;
+import p.studio.api.project.SceneTilemap.Cell;
 import p.studio.api.session.ProjectSession;
 
 class SceneViewSnapshotTest {
@@ -136,6 +138,57 @@ class SceneViewSnapshotTest {
         assertArrayEquals(new int[] {0x80112233, 0}, item.pixels());
         assertEquals(1, item.layer());
         assertEquals(2, item.priority());
+    }
+
+    @Test
+    void projectsTilemapCellsWithWorldOffsetAndFlips() {
+        var id = UUID.randomUUID();
+        var bank =
+                new GlyphBanks.Bank(
+                        AssetReference.forAssetUuid(id.toString()),
+                        "Tiles",
+                        Path.of("/assets/tiles"),
+                        8,
+                        1,
+                        10,
+                        true);
+        var pixels = new int[64];
+        pixels[0] = 0xff123456;
+        var glyphs =
+                (GlyphBanks)
+                        Proxy.newProxyInstance(
+                                GlyphBanks.class.getClassLoader(),
+                                new Class<?>[] {GlyphBanks.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "list" -> List.of(bank);
+                                            case "publishedPixels" ->
+                                                    new GlyphBanks.Tile(8, 8, pixels);
+                                            default -> throw new AssertionError(method.getName());
+                                        });
+        var cell = new Cell(-2, 1, "tile", "palette", true, true);
+        var map = new SceneTilemap(UUID.randomUUID(), "Map", id, 8, 5, 3, -1, 1, 1, List.of(cell));
+        var source = scene("first", sprite(id, "tile", "palette", List.of()), id, List.of(map));
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "listScenes" -> List.of(source);
+                                            case "configuredScenePlay" -> Optional.empty();
+                                            case "glyphBanks" -> Optional.of(glyphs);
+                                            default -> throw new AssertionError(method.getName());
+                                        });
+        var snapshot = SceneViewSnapshot.load(session);
+        assertTrue(snapshot.errors().isEmpty(), snapshot.errors().toString());
+        var result = snapshot.tilemaps().getFirst();
+        assertEquals(8, result.x());
+        assertEquals(0, result.y());
+        assertEquals(5, result.layer());
+        assertEquals(0xff123456, result.image().pixels()[63]);
+        assertEquals(0, result.image().pixels()[0]);
     }
 
     @Test
@@ -393,6 +446,11 @@ class SceneViewSnapshotTest {
     }
 
     private static EditorScene scene(String name, EditorScene.GameObject root, UUID bank) {
+        return scene(name, root, bank, List.of());
+    }
+
+    private static EditorScene scene(
+            String name, EditorScene.GameObject root, UUID bank, List<SceneTilemap> maps) {
         return (EditorScene)
                 Proxy.newProxyInstance(
                         EditorScene.class.getClassLoader(),
@@ -409,6 +467,7 @@ class SceneViewSnapshotTest {
                                                                     "SpriteRendererDef", Map.of())),
                                                     true,
                                                     List.of());
+                                    case "authoredTilemaps" -> maps;
                                     case "bankOptions" ->
                                             List.of(
                                                     new GameObjectDocument.BankOption(

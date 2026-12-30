@@ -83,6 +83,24 @@ public final class NativePackExecution implements PackExecution {
             if (!before.equals(inputFiles(original)) || !before.equals(inputFiles(snapshot)))
                 throw new IOException(
                         "Project asset inputs changed while capturing the pack snapshot");
+            // Derived maps exist only inside this immutable pack snapshot. Bound the
+            // in-memory JSON staging to a fraction of the available JVM heap.
+            long maxMapCells = Math.max(1L, Runtime.getRuntime().maxMemory() / 2048L);
+            Path capturedSnapshot = snapshot;
+            p.studio.core.project.SceneTilemapCatalog.writeSnapshotFiles(
+                    snapshot,
+                    maxMapCells,
+                    (path, content) -> {
+                        try {
+                            var destination = capturedSnapshot.resolve(path).normalize();
+                            if (!destination.startsWith(capturedSnapshot))
+                                throw new IOException("Generated asset escapes snapshot");
+                            Files.createDirectories(destination.getParent());
+                            Files.write(destination, content);
+                        } catch (IOException failure) {
+                            throw new java.io.UncheckedIOException(failure);
+                        }
+                    });
             Path output =
                     request.outputDirectory() == null
                             ? original.resolve("build")
@@ -304,7 +322,7 @@ public final class NativePackExecution implements PackExecution {
     private static java.util.SortedMap<Path, String> inputFiles(Path root) throws IOException {
         var files = new TreeMap<Path, String>();
         Path projectReal = root.toRealPath();
-        for (String name : List.of("assets", "sources", "prometeu.json")) {
+        for (String name : List.of("assets", "sources", "scenes", "prometeu.json")) {
             Path input = root.resolve(name);
             if (!Files.exists(input, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
             Path boundary = input.toRealPath();
