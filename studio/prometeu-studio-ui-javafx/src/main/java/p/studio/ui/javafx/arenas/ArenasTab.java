@@ -33,6 +33,7 @@ public final class ArenasTab extends Tab {
         hierarchy =
                 new ArenaHierarchy(
                         context, dialogContext, project, worker, report, inspector, openPrefab);
+        inspector.onDraftCleared(hierarchy::refreshPendingSources);
         hierarchy.sceneView(workArea);
         project.documents()
                 .ifPresent(documents -> {

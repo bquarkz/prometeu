@@ -74,6 +74,7 @@ final class GameObjectInspector extends ScrollPane {
     private boolean filling;
     private boolean draftChanged;
     private boolean tileDraftChanged;
+    private Runnable draftCleared = () -> {};
     private p.studio.api.project.SceneTilemap inspectedTilemap;
     private TextField inspectedTilemapX, inspectedTilemapY;
     private BiConsumer<String, String> openBehaviourSource = (module, type) -> {};
@@ -2572,6 +2573,7 @@ final class GameObjectInspector extends ScrollPane {
 
     private void validate() {
         if (filling || current == null) return;
+        boolean wasChanged = draftChanged;
         var invalidBehaviours = new LinkedHashSet<String>();
         boolean valid = !name.getText().isBlank();
         boolean changed = !name.getText().strip().equals(current.name());
@@ -2645,6 +2647,11 @@ final class GameObjectInspector extends ScrollPane {
         draftChanged = changed;
         apply.setVisible(changed || !valid);
         apply.setDisable(!valid || !changed);
+        if (wasChanged && !changed) Platform.runLater(draftCleared);
+    }
+
+    void onDraftCleared(Runnable action) {
+        draftCleared = action;
     }
 
     boolean hasPendingEdits() {

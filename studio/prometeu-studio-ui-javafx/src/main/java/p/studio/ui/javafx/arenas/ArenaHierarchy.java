@@ -449,7 +449,10 @@ final class ArenaHierarchy extends TreeView<String> {
         this.inspector = inspector;
         writing.addListener((observable, before, active) -> {
             if (active) pendingWrite = new CompletableFuture<>();
-            else pendingWrite.complete(null);
+            else {
+                pendingWrite.complete(null);
+                Platform.runLater(this::refreshPendingSources);
+            }
         });
         setId("arena-hierarchy");
         getStyleClass().add("arena-object-tree");
@@ -1307,7 +1310,19 @@ final class ArenaHierarchy extends TreeView<String> {
         }
     }
 
+    void refreshPendingSources() {
+        if (getRoot().getChildren().stream()
+                .anyMatch(item -> item instanceof ArenaItem arena && arena.sourceRefreshPending))
+            refreshInstances();
+    }
+
     void refreshInstances() {
+        if (writing.get()) {
+            for (var entry : getRoot().getChildren())
+                if (entry instanceof ArenaItem arena && arena.loaded && arena.requested)
+                    arena.sourceRefreshPending = true;
+            return;
+        }
         if (sceneView != null) sceneView.reload();
         for (var entry : getRoot().getChildren()) {
             if (!(entry instanceof ArenaItem arena) || !arena.loaded || !arena.requested) continue;

@@ -1575,6 +1575,103 @@ class SceneViewDesktopTest {
     }
 
     @Test
+    void prefabSchemaRefreshDefersWhileInspectorHasDraft() throws Exception {
+        var schemas = Files.createDirectories(project.resolve("behaviours"));
+        var schema = schemas.resolve("Motor.json");
+        Files.writeString(
+                schema, "{\"fields\":[{\"id\":\"power\",\"type\":\"int\",\"default\":3}]}");
+        var scene = ProjectSceneFiles.create(project, "Arena");
+        scene.add(null, "root", "Root");
+        var asset = scene.createPrefab("root", "Rig").getFirst().prefab().asset();
+        var path = project.resolve("prefabs").resolve(asset.id() + ".json");
+        var mapper = new ObjectMapper();
+        var data = (ObjectNode) mapper.readTree(path.toFile());
+        var root = (ObjectNode) data.withArray("gameObjects").get(0);
+        root.putArray("behaviours").add("Motor");
+        root.putObject("behaviourProperties").putObject("Motor").put("power", 5);
+        mapper.writeValue(path.toFile(), data);
+        var saved = Files.readString(path);
+        var library = new ProjectPrefabFiles(project);
+        var state = new AtomicReference<>(ProjectLocalStudioState.defaults());
+        var failure = new AtomicReference<Throwable>();
+        var session =
+                (ProjectSession)
+                        Proxy.newProxyInstance(
+                                ProjectSession.class.getClassLoader(),
+                                new Class<?>[] {ProjectSession.class},
+                                (proxy, method, args) ->
+                                        switch (method.getName()) {
+                                            case "projectLocalStudioState" -> state.get();
+                                            case "replaceProjectLocalStudioState" -> {
+                                                state.set((ProjectLocalStudioState) args[0]);
+                                                yield null;
+                                            }
+                                            case "saveProjectLocalStudioState" -> null;
+                                            case "prefabs" -> library;
+                                            case "glyphBanks" -> Optional.empty();
+                                            default ->
+                                                    throw new UnsupportedOperationException(
+                                                            method.getName());
+                                        });
+        var tab = new AtomicReference<PrefabsTab>();
+        var window =
+                fx(() -> {
+                    var context =
+                            new AppearanceContext(
+                                    PresentationSettings.defaults(Locale.ENGLISH),
+                                    Messages.load(message -> fail(message)),
+                                    FontResources.load(message -> fail(message)),
+                                    ignored -> {});
+                    tab.set(
+                            new PrefabsTab(
+                                    context, context::child, session, Runnable::run, failure::set));
+                    var pane = new TabPane(tab.get());
+                    context.attach(pane);
+                    var stage = new Stage();
+                    stage.setScene(new Scene(pane, 1000, 700));
+                    stage.show();
+                    return stage;
+                });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline
+                    && !fx(() -> window.getScene().lookup("#behaviour-Motor-power") != null))
+                Thread.sleep(25);
+            fx(() -> {
+                assertNotNull(window.getScene().lookup("#behaviour-Motor-power"));
+                ((TextField) window.getScene().lookup("#inspected-name")).setText("Draft");
+                return null;
+            });
+            Files.writeString(schema, "{\"fields\":[]}");
+            fx(() -> {
+                tab.get().refreshBehaviours();
+                return null;
+            });
+            fx(() -> {
+                assertEquals(
+                        "Draft",
+                        ((TextField) window.getScene().lookup("#inspected-name")).getText());
+                assertNotNull(window.getScene().lookup("#behaviour-Motor-power"));
+                ((TextField) window.getScene().lookup("#inspected-name")).setText("Rig");
+                return null;
+            });
+            fx(() -> null);
+            fx(() -> null);
+            fx(() -> {
+                assertNull(window.getScene().lookup("#behaviour-Motor-power"));
+                return null;
+            });
+            assertEquals(saved, Files.readString(path));
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        } finally {
+            fx(() -> {
+                window.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
     void prefabHierarchyAddsChildAndSharesUndoHistory() throws Exception {
         var scene = ProjectSceneFiles.create(project, "Arena");
         scene.add(null, "root", "Root");

@@ -1257,6 +1257,32 @@ public final class StudioWindowCoordinator implements AutoCloseable {
         refreshSceneDocuments = arenas::refreshInstances;
         c.onClose(() -> refreshSceneDocuments = () -> {});
         prefabs.onSourceChanged(arenas::refreshInstances);
+        project.highlightContext()
+                .ifPresent(sources -> {
+                    var refresh = new PauseTransition(Duration.millis(250));
+                    refresh.setOnFinished(event -> {
+                        if (c.isClosed()) return;
+                        arenas.refreshInstances();
+                        prefabs.refreshBehaviours();
+                        java.util.concurrent.CompletableFuture.runAsync(
+                                () -> sources.captureProject(c::isClosed), executor);
+                    });
+                    var observation =
+                            sources.observe(() ->
+                                    Platform.runLater(() -> {
+                                        if (!c.isClosed()) refresh.playFromStart();
+                                    }));
+                    java.util.concurrent.CompletableFuture.runAsync(
+                            () -> sources.captureProject(c::isClosed), executor);
+                    c.onClose(() -> {
+                        refresh.stop();
+                        try {
+                            observation.close();
+                        } catch (Exception failure) {
+                            error(failure);
+                        }
+                    });
+                });
         var codeWorkspace = codeWorkspace(c, project, workspaceLogs);
         var code = new Tab(c.text("code.title"), codeWorkspace);
         code.setId("code-tab");

@@ -45,6 +45,7 @@ public final class PrefabsTab extends Tab {
     private boolean writing;
     private Prefab pendingAsset;
     private String pendingNode;
+    private boolean sourceRefreshPending;
 
     public PrefabsTab(
             AppearanceContext context,
@@ -61,6 +62,9 @@ public final class PrefabsTab extends Tab {
         setClosable(false);
         context.observe(() -> setText(context.text("prefabs.title")));
         inspector = new GameObjectInspector(context, dialogs, worker, report, true);
+        inspector.onDraftCleared(() -> {
+            if (sourceRefreshPending) refreshBehaviours();
+        });
         project.glyphBanks().ifPresent(inspector::glyphBanks);
         view = new PrefabView(context, project, worker, report);
         authoring = new AuthoringLog(context, project, worker, report, true, view);
@@ -136,6 +140,10 @@ public final class PrefabsTab extends Tab {
         tree.getSelectionModel()
                 .selectedItemProperty()
                 .addListener((o, old, node) -> {
+                    if (old != node && sourceRefreshPending) {
+                        sourceRefreshPending = false;
+                        Platform.runLater(this::refreshCurrent);
+                    }
                     if (node == null || current == null) {
                         inspector.clear();
                         return;
@@ -195,6 +203,15 @@ public final class PrefabsTab extends Tab {
         sourceChanged = changed;
     }
 
+    public void refreshBehaviours() {
+        if (writing || inspector.hasPendingEdits()) {
+            sourceRefreshPending = true;
+            return;
+        }
+        sourceRefreshPending = false;
+        refreshCurrent();
+    }
+
     public void onOpenBehaviourSource(java.util.function.BiConsumer<String, String> open) {
         inspector.onOpenBehaviourSource(open);
     }
@@ -235,9 +252,13 @@ public final class PrefabsTab extends Tab {
                         return;
                     }
                     var selected = selectedIds();
+                    if (inspector.hasPendingEdits()) {
+                        sourceRefreshPending = true;
+                        return;
+                    }
                     behaviours = updated.behaviours();
                     view.show(asset.id().toString(), updated.root(), updated.projection());
-                    if (!inspector.hasPendingEdits()) populate(updated.root(), selected);
+                    populate(updated.root(), selected);
                 });
     }
 
@@ -690,6 +711,7 @@ public final class PrefabsTab extends Tab {
                                 pendingNode = null;
                                 open(asset, node);
                             }
+                            if (sourceRefreshPending) refreshBehaviours();
                         },
                         Platform::runLater);
     }

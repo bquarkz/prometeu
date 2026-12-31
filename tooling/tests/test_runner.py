@@ -526,6 +526,7 @@ class DispatchTest(unittest.TestCase):
         self.assertIn(
             ":prometeu-studio-ui-javafx:playComponentsDesktopTest", steps["studio-desktop"]["argv"]
         )
+        self.assertIn(":prometeu-app:beaconInspectorDesktopTest", steps["studio-desktop"]["argv"])
         self.assertNotIn("play-desktop", steps)
 
     def test_verify_orders_coverage_after_integration_and_suppresses_eager_jacoco(self):

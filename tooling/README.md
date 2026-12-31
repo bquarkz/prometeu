@@ -200,6 +200,6 @@ integration run.
 
 Read the workspace [engineering instructions](../AGENTS.md) before making changes.
 
-Run `make desktop-tests` in a graphical session to execute the remaining Studio Play
-UI tests and the migrated desktop Play specifications against the development Runtime.
-Both suites must produce passing JUnit evidence.
+Run `make desktop-tests` in a graphical session to execute the Studio Play UI tests
+and the Beacon inspector schema refresh test against the development Runtime. Both
+suites must produce passing JUnit evidence.

@@ -161,9 +161,15 @@ class RunnerIntegration:
     def desktop_tests(self):
         self.gradle_tests(
             "studio-desktop",
-            [":prometeu-studio-ui-javafx:playComponentsDesktopTest"],
+            [
+                ":prometeu-studio-ui-javafx:playComponentsDesktopTest",
+                ":prometeu-app:beaconInspectorDesktopTest",
+            ],
             False,
-            ["p.studio.ui.javafx.play.PlayComponentsDesktopTest"],
+            [
+                "p.studio.ui.javafx.play.PlayComponentsDesktopTest",
+                "p.studio.app.BeaconInspectorDesktopTest",
+            ],
         )
 
     def integration_project_tests(self):

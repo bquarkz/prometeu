@@ -216,6 +216,18 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("test") { exclude("**/DebugRealWindowTest.class") }
+tasks.named<Test>("test") { exclude("**/BeaconInspectorDesktopTest.class") }
+tasks.register<Test>("beaconInspectorDesktopTest") {
+    group = "verification"
+    description = "Checks live Beacon behaviour schema updates in Studio inspectors (requires a display)."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/BeaconInspectorDesktopTest.class")
+    forkEvery = 1
+    systemProperty("java.awt.headless", "false")
+    outputs.upToDateWhen { false }
+}
 tasks.named<Test>("test") { exclude("**/CodexAcpSmokeTest.class") }
 tasks.register<Test>("codexAcpSmoke") {
     group = "verification"
